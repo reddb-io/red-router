@@ -9,6 +9,7 @@ export type SpaPageId =
   | "keys"
   | "budgets"
   | "usage-sinks"
+  | "webhooks"
   | "usage"
   | "request-log"
   | "legacy-usage"
@@ -112,12 +113,13 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     id: "usage-sinks",
     path: "/dashboard/usage-sinks",
     label: "Usage destinations",
-    aliases: [
-      "/dashboard/log-export",
-      "/dashboard/webhooks",
-      "/observe/log-export",
-      "/observe/webhooks",
-    ],
+    aliases: ["/dashboard/log-export", "/observe/log-export"],
+  },
+  {
+    id: "webhooks",
+    path: "/dashboard/webhooks",
+    label: "Webhooks",
+    aliases: ["/observe/webhooks"],
   },
   {
     id: "usage",

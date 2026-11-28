@@ -40,6 +40,7 @@ test(
         "/api/admin/combos",
         "/api/admin/client-keys",
         "/api/admin/budgets",
+        "/api/admin/webhooks",
         "/api/usage-sinks/types",
       ]) {
         assert.ok(javascript.includes(route), `missing Rust API ${route}`);
