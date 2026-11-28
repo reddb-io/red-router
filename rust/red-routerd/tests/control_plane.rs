@@ -12483,6 +12483,7 @@ include!("cases/credential_health.rs");
 include!("cases/webhooks.rs");
 include!("cases/usage_export_deliveries.rs");
 include!("cases/log_export_destinations.rs");
+include!("cases/log_export_runs.rs");
 
 include!("cases/provider_nodes.rs");
 

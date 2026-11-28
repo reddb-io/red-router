@@ -1050,6 +1050,8 @@ async fn run(
                 encryption_key.as_str(),
                 allow_private,
             )?;
+            // Legacy logExportJob: the enabled log export destinations, hourly.
+            control.spawn_log_export();
         }
         // Environment values seed an empty authority only. A deliberately disabled
         // account must remain disabled after restart, even if seed secrets remain.

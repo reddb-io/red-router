@@ -69,7 +69,7 @@ mod oidc;
 mod openai_content;
 mod opencode_geo_block;
 pub mod opencode_go;
-// The log export runner (next slice) is the first caller outside the tests.
+// The preset helpers are only called by the tests; the dashboard fills presets.
 #[cfg_attr(not(test), allow(dead_code))]
 mod otlp_logs;
 mod payload_rules;
@@ -3056,6 +3056,18 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::log_export::get_destination)
                 .put(control_plane::log_export::update_destination)
                 .delete(control_plane::log_export::delete_destination),
+        )
+        .route(
+            "/api/log-export/destinations/{id}/run",
+            post(control_plane::log_export::run_destination),
+        )
+        .route(
+            "/api/log-export/destinations/{id}/test",
+            post(control_plane::log_export::test_destination),
+        )
+        .route(
+            "/api/log-export/status",
+            get(control_plane::log_export::status),
         )
         .route(
             "/api/usage-sinks/{id}/deliveries",
