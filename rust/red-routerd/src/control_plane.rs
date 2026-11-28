@@ -9743,6 +9743,9 @@ impl ControlPlane {
             .database
             .delete_usage_export(id, current.revision)
             .await?;
+        if let Some(pool) = self.0.database.sql_pool() {
+            crate::usage_outbox::delete_export(pool, id).await?;
+        }
         self.record_audit_event(
             AuditContext {
                 action: "usage_export.delete",
