@@ -197,7 +197,7 @@ const INVENTORY: &[(&str, TableClass)] = &[
     ("agent_bridge_bypass", Refused("the agent bridge")),
     ("inspector_custom_hosts", Refused("inspector hosts")),
     ("playground_presets", Refused("playground presets")),
-    ("log_export_destinations", Refused("log export destinations")),
+    ("log_export_destinations", Handled),
     ("radar_local_model_state", Refused("Radar local model overrides")),
     ("leaderboard", Refused("gamification")),
     ("user_levels", Refused("gamification")),

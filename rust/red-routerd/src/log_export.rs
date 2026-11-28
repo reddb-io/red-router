@@ -301,7 +301,7 @@ fn js_trim(value: &str) -> &str {
 }
 
 /// Legacy `otlpConfigSchema`: the normalized config, or every rejected field.
-fn parse_otlp(
+pub(crate) fn parse_otlp(
     config: &serde_json::Map<String, serde_json::Value>,
     allow_private: bool,
 ) -> Result<serde_json::Map<String, serde_json::Value>, Vec<ConfigIssue>> {
@@ -377,7 +377,7 @@ fn parse_otlp(
     }
 }
 
-fn secret_aad(id: &str) -> String {
+pub(crate) fn secret_aad(id: &str) -> String {
     format!("log-export:{id}:secret")
 }
 

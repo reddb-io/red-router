@@ -95,6 +95,15 @@ async fn cutover_imports_models_after_their_provider_definitions() {
           VALUES ('hook-custom', 'https://hooks.example.com/red', '["request.failed","quota.low"]', 'whsec_legacy-plain-secret', 1, 'Ops', '2026-01-02 03:04:05', '2026-01-03 00:00:00', 500, 2);
         INSERT INTO webhooks (id, url, events, enabled, kind, metadata_encrypted)
           VALUES ('hook-telegram', '-100123', '["*"]', 0, 'telegram', '{"botToken":"123456:legacy-bot-token-value-abcdefghijklmnop"}');
+        CREATE TABLE log_export_destinations (
+          id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0,
+          config TEXT NOT NULL DEFAULT '{}', batch_size INTEGER NOT NULL DEFAULT 500,
+          include_bodies INTEGER NOT NULL DEFAULT 0, max_body_bytes INTEGER NOT NULL DEFAULT 262144,
+          max_rows_per_run INTEGER NOT NULL DEFAULT 10000, cursor_row_id INTEGER NOT NULL DEFAULT 0,
+          exported_total INTEGER NOT NULL DEFAULT 0, last_run_at TEXT, last_status TEXT, last_error TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        INSERT INTO log_export_destinations (id, name, type, enabled, config, cursor_row_id, exported_total, last_run_at, last_status, created_at, updated_at)
+          VALUES ('collector', 'Collector', 'otlp', 1, '{"endpoint":"https://otel.example.com","headers":"Authorization: Bearer legacy-otlp-token","serviceName":"legacy","stale":1}', 4200, 4200, '2026-01-03T00:00:00.000Z', 'success', '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z');
     "#).execute(&mut source_db).await.unwrap();
     source_db.close().await.unwrap();
     let before = tokio::fs::read(&source).await.unwrap();
@@ -107,6 +116,8 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     assert_eq!(report.webhooks.signed, 1);
     assert_eq!(report.webhooks.with_metadata, 1);
     assert_eq!(report.webhooks.disabled, 1);
+    assert_eq!(report.log_exports.imported, 1);
+    assert_eq!(report.log_exports.disabled, 0);
     assert!(!report.settings.runtime_settings_imported);
     assert_eq!(report.provider_nodes.imported, 1);
     assert_eq!(report.custom_models.imported, 1);
@@ -187,6 +198,32 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     .await
     .unwrap();
     assert!(!metadata.contains("legacy-bot-token"));
+    let exported = sqlx::query("SELECT config_json, secret_ciphertext, cursor_row_id, exported_total, last_run_at_unix_ms, last_status, created_at_unix_ms FROM redrouter_log_export_destinations WHERE id = 'collector'")
+        .fetch_one(&mut saved)
+        .await
+        .unwrap();
+    // Unknown keys are dropped and the secret headers re-encrypted.
+    assert_eq!(
+        exported.get::<String, _>("config_json"),
+        r#"{"endpoint":"https://otel.example.com","serviceName":"legacy"}"#
+    );
+    let headers = exported.get::<String, _>("secret_ciphertext");
+    assert!(!headers.is_empty() && !headers.contains("legacy-otlp-token"));
+    // The legacy cursor pointed into call_logs: the request log starts over.
+    assert_eq!(exported.get::<i64, _>("cursor_row_id"), 0);
+    assert_eq!(exported.get::<i64, _>("exported_total"), 4200);
+    assert_eq!(
+        exported.get::<Option<i64>, _>("last_run_at_unix_ms"),
+        Some(1_767_398_400_000)
+    );
+    assert_eq!(
+        exported.get::<Option<String>, _>("last_status").as_deref(),
+        Some("success")
+    );
+    assert_eq!(
+        exported.get::<i64, _>("created_at_unix_ms"),
+        1_767_323_045_678
+    );
     saved.close().await.unwrap();
     assert_eq!(before, tokio::fs::read(&source).await.unwrap());
     assert!(backup.exists());

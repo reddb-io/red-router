@@ -4,9 +4,9 @@
 //! a durable rollback boundary around them so a later unsupported slice cannot
 //! leave an operator with a partially migrated Rust database.
 use crate::{
-    legacy_aliases, legacy_archive, legacy_keys, legacy_models, legacy_payload_rules,
-    legacy_preflight, legacy_provider_nodes, legacy_providers, legacy_settings, legacy_tables,
-    legacy_webhooks,
+    legacy_aliases, legacy_archive, legacy_keys, legacy_log_exports, legacy_models,
+    legacy_payload_rules, legacy_preflight, legacy_provider_nodes, legacy_providers,
+    legacy_settings, legacy_tables, legacy_webhooks,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -25,6 +25,7 @@ pub struct CutoverReport {
     pub model_aliases: legacy_aliases::AliasImport,
     pub payload_rules: legacy_payload_rules::PayloadRulesImport,
     pub webhooks: legacy_webhooks::WebhookImport,
+    pub log_exports: legacy_log_exports::LogExportImport,
     pub settings: legacy_settings::SettingsImport,
     pub providers: legacy_providers::ProviderStage,
     pub synced_models: legacy_preflight::SyncedModelStage,
@@ -186,6 +187,10 @@ pub async fn migrate(
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "webhooks", error)),
     };
+    let log_exports = match legacy_log_exports::import(&source, &destination, storage_key).await {
+        Ok(report) => report,
+        Err(error) => return Err(restore(&destination, &rollback, "log exports", error)),
+    };
     let settings = match import_settings(&source, &destination).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "settings", error)),
@@ -219,6 +224,7 @@ pub async fn migrate(
         model_aliases,
         payload_rules,
         webhooks,
+        log_exports,
         settings,
         providers,
         synced_models,
