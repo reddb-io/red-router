@@ -1836,6 +1836,142 @@ export async function deleteRustSharedBudget(id: string): Promise<void> {
   await rustAdminJson(`/api/admin/budgets/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
+export type RustWebhookKind = "custom" | "slack" | "discord" | "telegram";
+
+/** The events a webhook can subscribe to (the daemon's `EVENTS`), or `*`. */
+export const rustWebhookEvents = [
+  "request.completed",
+  "request.failed",
+  "quota.exceeded",
+  "budget.warning",
+  "provider.circuit_open",
+  "provider.circuit_closed",
+  "connection.unavailable",
+  "quota.low",
+  "proxy.set_aside",
+  "proxy.pool.exhausted",
+  "test.ping",
+] as const;
+
+export interface RustWebhook {
+  id: string;
+  url: string;
+  events: string[];
+  has_secret: boolean;
+  has_metadata: boolean;
+  enabled: boolean;
+  description: string;
+  kind: RustWebhookKind;
+  created_at_unix_ms: number;
+  last_triggered_at_unix_ms: number | null;
+  last_status: number | null;
+  failure_count: number;
+}
+
+export interface RustWebhookInput {
+  url?: string;
+  events?: string[];
+  secret?: string;
+  description?: string;
+  enabled?: boolean;
+  kind?: RustWebhookKind;
+  metadata?: Record<string, string>;
+}
+
+export interface RustWebhookDelivery {
+  id: string;
+  webhook_id: string;
+  event_type: string;
+  status: string;
+  http_status: number | null;
+  latency_ms: number;
+  error: string | null;
+  created_at_unix_ms: number;
+}
+
+export interface RustWebhookTestResult {
+  delivered: boolean;
+  status: number;
+  latency_ms: number;
+  payload_sent: unknown;
+  response_body: string;
+  error: string | null;
+}
+
+function isRustWebhook(value: unknown): value is RustWebhook {
+  if (!value || typeof value !== "object") return false;
+  const webhook = value as Partial<RustWebhook>;
+  return (
+    typeof webhook.id === "string" &&
+    typeof webhook.url === "string" &&
+    Array.isArray(webhook.events) &&
+    typeof webhook.enabled === "boolean" &&
+    typeof webhook.kind === "string"
+  );
+}
+
+function rustWebhookPath(id: string, suffix = ""): string {
+  return `/api/admin/webhooks/${encodeURIComponent(id)}${suffix}`;
+}
+
+export async function listRustWebhooks(): Promise<RustWebhook[]> {
+  const value = (await rustAdminJson("/api/admin/webhooks")) as { webhooks?: unknown };
+  if (!Array.isArray(value?.webhooks) || !value.webhooks.every(isRustWebhook)) {
+    throw new Error("Invalid webhook response");
+  }
+  return value.webhooks;
+}
+
+/** Create a webhook; `secret` is the signing secret, shown only here. */
+export async function createRustWebhook(
+  input: RustWebhookInput
+): Promise<{ webhook: RustWebhook; secret: string }> {
+  const value = (await rustAdminJson("/api/admin/webhooks", jsonRequest("POST", input))) as {
+    webhook?: unknown;
+    secret?: unknown;
+  };
+  if (!isRustWebhook(value?.webhook) || typeof value.secret !== "string") {
+    throw new Error("Invalid webhook response");
+  }
+  return { webhook: value.webhook, secret: value.secret };
+}
+
+export async function updateRustWebhook(
+  id: string,
+  input: RustWebhookInput
+): Promise<RustWebhook> {
+  const value = (await rustAdminJson(rustWebhookPath(id), jsonRequest("PUT", input))) as {
+    webhook?: unknown;
+  };
+  if (!isRustWebhook(value?.webhook)) throw new Error("Invalid webhook response");
+  return value.webhook;
+}
+
+export async function deleteRustWebhook(id: string): Promise<void> {
+  await rustAdminJson(rustWebhookPath(id), { method: "DELETE" });
+}
+
+export async function listRustWebhookDeliveries(
+  id: string,
+  limit = 20
+): Promise<RustWebhookDelivery[]> {
+  const value = (await rustAdminJson(rustWebhookPath(id, `/deliveries?limit=${limit}`))) as {
+    deliveries?: unknown;
+  };
+  if (!Array.isArray(value?.deliveries)) throw new Error("Invalid webhook delivery response");
+  return value.deliveries as RustWebhookDelivery[];
+}
+
+export async function testRustWebhook(id: string): Promise<RustWebhookTestResult> {
+  const value = (await rustAdminJson(rustWebhookPath(id, "/test"), {
+    method: "POST",
+  })) as Partial<RustWebhookTestResult> | null;
+  if (!value || typeof value.delivered !== "boolean") {
+    throw new Error("Invalid webhook test response");
+  }
+  return value as RustWebhookTestResult;
+}
+
 export async function issueRustClientKey(input: RustClientKeyInput): Promise<RustIssuedClientKey> {
   const value = await rustAdminJson("/api/admin/client-keys", jsonRequest("POST", input));
   if (

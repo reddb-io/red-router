@@ -25,6 +25,7 @@ const Combos = lazy(() => import("./pages/RustCombosPageClient"));
 const Keys = lazy(() => import("./pages/RustApiManagerPageClient"));
 const SharedBudgets = lazy(() => import("./SharedBudgets"));
 const UsageSinks = lazy(() => import("./UsageSinks"));
+const Webhooks = lazy(() => import("./Webhooks"));
 const UsageReport = lazy(() => import("./UsageReport"));
 const RequestLog = lazy(() => import("./RequestLog"));
 const OidcSettings = lazy(() => import("./OidcSettings"));
@@ -45,6 +46,7 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   keys: Keys,
   budgets: SharedBudgets,
   "usage-sinks": UsageSinks,
+  webhooks: Webhooks,
   usage: UsageReport,
   "request-log": RequestLog,
   "legacy-usage": LegacyUsage,
@@ -86,9 +88,9 @@ const navigationAreas: readonly NavigationArea[] = [
   {
     id: "observe",
     label: "Observe",
-    description: "Usage, exports and audit",
+    description: "Usage, exports, alerts and audit",
     icon: "monitoring",
-    pages: ["usage", "legacy-usage", "usage-sinks", "audit"],
+    pages: ["usage", "legacy-usage", "usage-sinks", "webhooks", "audit"],
   },
   {
     id: "tools",
@@ -117,6 +119,7 @@ const pageIcons: Record<SpaPageId, string> = {
   keys: "vpn_key",
   budgets: "payments",
   "usage-sinks": "output",
+  webhooks: "webhook",
   usage: "monitoring",
   "legacy-usage": "query_stats",
   organizations: "business",

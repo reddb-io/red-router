@@ -3,7 +3,7 @@ import { resolveSpaPage, spaPageRoutes } from "../../../rust-dashboard/routes";
 
 describe("Rust SPA route compatibility", () => {
   it("owns a unique canonical route for every Rust dashboard surface", () => {
-    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(16);
+    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(17);
     expect(new Set(spaPageRoutes.map((page) => page.id)).size).toBe(spaPageRoutes.length);
     expect(new Set(spaPageRoutes.map((page) => page.path)).size).toBe(spaPageRoutes.length);
   });
@@ -21,6 +21,8 @@ describe("Rust SPA route compatibility", () => {
     ["/proxy/keys/routing", "keys"],
     ["/observe/costs/quota-share", "budgets"],
     ["/observe/log-export", "usage-sinks"],
+    ["/observe/webhooks", "webhooks"],
+    ["/dashboard/webhooks", "webhooks"],
     ["/observe/costs", "usage"],
     ["/observe/logs", "request-log"],
     ["/dashboard/logs", "request-log"],
