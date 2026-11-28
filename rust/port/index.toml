@@ -823,6 +823,57 @@ notes = "Walks serde_json values, so getters, cycles, buffers and exotic types c
 estimateRetainedBytes = "red_routerd::retained_size::estimate_retained_bytes"
 
 [[module]]
+ts = "src/lib/webhooks/eventDescriptions.ts"
+status = "ported"
+rust = "webhook_integrations.rs"
+module = "red_routerd::webhook_integrations"
+ported_at = "2026-11-28T17:05:42Z"
+ts_base = "69cef5296aa75f346c1d1de6dcf4f3374b284f4f"
+notes = "Labels, emoji and descriptions read by the message builders; exampleData is dashboard-only. Pinned to webhook_integrations_oracle.json (165 outputs of the legacy builders with a frozen clock)."
+
+[module.ts_blobs]
+"src/lib/webhooks/eventDescriptions.ts" = "1482ca8c87d1e6e21f89d66520bbce9d6c4bfbe5"
+
+[module.symbols]
+EVENT_DESCRIPTIONS = "webhook_integrations::description"
+EventDescription = "-"
+WEBHOOK_EVENT_VALUES = "control_plane::webhooks::EVENTS"
+WebhookEvent = "-"
+
+[[module]]
+ts = "src/lib/webhooks/integrations/discord.ts"
+status = "ported"
+rust = "webhook_integrations.rs"
+module = "red_routerd::webhook_integrations"
+ported_at = "2026-11-28T17:07:10Z"
+ts_base = "69cef5296aa75f346c1d1de6dcf4f3374b284f4f"
+notes = "Pinned to webhook_integrations_oracle.json (165 outputs of the legacy builders with a frozen clock)."
+
+[module.ts_blobs]
+"src/lib/webhooks/integrations/discord.ts" = "798f89ff373a561e02a1cd3d105e2b2b23c5eebc"
+
+[module.symbols]
+DiscordEmbed = "-"
+DiscordPayload = "-"
+buildDiscordPayload = "webhook_integrations::discord_payload"
+
+[[module]]
+ts = "src/lib/webhooks/integrations/slack.ts"
+status = "ported"
+rust = "webhook_integrations.rs"
+module = "red_routerd::webhook_integrations"
+ported_at = "2026-11-28T17:06:26Z"
+ts_base = "69cef5296aa75f346c1d1de6dcf4f3374b284f4f"
+notes = "Pinned to webhook_integrations_oracle.json (165 outputs of the legacy builders with a frozen clock)."
+
+[module.ts_blobs]
+"src/lib/webhooks/integrations/slack.ts" = "ebaa3e8d37d3e81a43f8370e892d1fb576fa7af0"
+
+[module.symbols]
+SlackPayload = "-"
+buildSlackPayload = "webhook_integrations::slack_payload"
+
+[[module]]
 ts = "src/shared/constants/modelSpecs.ts"
 status = "ported"
 rust = "model_specs.rs"

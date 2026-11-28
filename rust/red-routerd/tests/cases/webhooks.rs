@@ -71,9 +71,9 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
             .status(),
         StatusCode::UNAUTHORIZED
     );
-    // Only the custom kind is ported; unknown events and URLs are refused.
+    // Unknown kinds, events and URLs are refused.
     for invalid in [
-        serde_json::json!({"url": hook_url, "kind": "slack"}),
+        serde_json::json!({"url": hook_url, "kind": "email"}),
         serde_json::json!({"url": hook_url, "events": ["request.started"]}),
         serde_json::json!({"url": "ftp://example.com/hook"}),
         serde_json::json!({"url": "http://169.254.169.254/latest"}),
@@ -426,4 +426,250 @@ async fn delivered(
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("{event} was delivered");
+}
+
+// Legacy webhook kinds (src/lib/webhooks/integrations): Slack and Discord get
+// their message bodies unsigned, and a Telegram webhook keeps its chat id in
+// url and its bot token in encrypted metadata.
+#[tokio::test]
+async fn webhook_kinds_send_the_legacy_slack_discord_and_telegram_bodies() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("webhook-kinds.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, true)
+        .await
+        .unwrap();
+    let received: Arc<std::sync::Mutex<Vec<(String, HeaderMap, serde_json::Value)>>> =
+        Arc::default();
+    let record = |kind: &'static str| {
+        let received = received.clone();
+        post(move |headers: HeaderMap, body: String| async move {
+            received.lock().unwrap().push((
+                kind.to_owned(),
+                headers,
+                serde_json::from_str(&body).unwrap(),
+            ));
+            (StatusCode::OK, "ok")
+        })
+    };
+    let app = Router::new()
+        .route("/slack", record("slack"))
+        .route("/discord", record("discord"));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let upstream_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let send = |method: reqwest::Method, path: String, body: Option<serde_json::Value>| {
+        let client = client.clone();
+        let url = format!("{base}{path}");
+        async move {
+            let mut request = client.request(method, url).bearer_auth(ADMIN_KEY);
+            if let Some(body) = body {
+                request = request.json(&body);
+            }
+            request.send().await.unwrap()
+        }
+    };
+    let create = |body: serde_json::Value| async move {
+        let response = send(
+            reqwest::Method::POST,
+            "/api/admin/webhooks".to_owned(),
+            Some(body),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        response.json::<serde_json::Value>().await.unwrap()["webhook"].clone()
+    };
+    let delivered = |kind: &'static str, count: usize| {
+        let received = received.clone();
+        async move {
+            for _ in 0..100 {
+                let bodies: Vec<_> = received
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|(from, _, _)| from == kind)
+                    .map(|(_, headers, body)| (headers.clone(), body.clone()))
+                    .collect();
+                if bodies.len() >= count {
+                    return bodies;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("{kind} delivery {count} was not received");
+        }
+    };
+
+    // A Slack or Discord webhook needs a URL.
+    assert_eq!(
+        send(
+            reqwest::Method::POST,
+            "/api/admin/webhooks".to_owned(),
+            Some(serde_json::json!({"url": "-100123", "kind": "slack"}))
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let slack = create(serde_json::json!({
+        "url": format!("http://{address}/slack"), "kind": "slack", "events": ["test.ping", "quota.low"]
+    }))
+    .await;
+    let discord = create(serde_json::json!({
+        "url": format!("http://{address}/discord"), "kind": "discord", "events": ["test.ping"]
+    }))
+    .await;
+
+    let tested: serde_json::Value = send(
+        reqwest::Method::POST,
+        format!("/api/admin/webhooks/{}/test", slack["id"].as_str().unwrap()),
+        None,
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(tested["delivered"], true, "{tested}");
+    assert_eq!(tested["payload_sent"]["text"], "🏓 *Test Ping*");
+    let (headers, body) = delivered("slack", 1).await.remove(0);
+    assert!(headers.get("x-webhook-signature").is_none());
+    assert_eq!(body["text"], "🏓 *Test Ping*");
+    assert_eq!(body["blocks"][0]["text"]["text"], "🏓 *Test Ping*");
+    assert!(body["blocks"][1]["elements"][0]["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("RedRouter · "));
+
+    let tested: serde_json::Value = send(
+        reqwest::Method::POST,
+        format!(
+            "/api/admin/webhooks/{}/test",
+            discord["id"].as_str().unwrap()
+        ),
+        None,
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(tested["delivered"], true, "{tested}");
+    let (_, body) = delivered("discord", 1).await.remove(0);
+    let embed = &body["embeds"][0];
+    assert_eq!(embed["title"], "🏓 Test Ping");
+    assert_eq!(
+        embed["description"],
+        "Manual test delivery to verify your webhook is reachable."
+    );
+    assert_eq!(embed["color"], 0x8b5cf6);
+
+    // An event reaches the Slack webhook with the legacy text.
+    assert_eq!(
+        send(
+            reqwest::Method::PUT,
+            "/api/admin/providers/p".to_owned(),
+            Some(serde_json::json!({
+                "provider": "openai-compatible",
+                "upstream_url": format!("http://{address}/unused/v1/chat/completions"),
+                "api_key": "p-secret"
+            }))
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        send(
+            reqwest::Method::PUT,
+            "/api/admin/provider-quotas/p".to_owned(),
+            Some(serde_json::json!({"session": {"remaining_percent": 5.0}}))
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    let (_, body) = delivered("slack", 2).await.remove(1);
+    assert_eq!(
+        body["text"],
+        "📉 *Quota Low*\n*Provider:* openai-compatible"
+    );
+    let deliveries: serde_json::Value = send(
+        reqwest::Method::GET,
+        format!(
+            "/api/admin/webhooks/{}/deliveries",
+            slack["id"].as_str().unwrap()
+        ),
+        None,
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(deliveries["deliveries"][0]["event_type"], "quota.low");
+    assert_eq!(deliveries["deliveries"][0]["status"], "success");
+
+    // Telegram: the chat id is not a URL, and the bot token is required.
+    let telegram = create(serde_json::json!({
+        "url": "-100123", "kind": "telegram", "events": ["test.ping"]
+    }))
+    .await;
+    assert_eq!(telegram["has_metadata"], false);
+    let telegram_id = telegram["id"].as_str().unwrap().to_owned();
+    let test_telegram = || {
+        send(
+            reqwest::Method::POST,
+            format!("/api/admin/webhooks/{telegram_id}/test"),
+            None,
+        )
+    };
+    let missing = test_telegram().await;
+    assert_eq!(missing.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let token = "123:not-a-valid-bot-token";
+    let updated: serde_json::Value = send(
+        reqwest::Method::PUT,
+        format!("/api/admin/webhooks/{telegram_id}"),
+        Some(serde_json::json!({"metadata": {"botToken": token}})),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(updated["webhook"]["has_metadata"], true);
+    assert_eq!(updated["webhook"]["url"], "-100123");
+    assert_eq!(
+        test_telegram().await.status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let listed = send(reqwest::Method::GET, "/api/admin/webhooks".to_owned(), None)
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(!listed.contains(token));
+    // Turning it into a Slack webhook revalidates the stored chat id.
+    assert_eq!(
+        send(
+            reqwest::Method::PUT,
+            format!("/api/admin/webhooks/{telegram_id}"),
+            Some(serde_json::json!({"kind": "slack"}))
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    // An empty map removes the metadata.
+    let cleared: serde_json::Value = send(
+        reqwest::Method::PUT,
+        format!("/api/admin/webhooks/{telegram_id}"),
+        Some(serde_json::json!({"metadata": {}})),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(cleared["webhook"]["has_metadata"], false);
+    gateway_task.abort();
+    upstream_task.abort();
+    database.close().await.unwrap();
 }
