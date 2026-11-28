@@ -4,8 +4,9 @@
 //! `/api/log-export/types` routes, on the SQLite store like the request log
 //! they export.
 //!
-//! Ported type: `otlp`. The call-log BigQuery table (`bigquery`) is refused
-//! until its slice. A destination's cursor is the request log `rowid`, the
+//! Ported type: `otlp`, with the runner, its `/run`, `/test` and `/status`
+//! routes and the hourly job. The call-log BigQuery table (`bigquery`) is
+//! refused until its slice. A destination's cursor is the request log `rowid`, the
 //! insertion order, like the legacy `call_logs` rowid (a streamed answer's
 //! row is written when its body ends, so `created_at` is not monotonic).
 //!
@@ -808,6 +809,550 @@ pub async fn delete_destination(
     match control.delete_log_export_destination(&id, &actor).await {
         Ok(()) => Json(serde_json::json!({"success": true})).into_response(),
         Err(error) => destination_error(error),
+    }
+}
+
+// --- runner (legacy logExport/runner.ts, the OTLP client and the hourly job) ---
+
+/// Legacy `OTLP_CHUNK_SIZE`, `RETRYABLE_STATUSES`, `MAX_ATTEMPTS`,
+/// `RETRY_BASE_DELAY_MS` and `MAX_RETRY_AFTER_MS`.
+const OTLP_CHUNK_SIZE: usize = 500;
+const OTLP_RETRYABLE: [u16; 6] = [408, 429, 500, 502, 503, 504];
+const OTLP_MAX_ATTEMPTS: u32 = 3;
+const RETRY_BASE_DELAY_MS: u64 = 500;
+const MAX_RETRY_AFTER_MS: u64 = 5_000;
+/// Legacy `SEND_TIMEOUT_MS` and `DETAIL_LIMIT`.
+const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+const DETAIL_LIMIT: usize = 200;
+/// One drain of a destination at a time, across processes too (legacy
+/// `inFlight`, which only covered one process).
+const RUN_LEASE_MS: i64 = 15 * 60_000;
+/// Legacy `LOG_EXPORT_JOB_ID` and `DEFAULT_CRON`.
+const JOB_ID: &str = "log_export";
+const JOB_CRON: &str = "0 * * * *";
+const JOB_RUN_HISTORY: usize = 20;
+const BLOCKED: &str = "Destination blocked by the egress policy";
+
+/// Scheduled runs of this process, newest first (legacy job run history).
+static JOB_RUNS: std::sync::Mutex<std::collections::VecDeque<serde_json::Value>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+
+fn cut(value: &str, max: usize) -> String {
+    value.chars().take(max).collect()
+}
+
+/// Legacy `remoteDetail`: capped and sanitized.
+fn remote_detail(text: &str) -> String {
+    cut(
+        &crate::error_sanitization::sanitize_error_message(&cut(text, DETAIL_LIMIT * 2)),
+        DETAIL_LIMIT,
+    )
+}
+
+/// Legacy `DestinationRunResult`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunResult {
+    pub destination_id: String,
+    pub destination_name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub exported: i64,
+    pub batches: i64,
+    pub cursor_row_id: i64,
+    pub pending_after_run: i64,
+    pub success: bool,
+    pub error: Option<String>,
+    pub skipped: bool,
+}
+
+struct OtlpClient {
+    url: String,
+    headers: Vec<(String, String)>,
+    service_name: String,
+    allow_private: bool,
+}
+
+impl OtlpClient {
+    /// Legacy `createClientForDestination`: the stored config is checked
+    /// again, so a stricter egress policy applies to sends too.
+    fn new(
+        destination: &Stored,
+        secrets: &serde_json::Map<String, serde_json::Value>,
+        allow_private: bool,
+    ) -> Result<Self, String> {
+        let mut config = destination.config.clone();
+        config.extend(secrets.clone());
+        let config = parse_otlp(&config, allow_private).map_err(|_| {
+            format!(
+                "Stored configuration for \"{}\" is invalid or incomplete",
+                destination.name
+            )
+        })?;
+        let text = |key: &str| {
+            config
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        Ok(Self {
+            url: crate::otlp_logs::logs_url(
+                &text("endpoint"),
+                config
+                    .get("endpointIsFull")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false),
+            ),
+            headers: crate::otlp_logs::parse_headers(&text("headers")).unwrap_or_default(),
+            service_name: text("serviceName"),
+            allow_private,
+        })
+    }
+
+    /// One POST to a resolved and checked address, without redirects.
+    async fn post(&self, body: &[u8]) -> Result<reqwest::Response, &'static str> {
+        let parsed = reqwest::Url::parse(&self.url).map_err(|_| BLOCKED)?;
+        let port = parsed.port_or_known_default().ok_or(BLOCKED)?;
+        let (domain, addresses): (Option<String>, Vec<std::net::SocketAddr>) = match parsed.host() {
+            Some(url::Host::Ipv4(ip)) => (None, vec![(ip, port).into()]),
+            Some(url::Host::Ipv6(ip)) => (None, vec![(ip, port).into()]),
+            Some(url::Host::Domain(domain)) => (
+                Some(domain.to_owned()),
+                tokio::net::lookup_host((domain, port))
+                    .await
+                    .map_err(|_| "Request failed")?
+                    .collect(),
+            ),
+            None => return Err(BLOCKED),
+        };
+        if addresses.is_empty()
+            || addresses
+                .iter()
+                .any(|address| !crate::allowed_address(address.ip(), self.allow_private))
+        {
+            return Err(BLOCKED);
+        }
+        let mut builder = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(SEND_TIMEOUT);
+        if let Some(domain) = domain.as_deref() {
+            builder = builder.resolve_to_addrs(domain, &addresses);
+        }
+        let client = builder.build().map_err(|_| "Request failed")?;
+        let mut request = client
+            .post(parsed)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body.to_vec());
+        for (name, value) in &self.headers {
+            request = request.header(name.as_str(), value.as_str());
+        }
+        request.send().await.map_err(|error| {
+            if error.is_timeout() {
+                "Timed out after 10s"
+            } else {
+                "Request failed"
+            }
+        })
+    }
+
+    fn body(&self, records: &[crate::otlp_logs::CallLogRecord]) -> Vec<u8> {
+        crate::otlp_logs::logs_request(
+            records,
+            &self.service_name,
+            env!("CARGO_PKG_VERSION"),
+            unix_time_ms().unwrap_or_default(),
+        )
+        .to_string()
+        .into_bytes()
+    }
+
+    /// Legacy `OtlpClient.test`: an empty export.
+    async fn test(&self) -> (bool, String) {
+        match self.post(&self.body(&[])).await {
+            Ok(response) if response.status().is_success() => (
+                true,
+                format!(
+                    "Collector accepted an empty export (HTTP {}).",
+                    response.status().as_u16()
+                ),
+            ),
+            Ok(response) => {
+                let status = response.status().as_u16();
+                let detail = remote_detail(&response.text().await.unwrap_or_default());
+                (
+                    false,
+                    if detail.is_empty() {
+                        format!("Collector answered HTTP {status}")
+                    } else {
+                        format!("Collector answered HTTP {status}: {detail}")
+                    },
+                )
+            }
+            Err(error) => (false, error.to_owned()),
+        }
+    }
+
+    /// Legacy `OtlpClient.send`: chunks of 500, each retried on a retryable
+    /// status or a transport error.
+    async fn send(&self, records: &[crate::otlp_logs::CallLogRecord]) -> Result<(), String> {
+        for chunk in records.chunks(OTLP_CHUNK_SIZE) {
+            self.send_chunk(chunk).await?;
+        }
+        Ok(())
+    }
+
+    async fn send_chunk(&self, chunk: &[crate::otlp_logs::CallLogRecord]) -> Result<(), String> {
+        let body = self.body(chunk);
+        let mut attempt = 1;
+        loop {
+            match self.post(&body).await {
+                Err(error) => {
+                    if attempt >= OTLP_MAX_ATTEMPTS || error == BLOCKED {
+                        return Err(error.to_owned());
+                    }
+                    tokio::time::sleep(Duration::from_millis(RETRY_BASE_DELAY_MS << (attempt - 1)))
+                        .await;
+                }
+                Ok(response) if response.status().is_success() => {
+                    // A partial success is not retried (OTLP spec): the batch
+                    // counts as delivered, as in the legacy.
+                    return Ok(());
+                }
+                Ok(response) => {
+                    let status = response.status().as_u16();
+                    if !OTLP_RETRYABLE.contains(&status) || attempt >= OTLP_MAX_ATTEMPTS {
+                        let detail = remote_detail(&response.text().await.unwrap_or_default());
+                        return Err(if detail.is_empty() {
+                            format!("OTLP collector answered HTTP {status}")
+                        } else {
+                            format!("OTLP collector answered HTTP {status}: {detail}")
+                        });
+                    }
+                    let retry_after = response
+                        .headers()
+                        .get(header::RETRY_AFTER)
+                        .and_then(|value| value.to_str().ok())
+                        .and_then(|value| value.trim().parse::<f64>().ok())
+                        .filter(|seconds| seconds.is_finite() && *seconds >= 0.0);
+                    let wait = match retry_after {
+                        Some(seconds) => ((seconds * 1_000.0) as u64).min(MAX_RETRY_AFTER_MS),
+                        None => RETRY_BASE_DELAY_MS << (attempt - 1),
+                    };
+                    tokio::time::sleep(Duration::from_millis(wait)).await;
+                }
+            }
+            attempt += 1;
+        }
+    }
+}
+
+/// Legacy `getCallLogsForExport` and `attachExportCosts` over the request
+/// log: one record per attempt row, its tokens and priced cost from the usage
+/// ledger row it settled.
+async fn records_after(
+    pool: &AnyPool,
+    cursor_row_id: i64,
+    limit: i64,
+) -> Result<Vec<(i64, crate::otlp_logs::CallLogRecord)>, &'static str> {
+    let rows = sqlx::query("SELECT l.rowid AS row_id, l.request_id, l.created_at_unix_ms, l.status, l.provider, l.model, l.duration_ms, u.tokens_input, u.tokens_output, u.amount_microusd, u.pricing_known FROM redrouter_request_log l LEFT JOIN redrouter_usage_ledger u ON u.event_id = l.usage_event_id AND l.usage_event_id <> '' WHERE l.rowid > $1 ORDER BY l.rowid ASC LIMIT $2")
+        .bind(cursor_row_id)
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| "cannot read the request log")?;
+    rows.iter()
+        .map(|row| {
+            let invalid = |_| "invalid request log row";
+            let text = |key: &str| -> Result<Option<String>, &'static str> {
+                row.try_get::<String, _>(key)
+                    .map_err(invalid)
+                    .map(|value| (!value.is_empty()).then_some(value))
+            };
+            let priced = row
+                .try_get::<Option<i64>, _>("pricing_known")
+                .map_err(invalid)?
+                == Some(1);
+            Ok((
+                row.try_get("row_id").map_err(invalid)?,
+                crate::otlp_logs::CallLogRecord {
+                    id: row.try_get("request_id").map_err(invalid)?,
+                    timestamp_unix_ms: Some(row.try_get("created_at_unix_ms").map_err(invalid)?),
+                    status: Some(row.try_get("status").map_err(invalid)?),
+                    provider: text("provider")?,
+                    model: text("model")?,
+                    duration_ms: Some(row.try_get("duration_ms").map_err(invalid)?),
+                    tokens_in: row.try_get("tokens_input").map_err(invalid)?,
+                    tokens_out: row.try_get("tokens_output").map_err(invalid)?,
+                    cost_usd: row
+                        .try_get::<Option<i64>, _>("amount_microusd")
+                        .map_err(invalid)?
+                        .filter(|_| priced)
+                        .map(|microusd| microusd as f64 / 1_000_000.0),
+                },
+            ))
+        })
+        .collect()
+}
+
+async fn max_row_id(pool: &AnyPool) -> Result<i64, &'static str> {
+    sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(rowid), 0) FROM redrouter_request_log")
+        .fetch_one(pool)
+        .await
+        .map_err(|_| "cannot read the request log")
+}
+
+impl ControlPlane {
+    /// Legacy `runDestinationExport`. Never fails for a destination's own
+    /// failure: it is recorded on the destination and returned.
+    pub(crate) async fn run_log_export(&self, id: &str) -> Result<Option<RunResult>, &'static str> {
+        let pool = self.log_export_pool().await?;
+        let Some(destination) = get(pool, id).await? else {
+            return Ok(None);
+        };
+        let mut result = RunResult {
+            destination_id: destination.id.clone(),
+            destination_name: destination.name.clone(),
+            kind: destination.kind.clone(),
+            exported: 0,
+            batches: 0,
+            cursor_row_id: destination.cursor_row_id,
+            pending_after_run: 0,
+            success: true,
+            error: None,
+            skipped: false,
+        };
+        let lease = format!("log-export-{id}");
+        let owner = random_token(12)?;
+        let now = unix_time_ms()?;
+        if !self
+            .0
+            .database
+            .acquire_audit_sink_lease(&lease, &owner, now, now.saturating_add(RUN_LEASE_MS))
+            .await?
+        {
+            result.skipped = true;
+            result.pending_after_run = pending(pool, destination.cursor_row_id).await?;
+            return Ok(Some(result));
+        }
+        let outcome = self.drain_log_export(pool, &destination, &mut result).await;
+        let _ = self
+            .0
+            .database
+            .release_audit_sink_lease(&lease, &owner, unix_time_ms().unwrap_or(now))
+            .await;
+        if let Err(error) = outcome {
+            result.success = false;
+            result.error = Some(crate::error_sanitization::sanitize_error_message(&error));
+        }
+        result.pending_after_run = pending(pool, result.cursor_row_id).await?;
+        sqlx::query("UPDATE redrouter_log_export_destinations SET last_run_at_unix_ms = $2, last_status = $3, last_error = $4 WHERE id = $1")
+            .bind(id)
+            .bind(unix_time_ms()?)
+            .bind(if result.success { "success" } else { "failure" })
+            .bind(result.error.as_deref())
+            .execute(pool)
+            .await
+            .map_err(|_| "cannot write log export destination")?;
+        Ok(Some(result))
+    }
+
+    async fn drain_log_export(
+        &self,
+        pool: &AnyPool,
+        destination: &Stored,
+        result: &mut RunResult,
+    ) -> Result<(), String> {
+        if destination_type(&destination.kind).is_none() {
+            return Err(format!(
+                "Unknown log export destination type \"{}\"",
+                destination.kind
+            ));
+        }
+        let secrets = self
+            .log_export_secrets(destination)
+            .await
+            .map_err(str::to_owned)?;
+        let client = OtlpClient::new(destination, &secrets, self.0.allow_private)?;
+        // Legacy reconcileCursor: a cursor above the newest row means the
+        // request log was pruned and its rowids restarted.
+        let mut cursor = destination.cursor_row_id;
+        if cursor > max_row_id(pool).await? {
+            cursor = 0;
+            sqlx::query(
+                "UPDATE redrouter_log_export_destinations SET cursor_row_id = 0 WHERE id = $1",
+            )
+            .bind(&destination.id)
+            .execute(pool)
+            .await
+            .map_err(|_| "cannot write log export destination".to_owned())?;
+        }
+        result.cursor_row_id = cursor;
+        let batch_size = destination.batch_size.clamp(1, 10_000);
+        let max_rows = destination.max_rows_per_run.max(batch_size);
+        while result.exported < max_rows {
+            let batch = records_after(pool, cursor, batch_size.min(max_rows - result.exported))
+                .await
+                .map_err(str::to_owned)?;
+            let Some((last, _)) = batch.last() else {
+                break;
+            };
+            let last = *last;
+            let records: Vec<_> = batch.iter().map(|(_, record)| record.clone()).collect();
+            client.send(&records).await?;
+            let count = i64::try_from(records.len()).unwrap_or(i64::MAX);
+            cursor = last;
+            sqlx::query("UPDATE redrouter_log_export_destinations SET cursor_row_id = $2, exported_total = exported_total + $3 WHERE id = $1")
+                .bind(&destination.id)
+                .bind(cursor)
+                .bind(count)
+                .execute(pool)
+                .await
+                .map_err(|_| "cannot write log export destination".to_owned())?;
+            result.exported += count;
+            result.batches += 1;
+            result.cursor_row_id = cursor;
+            if count < batch_size {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Legacy `POST /api/log-export/destinations/{id}/test`.
+    pub(crate) async fn test_log_export(
+        &self,
+        id: &str,
+    ) -> Result<Option<(bool, String)>, &'static str> {
+        let pool = self.log_export_pool().await?;
+        let Some(destination) = get(pool, id).await? else {
+            return Ok(None);
+        };
+        let secrets = self.log_export_secrets(&destination).await?;
+        Ok(Some(
+            match OtlpClient::new(&destination, &secrets, self.0.allow_private) {
+                Ok(client) => client.test().await,
+                Err(error) => (false, error),
+            },
+        ))
+    }
+
+    /// Legacy `runAllLogExports`: the enabled destinations, one after the
+    /// other.
+    async fn run_all_log_exports(&self) -> Result<Vec<RunResult>, &'static str> {
+        let pool = self.log_export_pool().await?;
+        let mut results = Vec::new();
+        for destination in list(pool).await? {
+            if destination.enabled {
+                if let Some(result) = self.run_log_export(&destination.id).await? {
+                    results.push(result);
+                }
+            }
+        }
+        Ok(results)
+    }
+
+    /// Legacy `logExportJob`: every enabled destination at the top of each
+    /// hour (UTC). The legacy cron override is not ported.
+    pub fn spawn_log_export(&self) {
+        let weak = Arc::downgrade(&self.0);
+        tokio::spawn(async move {
+            loop {
+                let now = unix_time_ms().unwrap_or_default();
+                let wait = 3_600_000 - now.rem_euclid(3_600_000);
+                tokio::time::sleep(Duration::from_millis(u64::try_from(wait).unwrap_or(1))).await;
+                let Some(inner) = weak.upgrade() else {
+                    return;
+                };
+                let plane = ControlPlane(inner);
+                let started = unix_time_ms().unwrap_or_default();
+                let mut run = match plane.run_all_log_exports().await {
+                    Ok(results) => {
+                        let failed: Vec<String> = results
+                            .iter()
+                            .filter(|result| !result.success)
+                            .map(|result| {
+                                format!(
+                                    "{}: {}",
+                                    result.destination_name,
+                                    result.error.as_deref().unwrap_or("unknown error")
+                                )
+                            })
+                            .collect();
+                        serde_json::json!({
+                            "success": failed.is_empty(),
+                            "recordsAffected": results.iter().map(|result| result.exported).sum::<i64>(),
+                            "error": (!failed.is_empty()).then(|| failed.join("; ")),
+                        })
+                    }
+                    // No SQLite store: nothing to export.
+                    Err(_) => continue,
+                };
+                run["startedAt"] = iso(started).into();
+                run["finishedAt"] = iso(unix_time_ms().unwrap_or_default()).into();
+                if let Ok(mut runs) = JOB_RUNS.lock() {
+                    runs.push_front(run);
+                    runs.truncate(JOB_RUN_HISTORY);
+                }
+            }
+        });
+    }
+
+    /// Legacy `GET /api/log-export/status`.
+    async fn log_export_status(&self) -> Result<serde_json::Value, &'static str> {
+        let pool = self.log_export_pool().await?;
+        let runs: Vec<serde_json::Value> = JOB_RUNS
+            .lock()
+            .map(|runs| runs.iter().cloned().collect())
+            .unwrap_or_default();
+        Ok(serde_json::json!({
+            "job": {"id": JOB_ID, "enabled": true, "cron": JOB_CRON, "timezone": "UTC"},
+            "runs": runs,
+            "maxCallLogRowId": max_row_id(pool).await?,
+            "destinations": self.log_export_destinations().await?,
+        }))
+    }
+}
+
+/// `POST /api/log-export/destinations/{id}/run`.
+pub async fn run_destination(
+    State(state): State<ProxyState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let (control, _) = log_export_admin!(state, headers);
+    match control.run_log_export(&id).await {
+        Ok(Some(result)) => Json(serde_json::json!({"result": result})).into_response(),
+        Ok(None) => destination_error(DestinationError::NotFound),
+        Err(error) => destination_error(DestinationError::Storage(error)),
+    }
+}
+
+/// `POST /api/log-export/destinations/{id}/test`: a failed probe is a valid
+/// answer, reported as a 200 with `ok: false`.
+pub async fn test_destination(
+    State(state): State<ProxyState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let (control, _) = log_export_admin!(state, headers);
+    match control.test_log_export(&id).await {
+        Ok(Some((ok, detail))) => Json(serde_json::json!({
+            "ok": ok,
+            "detail": crate::error_sanitization::sanitize_error_message(&detail),
+        }))
+        .into_response(),
+        Ok(None) => destination_error(DestinationError::NotFound),
+        Err(error) => destination_error(DestinationError::Storage(error)),
+    }
+}
+
+/// `GET /api/log-export/status`.
+pub async fn status(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
+    let (control, _) = log_export_admin!(state, headers);
+    match control.log_export_status().await {
+        Ok(status) => Json(status).into_response(),
+        Err(error) => destination_error(DestinationError::Storage(error)),
     }
 }
 
