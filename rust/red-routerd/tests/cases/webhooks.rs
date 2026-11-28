@@ -2,7 +2,8 @@
 // /api/webhooks routes): an administrator registers a custom webhook, a test
 // ping is signed and recorded, and an account entering a terminal state sends
 // connection.unavailable, a breaker that opens sends provider.circuit_open, and
-// combo requests send request.completed and request.failed.
+// combo requests send request.completed and request.failed, and a quota window
+// that runs low sends quota.low.
 #[tokio::test]
 async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
     let directory = TempDir::new().unwrap();
@@ -87,7 +88,7 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
         ADMIN_KEY,
         serde_json::json!({
             "url": hook_url,
-            "events": ["connection.unavailable", "provider.circuit_open", "request.completed", "request.failed", "test.ping"],
+            "events": ["connection.unavailable", "provider.circuit_open", "quota.low", "request.completed", "request.failed", "test.ping"],
             "description": "Operations"
         }),
     )
@@ -277,6 +278,54 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
         })
     );
 
+    // A quota window alerts once in the low band and again after recovering.
+    let low_quota = || {
+        received
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, body)| serde_json::from_str::<serde_json::Value>(body).unwrap())
+            .filter(|body| body["event"] == "quota.low")
+            .collect::<Vec<_>>()
+    };
+    for (session, alerts) in [(8.0, 1), (5.0, 1), (50.0, 1), (9.5, 2)] {
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/provider-quotas/ok"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&serde_json::json!({
+                    "session": {"remaining_percent": session, "reset_at_unix_ms": 4_102_444_800_000_u64},
+                    "weekly": {"remaining_percent": 60.0}
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        for _ in 0..100 {
+            if low_quota().len() >= alerts {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(low_quota().len(), alerts, "{session}");
+    }
+    let alerts = low_quota();
+    assert_eq!(
+        alerts[0]["data"],
+        serde_json::json!({
+            "provider": "openai-compatible",
+            "connectionId": "ok",
+            "window": "session",
+            "remainingPercentage": 8,
+            "exhausted": false,
+            "nextResetAt": "2100-01-01T00:00:00.000Z",
+            "at": alerts[0]["data"]["at"]
+        })
+    );
+    assert_eq!(alerts[1]["data"]["remainingPercentage"], 9.5);
+
     // Both deliveries are in the history, newest first.
     let mut deliveries = serde_json::Value::Null;
     for _ in 0..100 {
@@ -290,7 +339,7 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
             .await
             .unwrap()["deliveries"]
             .clone();
-        if deliveries.as_array().is_some_and(|rows| rows.len() == 5) {
+        if deliveries.as_array().is_some_and(|rows| rows.len() == 7) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -309,6 +358,8 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
     assert_eq!(
         events,
         [
+            ("quota.low", "success"),
+            ("quota.low", "success"),
             ("request.failed", "success"),
             ("request.completed", "success"),
             ("provider.circuit_open", "success"),

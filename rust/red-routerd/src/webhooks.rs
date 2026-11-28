@@ -8,9 +8,9 @@
 //! history (the newest 100 per webhook), the failure counter that disables a
 //! webhook after 10 failures in a row, test pings and the
 //! `connection.unavailable`, `provider.circuit_open`,
-//! `provider.circuit_closed`, `request.completed` and `request.failed`
-//! events. Not yet ported: the Slack, Discord and Telegram kinds, which are
-//! refused, and the quota, budget and proxy events.
+//! `provider.circuit_closed`, `request.completed`, `request.failed` and
+//! `quota.low` events. Not yet ported: the Slack, Discord and Telegram kinds,
+//! which are refused, and the `quota.exceeded`, budget and proxy events.
 //!
 //! Narrower than the legacy on purpose: the secret is stored encrypted and
 //! never read back (the legacy lists its first ten characters), and a
@@ -56,6 +56,9 @@ const MAX_SNAPSHOT: usize = 2000;
 /// Legacy `ALERT_DEDUP_WINDOW_MS` and `MAX_TRACKED_KEYS`.
 const ALERT_DEDUP_WINDOW_MS: i64 = 5 * 60_000;
 const MAX_TRACKED_KEYS: usize = 2_000;
+/// Legacy `QUOTA_LOW_THRESHOLD_PCT` and `QUOTA_LOW_REARM_PCT`.
+const QUOTA_LOW_THRESHOLD_PCT: f64 = 10.0;
+const QUOTA_LOW_REARM_PCT: f64 = 15.0;
 const BLOCKED: &str = "Blocked private or invalid webhook URL";
 
 /// The events the enabled webhooks subscribe to. A request event checks it
@@ -65,6 +68,16 @@ const BLOCKED: &str = "Blocked private or invalid webhook URL";
 pub(crate) struct Subscriptions {
     generation: u64,
     events: Option<Arc<[String]>>,
+}
+
+/// A percentage from parts per million, whole numbers without a fraction
+/// like the legacy JSON.
+fn percentage_value(ppm: i64) -> serde_json::Value {
+    if ppm % 10_000 == 0 {
+        serde_json::Value::from(ppm / 10_000)
+    } else {
+        serde_json::Value::from(ppm as f64 / 10_000.0)
+    }
 }
 
 /// Legacy `request.completed` from the combo loop.
@@ -549,6 +562,8 @@ async fn deliver_custom(
 #[derive(Default)]
 pub(crate) struct AlertDedup {
     last: HashMap<String, i64>,
+    /// Quota windows in the low band, so a steady low reading alerts once.
+    low_quota: HashSet<String>,
 }
 
 impl AlertDedup {
@@ -567,6 +582,23 @@ impl AlertDedup {
             }
         }
         self.last.insert(key.to_owned(), now);
+        true
+    }
+
+    /// Legacy `notifyQuotaSnapshot`: a window alerts when it enters the low
+    /// band and again only after it recovered above the re-arm level.
+    pub(crate) fn enter_low_quota(&mut self, key: &str, remaining: f64, exhausted: bool) -> bool {
+        if remaining > QUOTA_LOW_REARM_PCT {
+            self.low_quota.remove(key);
+            return false;
+        }
+        if (remaining > QUOTA_LOW_THRESHOLD_PCT && !exhausted) || self.low_quota.contains(key) {
+            return false;
+        }
+        if self.low_quota.len() >= MAX_TRACKED_KEYS {
+            self.low_quota.clear();
+        }
+        self.low_quota.insert(key.to_owned());
         true
     }
 }
@@ -1001,6 +1033,65 @@ impl ControlPlane {
         events
             .iter()
             .any(|subscribed| subscribed == "*" || subscribed == event)
+    }
+
+    /// Legacy `quota.low` for a recorded quota: a session or weekly window
+    /// at 10% or less (or exhausted) alerts once until it recovers above 15%.
+    /// Per-model windows are not reported yet.
+    pub(crate) fn notify_quota_record(&self, provider: &str, record: &StoredProviderQuota) {
+        let now = unix_time_ms().unwrap_or_default();
+        for (window, ppm, reset) in [
+            (
+                "session",
+                record.session_remaining_ppm,
+                record.session_reset_unix_ms,
+            ),
+            (
+                "weekly",
+                record.weekly_remaining_ppm,
+                record.weekly_reset_unix_ms,
+            ),
+        ] {
+            if ppm < 0 {
+                continue;
+            }
+            let remaining = ppm as f64 / 10_000.0;
+            let exhausted = ppm == 0;
+            let key = format!("{provider}:{}:{window}", record.provider_id);
+            let entered = self
+                .0
+                .webhook_alerts
+                .lock()
+                .is_ok_and(|mut alerts| alerts.enter_low_quota(&key, remaining, exhausted));
+            if !entered {
+                continue;
+            }
+            let data = ordered_object(&[
+                ("provider", serde_json::Value::from(provider)),
+                (
+                    "connectionId",
+                    serde_json::Value::from(record.provider_id.as_str()),
+                ),
+                ("window", serde_json::Value::from(window)),
+                ("remainingPercentage", percentage_value(ppm)),
+                ("exhausted", serde_json::Value::from(exhausted)),
+                (
+                    "nextResetAt",
+                    if reset > 0 {
+                        serde_json::Value::from(iso_timestamp(reset))
+                    } else {
+                        serde_json::Value::Null
+                    },
+                ),
+                ("at", serde_json::Value::from(iso_timestamp(now))),
+            ]);
+            let control = self.clone();
+            tokio::spawn(async move {
+                if control.webhook_subscribed("quota.low").await {
+                    control.dispatch_webhook_event("quota.low", data).await;
+                }
+            });
+        }
     }
 
     /// Legacy `request.completed`: a combo target answered. The daemon's

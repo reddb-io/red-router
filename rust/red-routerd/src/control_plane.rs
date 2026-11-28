@@ -2973,6 +2973,7 @@ impl ControlPlane {
             .replace_provider_model_quotas(id, &model_records)
             .await?;
         self.quota_state(id).await.update(&record);
+        self.notify_quota_record(&provider.provider, &record);
         self.replace_model_quota_states(id, &model_records).await;
         let mut quota = quota_view(&record)?;
         quota.models = model_records
@@ -8383,6 +8384,7 @@ impl ControlPlane {
             .await?;
         self.replace_model_quota_states(provider_id, &[]).await;
         self.quota_state(provider_id).await.update(&record);
+        self.notify_quota_record(&provider.provider, &record);
         let after = quota_view(&record)?;
         self.record_audit_event(
             AuditContext {
