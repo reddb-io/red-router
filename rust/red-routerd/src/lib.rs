@@ -3043,6 +3043,21 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::otlp_templates),
         )
         .route(
+            "/api/log-export/types",
+            get(control_plane::log_export::list_types),
+        )
+        .route(
+            "/api/log-export/destinations",
+            get(control_plane::log_export::list_destinations)
+                .post(control_plane::log_export::create_destination),
+        )
+        .route(
+            "/api/log-export/destinations/{id}",
+            get(control_plane::log_export::get_destination)
+                .put(control_plane::log_export::update_destination)
+                .delete(control_plane::log_export::delete_destination),
+        )
+        .route(
             "/api/usage-sinks/{id}/deliveries",
             get(control_plane::get_usage_export_deliveries),
         )
