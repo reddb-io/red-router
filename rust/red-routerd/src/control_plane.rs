@@ -20,6 +20,9 @@ pub mod provider_headers;
 #[path = "webhooks.rs"]
 pub mod webhooks;
 
+#[path = "log_export.rs"]
+pub mod log_export;
+
 use crate::{
     availability::{AvailabilityStatus, ConnectionCooldownProfile, ProviderAvailability},
     circuit::{BreakerStatus, CircuitProfile, ProviderCircuit},
