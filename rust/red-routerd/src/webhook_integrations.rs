@@ -72,11 +72,11 @@ fn description(event: &str) -> (&'static str, &'static str, &'static str) {
 /// Legacy discord `EVENT_COLORS`, with its default.
 fn discord_color(event: &str) -> u32 {
     match event {
-        "request.completed" | "provider.circuit_closed" => 0x22c5_5e,
-        "request.failed" | "provider.circuit_open" | "connection.unavailable" => 0xef44_44,
-        "quota.exceeded" | "budget.warning" | "quota.low" => 0xeab3_08,
-        "test.ping" => 0x8b5c_f6,
-        _ => 0x6366_f1,
+        "request.completed" | "provider.circuit_closed" => 0x0022_c55e,
+        "request.failed" | "provider.circuit_open" | "connection.unavailable" => 0x00ef_4444,
+        "quota.exceeded" | "budget.warning" | "quota.low" => 0x00ea_b308,
+        "test.ping" => 0x008b_5cf6,
+        _ => 0x0063_66f1,
     }
 }
 
