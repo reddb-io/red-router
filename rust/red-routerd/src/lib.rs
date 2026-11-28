@@ -6781,6 +6781,7 @@ async fn proxy_attempts(
     gemini: Option<(String, bool)>,
     pending_log: std::sync::Arc<std::sync::Mutex<Option<request_log::Pending>>>,
 ) -> Response {
+    let request_started = std::time::Instant::now();
     let original_headers = request.headers().clone();
     let claude_code_client = openai_content::is_claude_code_client(
         original_headers
@@ -9658,6 +9659,23 @@ async fn proxy_attempts(
     } else if let Some(response) = last_retry_response {
         (response, last_retry_load_guard)
     } else {
+        // Legacy request.failed: a combo that reached no upstream.
+        if combo_route && saw_queue_rejection.is_none() {
+            if let Some(logger) = request_logger
+                .as_ref()
+                .filter(|logger| logger.attempts.load(std::sync::atomic::Ordering::Relaxed) == 0)
+            {
+                logger.control.notify_request_failed(
+                    requested_model.clone(),
+                    if saw_availability_block {
+                        "ALL_ACCOUNTS_INACTIVE"
+                    } else {
+                        "ALL_TARGETS_SKIPPED"
+                    },
+                    u64::try_from(request_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                );
+            }
+        }
         if saw_expired_credential {
             return error(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -9688,6 +9706,29 @@ async fn proxy_attempts(
     // Redirects are intentionally not followed or relayed to the client.
     if response.status().is_redirection() {
         return error(StatusCode::BAD_GATEWAY, "Upstream redirect refused");
+    }
+    // Legacy request.completed: a combo target answered.
+    if response.status().is_success() && combo_route {
+        if let Some(logger) = request_logger.as_ref() {
+            let (account_id, model) = final_target_identity
+                .clone()
+                .map(|(provider_id, model)| (provider_id.to_string(), model))
+                .unwrap_or_default();
+            logger
+                .control
+                .notify_request_completed(control_plane::webhooks::RequestCompleted {
+                    combo: requested_model.clone(),
+                    provider: final_provider_name.clone().unwrap_or_default(),
+                    model,
+                    account_id,
+                    latency_ms: u64::try_from(request_started.elapsed().as_millis())
+                        .unwrap_or(u64::MAX),
+                    fallback_count: logger
+                        .attempts
+                        .load(std::sync::atomic::Ordering::Relaxed)
+                        .saturating_sub(1),
+                });
+        }
     }
     // Legacy promoteSuccessfulComboModel: with the opt-in flag, the combo
     // target that answered moves to the front of the stored combo. Best

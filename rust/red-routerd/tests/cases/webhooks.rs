@@ -1,7 +1,8 @@
 // Legacy webhooks (src/lib/db/webhooks.ts, webhookDispatcher.ts and the
 // /api/webhooks routes): an administrator registers a custom webhook, a test
 // ping is signed and recorded, and an account entering a terminal state sends
-// connection.unavailable, and a breaker that opens sends provider.circuit_open.
+// connection.unavailable, a breaker that opens sends provider.circuit_open, and
+// combo requests send request.completed and request.failed.
 #[tokio::test]
 async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
     let directory = TempDir::new().unwrap();
@@ -22,6 +23,12 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
                     received.lock().unwrap().push((headers, body));
                     (StatusCode::OK, "received")
                 }
+            }),
+        )
+        .route(
+            "/ok/v1/chat/completions",
+            post(|| async {
+                Json(serde_json::json!({"id":"fixture","object":"chat.completion","created":1,"model":"upstream-model","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}))
             }),
         )
         .route(
@@ -80,7 +87,7 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
         ADMIN_KEY,
         serde_json::json!({
             "url": hook_url,
-            "events": ["connection.unavailable", "provider.circuit_open", "test.ping"],
+            "events": ["connection.unavailable", "provider.circuit_open", "request.completed", "request.failed", "test.ping"],
             "description": "Operations"
         }),
     )
@@ -141,7 +148,7 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
     }
 
     // An account banned upstream reports connection.unavailable.
-    for (id, upstream) in [("banned", "banned"), ("flaky", "flaky")] {
+    for (id, upstream) in [("banned", "banned"), ("flaky", "flaky"), ("ok", "ok")] {
         assert_eq!(
             client
                 .put(format!("{base}/api/admin/providers/{id}"))
@@ -174,7 +181,7 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
         .bearer_auth(ADMIN_KEY)
         .json(&serde_json::json!({
             "label":"Webhook client","scopes":["inference:chat"],
-            "allowed_models":["banned-combo","flaky-combo","upstream-model"],"allowed_provider_ids":["banned","flaky"]
+            "allowed_models":["banned-combo","flaky-combo","ok-combo","upstream-model"],"allowed_provider_ids":["banned","flaky","ok"]
         }))
         .send()
         .await
@@ -238,6 +245,38 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
         })
     );
 
+    // A combo target that answers sends request.completed.
+    let response = chat_model(&client, &base, &key, "ok-combo").await;
+    assert!(response.status().is_success());
+    let completed = delivered(&received, "request.completed").await;
+    assert!(completed["data"]["latencyMs"].is_u64(), "{completed}");
+    assert_eq!(
+        completed["data"],
+        serde_json::json!({
+            "combo": "ok-combo",
+            "provider": "openai-compatible",
+            "model": "upstream-model",
+            "account": "",
+            "accountId": "ok",
+            "latencyMs": completed["data"]["latencyMs"],
+            "fallbackCount": 0
+        })
+    );
+
+    // A combo whose only account is banned reaches no upstream.
+    let response = chat_model(&client, &base, &key, "banned-combo").await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let failed = delivered(&received, "request.failed").await;
+    assert_eq!(
+        failed["data"],
+        serde_json::json!({
+            "combo": "banned-combo",
+            "reason": "ALL_ACCOUNTS_INACTIVE",
+            "latencyMs": failed["data"]["latencyMs"],
+            "fallbackCount": 0
+        })
+    );
+
     // Both deliveries are in the history, newest first.
     let mut deliveries = serde_json::Value::Null;
     for _ in 0..100 {
@@ -251,7 +290,7 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
             .await
             .unwrap()["deliveries"]
             .clone();
-        if deliveries.as_array().is_some_and(|rows| rows.len() == 3) {
+        if deliveries.as_array().is_some_and(|rows| rows.len() == 5) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -270,6 +309,8 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
     assert_eq!(
         events,
         [
+            ("request.failed", "success"),
+            ("request.completed", "success"),
             ("provider.circuit_open", "success"),
             ("connection.unavailable", "success"),
             ("test.ping", "success")
@@ -314,4 +355,24 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
     gateway_task.abort();
     upstream_task.abort();
     database.close().await.unwrap();
+}
+
+/// The first delivered body of this event.
+async fn delivered(
+    received: &std::sync::Mutex<Vec<(HeaderMap, String)>>,
+    event: &str,
+) -> serde_json::Value {
+    for _ in 0..100 {
+        let found = received
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, body)| serde_json::from_str::<serde_json::Value>(body).unwrap())
+            .find(|body| body["event"] == event);
+        if let Some(found) = found {
+            return found;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{event} was delivered");
 }

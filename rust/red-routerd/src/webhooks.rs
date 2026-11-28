@@ -7,9 +7,10 @@
 //! after a 5xx or a network failure with 1, 2 and 4 s waits), the delivery
 //! history (the newest 100 per webhook), the failure counter that disables a
 //! webhook after 10 failures in a row, test pings and the
-//! `connection.unavailable`, `provider.circuit_open` and
-//! `provider.circuit_closed` events. Not yet ported: the Slack, Discord and
-//! Telegram kinds, which are refused, and the other events.
+//! `connection.unavailable`, `provider.circuit_open`,
+//! `provider.circuit_closed`, `request.completed` and `request.failed`
+//! events. Not yet ported: the Slack, Discord and Telegram kinds, which are
+//! refused, and the quota, budget and proxy events.
 //!
 //! Narrower than the legacy on purpose: the secret is stored encrypted and
 //! never read back (the legacy lists its first ten characters), and a
@@ -56,6 +57,25 @@ const MAX_SNAPSHOT: usize = 2000;
 const ALERT_DEDUP_WINDOW_MS: i64 = 5 * 60_000;
 const MAX_TRACKED_KEYS: usize = 2_000;
 const BLOCKED: &str = "Blocked private or invalid webhook URL";
+
+/// The events the enabled webhooks subscribe to. A request event checks it
+/// before any store read; every webhook change bumps the generation, so a
+/// load that raced a change is not cached.
+#[derive(Default)]
+pub(crate) struct Subscriptions {
+    generation: u64,
+    events: Option<Arc<[String]>>,
+}
+
+/// Legacy `request.completed` from the combo loop.
+pub(crate) struct RequestCompleted {
+    pub(crate) combo: String,
+    pub(crate) provider: String,
+    pub(crate) model: String,
+    pub(crate) account_id: String,
+    pub(crate) latency_ms: u64,
+    pub(crate) fallback_count: i64,
+}
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -640,6 +660,7 @@ impl ControlPlane {
             },
         };
         upsert(pool, &webhook).await?;
+        self.forget_webhook_subscriptions();
         self.record_audit_event(
             AuditContext {
                 action: "webhook.create",
@@ -699,6 +720,7 @@ impl ControlPlane {
             webhook.view.has_secret = !secret.is_empty();
         }
         upsert(pool, &webhook).await?;
+        self.forget_webhook_subscriptions();
         self.record_audit_event(
             AuditContext {
                 action: "webhook.update",
@@ -732,6 +754,7 @@ impl ControlPlane {
             .commit()
             .await
             .map_err(|_| "cannot delete webhook")?;
+        self.forget_webhook_subscriptions();
         self.record_audit_event(
             AuditContext {
                 action: "webhook.delete",
@@ -927,15 +950,109 @@ impl ControlPlane {
                 .await;
             });
         futures_util::future::join_all(deliveries).await;
-        if let Err(error) = sqlx::query(
+        match sqlx::query(
             "UPDATE redrouter_webhooks SET enabled = 0 WHERE failure_count >= $1 AND enabled = 1",
         )
         .bind(DISABLE_AFTER_FAILURES)
         .execute(pool)
         .await
         {
-            eprintln!("Rust webhook disable sweep failed: {error}");
+            Ok(done) if done.rows_affected() > 0 => self.forget_webhook_subscriptions(),
+            Ok(_) => {}
+            Err(error) => eprintln!("Rust webhook disable sweep failed: {error}"),
         }
+    }
+
+    fn forget_webhook_subscriptions(&self) {
+        if let Ok(mut subscriptions) = self.0.webhook_subscriptions.lock() {
+            subscriptions.generation = subscriptions.generation.wrapping_add(1);
+            subscriptions.events = None;
+        }
+    }
+
+    /// Whether an enabled webhook takes this event, so a request with no
+    /// subscriber pays no store read.
+    async fn webhook_subscribed(&self, event: &str) -> bool {
+        let (generation, cached) = match self.0.webhook_subscriptions.lock() {
+            Ok(subscriptions) => (subscriptions.generation, subscriptions.events.clone()),
+            Err(_) => return false,
+        };
+        let events = match cached {
+            Some(events) => events,
+            None => {
+                let Ok(pool) = self.webhook_pool().await else {
+                    return false;
+                };
+                let Ok(webhooks) = list(pool, true).await else {
+                    return false;
+                };
+                let events: Arc<[String]> = webhooks
+                    .into_iter()
+                    .flat_map(|webhook| webhook.view.events)
+                    .collect();
+                if let Ok(mut subscriptions) = self.0.webhook_subscriptions.lock() {
+                    if subscriptions.generation == generation {
+                        subscriptions.events = Some(events.clone());
+                    }
+                }
+                events
+            }
+        };
+        events
+            .iter()
+            .any(|subscribed| subscribed == "*" || subscribed == event)
+    }
+
+    /// Legacy `request.completed`: a combo target answered. The daemon's
+    /// combo steps carry no label, so `account` is empty like a legacy step
+    /// without one; `fallbackCount` is the number of attempts before it.
+    pub(crate) fn notify_request_completed(&self, completed: RequestCompleted) {
+        let control = self.clone();
+        tokio::spawn(async move {
+            if !control.webhook_subscribed("request.completed").await {
+                return;
+            }
+            let data = ordered_object(&[
+                ("combo", serde_json::Value::from(completed.combo)),
+                ("provider", serde_json::Value::from(completed.provider)),
+                ("model", serde_json::Value::from(completed.model)),
+                ("account", serde_json::Value::from("")),
+                ("accountId", serde_json::Value::from(completed.account_id)),
+                ("latencyMs", serde_json::Value::from(completed.latency_ms)),
+                (
+                    "fallbackCount",
+                    serde_json::Value::from(completed.fallback_count),
+                ),
+            ]);
+            control
+                .dispatch_webhook_event("request.completed", data)
+                .await;
+        });
+    }
+
+    /// Legacy `request.failed`: a combo that reached no upstream, because
+    /// every target was skipped (`ALL_TARGETS_SKIPPED`) or every account
+    /// was unavailable (`ALL_ACCOUNTS_INACTIVE`). The daemon has no global
+    /// combo timeout, so `COMBO_TIMEOUT` is never sent.
+    pub(crate) fn notify_request_failed(
+        &self,
+        combo: String,
+        reason: &'static str,
+        latency_ms: u64,
+    ) {
+        let control = self.clone();
+        tokio::spawn(async move {
+            if !control.webhook_subscribed("request.failed").await {
+                return;
+            }
+            let data = ordered_object(&[
+                ("combo", serde_json::Value::from(combo)),
+                ("reason", serde_json::Value::from(reason)),
+                ("latencyMs", serde_json::Value::from(latency_ms)),
+                ("fallbackCount", serde_json::Value::from(0)),
+            ]);
+            control.dispatch_webhook_event("request.failed", data).await;
+        });
     }
 
     /// Emit `connection.unavailable` when this account enters a terminal state.
