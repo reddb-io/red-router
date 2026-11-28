@@ -74,6 +74,16 @@ impl CircuitState {
         }
     }
 
+    /// The legacy `STATE` name.
+    const fn legacy(self) -> &'static str {
+        match self {
+            Self::Closed => "CLOSED",
+            Self::Degraded => "DEGRADED",
+            Self::Open => "OPEN",
+            Self::HalfOpen => "HALF_OPEN",
+        }
+    }
+
     fn as_str(self) -> &'static str {
         match self {
             Self::Closed => "closed",
@@ -96,8 +106,14 @@ struct Inner {
     generation: u64,
 }
 
+/// Called on every state change with the legacy state names (from, to) and
+/// the legacy reason code, if any.
+pub(crate) type CircuitListener =
+    Arc<dyn Fn(&'static str, &'static str, Option<&'static str>) + Send + Sync>;
+
 pub(crate) struct ProviderCircuit {
     provider_id: Arc<str>,
+    transition_listener: std::sync::OnceLock<CircuitListener>,
     database: Arc<Database>,
     inner: Mutex<Inner>,
     persistence_ok: AtomicBool,
@@ -132,6 +148,7 @@ impl ProviderCircuit {
     pub(crate) fn new(provider_id: &str, database: Arc<Database>, profile: CircuitProfile) -> Self {
         Self {
             provider_id: Arc::from(provider_id),
+            transition_listener: std::sync::OnceLock::new(),
             database,
             inner: Mutex::new(Inner {
                 state: CircuitState::Closed,
@@ -182,6 +199,7 @@ impl ProviderCircuit {
         }
         Ok(Self {
             provider_id: Arc::from(record.provider_id.as_str()),
+            transition_listener: std::sync::OnceLock::new(),
             database,
             inner: Mutex::new(Inner {
                 state,
@@ -199,6 +217,20 @@ impl ProviderCircuit {
             needs_recovery: AtomicBool::new(state != CircuitState::Closed || failure_count > 0),
             in_flight: Arc::new(AtomicUsize::new(0)),
         })
+    }
+
+    /// Set the transition listener (the first one set wins).
+    pub(crate) fn set_transition_listener(&self, listener: CircuitListener) {
+        let _ = self.transition_listener.set(listener);
+    }
+
+    fn notify(&self, from: CircuitState, to: CircuitState, reason: Option<&'static str>) {
+        if from == to {
+            return;
+        }
+        if let Some(listener) = self.transition_listener.get() {
+            listener(from.legacy(), to.legacy(), reason);
+        }
     }
 
     pub(crate) fn persistence_ready(&self) -> bool {
@@ -230,6 +262,11 @@ impl ProviderCircuit {
             inner.half_open_probe = false;
             inner.generation = inner.generation.wrapping_add(1);
             self.persist(&inner, now).await?;
+            self.notify(
+                CircuitState::Open,
+                CircuitState::HalfOpen,
+                Some("timeout-elapsed"),
+            );
         }
         if inner.state == CircuitState::HalfOpen {
             if inner.half_open_probe {
@@ -254,6 +291,8 @@ impl ProviderCircuit {
             return Ok(());
         }
         inner.half_open_probe = false;
+        let from = inner.state;
+        let mut reason = None;
         self.needs_recovery.store(true, Ordering::Release);
         inner.failure_count = inner.failure_count.saturating_add(1).min(MAX_FAILURE_COUNT);
         inner.last_failure_unix_ms = now;
@@ -263,6 +302,7 @@ impl ProviderCircuit {
                 .saturating_add(1)
                 .min(MAX_FAILURE_COUNT);
             inner.state = CircuitState::Open;
+            reason = Some("probe-failed");
             self.blocked.store(true, Ordering::Release);
             inner.generation = inner.generation.wrapping_add(1);
         } else if inner.failure_count >= inner.failure_threshold {
@@ -272,7 +312,9 @@ impl ProviderCircuit {
         } else if inner.failure_count >= inner.degradation_threshold {
             inner.state = CircuitState::Degraded;
         }
-        self.persist(&inner, now).await
+        self.persist(&inner, now).await?;
+        self.notify(from, inner.state, reason);
+        Ok(())
     }
 
     pub(crate) async fn record_success(&self, permit: CircuitPermit) -> Result<(), &'static str> {
@@ -305,6 +347,15 @@ impl ProviderCircuit {
             return Ok(());
         }
         self.persist(&inner, now).await?;
+        self.notify(
+            previous.0,
+            inner.state,
+            Some(match previous.0 {
+                CircuitState::Open => "success-recovery",
+                CircuitState::HalfOpen => "probe-success",
+                _ => "recovery",
+            }),
+        );
         if should_unblock {
             self.blocked.store(false, Ordering::Release);
         }
@@ -340,6 +391,11 @@ impl ProviderCircuit {
             inner.half_open_probe = false;
             inner.generation = inner.generation.wrapping_add(1);
             self.persist(&inner, now).await?;
+            self.notify(
+                CircuitState::Open,
+                CircuitState::HalfOpen,
+                Some("timeout-elapsed"),
+            );
         }
         Ok(BreakerStatus {
             provider_id: self.provider_id.to_string(),
@@ -356,6 +412,7 @@ impl ProviderCircuit {
     pub(crate) async fn reset(&self) -> Result<(), &'static str> {
         let now = unix_ms()?;
         let mut inner = self.inner.lock().await;
+        let from = inner.state;
         inner.state = CircuitState::Closed;
         inner.failure_count = 0;
         inner.last_failure_unix_ms = 0;
@@ -363,6 +420,7 @@ impl ProviderCircuit {
         inner.half_open_probe = false;
         inner.generation = inner.generation.wrapping_add(1);
         self.persist(&inner, now).await?;
+        self.notify(from, CircuitState::Closed, Some("manual-reset"));
         self.blocked.store(false, Ordering::Release);
         self.needs_recovery.store(false, Ordering::Release);
         self.persistence_ok.store(true, Ordering::Release);
@@ -386,6 +444,7 @@ impl ProviderCircuit {
         inner.failure_threshold = failure_threshold;
         inner.degradation_threshold = degradation_threshold;
         inner.reset_timeout_ms = reset_timeout_ms;
+        let from = inner.state;
         if matches!(inner.state, CircuitState::Closed | CircuitState::Degraded) {
             if inner.failure_count >= failure_threshold {
                 inner.state = CircuitState::Open;
@@ -405,6 +464,7 @@ impl ProviderCircuit {
             }
         }
         self.persist(&inner, now).await?;
+        self.notify(from, inner.state, None);
         Ok(BreakerStatus {
             provider_id: self.provider_id.to_string(),
             state: inner.state.as_str(),

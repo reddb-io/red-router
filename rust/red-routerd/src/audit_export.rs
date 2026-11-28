@@ -1371,7 +1371,7 @@ async fn pinned_sqs_client(
     Ok((endpoint, client))
 }
 
-fn hmac_sha256(key: &[u8], value: &[u8]) -> [u8; 32] {
+pub(crate) fn hmac_sha256(key: &[u8], value: &[u8]) -> [u8; 32] {
     let mut normalized = [0_u8; 64];
     if key.len() > normalized.len() {
         normalized[..32].copy_from_slice(&Sha256::digest(key));

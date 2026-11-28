@@ -2884,6 +2884,25 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::provider_discovery::get_credential_health),
         )
         .route(
+            "/api/admin/webhooks",
+            get(control_plane::webhooks::list_webhooks)
+                .post(control_plane::webhooks::create_webhook),
+        )
+        .route(
+            "/api/admin/webhooks/{id}",
+            get(control_plane::webhooks::get_webhook)
+                .put(control_plane::webhooks::update_webhook)
+                .delete(control_plane::webhooks::delete_webhook),
+        )
+        .route(
+            "/api/admin/webhooks/{id}/deliveries",
+            get(control_plane::webhooks::get_webhook_deliveries),
+        )
+        .route(
+            "/api/admin/webhooks/{id}/test",
+            post(control_plane::webhooks::test_webhook),
+        )
+        .route(
             "/api/admin/credential-health/sweep",
             post(control_plane::provider_discovery::sweep_credential_health),
         )
