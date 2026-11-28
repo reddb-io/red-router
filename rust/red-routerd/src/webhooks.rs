@@ -338,7 +338,7 @@ fn validate_url(url: &str, allow_private: bool) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn validate_events(events: &[String]) -> Result<(), &'static str> {
+pub(crate) fn validate_events(events: &[String]) -> Result<(), &'static str> {
     if events.len() > 32
         || events
             .iter()
@@ -349,7 +349,7 @@ fn validate_events(events: &[String]) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn validate_kind(kind: &str) -> Result<(), &'static str> {
+pub(crate) fn validate_kind(kind: &str) -> Result<(), &'static str> {
     match kind {
         "custom" | "slack" | "discord" | "telegram" => Ok(()),
         _ => Err("invalid webhook kind"),
@@ -358,7 +358,11 @@ fn validate_kind(kind: &str) -> Result<(), &'static str> {
 
 /// The `url` of a webhook: a Telegram webhook keeps its chat id there (the
 /// legacy skips the URL check for it), every other kind a checked URL.
-fn validate_target(kind: &str, url: &str, allow_private: bool) -> Result<(), &'static str> {
+pub(crate) fn validate_target(
+    kind: &str,
+    url: &str,
+    allow_private: bool,
+) -> Result<(), &'static str> {
     if kind == "telegram" {
         if url.is_empty() || url.chars().count() > 2_000 {
             return Err("invalid webhook URL");
@@ -368,7 +372,7 @@ fn validate_target(kind: &str, url: &str, allow_private: bool) -> Result<(), &'s
     validate_url(url, allow_private)
 }
 
-fn validate_metadata(metadata: &BTreeMap<String, String>) -> Result<(), &'static str> {
+pub(crate) fn validate_metadata(metadata: &BTreeMap<String, String>) -> Result<(), &'static str> {
     if metadata.len() > 16
         || metadata.iter().any(|(key, value)| {
             key.is_empty() || key.chars().count() > 64 || value.chars().count() > 4_096
@@ -379,7 +383,7 @@ fn validate_metadata(metadata: &BTreeMap<String, String>) -> Result<(), &'static
     Ok(())
 }
 
-fn metadata_aad(id: &str) -> String {
+pub(crate) fn metadata_aad(id: &str) -> String {
     format!("webhook-metadata:{id}")
 }
 
@@ -390,7 +394,7 @@ fn generated_secret() -> Result<String, &'static str> {
     Ok(format!("whsec_{}", hex::encode(bytes.as_slice())))
 }
 
-fn secret_aad(id: &str) -> String {
+pub(crate) fn secret_aad(id: &str) -> String {
     format!("webhook:{id}")
 }
 

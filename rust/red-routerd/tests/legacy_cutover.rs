@@ -2,7 +2,7 @@ use red_routerd::{
     legacy_cutover,
     storage::{Backend, Database},
 };
-use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
+use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
 use tempfile::{tempdir, TempDir};
 use url::Url;
 
@@ -82,6 +82,20 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         .execute(&mut source_db)
         .await
         .unwrap();
+    // Legacy webhooks: a signed custom one and a Telegram one whose bot token
+    // sits in plaintext metadata (legacy passthrough without a storage key).
+    sqlx::raw_sql(r#"
+        CREATE TABLE webhooks (
+          id TEXT PRIMARY KEY, url TEXT NOT NULL, events TEXT NOT NULL DEFAULT '["*"]',
+          secret TEXT, enabled INTEGER DEFAULT 1, description TEXT DEFAULT '',
+          created_at TEXT DEFAULT (datetime('now')), last_triggered_at TEXT,
+          last_status INTEGER, failure_count INTEGER DEFAULT 0,
+          kind TEXT NOT NULL DEFAULT 'custom', metadata_encrypted BLOB);
+        INSERT INTO webhooks (id, url, events, secret, enabled, description, created_at, last_triggered_at, last_status, failure_count)
+          VALUES ('hook-custom', 'https://hooks.example.com/red', '["request.failed","quota.low"]', 'whsec_legacy-plain-secret', 1, 'Ops', '2026-01-02 03:04:05', '2026-01-03 00:00:00', 500, 2);
+        INSERT INTO webhooks (id, url, events, enabled, kind, metadata_encrypted)
+          VALUES ('hook-telegram', '-100123', '["*"]', 0, 'telegram', '{"botToken":"123456:legacy-bot-token-value-abcdefghijklmnop"}');
+    "#).execute(&mut source_db).await.unwrap();
     source_db.close().await.unwrap();
     let before = tokio::fs::read(&source).await.unwrap();
     let backup = dir.path().join("rollback.sqlite");
@@ -89,6 +103,10 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         .await
         .unwrap();
     assert_eq!(report.version, 5);
+    assert_eq!(report.webhooks.imported, 2);
+    assert_eq!(report.webhooks.signed, 1);
+    assert_eq!(report.webhooks.with_metadata, 1);
+    assert_eq!(report.webhooks.disabled, 1);
     assert!(!report.settings.runtime_settings_imported);
     assert_eq!(report.provider_nodes.imported, 1);
     assert_eq!(report.custom_models.imported, 1);
@@ -127,6 +145,48 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     .await
     .unwrap();
     assert_eq!(staged, original_inventory);
+    let hooks = sqlx::query(
+        "SELECT id, url, events_json, secret_ciphertext, enabled, created_at_unix_ms, last_triggered_at_unix_ms, failure_count FROM redrouter_webhooks ORDER BY id",
+    )
+    .fetch_all(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(hooks.len(), 2);
+    let custom = &hooks[0];
+    assert_eq!(custom.get::<String, _>("id"), "hook-custom");
+    assert_eq!(
+        custom.get::<String, _>("url"),
+        "https://hooks.example.com/red"
+    );
+    assert_eq!(
+        custom.get::<String, _>("events_json"),
+        r#"["request.failed","quota.low"]"#
+    );
+    // The plaintext legacy secret is re-encrypted.
+    let secret = custom.get::<String, _>("secret_ciphertext");
+    assert!(!secret.is_empty() && !secret.contains("legacy-plain-secret"));
+    assert_eq!(custom.get::<i64, _>("enabled"), 1);
+    assert_eq!(
+        custom.get::<i64, _>("created_at_unix_ms"),
+        1_767_323_045_000
+    );
+    assert_eq!(
+        custom.get::<Option<i64>, _>("last_triggered_at_unix_ms"),
+        Some(1_767_398_400_000)
+    );
+    assert_eq!(custom.get::<i64, _>("failure_count"), 2);
+    let telegram = &hooks[1];
+    assert_eq!(telegram.get::<String, _>("id"), "hook-telegram");
+    assert_eq!(telegram.get::<String, _>("url"), "-100123");
+    assert_eq!(telegram.get::<String, _>("secret_ciphertext"), "");
+    assert_eq!(telegram.get::<i64, _>("enabled"), 0);
+    let metadata: String = sqlx::query_scalar(
+        "SELECT metadata_ciphertext FROM redrouter_webhook_metadata WHERE webhook_id='hook-telegram'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert!(!metadata.contains("legacy-bot-token"));
     saved.close().await.unwrap();
     assert_eq!(before, tokio::fs::read(&source).await.unwrap());
     assert!(backup.exists());
