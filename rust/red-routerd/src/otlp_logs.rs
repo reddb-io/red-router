@@ -229,6 +229,13 @@ pub(crate) struct CallLogRecord {
     pub(crate) tokens_in: Option<i64>,
     pub(crate) tokens_out: Option<i64>,
     pub(crate) cost_usd: Option<f64>,
+    /// Read by the BigQuery row only; the OTLP record never carries them.
+    pub(crate) requested_model: Option<String>,
+    pub(crate) connection_id: Option<String>,
+    pub(crate) api_key_id: Option<String>,
+    pub(crate) api_key_name: Option<String>,
+    pub(crate) error: Option<String>,
+    pub(crate) protocol: Option<String>,
 }
 
 /// Legacy `severityForStatus`: OTLP INFO 9, WARN 13, ERROR 17, UNSPECIFIED 0.
@@ -373,6 +380,7 @@ mod tests {
             tokens_in: int("tokensIn"),
             tokens_out: int("tokensOut"),
             cost_usd: value["costUsd"].as_f64(),
+            ..CallLogRecord::default()
         }
     }
 

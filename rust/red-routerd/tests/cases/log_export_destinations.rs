@@ -33,7 +33,7 @@ async fn log_export_destinations_keep_their_secrets_write_only() {
     .json()
     .await
     .unwrap();
-    assert_eq!(types["types"][0]["id"], "otlp");
+    assert_eq!(types["types"][1]["id"], "otlp");
     assert_eq!(
         client
             .get(format!("{base}/api/log-export/destinations"))
@@ -44,7 +44,7 @@ async fn log_export_destinations_keep_their_secrets_write_only() {
             .status(),
         StatusCode::UNAUTHORIZED
     );
-    // The BigQuery call-log table is not ported yet; a bad config names its fields.
+    // A BigQuery destination needs its config; a bad config names its fields.
     let refused = send(
         reqwest::Method::POST,
         "/api/log-export/destinations".to_owned(),
