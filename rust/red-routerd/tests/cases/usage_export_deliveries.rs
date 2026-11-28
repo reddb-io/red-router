@@ -105,6 +105,33 @@ async fn usage_export_deliveries_are_listed_and_retried_per_export() {
         .await
         .unwrap();
     assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
+    // The OTLP presets carry placeholders, never credentials.
+    let templates: serde_json::Value = get("/api/log-export/otlp-templates".to_owned())
+        .await
+        .json()
+        .await
+        .unwrap();
+    let ids: Vec<_> = templates["templates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|template| template["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "langfuse",
+            "helicone",
+            "braintrust",
+            "grafana-cloud",
+            "honeycomb",
+            "local-collector"
+        ]
+    );
+    assert_eq!(
+        templates["templates"][3]["placeholders"],
+        serde_json::json!(["zone", "basic-auth"])
+    );
     gateway_task.abort();
     database.close().await.unwrap();
 }
