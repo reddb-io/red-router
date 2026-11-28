@@ -12,6 +12,78 @@ use time::{Date, Month, OffsetDateTime, Time};
 
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
+/// One soft alert per budget and window (legacy `budget_windows.alerted_at`).
+pub(crate) const CREATE_ALERTS: &str = "CREATE TABLE IF NOT EXISTS redrouter_control_budget_alerts (budget_id TEXT NOT NULL, window_start_unix_ms BIGINT NOT NULL, alerted_at_unix_ms BIGINT NOT NULL, PRIMARY KEY (budget_id, window_start_unix_ms))";
+
+/// A budget whose window spend just reached its soft threshold.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SoftAlert {
+    pub(crate) budget_id: String,
+    pub(crate) budget_name: String,
+    pub(crate) tenant_id: String,
+    pub(crate) spent_usd: f64,
+    pub(crate) soft_usd: f64,
+    pub(crate) max_usd: f64,
+    pub(crate) duration: String,
+    pub(crate) window_start_unix_ms: i64,
+    pub(crate) reset_at_unix_ms: Option<i64>,
+}
+
+/// Legacy `effectiveSoftUsd` without an explicit soft value: 80% of the cap
+/// (`DEFAULT_SOFT_RATIO`). Native budgets have no configurable soft value.
+fn soft_microusd(max_microusd: i64) -> i64 {
+    max_microusd / 5 * 4 + max_microusd % 5 * 4 / 5
+}
+
+/// Legacy `recordBudgetSpend` soft alert: every enabled budget of this
+/// request whose settled window spend reached 80% of its cap, claimed once
+/// per budget and window across processes.
+pub(crate) async fn crossed_soft_thresholds(
+    database: &Arc<Database>,
+    tenant_id: &str,
+    key_id: &str,
+    attribution: &crate::native_usage::UsageAttribution,
+    now_ms: i64,
+) -> Result<Vec<SoftAlert>, &'static str> {
+    let pool = database
+        .sql_pool()
+        .ok_or("shared budgets require SQLite storage")?;
+    let mut alerts = Vec::new();
+    for budget in read_budgets(pool, Some(tenant_id)).await? {
+        if !budget.enabled || !applies(&budget, key_id, attribution) {
+            continue;
+        }
+        let (window_start, reset_at) = budget_window(&budget.duration, now_ms)?;
+        let spent = ledger_total_pool(pool, &budget, window_start).await?;
+        let soft = soft_microusd(budget.max_microusd);
+        if spent < soft {
+            continue;
+        }
+        let claimed = sqlx::query("INSERT INTO redrouter_control_budget_alerts (budget_id, window_start_unix_ms, alerted_at_unix_ms) VALUES ($1, $2, $3) ON CONFLICT (budget_id, window_start_unix_ms) DO NOTHING")
+            .bind(&budget.id)
+            .bind(window_start)
+            .bind(now_ms)
+            .execute(pool)
+            .await
+            .map_err(|_| "shared budget storage unavailable")?
+            .rows_affected();
+        if claimed == 1 {
+            alerts.push(SoftAlert {
+                budget_id: budget.id,
+                budget_name: budget.name,
+                tenant_id: budget.tenant_id,
+                spent_usd: micros_to_usd(spent),
+                soft_usd: micros_to_usd(soft),
+                max_usd: micros_to_usd(budget.max_microusd),
+                duration: budget.duration,
+                window_start_unix_ms: window_start,
+                reset_at_unix_ms: reset_at,
+            });
+        }
+    }
+    Ok(alerts)
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BudgetInput {
@@ -646,6 +718,89 @@ mod tests {
             "key-b",
             &crate::native_usage::UsageAttribution::default()
         ));
+    }
+
+    #[test]
+    fn the_soft_threshold_is_eighty_percent_of_the_cap() {
+        assert_eq!(soft_microusd(1_000_000), 800_000);
+        assert_eq!(soft_microusd(7), 5);
+        assert_eq!(soft_microusd(i64::MAX), i64::MAX / 5 * 4 + 1);
+    }
+
+    #[tokio::test]
+    async fn a_budget_reaching_its_soft_threshold_alerts_once_per_window() {
+        let folder = TempDir::new().unwrap();
+        let database = Arc::new(
+            Database::connect(Backend::Sqlite, &sqlite_url(&folder))
+                .await
+                .unwrap(),
+        );
+        upsert(
+            &database,
+            "budget-team",
+            "tenant",
+            BudgetInput {
+                tenant_id: Some("tenant".to_owned()),
+                name: "Team".to_owned(),
+                max_spend_usd: 1.0,
+                reservation_spend_usd: 0.1,
+                duration: "daily".to_owned(),
+                enabled: true,
+                key_ids: Vec::new(),
+                tags: Vec::new(),
+                users: Vec::new(),
+            },
+            1,
+        )
+        .await
+        .unwrap();
+        let pool = database.sql_pool().unwrap();
+        let spend = |event: &'static str, microusd: i64, at: i64| async move {
+            sqlx::query("INSERT INTO redrouter_usage_ledger (event_id,key_id,key_name,tenant_id,provider,model,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,pricing_snapshot,created_at_unix_ms) VALUES ($1,'key-a','Key','tenant','openai','gpt',1,1,0,0,0,$2,1,NULL,$3)")
+                .bind(event)
+                .bind(microusd)
+                .bind(at)
+                .execute(pool)
+                .await
+                .unwrap();
+        };
+        let attribution = crate::native_usage::UsageAttribution::default();
+        let day = 1_700_006_400_000_i64; // a UTC midnight
+        let check =
+            |now: i64| crossed_soft_thresholds(&database, "tenant", "key-a", &attribution, now);
+        spend("one", 500_000, day + 1).await;
+        assert!(check(day + 2).await.unwrap().is_empty());
+        spend("two", 300_000, day + 3).await;
+        let alerts = check(day + 4).await.unwrap();
+        assert_eq!(
+            alerts,
+            vec![SoftAlert {
+                budget_id: "budget-team".to_owned(),
+                budget_name: "Team".to_owned(),
+                tenant_id: "tenant".to_owned(),
+                spent_usd: 0.8,
+                soft_usd: 0.8,
+                max_usd: 1.0,
+                duration: "daily".to_owned(),
+                window_start_unix_ms: day,
+                reset_at_unix_ms: Some(day + 86_400_000),
+            }]
+        );
+        // Once per window, even after more spend.
+        spend("three", 100_000, day + 5).await;
+        assert!(check(day + 6).await.unwrap().is_empty());
+        // The next window starts empty and alerts again once it gets there.
+        let next = day + 86_400_000;
+        assert!(check(next + 1).await.unwrap().is_empty());
+        spend("four", 900_000, next + 2).await;
+        assert_eq!(check(next + 3).await.unwrap().len(), 1);
+        // Another tenant's key is not in this budget.
+        assert!(
+            crossed_soft_thresholds(&database, "other", "key-a", &attribution, next + 4)
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[tokio::test]

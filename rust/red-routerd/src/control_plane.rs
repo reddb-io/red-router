@@ -4412,6 +4412,7 @@ impl ControlPlane {
                 record.attribution,
             )
             .await?;
+        self.notify_budget_spend(&identity.tenant_id, &identity.id, record.attribution);
         Ok(())
     }
 
@@ -4517,6 +4518,7 @@ impl ControlPlane {
                 record.attribution,
             )
             .await?;
+        self.notify_budget_spend(&identity.tenant_id, &identity.id, record.attribution);
         Ok(())
     }
 
