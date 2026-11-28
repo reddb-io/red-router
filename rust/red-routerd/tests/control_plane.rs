@@ -12481,6 +12481,7 @@ include!("cases/tenant_lifecycle.rs");
 include!("cases/request_log.rs");
 include!("cases/credential_health.rs");
 include!("cases/webhooks.rs");
+include!("cases/usage_export_deliveries.rs");
 
 include!("cases/provider_nodes.rs");
 

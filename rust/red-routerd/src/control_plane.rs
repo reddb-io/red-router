@@ -9028,14 +9028,83 @@ impl ControlPlane {
         tenant_id: Option<&str>,
     ) -> Result<Vec<serde_json::Value>, &'static str> {
         let keys = self.0.database.client_keys().await?;
+        let stats = match self.0.database.sql_pool() {
+            Some(pool) => crate::usage_outbox::stats(pool).await?,
+            None => HashMap::new(),
+        };
         self.0
             .database
             .usage_exports()
             .await?
             .iter()
             .filter(|export| tenant_id.is_none_or(|tenant| export.tenant_id == tenant))
-            .map(|export| usage_export_view(export, &keys))
+            .map(|export| {
+                let mut view = usage_export_view(export, &keys)?;
+                view["deliveries"] =
+                    serde_json::to_value(stats.get(&export.id).copied().unwrap_or_default())
+                        .map_err(|_| "cannot encode usage export")?;
+                // BigQuery inserts pages directly and keeps no outbox.
+                view["deliveryHistory"] = serde_json::Value::Bool(export.export_type != "bigquery");
+                Ok(view)
+            })
             .collect()
+    }
+
+    /// The stored usage export `id`, when the caller's tenant may see it.
+    async fn usage_export_record(
+        &self,
+        id: &str,
+        tenant_id: Option<&str>,
+    ) -> Result<Option<StoredUsageExport>, &'static str> {
+        Ok(self
+            .0
+            .database
+            .usage_exports()
+            .await?
+            .into_iter()
+            .find(|export| {
+                export.id == id && tenant_id.is_none_or(|tenant| export.tenant_id == tenant)
+            }))
+    }
+
+    /// Legacy `listUsageDeliveriesPage` of a visible usage export.
+    pub(crate) async fn usage_export_deliveries(
+        &self,
+        id: &str,
+        tenant_id: Option<&str>,
+        status: Option<&str>,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Option<(Vec<crate::usage_outbox::DeliveryView>, i64)>, &'static str> {
+        if self.usage_export_record(id, tenant_id).await?.is_none() {
+            return Ok(None);
+        }
+        let Some(pool) = self.0.database.sql_pool() else {
+            return Ok(Some((Vec::new(), 0)));
+        };
+        crate::usage_outbox::page(pool, id, status, limit, offset)
+            .await
+            .map(Some)
+    }
+
+    /// Legacy `retryUsageDelivery` of a visible usage export.
+    pub(crate) async fn retry_usage_export_delivery(
+        &self,
+        id: &str,
+        tenant_id: Option<&str>,
+        delivery_id: &str,
+    ) -> Result<crate::usage_outbox::Retry, &'static str> {
+        let Some(record) = self.usage_export_record(id, tenant_id).await? else {
+            return Ok(crate::usage_outbox::Retry::NotFound);
+        };
+        crate::audit_export::retry_usage_delivery(
+            &self.0.database,
+            &record,
+            self.0.encryption_key.as_str(),
+            self.0.allow_private,
+            delivery_id,
+        )
+        .await
     }
 
     async fn create_usage_export_as(
@@ -16142,9 +16211,127 @@ pub async fn get_usage_export(
             .into_iter()
             .find(|sink| sink.get("id").and_then(serde_json::Value::as_str) == Some(id.as_str()))
         {
-            Some(sink) => Json(serde_json::json!({"sink": sink, "deliveries": []})).into_response(),
+            Some(sink) => {
+                // Legacy listUsageDeliveries: the newest 50 deliveries.
+                match control
+                    .usage_export_deliveries(&id, scope.tenant_id.as_deref(), None, 50, 0)
+                    .await
+                {
+                    Ok(page) => Json(serde_json::json!({
+                        "sink": sink,
+                        "deliveries": page.map(|(deliveries, _)| deliveries).unwrap_or_default()
+                    }))
+                    .into_response(),
+                    Err(_) => api_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Usage export storage unavailable",
+                    ),
+                }
+            }
             None => api_error(StatusCode::NOT_FOUND, "Usage sink not found"),
         },
+        Err(_) => api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Usage export storage unavailable",
+        ),
+    }
+}
+
+/// Unknown keys are ignored, like the legacy zod object.
+#[derive(Debug, Deserialize)]
+pub struct UsageDeliveriesQuery {
+    page: Option<i64>,
+    #[serde(rename = "pageSize")]
+    page_size: Option<i64>,
+    status: Option<String>,
+}
+
+/// Legacy `GET /api/usage-sinks/{id}/deliveries?page=&pageSize=&status=`.
+pub async fn get_usage_export_deliveries(
+    State(state): State<ProxyState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Query(query): Query<UsageDeliveriesQuery>,
+) -> Response {
+    let Some(control) = &state.control_plane else {
+        return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    let Some(scope) = control.management_scope(&headers).await else {
+        return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
+    };
+    // Legacy deliveriesQuerySchema.
+    let page = query.page.unwrap_or(1);
+    let page_size = query.page_size.unwrap_or(25);
+    if !(1..=100_000).contains(&page)
+        || !(1..=100).contains(&page_size)
+        || query.status.as_deref().is_some_and(|status| {
+            !matches!(
+                status,
+                "pending" | "sending" | "delivered" | "dead" | "failed"
+            )
+        })
+    {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid delivery query");
+    }
+    match control
+        .usage_export_deliveries(
+            &id,
+            scope.tenant_id.as_deref(),
+            query.status.as_deref(),
+            page_size,
+            (page - 1) * page_size,
+        )
+        .await
+    {
+        Ok(Some((deliveries, total))) => Json(serde_json::json!({
+            "deliveries": deliveries,
+            "page": page,
+            "pageSize": page_size,
+            "total": total
+        }))
+        .into_response(),
+        Ok(None) => api_error(StatusCode::NOT_FOUND, "Usage sink not found"),
+        Err(_) => api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Usage export storage unavailable",
+        ),
+    }
+}
+
+/// Legacy `POST /api/usage-sinks/{id}/deliveries/{deliveryId}/retry`.
+pub async fn retry_usage_export_delivery(
+    State(state): State<ProxyState>,
+    Path((id, delivery_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(control) = &state.control_plane else {
+        return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    let Some(scope) = control.management_scope(&headers).await else {
+        return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
+    };
+    let started = std::time::Instant::now();
+    match control
+        .retry_usage_export_delivery(&id, scope.tenant_id.as_deref(), &delivery_id)
+        .await
+    {
+        Ok(crate::usage_outbox::Retry::NotFound) => {
+            api_error(StatusCode::NOT_FOUND, "Delivery not found")
+        }
+        Ok(crate::usage_outbox::Retry::Delivered) => {
+            api_error(StatusCode::CONFLICT, "Already delivered")
+        }
+        Ok(crate::usage_outbox::Retry::InFlight) => api_error(
+            StatusCode::CONFLICT,
+            "Delivery is being sent by another worker; try again shortly",
+        ),
+        Ok(crate::usage_outbox::Retry::Attempted(outcome)) => Json(serde_json::json!({
+            "ok": outcome.is_ok(),
+            "status": null,
+            "error": outcome.err(),
+            "durationMs": u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+        }))
+        .into_response(),
         Err(_) => api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "Usage export storage unavailable",

@@ -2294,6 +2294,33 @@ async fn drain_managed_usage_once(
     result
 }
 
+/// Legacy `retryUsageDelivery` for one managed usage export: the transport
+/// is built for the attempt, so a configuration that cannot be used counts
+/// as a failed attempt like a legacy `permanentFailure`.
+pub(crate) async fn retry_usage_delivery(
+    database: &Database,
+    record: &StoredUsageExport,
+    encryption_key: &str,
+    allow_private: bool,
+    delivery_id: &str,
+) -> Result<crate::usage_outbox::Retry, &'static str> {
+    let pool = database
+        .sql_pool()
+        .ok_or("managed usage export requires SQLite storage")?;
+    crate::usage_outbox::retry(
+        pool,
+        &record.id,
+        delivery_id,
+        unix_time_ms()?,
+        |id, payload| async move {
+            let relay =
+                ManagedUsageRelay::from_record(record, encryption_key, allow_private).await?;
+            relay.send_payload(&id, payload.as_bytes()).await
+        },
+    )
+    .await
+}
+
 fn completed_window_events(
     events: &[StoredUsageExportEvent],
     window_sec: i64,
