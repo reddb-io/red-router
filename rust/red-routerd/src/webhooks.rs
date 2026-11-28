@@ -7,7 +7,8 @@
 //! after a 5xx or a network failure with 1, 2 and 4 s waits), the delivery
 //! history (the newest 100 per webhook), the failure counter that disables a
 //! webhook after 10 failures in a row, test pings and the
-//! `connection.unavailable` event. Not yet ported: the Slack, Discord and
+//! `connection.unavailable`, `provider.circuit_open` and
+//! `provider.circuit_closed` events. Not yet ported: the Slack, Discord and
 //! Telegram kinds, which are refused, and the other events.
 //!
 //! Narrower than the legacy on purpose: the secret is stored encrypted and
@@ -937,6 +938,112 @@ impl ControlPlane {
         }
     }
 
+    /// Emit `connection.unavailable` when this account enters a terminal state.
+    pub(crate) fn watch_availability(
+        &self,
+        provider_id: &str,
+        availability: &crate::availability::ProviderAvailability,
+    ) {
+        let weak = Arc::downgrade(&self.0);
+        let provider_id = provider_id.to_owned();
+        availability.set_terminal_listener(Arc::new(move |status| {
+            let Some(inner) = weak.upgrade() else {
+                return;
+            };
+            let provider_id = provider_id.clone();
+            tokio::spawn(async move {
+                ControlPlane(inner)
+                    .notify_connection_unavailable(&provider_id, status)
+                    .await;
+            });
+        }));
+    }
+
+    /// Emit the circuit events when this account's breaker changes state.
+    pub(crate) fn watch_circuit(
+        &self,
+        provider_id: &str,
+        circuit: &crate::circuit::ProviderCircuit,
+    ) {
+        let weak = Arc::downgrade(&self.0);
+        let provider_id = provider_id.to_owned();
+        circuit.set_transition_listener(Arc::new(move |from, to, reason| {
+            let Some(event) = circuit_event(from, to) else {
+                return;
+            };
+            let Some(inner) = weak.upgrade() else {
+                return;
+            };
+            let provider_id = provider_id.clone();
+            tokio::spawn(async move {
+                ControlPlane(inner)
+                    .notify_circuit_transition(&provider_id, event, from, to, reason)
+                    .await;
+            });
+        }));
+    }
+
+    /// Wire the availability and breaker state restored at startup.
+    pub(crate) async fn watch_restored(&self) {
+        for (id, availability) in self.0.availability.read().await.iter() {
+            self.watch_availability(id, availability);
+        }
+        for (id, circuit) in self.0.breakers.read().await.iter() {
+            self.watch_circuit(id, circuit);
+        }
+    }
+
+    async fn provider_name(&self, provider_id: &str) -> Option<String> {
+        self.0
+            .database
+            .providers()
+            .await
+            .ok()?
+            .into_iter()
+            .find(|provider| provider.id == provider_id)
+            .map(|provider| provider.provider)
+    }
+
+    fn claim_alert(&self, key: &str, now: i64) -> bool {
+        self.0
+            .webhook_alerts
+            .lock()
+            .is_ok_and(|mut alerts| alerts.claim(key, now))
+    }
+
+    /// Legacy `notifyCircuitTransition`, once per account and event per five
+    /// minutes. The daemon's breakers are per account, so the payload also
+    /// carries the account id next to the legacy provider name.
+    async fn notify_circuit_transition(
+        &self,
+        provider_id: &str,
+        event: &'static str,
+        from: &'static str,
+        to: &'static str,
+        reason: Option<&'static str>,
+    ) {
+        let now = unix_time_ms().unwrap_or_default();
+        if !self.claim_alert(&format!("{event}:{provider_id}"), now) {
+            return;
+        }
+        let provider = self.provider_name(provider_id).await;
+        let data = ordered_object(&[
+            (
+                "provider",
+                provider.map_or(serde_json::Value::Null, serde_json::Value::from),
+            ),
+            ("connectionId", serde_json::Value::from(provider_id)),
+            ("state", serde_json::Value::from(to)),
+            ("previousState", serde_json::Value::from(from)),
+            (
+                "reason",
+                reason.map_or(serde_json::Value::Null, serde_json::Value::from),
+            ),
+            ("at", serde_json::Value::from(iso_timestamp(now))),
+        ]);
+        self.dispatch_webhook_event(event, data).await;
+    }
+
     /// Legacy `notifyConnectionStatusChange`: an account that just entered a
     /// terminal state (banned, expired, credits exhausted) emits
     /// `connection.unavailable`, once per account and state per five minutes.
@@ -987,6 +1094,16 @@ impl ControlPlane {
         ]);
         self.dispatch_webhook_event("connection.unavailable", data)
             .await;
+    }
+}
+
+/// Legacy `notifyCircuitTransition` filter: an opening breaker, or one that
+/// closed after being open.
+fn circuit_event(from: &str, to: &str) -> Option<&'static str> {
+    match (from, to) {
+        (from, "OPEN") if from != "OPEN" => Some("provider.circuit_open"),
+        ("OPEN" | "HALF_OPEN", "CLOSED") => Some("provider.circuit_closed"),
+        _ => None,
     }
 }
 
@@ -1202,6 +1319,33 @@ mod tests {
             secret.starts_with("whsec_") && secret.len() == 54,
             "{secret}"
         );
+    }
+
+    #[test]
+    fn circuit_events_follow_the_legacy_transitions() {
+        assert_eq!(
+            circuit_event("CLOSED", "OPEN"),
+            Some("provider.circuit_open")
+        );
+        assert_eq!(
+            circuit_event("DEGRADED", "OPEN"),
+            Some("provider.circuit_open")
+        );
+        assert_eq!(
+            circuit_event("HALF_OPEN", "OPEN"),
+            Some("provider.circuit_open")
+        );
+        assert_eq!(
+            circuit_event("HALF_OPEN", "CLOSED"),
+            Some("provider.circuit_closed")
+        );
+        assert_eq!(
+            circuit_event("OPEN", "CLOSED"),
+            Some("provider.circuit_closed")
+        );
+        assert_eq!(circuit_event("DEGRADED", "CLOSED"), None);
+        assert_eq!(circuit_event("OPEN", "HALF_OPEN"), None);
+        assert_eq!(circuit_event("CLOSED", "DEGRADED"), None);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 // Legacy webhooks (src/lib/db/webhooks.ts, webhookDispatcher.ts and the
 // /api/webhooks routes): an administrator registers a custom webhook, a test
 // ping is signed and recorded, and an account entering a terminal state sends
-// connection.unavailable.
+// connection.unavailable, and a breaker that opens sends provider.circuit_open.
 #[tokio::test]
 async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
     let directory = TempDir::new().unwrap();
@@ -23,6 +23,10 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
                     (StatusCode::OK, "received")
                 }
             }),
+        )
+        .route(
+            "/flaky/v1/chat/completions",
+            post(|| async { (StatusCode::SERVICE_UNAVAILABLE, "unavailable") }),
         )
         .route(
             "/banned/v1/chat/completions",
@@ -76,7 +80,7 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
         ADMIN_KEY,
         serde_json::json!({
             "url": hook_url,
-            "events": ["connection.unavailable", "test.ping"],
+            "events": ["connection.unavailable", "provider.circuit_open", "test.ping"],
             "description": "Operations"
         }),
     )
@@ -137,38 +141,40 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
     }
 
     // An account banned upstream reports connection.unavailable.
-    assert_eq!(
-        client
-            .put(format!("{base}/api/admin/providers/banned"))
-            .bearer_auth(ADMIN_KEY)
-            .json(&serde_json::json!({
-                "provider":"openai-compatible",
-                "upstream_url":format!("http://{address}/banned/v1/chat/completions"),
-                "api_key":"banned-secret"
-            }))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::OK
-    );
-    assert_eq!(
-        client
-            .put(format!("{base}/api/admin/combos/banned-combo"))
-            .bearer_auth(ADMIN_KEY)
-            .json(&serde_json::json!({"strategy":"priority","fallback":true,"targets":[{"provider_id":"banned","model":"upstream-model"}]}))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::OK
-    );
+    for (id, upstream) in [("banned", "banned"), ("flaky", "flaky")] {
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/providers/{id}"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&serde_json::json!({
+                    "provider":"openai-compatible",
+                    "upstream_url":format!("http://{address}/{upstream}/v1/chat/completions"),
+                    "api_key":format!("{id}-secret")
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/combos/{id}-combo"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&serde_json::json!({"strategy":"priority","fallback":true,"targets":[{"provider_id":id,"model":"upstream-model"}]}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+    }
     let issued: serde_json::Value = client
         .post(format!("{base}/api/admin/client-keys"))
         .bearer_auth(ADMIN_KEY)
         .json(&serde_json::json!({
             "label":"Webhook client","scopes":["inference:chat"],
-            "allowed_models":["banned-combo"],"allowed_provider_ids":["banned"]
+            "allowed_models":["banned-combo","flaky-combo"],"allowed_provider_ids":["banned","flaky"]
         }))
         .send()
         .await
@@ -201,6 +207,37 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
     assert_eq!(data["errorCode"], 403);
     assert!(!unavailable.to_string().contains("banned-secret"));
 
+    // A local upstream's breaker opens after two failures.
+    for _ in 0..2 {
+        let response = chat_model(&client, &base, &key, "flaky-combo").await;
+        assert!(!response.status().is_success());
+    }
+    let mut opened = None;
+    for _ in 0..100 {
+        opened = received
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, body)| serde_json::from_str::<serde_json::Value>(body).unwrap())
+            .find(|body| body["event"] == "provider.circuit_open");
+        if opened.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let opened = opened.expect("provider.circuit_open was delivered");
+    assert_eq!(
+        opened["data"],
+        serde_json::json!({
+            "provider": "openai-compatible",
+            "connectionId": "flaky",
+            "state": "OPEN",
+            "previousState": "DEGRADED",
+            "reason": null,
+            "at": opened["data"]["at"]
+        })
+    );
+
     // Both deliveries are in the history, newest first.
     let mut deliveries = serde_json::Value::Null;
     for _ in 0..100 {
@@ -214,7 +251,7 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
             .await
             .unwrap()["deliveries"]
             .clone();
-        if deliveries.as_array().is_some_and(|rows| rows.len() == 2) {
+        if deliveries.as_array().is_some_and(|rows| rows.len() == 3) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -233,6 +270,7 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
     assert_eq!(
         events,
         [
+            ("provider.circuit_open", "success"),
             ("connection.unavailable", "success"),
             ("test.ping", "success")
         ]

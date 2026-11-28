@@ -2474,6 +2474,8 @@ impl ControlPlane {
             plane.spawn_usage_maintenance(USAGE_MAINTENANCE_INTERVAL);
             plane.spawn_model_auto_sync();
         }
+        // Restored availability and breaker state feeds the webhook alerts too.
+        plane.watch_restored().await;
         Ok(plane)
     }
 
@@ -12504,6 +12506,7 @@ impl ControlPlane {
             }
         };
         let created = Arc::new(ProviderCircuit::new(id, self.0.database.clone(), profile));
+        self.watch_circuit(id, &created);
         let mut breakers = self.0.breakers.write().await;
         breakers.entry(id.to_owned()).or_insert(created).clone()
     }
@@ -12513,20 +12516,7 @@ impl ControlPlane {
             return availability;
         }
         let created = Arc::new(ProviderAvailability::new(id, self.0.database.clone()));
-        // An account entering a terminal state emits connection.unavailable.
-        let weak = Arc::downgrade(&self.0);
-        let provider_id = id.to_owned();
-        created.set_terminal_listener(Arc::new(move |status| {
-            let Some(inner) = weak.upgrade() else {
-                return;
-            };
-            let provider_id = provider_id.clone();
-            tokio::spawn(async move {
-                ControlPlane(inner)
-                    .notify_connection_unavailable(&provider_id, status)
-                    .await;
-            });
-        }));
+        self.watch_availability(id, &created);
         let mut availability = self.0.availability.write().await;
         availability.entry(id.to_owned()).or_insert(created).clone()
     }
