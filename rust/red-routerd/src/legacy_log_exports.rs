@@ -1,10 +1,10 @@
 //! Offline import of the legacy log export destinations (the
 //! `log_export_destinations` table of `src/lib/db/logExportDestinations.ts`).
 //!
-//! OTLP destinations are checked like a new destination of the admin API
-//! and refused otherwise; their secret headers (`enc:v1` or plaintext) are
-//! re-encrypted under the native key. A BigQuery destination refuses the
-//! cutover until the call-log BigQuery table is ported. The legacy cursor
+//! OTLP and BigQuery destinations are checked like a new destination of the
+//! admin API and refused otherwise; their secret field (the OTLP headers or
+//! the BigQuery service account key, `enc:v1` or plaintext) is re-encrypted
+//! under the native key. The legacy cursor
 //! points into `call_logs`, which is archived rather than imported, so the
 //! native cursor starts at the beginning of the request log; the exported
 //! total and the last run carry over.
@@ -96,11 +96,11 @@ async fn copy(
             return Err("invalid legacy log export destination id");
         }
         let kind: String = row.try_get("type").map_err(invalid)?;
-        match kind.as_str() {
-            "otlp" => {}
-            "bigquery" => return Err("legacy BigQuery log export destinations are not ported yet"),
+        let (secret_field, parse): (&str, log_export::ParseConfig) = match kind.as_str() {
+            "otlp" => ("headers", log_export::parse_otlp),
+            "bigquery" => ("serviceAccountJson", log_export::parse_bigquery),
             _ => return Err("unsupported legacy log export destination type"),
-        }
+        };
         let name: String = row.try_get("name").map_err(invalid)?;
         if !(1..=200).contains(&name.chars().count()) {
             return Err("invalid legacy log export destination name");
@@ -113,30 +113,31 @@ async fn copy(
             .ok()
             .and_then(|value| value.as_object().cloned())
             .ok_or("invalid legacy log export configuration")?;
-        // The secret headers, decrypted for the check and re-encrypted below.
-        if let Some(headers) = config
-            .get("headers")
+        // The secret field, decrypted for the check and re-encrypted below.
+        if let Some(secret) = config
+            .get(secret_field)
             .and_then(serde_json::Value::as_str)
-            .filter(|headers| !headers.is_empty())
+            .filter(|secret| !secret.is_empty())
         {
-            let stored = Zeroizing::new(headers.to_owned());
+            let stored = Zeroizing::new(secret.to_owned());
             let plain = crate::product::decrypt(&stored, Some(storage_key))
-                .map_err(|_| "cannot decrypt legacy log export headers")?;
-            config.insert("headers".to_owned(), plain.as_str().into());
+                .map_err(|_| "cannot decrypt a legacy log export secret")?;
+            config.insert(secret_field.to_owned(), plain.as_str().into());
         }
         // Private targets are checked again on every send, against the
         // daemon's own policy; cloud metadata addresses are refused here.
-        let mut config = log_export::parse_otlp(&config, true)
-            .map_err(|_| "invalid legacy log export configuration")?;
-        let headers = config
-            .remove("headers")
+        let mut config =
+            parse(&config, true).map_err(|_| "invalid legacy log export configuration")?;
+        let secret = config
+            .remove(secret_field)
             .and_then(|value| value.as_str().map(str::to_owned))
-            .filter(|headers| !headers.is_empty())
+            .filter(|secret| !secret.is_empty())
             .map(Zeroizing::new);
-        let secret_ciphertext = match headers {
-            Some(headers) => {
-                let plain =
-                    Zeroizing::new(serde_json::json!({"headers": headers.as_str()}).to_string());
+        let secret_ciphertext = match secret {
+            Some(secret) => {
+                let mut fields = serde_json::Map::new();
+                fields.insert(secret_field.to_owned(), secret.as_str().into());
+                let plain = Zeroizing::new(serde_json::Value::Object(fields).to_string());
                 crate::control_plane::encrypt(&plain, &log_export::secret_aad(&id), storage_key)?
             }
             None => String::new(),

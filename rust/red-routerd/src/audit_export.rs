@@ -285,6 +285,60 @@ impl BigQueryAuditSink {
         Ok(value)
     }
 
+    /// The service account the sink authenticates as.
+    pub(crate) fn client_email(&self) -> &str {
+        &self.key.client_email
+    }
+
+    /// One authorized BigQuery REST call (`path` under `bigquery/v2/`): the
+    /// status and the JSON body (null when absent or not JSON). A 401 renews
+    /// the token once.
+    pub(crate) async fn call(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Vec<u8>>,
+    ) -> Result<(u16, serde_json::Value), &'static str> {
+        let endpoint = self
+            .api_base
+            .join(path)
+            .map_err(|_| "BigQuery URL is invalid")?;
+        let mut refreshed = false;
+        loop {
+            let token = self.access_token(unix_time_ms()?).await?;
+            let mut request = self
+                .client
+                .request(method.clone(), endpoint.clone())
+                .bearer_auth(token.as_str());
+            if let Some(body) = &body {
+                request = request
+                    .header("content-type", "application/json")
+                    .body(body.clone());
+            }
+            let response = request
+                .send()
+                .await
+                .map_err(|_| "BigQuery transport unavailable")?;
+            let status = response.status();
+            if status == StatusCode::UNAUTHORIZED && !refreshed {
+                *self.token.lock().await = None;
+                refreshed = true;
+                continue;
+            }
+            let bytes = response
+                .bytes()
+                .await
+                .map_err(|_| "cannot read the BigQuery response")?;
+            if bytes.len() > MAX_RESPONSE_BYTES {
+                return Err("BigQuery response is too large");
+            }
+            return Ok((
+                status.as_u16(),
+                serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+            ));
+        }
+    }
+
     pub async fn send(&self, events: &[StoredAuditOutboxEvent]) -> Result<(), &'static str> {
         if events.is_empty() {
             return Ok(());

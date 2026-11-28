@@ -4,9 +4,8 @@
 //! `/api/log-export/types` routes, on the SQLite store like the request log
 //! they export.
 //!
-//! Ported type: `otlp`, with the runner, its `/run`, `/test` and `/status`
-//! routes and the hourly job. The call-log BigQuery table (`bigquery`) is
-//! refused until its slice. A destination's cursor is the request log `rowid`, the
+//! Ported types: `otlp` and `bigquery` (the call-log table), with the
+//! runner, its `/run`, `/test` and `/status` routes and the hourly job. A destination's cursor is the request log `rowid`, the
 //! insertion order, like the legacy `call_logs` rowid (a streamed answer's
 //! row is written when its body ends, so `created_at` is not monotonic).
 //!
@@ -204,7 +203,16 @@ struct DestinationType {
     docs_url: &'static str,
     secret_fields: &'static [&'static str],
     fields: fn() -> serde_json::Value,
+    /// The type's config schema: the normalized config or the rejected fields.
+    parse: ParseConfig,
 }
+
+/// A config schema: the normalized config, or every rejected field.
+pub(crate) type ParseConfig =
+    fn(
+        &serde_json::Map<String, serde_json::Value>,
+        bool,
+    ) -> Result<serde_json::Map<String, serde_json::Value>, Vec<ConfigIssue>>;
 
 /// Legacy otlp `FIELDS`.
 fn otlp_fields() -> serde_json::Value {
@@ -217,14 +225,26 @@ fn otlp_fields() -> serde_json::Value {
 }
 
 /// Legacy registry, ported types only.
-static TYPES: [DestinationType; 1] = [DestinationType {
+static TYPES: [DestinationType; 2] = [
+    DestinationType {
+        id: "bigquery",
+        label: "Google BigQuery",
+        description: "Stream call logs into a BigQuery table with a service account. Batches are inserted hourly.",
+        docs_url: "https://cloud.google.com/bigquery/docs/streaming-data-into-bigquery",
+        secret_fields: &["serviceAccountJson"],
+        fields: bigquery_fields,
+        parse: parse_bigquery,
+    },
+    DestinationType {
     id: "otlp",
     label: "OpenTelemetry (OTLP logs)",
     description: "Send call-log metadata (provider, model, status, latency, tokens, cost, request id) to an OTLP/HTTP collector as log records. Prompt and response bodies are never sent.",
     docs_url: "https://opentelemetry.io/docs/specs/otlp/#otlphttp",
     secret_fields: &["headers"],
     fields: otlp_fields,
-}];
+    parse: parse_otlp,
+},
+];
 
 fn destination_type(id: &str) -> Option<&'static DestinationType> {
     TYPES.iter().find(|kind| kind.id == id)
@@ -489,7 +509,7 @@ impl ControlPlane {
         config: &serde_json::Map<String, serde_json::Value>,
     ) -> Result<(serde_json::Map<String, serde_json::Value>, String), DestinationError> {
         let mut parsed =
-            parse_otlp(config, self.0.allow_private).map_err(DestinationError::Config)?;
+            (kind.parse)(config, self.0.allow_private).map_err(DestinationError::Config)?;
         let mut secrets = serde_json::Map::new();
         for field in kind.secret_fields {
             if let Some(value) = parsed.remove(*field) {
@@ -548,11 +568,9 @@ impl ControlPlane {
             .clone()
             .filter(|kind| (1..=64).contains(&kind.len()))
             .ok_or(DestinationError::Invalid("invalid log export destination"))?;
-        let kind = destination_type(&kind_id).ok_or(if kind_id == "bigquery" {
-            DestinationError::Invalid("log export type is not supported yet")
-        } else {
-            DestinationError::Invalid("unknown log export destination type")
-        })?;
+        let kind = destination_type(&kind_id).ok_or(DestinationError::Invalid(
+            "unknown log export destination type",
+        ))?;
         let id = random_uuid_v4()?;
         let (config, secret_ciphertext) = self
             .log_export_config(&id, kind, &input.config.clone().unwrap_or_default())
@@ -707,10 +725,6 @@ fn destination_error(error: DestinationError) -> Response {
             Json(serde_json::json!({"error": {"message": INVALID_CONFIG, "details": details}})),
         )
             .into_response(),
-        DestinationError::Invalid("log export type is not supported yet") => api_error(
-            StatusCode::BAD_REQUEST,
-            "The BigQuery log export is not ported yet; only otlp destinations are supported",
-        ),
         DestinationError::Invalid("unknown log export destination type") => api_error(
             StatusCode::BAD_REQUEST,
             "Unknown log export destination type",
@@ -1055,7 +1069,7 @@ async fn records_after(
     cursor_row_id: i64,
     limit: i64,
 ) -> Result<Vec<(i64, crate::otlp_logs::CallLogRecord)>, &'static str> {
-    let rows = sqlx::query("SELECT l.rowid AS row_id, l.request_id, l.created_at_unix_ms, l.status, l.provider, l.model, l.duration_ms, u.tokens_input, u.tokens_output, u.amount_microusd, u.pricing_known FROM redrouter_request_log l LEFT JOIN redrouter_usage_ledger u ON u.event_id = l.usage_event_id AND l.usage_event_id <> '' WHERE l.rowid > $1 ORDER BY l.rowid ASC LIMIT $2")
+    let rows = sqlx::query("SELECT l.rowid AS row_id, l.request_id, l.created_at_unix_ms, l.status, l.provider, l.model, l.duration_ms, l.requested_model, l.provider_id, l.key_id, l.error, l.protocol, u.key_name, u.tokens_input, u.tokens_output, u.amount_microusd, u.pricing_known FROM redrouter_request_log l LEFT JOIN redrouter_usage_ledger u ON u.event_id = l.usage_event_id AND l.usage_event_id <> '' WHERE l.rowid > $1 ORDER BY l.rowid ASC LIMIT $2")
         .bind(cursor_row_id)
         .bind(limit)
         .fetch_all(pool)
@@ -1089,6 +1103,15 @@ async fn records_after(
                         .map_err(invalid)?
                         .filter(|_| priced)
                         .map(|microusd| microusd as f64 / 1_000_000.0),
+                    requested_model: text("requested_model")?,
+                    connection_id: text("provider_id")?,
+                    api_key_id: text("key_id")?,
+                    api_key_name: row
+                        .try_get::<Option<String>, _>("key_name")
+                        .map_err(invalid)?
+                        .filter(|name| !name.is_empty()),
+                    error: text("error")?,
+                    protocol: text("protocol")?,
                 },
             ))
         })
@@ -1173,7 +1196,8 @@ impl ControlPlane {
             .log_export_secrets(destination)
             .await
             .map_err(str::to_owned)?;
-        let client = OtlpClient::new(destination, &secrets, self.0.allow_private)?;
+        let client = ExportClient::new(destination, &secrets, self.0.allow_private)?;
+        let mut prepared = false;
         // Legacy reconcileCursor: a cursor above the newest row means the
         // request log was pruned and its rowids restarted.
         let mut cursor = destination.cursor_row_id;
@@ -1199,6 +1223,11 @@ impl ControlPlane {
             };
             let last = *last;
             let records: Vec<_> = batch.iter().map(|(_, record)| record.clone()).collect();
+            // Legacy: the destination is prepared once, before its first batch.
+            if !prepared {
+                client.prepare().await?;
+                prepared = true;
+            }
             client.send(&records).await?;
             let count = i64::try_from(records.len()).unwrap_or(i64::MAX);
             cursor = last;
@@ -1230,7 +1259,7 @@ impl ControlPlane {
         };
         let secrets = self.log_export_secrets(&destination).await?;
         Ok(Some(
-            match OtlpClient::new(&destination, &secrets, self.0.allow_private) {
+            match ExportClient::new(&destination, &secrets, self.0.allow_private) {
                 Ok(client) => client.test().await,
                 Err(error) => (false, error),
             },
@@ -1356,6 +1385,589 @@ pub async fn status(State(state): State<ProxyState>, headers: HeaderMap) -> Resp
     }
 }
 
+// --- BigQuery call-log table (legacy logExport/destinations/bigquery.ts) ---
+
+/// Legacy `INSERT_CHUNK_SIZE`, `MAX_INSERT_REQUEST_BYTES`,
+/// `MAX_INSERT_ATTEMPTS`, `MAX_FRESH_TABLE_ATTEMPTS` and `FRESH_TABLE_DELAY_MS`.
+const BIGQUERY_CHUNK_ROWS: usize = 500;
+const BIGQUERY_CHUNK_BYTES: usize = 9 * 1024 * 1024;
+const BIGQUERY_MAX_ATTEMPTS: u32 = 3;
+const BIGQUERY_FRESH_TABLE_ATTEMPTS: u32 = 6;
+const BIGQUERY_FRESH_TABLE_DELAY: Duration = Duration::from_secs(2);
+/// Legacy `BIGQUERY_CLUSTERING_FIELDS`, most-filtered first.
+const BIGQUERY_CLUSTERING_FIELDS: [&str; 4] = ["api_key_name", "provider", "model", "status"];
+
+/// Legacy `BIGQUERY_TABLE_SCHEMA`: one column per Logs dashboard field.
+const BIGQUERY_COLUMNS: [(&str, &str, &str); 47] = [
+    ("id", "STRING", "REQUIRED"),
+    ("timestamp", "TIMESTAMP", "NULLABLE"),
+    ("method", "STRING", "NULLABLE"),
+    ("path", "STRING", "NULLABLE"),
+    ("status", "INT64", "NULLABLE"),
+    ("model", "STRING", "NULLABLE"),
+    ("requested_model", "STRING", "NULLABLE"),
+    ("provider", "STRING", "NULLABLE"),
+    ("provider_display", "STRING", "NULLABLE"),
+    ("account", "STRING", "NULLABLE"),
+    ("connection_id", "STRING", "NULLABLE"),
+    ("duration_ms", "INT64", "NULLABLE"),
+    ("tokens_in", "INT64", "NULLABLE"),
+    ("tokens_out", "INT64", "NULLABLE"),
+    ("tokens_cache_read", "INT64", "NULLABLE"),
+    ("tokens_cache_write", "INT64", "NULLABLE"),
+    ("tokens_reasoning", "INT64", "NULLABLE"),
+    ("tokens_compressed", "INT64", "NULLABLE"),
+    ("cache_source", "STRING", "NULLABLE"),
+    ("request_type", "STRING", "NULLABLE"),
+    ("source_format", "STRING", "NULLABLE"),
+    ("target_format", "STRING", "NULLABLE"),
+    ("api_key_id", "STRING", "NULLABLE"),
+    ("api_key_name", "STRING", "NULLABLE"),
+    ("combo_name", "STRING", "NULLABLE"),
+    ("combo_step_id", "STRING", "NULLABLE"),
+    ("combo_execution_key", "STRING", "NULLABLE"),
+    ("error_summary", "STRING", "NULLABLE"),
+    ("error_type", "STRING", "NULLABLE"),
+    ("correlation_id", "STRING", "NULLABLE"),
+    ("session_tag", "STRING", "NULLABLE"),
+    ("model_pinned", "BOOL", "NULLABLE"),
+    ("detail_state", "STRING", "NULLABLE"),
+    ("has_request_body", "BOOL", "NULLABLE"),
+    ("has_response_body", "BOOL", "NULLABLE"),
+    ("has_pipeline_details", "BOOL", "NULLABLE"),
+    ("request_body", "STRING", "NULLABLE"),
+    ("response_body", "STRING", "NULLABLE"),
+    ("pipeline_route_decision", "STRING", "NULLABLE"),
+    ("pipeline_client_request", "STRING", "NULLABLE"),
+    ("pipeline_openai_request", "STRING", "NULLABLE"),
+    ("pipeline_provider_request", "STRING", "NULLABLE"),
+    ("pipeline_provider_response", "STRING", "NULLABLE"),
+    ("pipeline_client_response", "STRING", "NULLABLE"),
+    ("pipeline_error", "STRING", "NULLABLE"),
+    ("bodies_truncated", "BOOL", "NULLABLE"),
+    ("exported_at", "TIMESTAMP", "NULLABLE"),
+];
+
+fn bigquery_schema() -> serde_json::Value {
+    serde_json::json!({
+        "fields": BIGQUERY_COLUMNS
+            .iter()
+            .map(|(name, kind, mode)| serde_json::json!({"name": name, "type": kind, "mode": mode}))
+            .collect::<Vec<_>>()
+    })
+}
+
+/// Legacy `toBigQueryRow`. The daemon's request log has no method, path,
+/// account, combo, cache or payload columns, so those stay null (and the
+/// body flags false): no prompt or answer is ever exported.
+fn bigquery_row(record: &crate::otlp_logs::CallLogRecord, exported_at: &str) -> serde_json::Value {
+    let mut row = serde_json::Map::new();
+    for (name, kind, _) in BIGQUERY_COLUMNS {
+        let value = if kind == "BOOL" {
+            false.into()
+        } else {
+            serde_json::Value::Null
+        };
+        row.insert(name.to_owned(), value);
+    }
+    let text = |value: &Option<String>| value.clone().map_or(serde_json::Value::Null, Into::into);
+    let number = |value: Option<i64>| value.map_or(serde_json::Value::Null, Into::into);
+    for (name, value) in [
+        ("id", serde_json::Value::from(record.id.as_str())),
+        (
+            "timestamp",
+            record
+                .timestamp_unix_ms
+                .map_or(serde_json::Value::Null, |ms| iso(ms).into()),
+        ),
+        ("status", number(record.status)),
+        ("model", text(&record.model)),
+        ("requested_model", text(&record.requested_model)),
+        ("provider", text(&record.provider)),
+        ("connection_id", text(&record.connection_id)),
+        ("duration_ms", number(record.duration_ms)),
+        ("tokens_in", number(record.tokens_in)),
+        ("tokens_out", number(record.tokens_out)),
+        ("request_type", text(&record.protocol)),
+        ("api_key_id", text(&record.api_key_id)),
+        ("api_key_name", text(&record.api_key_name)),
+        ("error_summary", text(&record.error)),
+        ("exported_at", exported_at.into()),
+    ] {
+        row.insert(name.to_owned(), value);
+    }
+    serde_json::Value::Object(row)
+}
+
+/// Legacy `send` chunking: a chunk closes at 500 rows or 9 MB, whichever
+/// comes first; a single larger row still ships on its own.
+fn bigquery_chunks(rows: Vec<serde_json::Value>) -> Vec<Vec<serde_json::Value>> {
+    let mut chunks = Vec::new();
+    let mut chunk: Vec<serde_json::Value> = Vec::new();
+    let mut bytes = 0;
+    for row in rows {
+        let size = row.to_string().len();
+        if !chunk.is_empty()
+            && (bytes + size > BIGQUERY_CHUNK_BYTES || chunk.len() >= BIGQUERY_CHUNK_ROWS)
+        {
+            chunks.push(std::mem::take(&mut chunk));
+            bytes = 0;
+        }
+        bytes += size;
+        chunk.push(row);
+    }
+    if !chunk.is_empty() {
+        chunks.push(chunk);
+    }
+    chunks
+}
+
+/// Legacy `describeFailure`.
+fn bigquery_failure(status: u16, body: &serde_json::Value) -> String {
+    body["error"]["message"]
+        .as_str()
+        .filter(|message| !message.is_empty())
+        .map_or_else(
+            || format!("BigQuery request failed with HTTP {status}"),
+            str::to_owned,
+        )
+}
+
+/// Legacy `bigQueryConfigSchema`.
+pub(crate) fn parse_bigquery(
+    config: &serde_json::Map<String, serde_json::Value>,
+    _allow_private: bool,
+) -> Result<serde_json::Map<String, serde_json::Value>, Vec<ConfigIssue>> {
+    let mut issues = Vec::new();
+    let mut out = serde_json::Map::new();
+    let mut text = |field: &str, max: usize, default: Option<&str>, name_only: bool| match config
+        .get(field)
+        .map(|value| value.as_str())
+    {
+        Some(Some(value)) => {
+            let length = value.chars().count();
+            if !(1..=max).contains(&length) {
+                issues.push(ConfigIssue {
+                    field: field.to_owned(),
+                    message: format!("Must contain between 1 and {max} characters"),
+                });
+            } else if name_only
+                && !value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            {
+                issues.push(ConfigIssue {
+                    field: field.to_owned(),
+                    message: if field == "datasetId" {
+                        "Dataset id must match [A-Za-z0-9_]+"
+                    } else {
+                        "Table id must match [A-Za-z0-9_]+"
+                    }
+                    .to_owned(),
+                });
+            } else {
+                out.insert(field.to_owned(), value.into());
+            }
+        }
+        Some(None) => issues.push(ConfigIssue {
+            field: field.to_owned(),
+            message: "Expected a string".to_owned(),
+        }),
+        None => match default {
+            Some(default) => {
+                out.insert(field.to_owned(), default.into());
+            }
+            None => issues.push(ConfigIssue {
+                field: field.to_owned(),
+                message: "Required".to_owned(),
+            }),
+        },
+    };
+    text("projectId", 200, None, false);
+    text("datasetId", 1024, None, true);
+    text("tableId", 1024, None, true);
+    text("location", 64, Some("EU"), false);
+    text("serviceAccountJson", usize::MAX, None, false);
+    match config.get("autoCreate") {
+        Some(serde_json::Value::Bool(auto_create)) => {
+            out.insert("autoCreate".to_owned(), (*auto_create).into());
+        }
+        Some(_) => issues.push(ConfigIssue {
+            field: "autoCreate".to_owned(),
+            message: "Expected a boolean".to_owned(),
+        }),
+        None => {
+            out.insert("autoCreate".to_owned(), true.into());
+        }
+    }
+    match config.get("partitionExpirationDays") {
+        Some(value) => match value.as_i64().filter(|days| (0..=3_650).contains(days)) {
+            Some(days) => {
+                out.insert("partitionExpirationDays".to_owned(), days.into());
+            }
+            None => issues.push(ConfigIssue {
+                field: "partitionExpirationDays".to_owned(),
+                message: "Must be a whole number from 0 to 3650".to_owned(),
+            }),
+        },
+        None => {
+            out.insert("partitionExpirationDays".to_owned(), 0.into());
+        }
+    }
+    if issues.is_empty() {
+        Ok(out)
+    } else {
+        Err(issues)
+    }
+}
+
+/// Legacy `bigQueryDestination` form fields.
+fn bigquery_fields() -> serde_json::Value {
+    serde_json::json!([
+        {"key":"projectId","labelFallback":"GCP project id","type":"text","required":true,"placeholder":"my-gcp-project"},
+        {"key":"datasetId","labelFallback":"Dataset id","type":"text","required":true,"placeholder":"omniroute"},
+        {"key":"tableId","labelFallback":"Table id","type":"text","required":true,"placeholder":"call_logs"},
+        {"key":"location","labelFallback":"Dataset location","type":"text","required":true,"placeholder":"EU","helpFallback":"Only used when the dataset has to be created."},
+        {"key":"serviceAccountJson","labelFallback":"Service account key (JSON)","type":"textarea","required":true,"secret":true,"helpFallback":"Needs BigQuery Data Editor on the dataset. Stored encrypted, never returned."},
+        {"key":"autoCreate","labelFallback":"Create dataset and table if missing","type":"boolean"},
+        {"key":"partitionExpirationDays","labelFallback":"Partition retention (days)","type":"number","helpFallback":"0 keeps every partition. Applied when the table is created; clustering is always api_key_name, provider, model, status."}
+    ])
+}
+
+struct BigQueryClient {
+    sink: crate::audit_export::BigQueryAuditSink,
+    project_id: String,
+    dataset_id: String,
+    table_id: String,
+    location: String,
+    auto_create: bool,
+    partition_expiration_days: i64,
+    /// Set when this run created the table (legacy `createdTableThisRun`).
+    created_table: std::sync::atomic::AtomicBool,
+}
+
+impl BigQueryClient {
+    fn new(config: &serde_json::Map<String, serde_json::Value>) -> Result<Self, String> {
+        let text = |key: &str| {
+            config
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let sink =
+            crate::audit_export::BigQueryAuditSink::new(crate::audit_export::BigQueryAuditConfig {
+                sink_id: "log-export".to_owned(),
+                project_id: text("projectId"),
+                dataset_id: text("datasetId"),
+                table_id: text("tableId"),
+                service_account_json: Zeroizing::new(text("serviceAccountJson")),
+                batch_size: BIGQUERY_CHUNK_ROWS,
+                interval: Duration::from_secs(1),
+                tenant_id: None,
+                api_key_ids: Vec::new(),
+            })
+            .map_err(str::to_owned)?;
+        Ok(Self {
+            sink,
+            project_id: text("projectId"),
+            dataset_id: text("datasetId"),
+            table_id: text("tableId"),
+            location: text("location"),
+            auto_create: config
+                .get("autoCreate")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(true),
+            partition_expiration_days: config
+                .get("partitionExpirationDays")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0),
+            created_table: std::sync::atomic::AtomicBool::new(false),
+        })
+    }
+
+    fn dataset_path(&self) -> String {
+        format!("projects/{}/datasets/{}", self.project_id, self.dataset_id)
+    }
+
+    fn table_path(&self) -> String {
+        format!("{}/tables/{}", self.dataset_path(), self.table_id)
+    }
+
+    async fn call(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> Result<(u16, serde_json::Value), String> {
+        self.sink
+            .call(method, path, body.map(|body| body.to_string().into_bytes()))
+            .await
+            .map_err(str::to_owned)
+    }
+
+    /// Legacy `BigQueryClient.test`.
+    async fn test(&self) -> (bool, String) {
+        let email = self.sink.client_email().to_owned();
+        let dataset = match self
+            .call(reqwest::Method::GET, &self.dataset_path(), None)
+            .await
+        {
+            Ok(dataset) => dataset,
+            Err(error) => return (false, error),
+        };
+        if !(200..300).contains(&dataset.0) {
+            if dataset.0 == 404 {
+                return if self.auto_create {
+                    (true, format!("Authenticated as {email}. Dataset {} does not exist yet and will be created on the first export.", self.dataset_id))
+                } else {
+                    (
+                        false,
+                        format!(
+                            "Dataset {} not found and auto-create is off.",
+                            self.dataset_id
+                        ),
+                    )
+                };
+            }
+            return (false, bigquery_failure(dataset.0, &dataset.1));
+        }
+        let table = match self
+            .call(reqwest::Method::GET, &self.table_path(), None)
+            .await
+        {
+            Ok(table) => table,
+            Err(error) => return (false, error),
+        };
+        if (200..300).contains(&table.0) {
+            return (
+                true,
+                format!(
+                    "Authenticated as {email}. Table {}.{} is reachable.",
+                    self.dataset_id, self.table_id
+                ),
+            );
+        }
+        if table.0 == 404 {
+            return if self.auto_create {
+                (
+                    true,
+                    format!(
+                        "Authenticated as {email}. Table {} will be created on the first export.",
+                        self.table_id
+                    ),
+                )
+            } else {
+                (
+                    false,
+                    format!("Table {} not found and auto-create is off.", self.table_id),
+                )
+            };
+        }
+        (false, bigquery_failure(table.0, &table.1))
+    }
+
+    /// Legacy `prepare`: create the dataset and the day-partitioned,
+    /// clustered table when missing (409 means another run won the race).
+    async fn prepare(&self) -> Result<(), String> {
+        let (status, body) = self
+            .call(reqwest::Method::GET, &self.table_path(), None)
+            .await?;
+        if (200..300).contains(&status) {
+            return Ok(());
+        }
+        if status != 404 {
+            return Err(bigquery_failure(status, &body));
+        }
+        if !self.auto_create {
+            return Err(format!(
+                "Table {}.{} does not exist and auto-create is off",
+                self.dataset_id, self.table_id
+            ));
+        }
+        let (status, body) = self
+            .call(reqwest::Method::GET, &self.dataset_path(), None)
+            .await?;
+        if !(200..300).contains(&status) {
+            if status != 404 {
+                return Err(bigquery_failure(status, &body));
+            }
+            let (status, body) = self
+                .call(
+                    reqwest::Method::POST,
+                    &format!("projects/{}/datasets", self.project_id),
+                    Some(serde_json::json!({
+                        "datasetReference": {"projectId": self.project_id, "datasetId": self.dataset_id},
+                        "location": self.location,
+                    })),
+                )
+                .await?;
+            if !(200..300).contains(&status) && status != 409 {
+                return Err(bigquery_failure(status, &body));
+            }
+        }
+        let (status, body) = self
+            .call(
+                reqwest::Method::POST,
+                &format!("{}/tables", self.dataset_path()),
+                Some(bigquery_table(
+                    &self.project_id,
+                    &self.dataset_id,
+                    &self.table_id,
+                    self.partition_expiration_days,
+                )),
+            )
+            .await?;
+        if !(200..300).contains(&status) && status != 409 {
+            return Err(bigquery_failure(status, &body));
+        }
+        self.created_table
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Legacy `send` and `insertChunk`: every row carries its record id as
+    /// `insertId`, so a retried chunk is de-duplicated by BigQuery.
+    async fn send(&self, records: &[crate::otlp_logs::CallLogRecord]) -> Result<(), String> {
+        if records.is_empty() {
+            return Ok(());
+        }
+        let exported_at = iso(unix_time_ms().map_err(str::to_owned)?);
+        let rows = records
+            .iter()
+            .map(|record| {
+                serde_json::json!({"insertId": record.id, "json": bigquery_row(record, &exported_at)})
+            })
+            .collect();
+        for chunk in bigquery_chunks(rows) {
+            self.insert(chunk).await?;
+        }
+        Ok(())
+    }
+
+    async fn insert(&self, rows: Vec<serde_json::Value>) -> Result<(), String> {
+        let count = rows.len();
+        let body = serde_json::json!({
+            "kind": "bigquery#tableDataInsertAllRequest",
+            "skipInvalidRows": false,
+            "ignoreUnknownValues": false,
+            "rows": rows,
+        });
+        let path = format!("{}/insertAll", self.table_path());
+        let mut fresh_table_attempts = 0;
+        let mut attempt = 1;
+        loop {
+            let (status, response) = self
+                .call(reqwest::Method::POST, &path, Some(body.clone()))
+                .await?;
+            if !(200..300).contains(&status) {
+                // A table created moments ago is not yet visible to streaming.
+                if status == 404
+                    && self
+                        .created_table
+                        .load(std::sync::atomic::Ordering::Relaxed)
+                    && fresh_table_attempts < BIGQUERY_FRESH_TABLE_ATTEMPTS
+                {
+                    // The legacy loop counts these attempts too.
+                    fresh_table_attempts += 1;
+                    attempt += 1;
+                    tokio::time::sleep(BIGQUERY_FRESH_TABLE_DELAY).await;
+                    continue;
+                }
+                if !OTLP_RETRYABLE.contains(&status) || attempt >= BIGQUERY_MAX_ATTEMPTS {
+                    return Err(bigquery_failure(status, &response));
+                }
+                tokio::time::sleep(Duration::from_millis(RETRY_BASE_DELAY_MS << (attempt - 1)))
+                    .await;
+                attempt += 1;
+                continue;
+            }
+            // A partial failure is HTTP 200 with insertErrors: the cursor must
+            // not move past rows BigQuery never accepted.
+            if let Some(errors) = response["insertErrors"]
+                .as_array()
+                .filter(|errors| !errors.is_empty())
+            {
+                let first = errors[0]["errors"][0]["message"]
+                    .as_str()
+                    .unwrap_or("unknown insert error");
+                return Err(format!(
+                    "BigQuery rejected {} of {count} rows: {first}",
+                    errors.len()
+                ));
+            }
+            return Ok(());
+        }
+    }
+}
+
+/// The table the legacy `prepare` creates.
+fn bigquery_table(
+    project_id: &str,
+    dataset_id: &str,
+    table_id: &str,
+    partition_expiration_days: i64,
+) -> serde_json::Value {
+    let mut partitioning = serde_json::json!({"type": "DAY", "field": "timestamp"});
+    if partition_expiration_days > 0 {
+        partitioning["expirationMs"] = (partition_expiration_days * 86_400_000).to_string().into();
+    }
+    serde_json::json!({
+        "tableReference": {"projectId": project_id, "datasetId": dataset_id, "tableId": table_id},
+        "schema": bigquery_schema(),
+        "timePartitioning": partitioning,
+        "clustering": {"fields": BIGQUERY_CLUSTERING_FIELDS},
+    })
+}
+
+/// The client of a destination type (legacy `LogExportClient`).
+enum ExportClient {
+    Otlp(OtlpClient),
+    BigQuery(Box<BigQueryClient>),
+}
+
+impl ExportClient {
+    fn new(
+        destination: &Stored,
+        secrets: &serde_json::Map<String, serde_json::Value>,
+        allow_private: bool,
+    ) -> Result<Self, String> {
+        if destination.kind != "bigquery" {
+            return OtlpClient::new(destination, secrets, allow_private).map(Self::Otlp);
+        }
+        let mut config = destination.config.clone();
+        config.extend(secrets.clone());
+        let config = parse_bigquery(&config, allow_private).map_err(|_| {
+            format!(
+                "Stored configuration for \"{}\" is invalid or incomplete",
+                destination.name
+            )
+        })?;
+        BigQueryClient::new(&config).map(|client| Self::BigQuery(Box::new(client)))
+    }
+
+    async fn test(&self) -> (bool, String) {
+        match self {
+            Self::Otlp(client) => client.test().await,
+            Self::BigQuery(client) => client.test().await,
+        }
+    }
+
+    async fn prepare(&self) -> Result<(), String> {
+        match self {
+            Self::Otlp(_) => Ok(()),
+            Self::BigQuery(client) => client.prepare().await,
+        }
+    }
+
+    async fn send(&self, records: &[crate::otlp_logs::CallLogRecord]) -> Result<(), String> {
+        match self {
+            Self::Otlp(client) => client.send(records).await,
+            Self::BigQuery(client) => client.send(records).await,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1431,10 +2043,121 @@ mod tests {
     }
 
     #[test]
-    fn destination_types_describe_the_otlp_form() {
+    fn destination_types_describe_their_forms() {
         let types = describe_types();
-        assert_eq!(types[0]["id"], "otlp");
-        assert_eq!(types[0]["fields"][1]["secret"], true);
-        assert_eq!(types.as_array().unwrap().len(), 1);
+        let ids: Vec<_> = types
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|kind| kind["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["bigquery", "otlp"]);
+        assert_eq!(types[0]["fields"][4]["key"], "serviceAccountJson");
+        assert_eq!(types[1]["fields"][1]["secret"], true);
+    }
+
+    #[test]
+    fn bigquery_configs_tables_and_rows_follow_the_legacy_destination() {
+        let parsed = parse_bigquery(
+            &config(serde_json::json!({
+                "projectId": "proj", "datasetId": "logs", "tableId": "calls",
+                "serviceAccountJson": "{}", "extra": true
+            })),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::Value::Object(parsed),
+            serde_json::json!({
+                "projectId": "proj", "datasetId": "logs", "tableId": "calls", "location": "EU",
+                "serviceAccountJson": "{}", "autoCreate": true, "partitionExpirationDays": 0
+            })
+        );
+        let issues = parse_bigquery(
+            &config(serde_json::json!({
+                "projectId": "proj", "datasetId": "my-logs", "tableId": "calls",
+                "partitionExpirationDays": 3651
+            })),
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(
+            issues,
+            [
+                ConfigIssue {
+                    field: "datasetId".into(),
+                    message: "Dataset id must match [A-Za-z0-9_]+".into()
+                },
+                ConfigIssue {
+                    field: "serviceAccountJson".into(),
+                    message: "Required".into()
+                },
+                ConfigIssue {
+                    field: "partitionExpirationDays".into(),
+                    message: "Must be a whole number from 0 to 3650".into()
+                },
+            ]
+        );
+
+        let table = bigquery_table("proj", "logs", "calls", 30);
+        assert_eq!(table["schema"]["fields"].as_array().unwrap().len(), 47);
+        assert_eq!(
+            table["schema"]["fields"][0],
+            serde_json::json!({"name":"id","type":"STRING","mode":"REQUIRED"})
+        );
+        assert_eq!(
+            table["timePartitioning"],
+            serde_json::json!({"type": "DAY", "field": "timestamp", "expirationMs": "2592000000"})
+        );
+        assert_eq!(
+            table["clustering"]["fields"],
+            serde_json::json!(["api_key_name", "provider", "model", "status"])
+        );
+        assert!(
+            bigquery_table("proj", "logs", "calls", 0)["timePartitioning"]
+                .get("expirationMs")
+                .is_none()
+        );
+
+        let record = crate::otlp_logs::CallLogRecord {
+            id: "rq_1".into(),
+            timestamp_unix_ms: Some(1_767_323_045_678),
+            status: Some(200),
+            provider: Some("openai".into()),
+            model: Some("gpt-5".into()),
+            requested_model: Some("team-combo".into()),
+            api_key_name: Some("Team key".into()),
+            tokens_in: Some(10),
+            ..Default::default()
+        };
+        let row = bigquery_row(&record, "2026-01-02T03:04:06.000Z");
+        let row = row.as_object().unwrap();
+        assert_eq!(row.len(), 47);
+        assert_eq!(row["timestamp"], "2026-01-02T03:04:05.678Z");
+        assert_eq!(row["requested_model"], "team-combo");
+        assert_eq!(row["api_key_name"], "Team key");
+        assert_eq!(row["tokens_out"], serde_json::Value::Null);
+        assert_eq!(row["has_request_body"], false);
+        assert_eq!(row["request_body"], serde_json::Value::Null);
+        assert_eq!(row["exported_at"], "2026-01-02T03:04:06.000Z");
+
+        // Chunks close at 500 rows or 9 MB, whichever comes first.
+        let small = vec![serde_json::json!({"x": 1}); 1_001];
+        let sizes: Vec<_> = bigquery_chunks(small).iter().map(Vec::len).collect();
+        assert_eq!(sizes, [500, 500, 1]);
+        let big = vec![serde_json::json!({"x": "a".repeat(4 * 1024 * 1024)}); 3];
+        let sizes: Vec<_> = bigquery_chunks(big).iter().map(Vec::len).collect();
+        assert_eq!(sizes, [2, 1]);
+        assert_eq!(
+            bigquery_failure(
+                403,
+                &serde_json::json!({"error": {"message": "Access Denied"}})
+            ),
+            "Access Denied"
+        );
+        assert_eq!(
+            bigquery_failure(500, &serde_json::Value::Null),
+            "BigQuery request failed with HTTP 500"
+        );
     }
 }
