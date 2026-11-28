@@ -54,6 +54,7 @@ pub mod legacy_providers;
 pub mod legacy_quota;
 pub mod legacy_settings;
 pub mod legacy_tables;
+pub mod legacy_webhooks;
 mod log_redaction;
 mod mistral_ambiguous_auth;
 mod model_alias_response;
