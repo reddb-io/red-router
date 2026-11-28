@@ -174,7 +174,7 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
         .bearer_auth(ADMIN_KEY)
         .json(&serde_json::json!({
             "label":"Webhook client","scopes":["inference:chat"],
-            "allowed_models":["banned-combo","flaky-combo"],"allowed_provider_ids":["banned","flaky"]
+            "allowed_models":["banned-combo","flaky-combo","upstream-model"],"allowed_provider_ids":["banned","flaky"]
         }))
         .send()
         .await
