@@ -1,0 +1,1215 @@
+//! Event webhooks: the legacy `src/lib/db/webhooks.ts`,
+//! `src/lib/db/webhookDeliveries.ts`, `src/lib/webhookDispatcher.ts` and the
+//! `/api/webhooks` routes, on the SQLite store like the request log.
+//!
+//! Ported: the `custom` kind (a JSON `{event, timestamp, data}` body signed
+//! with `X-Webhook-Signature: sha256=<HMAC-SHA256 hex>`, retried three times
+//! after a 5xx or a network failure with 1, 2 and 4 s waits), the delivery
+//! history (the newest 100 per webhook), the failure counter that disables a
+//! webhook after 10 failures in a row, test pings and the
+//! `connection.unavailable` event. Not yet ported: the Slack, Discord and
+//! Telegram kinds, which are refused, and the other events.
+//!
+//! Narrower than the legacy on purpose: the secret is stored encrypted and
+//! never read back (the legacy lists its first ten characters), and a
+//! redirect is not followed (the legacy follows three, revalidating each).
+
+use super::*;
+use sqlx::any::AnyRow;
+use sqlx::AnyPool;
+use std::net::{IpAddr, SocketAddr};
+
+pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_webhooks (id TEXT PRIMARY KEY, url TEXT NOT NULL, events_json TEXT NOT NULL, secret_ciphertext TEXT NOT NULL, enabled BIGINT NOT NULL, description TEXT NOT NULL, kind TEXT NOT NULL, created_at_unix_ms BIGINT NOT NULL, last_triggered_at_unix_ms BIGINT, last_status BIGINT, failure_count BIGINT NOT NULL)";
+pub(crate) const CREATE_DELIVERIES: &str = "CREATE TABLE IF NOT EXISTS redrouter_webhook_deliveries (id TEXT PRIMARY KEY, webhook_id TEXT NOT NULL, event_type TEXT NOT NULL, status TEXT NOT NULL, http_status BIGINT, latency_ms BIGINT NOT NULL, error TEXT, payload_snapshot TEXT, created_at_unix_ms BIGINT NOT NULL)";
+pub(crate) const CREATE_DELIVERIES_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_webhook_deliveries_webhook_time ON redrouter_webhook_deliveries (webhook_id, created_at_unix_ms DESC)";
+
+const COLUMNS: &str = "id, url, events_json, secret_ciphertext, enabled, description, kind, created_at_unix_ms, last_triggered_at_unix_ms, last_status, failure_count";
+
+/// Legacy `WEBHOOK_EVENT_VALUES`.
+pub(crate) const EVENTS: [&str; 11] = [
+    "request.completed",
+    "request.failed",
+    "quota.exceeded",
+    "budget.warning",
+    "provider.circuit_open",
+    "provider.circuit_closed",
+    "connection.unavailable",
+    "quota.low",
+    "proxy.set_aside",
+    "proxy.pool.exhausted",
+    "test.ping",
+];
+/// Legacy `MAX_DELIVERIES_PER_WEBHOOK`.
+const MAX_DELIVERIES_PER_WEBHOOK: i64 = 100;
+/// Legacy `disableWebhooksWithHighFailures(10)`.
+const DISABLE_AFTER_FAILURES: i64 = 10;
+/// Legacy `deliverWebhook` `maxRetries`.
+const MAX_RETRIES: u32 = 3;
+const TIMEOUT: Duration = Duration::from_secs(10);
+const USER_AGENT: &str = "OmniRoute-Webhook/1.0";
+/// Legacy test route `MAX_RESPONSE_BODY`.
+const MAX_RESPONSE_BODY: usize = 2048;
+/// Legacy `payloadSnapshot` cut.
+const MAX_SNAPSHOT: usize = 2000;
+/// Legacy `ALERT_DEDUP_WINDOW_MS` and `MAX_TRACKED_KEYS`.
+const ALERT_DEDUP_WINDOW_MS: i64 = 5 * 60_000;
+const MAX_TRACKED_KEYS: usize = 2_000;
+const BLOCKED: &str = "Blocked private or invalid webhook URL";
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WebhookInput {
+    pub url: Option<String>,
+    pub events: Option<Vec<String>>,
+    pub secret: Option<String>,
+    pub description: Option<String>,
+    pub enabled: Option<bool>,
+    pub kind: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WebhookView {
+    pub id: String,
+    pub url: String,
+    pub events: Vec<String>,
+    pub has_secret: bool,
+    pub enabled: bool,
+    pub description: String,
+    pub kind: String,
+    pub created_at_unix_ms: i64,
+    pub last_triggered_at_unix_ms: Option<i64>,
+    pub last_status: Option<i64>,
+    pub failure_count: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeliveryView {
+    pub id: String,
+    pub webhook_id: String,
+    pub event_type: String,
+    pub status: String,
+    pub http_status: Option<i64>,
+    pub latency_ms: i64,
+    pub error: Option<String>,
+    pub created_at_unix_ms: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TestResult {
+    pub delivered: bool,
+    pub status: u16,
+    pub latency_ms: i64,
+    pub payload_sent: serde_json::Value,
+    pub response_body: String,
+    pub error: Option<&'static str>,
+}
+
+struct Stored {
+    view: WebhookView,
+    secret_ciphertext: String,
+}
+
+fn stored(row: &AnyRow) -> Result<Stored, &'static str> {
+    let invalid = |_| "invalid webhook record";
+    let events: Vec<String> =
+        serde_json::from_str(&row.try_get::<String, _>("events_json").map_err(invalid)?)
+            .map_err(|_| "invalid webhook record")?;
+    let secret_ciphertext: String = row.try_get("secret_ciphertext").map_err(invalid)?;
+    Ok(Stored {
+        view: WebhookView {
+            id: row.try_get("id").map_err(invalid)?,
+            url: row.try_get("url").map_err(invalid)?,
+            events,
+            has_secret: !secret_ciphertext.is_empty(),
+            enabled: row.try_get::<i64, _>("enabled").map_err(invalid)? != 0,
+            description: row.try_get("description").map_err(invalid)?,
+            kind: row.try_get("kind").map_err(invalid)?,
+            created_at_unix_ms: row.try_get("created_at_unix_ms").map_err(invalid)?,
+            last_triggered_at_unix_ms: row.try_get("last_triggered_at_unix_ms").map_err(invalid)?,
+            last_status: row.try_get("last_status").map_err(invalid)?,
+            failure_count: row.try_get("failure_count").map_err(invalid)?,
+        },
+        secret_ciphertext,
+    })
+}
+
+async fn list(pool: &AnyPool, enabled_only: bool) -> Result<Vec<Stored>, &'static str> {
+    let sql = format!(
+        "SELECT {COLUMNS} FROM redrouter_webhooks{} ORDER BY created_at_unix_ms DESC, id ASC",
+        if enabled_only {
+            " WHERE enabled = 1"
+        } else {
+            ""
+        }
+    );
+    sqlx::query(&sql)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| "cannot read webhooks")?
+        .iter()
+        .map(stored)
+        .collect()
+}
+
+async fn get(pool: &AnyPool, id: &str) -> Result<Option<Stored>, &'static str> {
+    sqlx::query(&format!(
+        "SELECT {COLUMNS} FROM redrouter_webhooks WHERE id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| "cannot read webhooks")?
+    .as_ref()
+    .map(stored)
+    .transpose()
+}
+
+async fn upsert(pool: &AnyPool, webhook: &Stored) -> Result<(), &'static str> {
+    let view = &webhook.view;
+    sqlx::query("INSERT INTO redrouter_webhooks (id, url, events_json, secret_ciphertext, enabled, description, kind, created_at_unix_ms, last_triggered_at_unix_ms, last_status, failure_count) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (id) DO UPDATE SET url = $2, events_json = $3, secret_ciphertext = $4, enabled = $5, description = $6, kind = $7")
+        .bind(&view.id)
+        .bind(&view.url)
+        .bind(serde_json::to_string(&view.events).map_err(|_| "invalid webhook events")?)
+        .bind(&webhook.secret_ciphertext)
+        .bind(i64::from(view.enabled))
+        .bind(&view.description)
+        .bind(&view.kind)
+        .bind(view.created_at_unix_ms)
+        .bind(view.last_triggered_at_unix_ms)
+        .bind(view.last_status)
+        .bind(view.failure_count)
+        .execute(pool)
+        .await
+        .map(|_| ())
+        .map_err(|_| "cannot write webhook")
+}
+
+/// Legacy `recordWebhookDelivery`: a success resets the failure counter, a
+/// failure adds one.
+async fn record_result(
+    pool: &AnyPool,
+    id: &str,
+    status: u16,
+    success: bool,
+    now: i64,
+) -> Result<(), &'static str> {
+    let counter = if success { "0" } else { "failure_count + 1" };
+    sqlx::query(&format!("UPDATE redrouter_webhooks SET last_triggered_at_unix_ms = $1, last_status = $2, failure_count = {counter} WHERE id = $3"))
+        .bind(now)
+        .bind(i64::from(status))
+        .bind(id)
+        .execute(pool)
+        .await
+        .map(|_| ())
+        .map_err(|_| "cannot write webhook")
+}
+
+/// Legacy `insertDelivery`: keeps the newest 100 deliveries of a webhook.
+async fn insert_delivery(
+    pool: &AnyPool,
+    delivery: &DeliveryView,
+    snapshot: Option<&str>,
+) -> Result<(), &'static str> {
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|_| "cannot write webhook delivery")?;
+    sqlx::query("INSERT INTO redrouter_webhook_deliveries (id, webhook_id, event_type, status, http_status, latency_ms, error, payload_snapshot, created_at_unix_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+        .bind(&delivery.id)
+        .bind(&delivery.webhook_id)
+        .bind(&delivery.event_type)
+        .bind(&delivery.status)
+        .bind(delivery.http_status)
+        .bind(delivery.latency_ms)
+        .bind(delivery.error.as_deref())
+        .bind(snapshot)
+        .bind(delivery.created_at_unix_ms)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| "cannot write webhook delivery")?;
+    sqlx::query("DELETE FROM redrouter_webhook_deliveries WHERE webhook_id = $1 AND id NOT IN (SELECT id FROM redrouter_webhook_deliveries WHERE webhook_id = $2 ORDER BY created_at_unix_ms DESC, id DESC LIMIT $3)")
+        .bind(&delivery.webhook_id)
+        .bind(&delivery.webhook_id)
+        .bind(MAX_DELIVERIES_PER_WEBHOOK)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| "cannot write webhook delivery")?;
+    transaction
+        .commit()
+        .await
+        .map_err(|_| "cannot write webhook delivery")
+}
+
+async fn deliveries(
+    pool: &AnyPool,
+    id: &str,
+    limit: i64,
+) -> Result<Vec<DeliveryView>, &'static str> {
+    let invalid = |_| "invalid webhook delivery";
+    sqlx::query("SELECT id, webhook_id, event_type, status, http_status, latency_ms, error, created_at_unix_ms FROM redrouter_webhook_deliveries WHERE webhook_id = $1 ORDER BY created_at_unix_ms DESC, id DESC LIMIT $2")
+        .bind(id)
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| "cannot read webhook deliveries")?
+        .iter()
+        .map(|row| {
+            Ok(DeliveryView {
+                id: row.try_get("id").map_err(invalid)?,
+                webhook_id: row.try_get("webhook_id").map_err(invalid)?,
+                event_type: row.try_get("event_type").map_err(invalid)?,
+                status: row.try_get("status").map_err(invalid)?,
+                http_status: row.try_get("http_status").map_err(invalid)?,
+                latency_ms: row.try_get("latency_ms").map_err(invalid)?,
+                error: row.try_get("error").map_err(invalid)?,
+                created_at_unix_ms: row.try_get("created_at_unix_ms").map_err(invalid)?,
+            })
+        })
+        .collect()
+}
+
+fn validate_url(url: &str, allow_private: bool) -> Result<(), &'static str> {
+    if url.is_empty() || url.chars().count() > 2_000 {
+        return Err("invalid webhook URL");
+    }
+    let parsed = reqwest::Url::parse(url).map_err(|_| "invalid webhook URL")?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err("invalid webhook URL");
+    }
+    // A literal address is checked here; a hostname is resolved and checked
+    // on every delivery.
+    let literal = match parsed.host() {
+        Some(url::Host::Ipv4(ip)) => Some(IpAddr::V4(ip)),
+        Some(url::Host::Ipv6(ip)) => Some(IpAddr::V6(ip)),
+        _ => None,
+    };
+    if literal.is_some_and(|ip| !crate::allowed_address(ip, allow_private)) {
+        return Err(BLOCKED);
+    }
+    Ok(())
+}
+
+fn validate_events(events: &[String]) -> Result<(), &'static str> {
+    if events.len() > 32
+        || events
+            .iter()
+            .any(|event| event != "*" && !EVENTS.contains(&event.as_str()))
+    {
+        return Err("invalid webhook events");
+    }
+    Ok(())
+}
+
+fn validate_kind(kind: &str) -> Result<(), &'static str> {
+    match kind {
+        "custom" => Ok(()),
+        "slack" | "discord" | "telegram" => Err("webhook kind is not supported yet"),
+        _ => Err("invalid webhook kind"),
+    }
+}
+
+/// Legacy `whsec_` plus 24 random bytes in hex.
+fn generated_secret() -> Result<String, &'static str> {
+    let mut bytes = Zeroizing::new([0_u8; 24]);
+    getrandom::fill(bytes.as_mut()).map_err(|_| "cannot generate webhook secret")?;
+    Ok(format!("whsec_{}", hex::encode(bytes.as_slice())))
+}
+
+fn secret_aad(id: &str) -> String {
+    format!("webhook:{id}")
+}
+
+/// Legacy `signPayload`.
+fn signature(body: &[u8], secret: &str) -> String {
+    format!(
+        "sha256={}",
+        hex::encode(crate::audit_export::hmac_sha256(secret.as_bytes(), body))
+    )
+}
+
+/// The JSON of `fields` in their order (serde_json maps sort their keys, and
+/// the legacy body keeps insertion order).
+fn ordered_object(fields: &[(&str, serde_json::Value)]) -> String {
+    let mut out = String::from("{");
+    for (index, (key, value)) in fields.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str(&serde_json::Value::from(*key).to_string());
+        out.push(':');
+        out.push_str(&value.to_string());
+    }
+    out.push('}');
+    out
+}
+
+/// Legacy `WebhookPayload` body: `{event, timestamp, data}`.
+fn payload_body(event: &str, timestamp: &str, data: &str) -> String {
+    format!(
+        "{{\"event\":{},\"timestamp\":{},\"data\":{data}}}",
+        serde_json::Value::from(event),
+        serde_json::Value::from(timestamp)
+    )
+}
+
+fn iso_timestamp(unix_ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(unix_ms)
+        .unwrap_or_default()
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+fn cut(value: &str, max: usize) -> String {
+    value.chars().take(max).collect()
+}
+
+enum SendError {
+    /// The target is not allowed; retrying cannot help.
+    Blocked,
+    Network(&'static str),
+}
+
+struct Sent {
+    status: u16,
+    /// The target resolved to a private address the operator allowed.
+    private: bool,
+    body: String,
+}
+
+/// One POST to a resolved and checked address, without redirects.
+async fn send(
+    url: &str,
+    allow_private: bool,
+    body: Vec<u8>,
+    headers: &[(&'static str, String)],
+    read_body: bool,
+) -> Result<Sent, SendError> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| SendError::Blocked)?;
+    let port = parsed.port_or_known_default().ok_or(SendError::Blocked)?;
+    let (domain, addresses): (Option<String>, Vec<SocketAddr>) = match parsed.host() {
+        Some(url::Host::Ipv4(ip)) => (None, vec![SocketAddr::new(IpAddr::V4(ip), port)]),
+        Some(url::Host::Ipv6(ip)) => (None, vec![SocketAddr::new(IpAddr::V6(ip), port)]),
+        Some(url::Host::Domain(domain)) => (
+            Some(domain.to_owned()),
+            tokio::net::lookup_host((domain, port))
+                .await
+                .map_err(|_| SendError::Network("Webhook host cannot be resolved"))?
+                .collect(),
+        ),
+        None => return Err(SendError::Blocked),
+    };
+    if addresses.is_empty() {
+        return Err(SendError::Network("Webhook host cannot be resolved"));
+    }
+    if addresses
+        .iter()
+        .any(|address| !crate::allowed_address(address.ip(), allow_private))
+    {
+        return Err(SendError::Blocked);
+    }
+    let private = addresses
+        .iter()
+        .any(|address| !crate::allowed_address(address.ip(), false));
+    let mut builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(TIMEOUT);
+    if let Some(domain) = domain.as_deref() {
+        builder = builder.resolve_to_addrs(domain, &addresses);
+    }
+    let client = builder
+        .build()
+        .map_err(|_| SendError::Network("Network error"))?;
+    let mut request = client
+        .post(parsed)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, USER_AGENT)
+        .body(body);
+    for (name, value) in headers {
+        request = request.header(*name, value);
+    }
+    let response = request.send().await.map_err(|error| {
+        SendError::Network(if error.is_timeout() {
+            "The operation was aborted due to timeout"
+        } else {
+            "Network error"
+        })
+    })?;
+    let status = response.status().as_u16();
+    let body = if read_body && !private {
+        let text = response.text().await.unwrap_or_default();
+        if text.chars().count() > MAX_RESPONSE_BODY {
+            format!("{}…", cut(&text, MAX_RESPONSE_BODY))
+        } else {
+            text
+        }
+    } else {
+        String::new()
+    };
+    Ok(Sent {
+        status,
+        private,
+        body,
+    })
+}
+
+struct Outcome {
+    success: bool,
+    status: u16,
+    error: Option<&'static str>,
+}
+
+/// Legacy `deliverWebhook`: a 2xx or any status below 500 ends the attempt;
+/// a 5xx or a network failure is retried with 1, 2 and 4 s waits, and a
+/// blocked target fails at once.
+async fn deliver_custom(
+    url: &str,
+    allow_private: bool,
+    body: &str,
+    event: &str,
+    timestamp: &str,
+    secret: Option<&str>,
+) -> Outcome {
+    let mut headers = vec![
+        ("x-webhook-event", event.to_owned()),
+        ("x-webhook-timestamp", timestamp.to_owned()),
+    ];
+    if let Some(secret) = secret {
+        headers.push(("x-webhook-signature", signature(body.as_bytes(), secret)));
+    }
+    for attempt in 0..=MAX_RETRIES {
+        match send(
+            url,
+            allow_private,
+            body.as_bytes().to_vec(),
+            &headers,
+            false,
+        )
+        .await
+        {
+            Ok(sent) if sent.status < 500 => {
+                return Outcome {
+                    success: (200..300).contains(&sent.status),
+                    status: sent.status,
+                    error: None,
+                }
+            }
+            Ok(_) => {}
+            Err(SendError::Blocked) => {
+                return Outcome {
+                    success: false,
+                    status: 0,
+                    error: Some(BLOCKED),
+                }
+            }
+            Err(SendError::Network(error)) if attempt == MAX_RETRIES => {
+                return Outcome {
+                    success: false,
+                    status: 0,
+                    error: Some(error),
+                }
+            }
+            Err(SendError::Network(_)) => {}
+        }
+        if attempt < MAX_RETRIES {
+            tokio::time::sleep(Duration::from_millis(1_000 << attempt)).await;
+        }
+    }
+    Outcome {
+        success: false,
+        status: 0,
+        error: Some("Max retries exceeded"),
+    }
+}
+
+/// Legacy `alertEvents.claim`: one emission per key per five minutes.
+#[derive(Default)]
+pub(crate) struct AlertDedup {
+    last: HashMap<String, i64>,
+}
+
+impl AlertDedup {
+    pub(crate) fn claim(&mut self, key: &str, now: i64) -> bool {
+        if self
+            .last
+            .get(key)
+            .is_some_and(|last| now - last < ALERT_DEDUP_WINDOW_MS)
+        {
+            return false;
+        }
+        if self.last.len() >= MAX_TRACKED_KEYS {
+            self.last.retain(|_, at| now - *at < ALERT_DEDUP_WINDOW_MS);
+            if self.last.len() >= MAX_TRACKED_KEYS {
+                self.last.clear();
+            }
+        }
+        self.last.insert(key.to_owned(), now);
+        true
+    }
+}
+
+impl ControlPlane {
+    async fn webhook_pool(&self) -> Result<&AnyPool, &'static str> {
+        // Like the request log, webhooks live on the SQLite store.
+        if self.0.native_usage.read().await.is_none() {
+            return Err("webhook storage unavailable");
+        }
+        self.0
+            .database
+            .sql_pool()
+            .ok_or("webhook storage unavailable")
+    }
+
+    async fn webhook_secret(&self, webhook: &Stored) -> Result<Option<String>, &'static str> {
+        if webhook.secret_ciphertext.is_empty() {
+            return Ok(None);
+        }
+        decrypt_async(
+            &webhook.secret_ciphertext,
+            &secret_aad(&webhook.view.id),
+            self.0.encryption_key.as_str(),
+        )
+        .await
+        .map(|secret| Some(secret.as_str().to_owned()))
+    }
+
+    pub(crate) async fn list_webhooks(&self) -> Result<Vec<WebhookView>, &'static str> {
+        Ok(list(self.webhook_pool().await?, false)
+            .await?
+            .into_iter()
+            .map(|webhook| webhook.view)
+            .collect())
+    }
+
+    pub(crate) async fn get_webhook(&self, id: &str) -> Result<WebhookView, &'static str> {
+        get(self.webhook_pool().await?, id)
+            .await?
+            .map(|webhook| webhook.view)
+            .ok_or("webhook not found")
+    }
+
+    /// Legacy `createWebhook`. Returns the webhook and its secret, which is
+    /// only shown here.
+    pub(crate) async fn create_webhook(
+        &self,
+        input: WebhookInput,
+        actor: &str,
+    ) -> Result<(WebhookView, String), &'static str> {
+        let pool = self.webhook_pool().await?;
+        if input.enabled.is_some() {
+            return Err("invalid webhook configuration");
+        }
+        let url = input.url.ok_or("invalid webhook URL")?;
+        validate_url(&url, self.0.allow_private)?;
+        let events = input.events.unwrap_or_else(|| vec!["*".to_owned()]);
+        validate_events(&events)?;
+        let kind = input.kind.unwrap_or_else(|| "custom".to_owned());
+        validate_kind(&kind)?;
+        let description = input.description.unwrap_or_default();
+        if description.chars().count() > 1_000 {
+            return Err("invalid webhook description");
+        }
+        let secret = match input.secret.filter(|secret| !secret.is_empty()) {
+            Some(secret) if secret.chars().count() > 500 => return Err("invalid webhook secret"),
+            Some(secret) => secret,
+            None => generated_secret()?,
+        };
+        let id = random_uuid_v4()?;
+        let webhook = Stored {
+            secret_ciphertext: encrypt_async(
+                &secret,
+                &secret_aad(&id),
+                self.0.encryption_key.as_str(),
+            )
+            .await?,
+            view: WebhookView {
+                id,
+                url,
+                events,
+                has_secret: true,
+                enabled: true,
+                description,
+                kind,
+                created_at_unix_ms: unix_time_ms()?,
+                last_triggered_at_unix_ms: None,
+                last_status: None,
+                failure_count: 0,
+            },
+        };
+        upsert(pool, &webhook).await?;
+        self.record_audit_event(
+            AuditContext {
+                action: "webhook.create",
+                actor,
+                tenant_id: "red",
+                target: &webhook.view.id,
+                resource_type: "webhook",
+            },
+            None,
+            Some(&webhook.view),
+        )
+        .await;
+        Ok((webhook.view, secret))
+    }
+
+    /// Legacy `PUT /api/webhooks/{id}`: each present field replaces the
+    /// stored one; an empty secret removes the signature.
+    pub(crate) async fn update_webhook(
+        &self,
+        id: &str,
+        input: WebhookInput,
+        actor: &str,
+    ) -> Result<WebhookView, &'static str> {
+        let pool = self.webhook_pool().await?;
+        let mut webhook = get(pool, id).await?.ok_or("webhook not found")?;
+        let before = webhook.view.clone();
+        if let Some(url) = input.url {
+            validate_url(&url, self.0.allow_private)?;
+            webhook.view.url = url;
+        }
+        if let Some(events) = input.events {
+            validate_events(&events)?;
+            webhook.view.events = events;
+        }
+        if let Some(kind) = input.kind {
+            validate_kind(&kind)?;
+            webhook.view.kind = kind;
+        }
+        if let Some(description) = input.description {
+            if description.chars().count() > 1_000 {
+                return Err("invalid webhook description");
+            }
+            webhook.view.description = description;
+        }
+        if let Some(enabled) = input.enabled {
+            webhook.view.enabled = enabled;
+        }
+        if let Some(secret) = input.secret {
+            if secret.chars().count() > 500 {
+                return Err("invalid webhook secret");
+            }
+            webhook.secret_ciphertext = if secret.is_empty() {
+                String::new()
+            } else {
+                encrypt_async(&secret, &secret_aad(id), self.0.encryption_key.as_str()).await?
+            };
+            webhook.view.has_secret = !secret.is_empty();
+        }
+        upsert(pool, &webhook).await?;
+        self.record_audit_event(
+            AuditContext {
+                action: "webhook.update",
+                actor,
+                tenant_id: "red",
+                target: id,
+                resource_type: "webhook",
+            },
+            Some(&before),
+            Some(&webhook.view),
+        )
+        .await;
+        Ok(webhook.view)
+    }
+
+    pub(crate) async fn delete_webhook(&self, id: &str, actor: &str) -> Result<(), &'static str> {
+        let pool = self.webhook_pool().await?;
+        let webhook = get(pool, id).await?.ok_or("webhook not found")?;
+        let mut transaction = pool.begin().await.map_err(|_| "cannot delete webhook")?;
+        for statement in [
+            "DELETE FROM redrouter_webhook_deliveries WHERE webhook_id = $1",
+            "DELETE FROM redrouter_webhooks WHERE id = $1",
+        ] {
+            sqlx::query(statement)
+                .bind(id)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|_| "cannot delete webhook")?;
+        }
+        transaction
+            .commit()
+            .await
+            .map_err(|_| "cannot delete webhook")?;
+        self.record_audit_event(
+            AuditContext {
+                action: "webhook.delete",
+                actor,
+                tenant_id: "red",
+                target: id,
+                resource_type: "webhook",
+            },
+            Some(&webhook.view),
+            None,
+        )
+        .await;
+        Ok(())
+    }
+
+    pub(crate) async fn webhook_deliveries(
+        &self,
+        id: &str,
+        limit: i64,
+    ) -> Result<Vec<DeliveryView>, &'static str> {
+        let pool = self.webhook_pool().await?;
+        get(pool, id).await?.ok_or("webhook not found")?;
+        deliveries(pool, id, limit.clamp(1, MAX_DELIVERIES_PER_WEBHOOK)).await
+    }
+
+    async fn log_delivery(
+        &self,
+        pool: &AnyPool,
+        webhook: &WebhookView,
+        event: &str,
+        outcome: &Outcome,
+        latency_ms: i64,
+        snapshot: Option<&str>,
+    ) {
+        let now = unix_time_ms().unwrap_or_default();
+        let delivery = DeliveryView {
+            id: random_uuid_v4().unwrap_or_else(|_| format!("{}:{now}", webhook.id)),
+            webhook_id: webhook.id.clone(),
+            event_type: event.to_owned(),
+            status: if outcome.success { "success" } else { "failed" }.to_owned(),
+            http_status: (outcome.status != 0).then_some(i64::from(outcome.status)),
+            latency_ms,
+            error: outcome.error.map(str::to_owned),
+            created_at_unix_ms: now,
+        };
+        let snapshot = snapshot.map(|body| cut(body, MAX_SNAPSHOT));
+        if let Err(error) = insert_delivery(pool, &delivery, snapshot.as_deref()).await {
+            eprintln!("Rust webhook delivery log failed: {error}");
+        }
+        if let Err(error) =
+            record_result(pool, &webhook.id, outcome.status, outcome.success, now).await
+        {
+            eprintln!("Rust webhook result write failed: {error}");
+        }
+    }
+
+    /// Legacy `POST /api/webhooks/{id}/test`: one `test.ping` without retries,
+    /// returning the answer for diagnostics (not for a private target).
+    pub(crate) async fn test_webhook(&self, id: &str) -> Result<TestResult, &'static str> {
+        let pool = self.webhook_pool().await?;
+        let webhook = get(pool, id).await?.ok_or("webhook not found")?;
+        let secret = self.webhook_secret(&webhook).await?;
+        let started = std::time::Instant::now();
+        let timestamp = iso_timestamp(unix_time_ms()?);
+        let data = ordered_object(&[
+            (
+                "message",
+                serde_json::Value::from("Test webhook delivery from RedRouter"),
+            ),
+            (
+                "webhookId",
+                serde_json::Value::from(webhook.view.id.as_str()),
+            ),
+        ]);
+        let body = payload_body("test.ping", &timestamp, &data);
+        // The legacy test route sends the event headers only with a secret.
+        let headers = match secret.as_deref() {
+            Some(secret) => vec![
+                ("x-webhook-signature", signature(body.as_bytes(), secret)),
+                ("x-webhook-event", "test.ping".to_owned()),
+                ("x-webhook-timestamp", timestamp.clone()),
+            ],
+            None => Vec::new(),
+        };
+        let sent = send(
+            &webhook.view.url,
+            self.0.allow_private,
+            body.clone().into_bytes(),
+            &headers,
+            true,
+        )
+        .await;
+        let latency_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        let (outcome, response_body) = match sent {
+            Ok(sent) => (
+                Outcome {
+                    success: (200..300).contains(&sent.status),
+                    status: sent.status,
+                    error: None,
+                },
+                if sent.private {
+                    "<redacted: private target>".to_owned()
+                } else {
+                    sent.body
+                },
+            ),
+            Err(SendError::Blocked) => (
+                Outcome {
+                    success: false,
+                    status: 0,
+                    error: Some(BLOCKED),
+                },
+                String::new(),
+            ),
+            Err(SendError::Network(error)) => (
+                Outcome {
+                    success: false,
+                    status: 0,
+                    error: Some(error),
+                },
+                String::new(),
+            ),
+        };
+        self.log_delivery(
+            pool,
+            &webhook.view,
+            "test.ping",
+            &outcome,
+            latency_ms,
+            Some(&body),
+        )
+        .await;
+        Ok(TestResult {
+            delivered: outcome.success,
+            status: outcome.status,
+            latency_ms,
+            payload_sent: serde_json::from_str(&body).unwrap_or_default(),
+            response_body,
+            error: outcome.error,
+        })
+    }
+
+    /// Legacy `dispatchEvent`: every enabled webhook subscribed to the event
+    /// (or to `*`) gets it, then webhooks failing 10 times in a row are
+    /// disabled. `data` is the JSON object of the event.
+    pub(crate) async fn dispatch_webhook_event(&self, event: &'static str, data: String) {
+        let Ok(pool) = self.webhook_pool().await else {
+            return;
+        };
+        let Ok(webhooks) = list(pool, true).await else {
+            return;
+        };
+        let timestamp = iso_timestamp(unix_time_ms().unwrap_or_default());
+        let body = payload_body(event, &timestamp, &data);
+        let deliveries = webhooks
+            .iter()
+            .filter(|webhook| {
+                webhook
+                    .view
+                    .events
+                    .iter()
+                    .any(|subscribed| subscribed == "*" || subscribed == event)
+            })
+            .map(|webhook| async {
+                let started = std::time::Instant::now();
+                let outcome = match self.webhook_secret(webhook).await {
+                    Ok(secret) => {
+                        deliver_custom(
+                            &webhook.view.url,
+                            self.0.allow_private,
+                            &body,
+                            event,
+                            &timestamp,
+                            secret.as_deref(),
+                        )
+                        .await
+                    }
+                    Err(_) => Outcome {
+                        success: false,
+                        status: 0,
+                        error: Some("Dispatch error"),
+                    },
+                };
+                let latency_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+                self.log_delivery(
+                    pool,
+                    &webhook.view,
+                    event,
+                    &outcome,
+                    latency_ms,
+                    Some(&body),
+                )
+                .await;
+            });
+        futures_util::future::join_all(deliveries).await;
+        if let Err(error) = sqlx::query(
+            "UPDATE redrouter_webhooks SET enabled = 0 WHERE failure_count >= $1 AND enabled = 1",
+        )
+        .bind(DISABLE_AFTER_FAILURES)
+        .execute(pool)
+        .await
+        {
+            eprintln!("Rust webhook disable sweep failed: {error}");
+        }
+    }
+
+    /// Legacy `notifyConnectionStatusChange`: an account that just entered a
+    /// terminal state (banned, expired, credits exhausted) emits
+    /// `connection.unavailable`, once per account and state per five minutes.
+    /// The reason is the daemon's terminal label; the payload never carries
+    /// credentials or account names.
+    pub(crate) async fn notify_connection_unavailable(
+        &self,
+        provider_id: &str,
+        status: crate::availability::TerminalStatus,
+    ) {
+        let now = unix_time_ms().unwrap_or_default();
+        let state = status.label();
+        let claimed = self.0.webhook_alerts.lock().is_ok_and(|mut alerts| {
+            alerts.claim(
+                &format!("connection.unavailable:{provider_id}:{state}"),
+                now,
+            )
+        });
+        if !claimed {
+            return;
+        }
+        let provider = self
+            .0
+            .database
+            .providers()
+            .await
+            .ok()
+            .and_then(|providers| {
+                providers
+                    .into_iter()
+                    .find(|provider| provider.id == provider_id)
+                    .map(|provider| provider.provider)
+            });
+        let data = ordered_object(&[
+            (
+                "provider",
+                provider.map_or(serde_json::Value::Null, serde_json::Value::from),
+            ),
+            ("connectionId", serde_json::Value::from(provider_id)),
+            ("state", serde_json::Value::from(state)),
+            ("previousState", serde_json::Value::from("active")),
+            ("reason", serde_json::Value::from(state)),
+            (
+                "errorCode",
+                serde_json::Value::from(status.http_status().as_u16()),
+            ),
+            ("at", serde_json::Value::from(iso_timestamp(now))),
+        ]);
+        self.dispatch_webhook_event("connection.unavailable", data)
+            .await;
+    }
+}
+
+fn webhook_error(error: &'static str) -> Response {
+    match error {
+        "webhook not found" => api_error(StatusCode::NOT_FOUND, "Webhook not found"),
+        "webhook storage unavailable" => api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Webhooks require the SQLite store",
+        ),
+        "webhook kind is not supported yet" => api_error(
+            StatusCode::BAD_REQUEST,
+            "Only custom webhooks are supported; Slack, Discord and Telegram are not ported yet",
+        ),
+        BLOCKED => api_error(StatusCode::BAD_REQUEST, BLOCKED),
+        error if is_runtime_error(error) => api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Webhook storage unavailable",
+        ),
+        _ => api_error(StatusCode::BAD_REQUEST, "Invalid webhook configuration"),
+    }
+}
+
+fn no_store(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+macro_rules! admin_actor {
+    ($state:expr, $headers:expr) => {{
+        let Some(control) = &$state.control_plane else {
+            return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+        };
+        let Some(actor) = control.authorized_admin_actor(&$headers).await else {
+            return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
+        };
+        (control, actor)
+    }};
+}
+
+/// `GET /api/admin/webhooks`.
+pub async fn list_webhooks(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
+    let (control, _) = admin_actor!(state, headers);
+    match control.list_webhooks().await {
+        Ok(webhooks) => no_store(
+            Json(serde_json::json!({"total": webhooks.len(), "webhooks": webhooks}))
+                .into_response(),
+        ),
+        Err(error) => webhook_error(error),
+    }
+}
+
+/// `POST /api/admin/webhooks`.
+pub async fn create_webhook(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    Json(input): Json<WebhookInput>,
+) -> Response {
+    let (control, actor) = admin_actor!(state, headers);
+    match control.create_webhook(input, &actor).await {
+        Ok((webhook, secret)) => no_store(
+            (
+                StatusCode::CREATED,
+                Json(serde_json::json!({"webhook": webhook, "secret": secret})),
+            )
+                .into_response(),
+        ),
+        Err(error) => webhook_error(error),
+    }
+}
+
+/// `GET /api/admin/webhooks/{id}`.
+pub async fn get_webhook(
+    State(state): State<ProxyState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let (control, _) = admin_actor!(state, headers);
+    match control.get_webhook(&id).await {
+        Ok(webhook) => no_store(Json(serde_json::json!({"webhook": webhook})).into_response()),
+        Err(error) => webhook_error(error),
+    }
+}
+
+/// `PUT /api/admin/webhooks/{id}`.
+pub async fn update_webhook(
+    State(state): State<ProxyState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(input): Json<WebhookInput>,
+) -> Response {
+    let (control, actor) = admin_actor!(state, headers);
+    match control.update_webhook(&id, input, &actor).await {
+        Ok(webhook) => no_store(Json(serde_json::json!({"webhook": webhook})).into_response()),
+        Err(error) => webhook_error(error),
+    }
+}
+
+/// `DELETE /api/admin/webhooks/{id}`.
+pub async fn delete_webhook(
+    State(state): State<ProxyState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let (control, actor) = admin_actor!(state, headers);
+    match control.delete_webhook(&id, &actor).await {
+        Ok(()) => Json(serde_json::json!({"success": true})).into_response(),
+        Err(error) => webhook_error(error),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct DeliveriesParams {
+    limit: Option<i64>,
+}
+
+/// `GET /api/admin/webhooks/{id}/deliveries?limit=` (1 to 100, default 20).
+pub async fn get_webhook_deliveries(
+    State(state): State<ProxyState>,
+    Path(id): Path<String>,
+    Query(params): Query<DeliveriesParams>,
+    headers: HeaderMap,
+) -> Response {
+    let (control, _) = admin_actor!(state, headers);
+    match control
+        .webhook_deliveries(&id, params.limit.unwrap_or(20))
+        .await
+    {
+        Ok(deliveries) => {
+            no_store(Json(serde_json::json!({"deliveries": deliveries})).into_response())
+        }
+        Err(error) => webhook_error(error),
+    }
+}
+
+/// `POST /api/admin/webhooks/{id}/test`.
+pub async fn test_webhook(
+    State(state): State<ProxyState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let (control, _) = admin_actor!(state, headers);
+    match control.test_webhook(&id).await {
+        Ok(result) => no_store(Json(result).into_response()),
+        Err(error) => webhook_error(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_signature_matches_the_legacy_hmac() {
+        // node -e 'console.log(require("crypto").createHmac("sha256","whsec_test").update("{\"event\":\"test.ping\"}").digest("hex"))'
+        assert_eq!(
+            signature(br#"{"event":"test.ping"}"#, "whsec_test"),
+            "sha256=bbfb5d612cd86c897b16ceebf9813bf01f0a56a17f32984de8a05d5c10264123"
+        );
+    }
+
+    #[test]
+    fn the_body_keeps_the_legacy_key_order() {
+        let data = ordered_object(&[
+            ("message", serde_json::Value::from("hi")),
+            ("webhookId", serde_json::Value::from("w1")),
+        ]);
+        assert_eq!(
+            payload_body("test.ping", "2026-11-28T12:00:00.000Z", &data),
+            r#"{"event":"test.ping","timestamp":"2026-11-28T12:00:00.000Z","data":{"message":"hi","webhookId":"w1"}}"#
+        );
+        assert_eq!(iso_timestamp(1_764_331_200_123), "2025-11-28T12:00:00.123Z");
+    }
+
+    #[test]
+    fn urls_events_and_kinds_follow_the_legacy_schema() {
+        assert!(validate_url("https://hooks.example.com/a?b=c", false).is_ok());
+        assert!(validate_url("http://hooks.example.com/a", false).is_ok());
+        assert_eq!(
+            validate_url("ftp://hooks.example.com", false),
+            Err("invalid webhook URL")
+        );
+        assert_eq!(
+            validate_url("https://user:pw@hooks.example.com", false),
+            Err("invalid webhook URL")
+        );
+        assert_eq!(validate_url("http://127.0.0.1:9/a", false), Err(BLOCKED));
+        assert!(validate_url("http://127.0.0.1:9/a", true).is_ok());
+        assert_eq!(
+            validate_url("http://169.254.169.254/latest", true),
+            Err(BLOCKED)
+        );
+        assert_eq!(
+            validate_url(&format!("https://e.com/{}", "a".repeat(2_000)), false),
+            Err("invalid webhook URL")
+        );
+        assert!(validate_events(&["*".to_owned(), "test.ping".to_owned()]).is_ok());
+        assert!(validate_events(&[]).is_ok());
+        assert_eq!(
+            validate_events(&["request.started".to_owned()]),
+            Err("invalid webhook events")
+        );
+        assert!(validate_kind("custom").is_ok());
+        assert_eq!(
+            validate_kind("slack"),
+            Err("webhook kind is not supported yet")
+        );
+        assert_eq!(validate_kind("email"), Err("invalid webhook kind"));
+        let secret = generated_secret().unwrap();
+        assert!(
+            secret.starts_with("whsec_") && secret.len() == 54,
+            "{secret}"
+        );
+    }
+
+    #[test]
+    fn alerts_are_deduplicated_for_five_minutes() {
+        let mut alerts = AlertDedup::default();
+        assert!(alerts.claim("connection.unavailable:a:banned", 0));
+        assert!(!alerts.claim("connection.unavailable:a:banned", ALERT_DEDUP_WINDOW_MS - 1));
+        assert!(alerts.claim("connection.unavailable:a:expired", 1));
+        assert!(alerts.claim("connection.unavailable:a:banned", ALERT_DEDUP_WINDOW_MS));
+    }
+}

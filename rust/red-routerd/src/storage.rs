@@ -1217,6 +1217,9 @@ impl Database {
                         crate::request_log::CREATE_TIME_INDEX,
                         crate::request_log::CREATE_TENANT_TIME_INDEX,
                         crate::request_log::CREATE_REQUEST_INDEX,
+                        crate::control_plane::webhooks::CREATE,
+                        crate::control_plane::webhooks::CREATE_DELIVERIES,
+                        crate::control_plane::webhooks::CREATE_DELIVERIES_INDEX,
                     ] {
                         sqlx::query(statement)
                             .execute(&pool)

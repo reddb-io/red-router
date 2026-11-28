@@ -166,7 +166,16 @@ pub(crate) enum TerminalStatus {
 }
 
 impl TerminalStatus {
-    const fn http_status(self) -> StatusCode {
+    /// The legacy connection state name.
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Banned => "banned",
+            Self::Expired => "expired",
+            Self::CreditsExhausted => "credits_exhausted",
+        }
+    }
+
+    pub(crate) const fn http_status(self) -> StatusCode {
         match self {
             Self::Banned => StatusCode::FORBIDDEN,
             Self::Expired => StatusCode::UNAUTHORIZED,
@@ -229,8 +238,12 @@ enum StoredAvailabilityStateCompat {
     Current(StoredAvailabilityState),
 }
 
+/// Called once when an account enters a terminal state.
+pub(crate) type TerminalListener = Arc<dyn Fn(TerminalStatus) + Send + Sync>;
+
 pub(crate) struct ProviderAvailability {
     provider_id: Arc<str>,
+    terminal_listener: std::sync::OnceLock<TerminalListener>,
     database: Arc<Database>,
     inner: Mutex<Inner>,
     persistence_ok: AtomicBool,
@@ -416,6 +429,7 @@ impl ProviderAvailability {
             || has_model_lockouts;
         Self {
             provider_id: Arc::from(provider_id),
+            terminal_listener: std::sync::OnceLock::new(),
             database,
             cooldown_until_unix_ms: AtomicU64::new(inner.cooldown_until_unix_ms),
             connection_generation: AtomicU64::new(inner.connection_generation),
@@ -431,6 +445,11 @@ impl ProviderAvailability {
             inner: Mutex::new(inner),
             persistence_ok: AtomicBool::new(true),
         }
+    }
+
+    /// Set the terminal-state listener (the first one set wins).
+    pub(crate) fn set_terminal_listener(&self, listener: TerminalListener) {
+        let _ = self.terminal_listener.set(listener);
     }
 
     pub(crate) fn configure_cooldown(
@@ -803,6 +822,10 @@ impl ProviderAvailability {
         self.persist(&candidate, now).await?;
         *inner = candidate;
         self.publish(&inner);
+        drop(inner);
+        if let Some(listener) = self.terminal_listener.get() {
+            listener(terminal_status);
+        }
         Ok(())
     }
 
