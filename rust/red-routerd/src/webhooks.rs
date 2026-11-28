@@ -11,9 +11,9 @@
 //! history (the newest 100 per webhook), the failure counter that disables a
 //! webhook after 10 failures in a row, test pings and the
 //! `connection.unavailable`, `provider.circuit_open`,
-//! `provider.circuit_closed`, `request.completed`, `request.failed` and
-//! `quota.low` events. Not yet ported: the `quota.exceeded`, budget and
-//! proxy events.
+//! `provider.circuit_closed`, `request.completed`, `request.failed`,
+//! `quota.low` and `budget.warning` events. Not yet ported: the
+//! `quota.exceeded` and proxy events.
 //!
 //! Narrower than the legacy on purpose: the secret is stored encrypted and
 //! never read back (the legacy lists its first ten characters), and a
@@ -86,6 +86,50 @@ fn percentage_value(ppm: i64) -> serde_json::Value {
     } else {
         serde_json::Value::from(ppm as f64 / 10_000.0)
     }
+}
+
+/// A number as `JSON.stringify` writes it: whole values without a fraction.
+fn js_number_value(value: f64) -> serde_json::Value {
+    if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
+        serde_json::Value::from(value as i64)
+    } else {
+        serde_json::Value::from(value)
+    }
+}
+
+/// Legacy `budget.warning` data, in its key order.
+fn budget_warning_data(alert: &crate::shared_budget::SoftAlert) -> String {
+    ordered_object(&[
+        (
+            "budgetId",
+            serde_json::Value::from(alert.budget_id.as_str()),
+        ),
+        (
+            "budgetName",
+            serde_json::Value::from(alert.budget_name.as_str()),
+        ),
+        ("scopeType", serde_json::Value::from("tenant")),
+        (
+            "scopeValue",
+            serde_json::Value::from(alert.tenant_id.as_str()),
+        ),
+        ("spentUsd", js_number_value(alert.spent_usd)),
+        ("softUsd", js_number_value(alert.soft_usd)),
+        ("maxUsd", js_number_value(alert.max_usd)),
+        ("duration", serde_json::Value::from(alert.duration.as_str())),
+        (
+            "windowStart",
+            serde_json::Value::from(iso_timestamp(alert.window_start_unix_ms)),
+        ),
+        (
+            "resetAt",
+            alert
+                .reset_at_unix_ms
+                .map_or(serde_json::Value::Null, |reset| {
+                    serde_json::Value::from(iso_timestamp(reset))
+                }),
+        ),
+    ])
 }
 
 /// Legacy `request.completed` from the combo loop.
@@ -1319,6 +1363,49 @@ impl ControlPlane {
         }
     }
 
+    /// Legacy `budget.warning` after settled spend: each shared budget of the
+    /// request whose window spend reached 80% of its cap, once per window.
+    /// Native budgets span their organization, so the scope is the tenant.
+    pub(crate) fn notify_budget_spend(
+        &self,
+        tenant_id: &str,
+        key_id: &str,
+        attribution: &crate::native_usage::UsageAttribution,
+    ) {
+        let control = self.clone();
+        let tenant_id = tenant_id.to_owned();
+        let key_id = key_id.to_owned();
+        let attribution = attribution.clone();
+        tokio::spawn(async move {
+            if !control.webhook_subscribed("budget.warning").await {
+                return;
+            }
+            let Ok(now) = unix_time_ms() else {
+                return;
+            };
+            let alerts = match crate::shared_budget::crossed_soft_thresholds(
+                &control.0.database,
+                &tenant_id,
+                &key_id,
+                &attribution,
+                now,
+            )
+            .await
+            {
+                Ok(alerts) => alerts,
+                Err(error) => {
+                    eprintln!("Rust budget warning check failed: {error}");
+                    return;
+                }
+            };
+            for alert in alerts {
+                control
+                    .dispatch_webhook_event("budget.warning", budget_warning_data(&alert))
+                    .await;
+            }
+        });
+    }
+
     /// Legacy `request.completed`: a combo target answered. The daemon's
     /// combo steps carry no label, so `account` is empty like a legacy step
     /// without one; `fallbackCount` is the number of attempts before it.
@@ -1741,6 +1828,21 @@ mod tests {
         assert_eq!(
             validate_events(&["request.started".to_owned()]),
             Err("invalid webhook events")
+        );
+        let data = budget_warning_data(&crate::shared_budget::SoftAlert {
+            budget_id: "budget-team".to_owned(),
+            budget_name: "Team".to_owned(),
+            tenant_id: "red".to_owned(),
+            spent_usd: 80.4,
+            soft_usd: 80.0,
+            max_usd: 100.0,
+            duration: "monthly".to_owned(),
+            window_start_unix_ms: 1_788_220_800_000,
+            reset_at_unix_ms: None,
+        });
+        assert_eq!(
+            data,
+            r#"{"budgetId":"budget-team","budgetName":"Team","scopeType":"tenant","scopeValue":"red","spentUsd":80.4,"softUsd":80,"maxUsd":100,"duration":"monthly","windowStart":"2026-09-01T00:00:00.000Z","resetAt":null}"#
         );
         for kind in ["custom", "slack", "discord", "telegram"] {
             assert!(validate_kind(kind).is_ok());

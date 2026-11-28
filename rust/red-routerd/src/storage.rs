@@ -1207,6 +1207,7 @@ impl Database {
                         CREATE_CLIENT_MODEL_TOKEN_LIMITS,
                         CREATE_REQUEST_RATE_COUNTERS,
                         CREATE_SHARED_BUDGETS,
+                        crate::shared_budget::CREATE_ALERTS,
                         CREATE_SHARED_BUDGET_TENANT_INDEX,
                         CREATE_USAGE_RESERVATIONS_KEY_INDEX,
                         CREATE_USAGE_RESERVATIONS_TENANT_INDEX,
