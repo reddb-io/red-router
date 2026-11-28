@@ -207,6 +207,8 @@ struct Inner {
     /// One sweep at a time (legacy `sweepInProgress`).
     credential_sweep: tokio::sync::Mutex<()>,
     webhook_alerts: StdMutex<webhooks::AlertDedup>,
+    /// Events the enabled webhooks subscribe to, cached until one changes.
+    webhook_subscriptions: StdMutex<webhooks::Subscriptions>,
     runtime_settings: RwLock<RuntimeSettingsView>,
     global_settings: RwLock<crate::global_settings::Snapshot>,
     account_rotation: crate::account_rotation::AccountRotation,
@@ -2421,6 +2423,7 @@ impl ControlPlane {
             credential_health: StdMutex::new(crate::credential_health::State::default()),
             credential_sweep: tokio::sync::Mutex::new(()),
             webhook_alerts: StdMutex::new(webhooks::AlertDedup::default()),
+            webhook_subscriptions: StdMutex::new(webhooks::Subscriptions::default()),
             runtime_settings: RwLock::new(runtime_settings),
             global_settings: RwLock::new(global_settings),
             account_rotation: crate::account_rotation::AccountRotation::default(),
