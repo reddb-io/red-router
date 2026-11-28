@@ -36,7 +36,7 @@ fn legacy_time_ms(value: &str) -> Option<i64> {
         })
 }
 
-fn optional_time(value: Option<String>) -> Result<Option<i64>, &'static str> {
+pub(crate) fn optional_time(value: Option<String>) -> Result<Option<i64>, &'static str> {
     value
         .filter(|value| !value.is_empty())
         .map(|value| legacy_time_ms(&value).ok_or("invalid legacy webhook timestamp"))
