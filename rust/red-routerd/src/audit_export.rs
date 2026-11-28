@@ -497,6 +497,8 @@ enum ManagedUsageTransport {
 }
 
 struct ManagedUsageRelay {
+    /// The usage export record id, which keys its delivery outbox.
+    export_id: String,
     sink_id: String,
     sink_name: String,
     tenant_id: String,
@@ -633,6 +635,7 @@ impl ManagedUsageRelay {
             _ => return Err("unsupported usage export type"),
         };
         Ok(Self {
+            export_id: record.id.clone(),
             sink_id,
             sink_name: record.name.clone(),
             tenant_id: record.tenant_id.clone(),
@@ -644,13 +647,66 @@ impl ManagedUsageRelay {
         })
     }
 
-    async fn send(&self, events: &[StoredUsageExportEvent]) -> Result<(), &'static str> {
+    /// The deliveries of one ledger page: one per event, or one per window.
+    fn deliveries(
+        &self,
+        events: &[StoredUsageExportEvent],
+    ) -> Result<Vec<crate::usage_outbox::NewDelivery>, &'static str> {
+        let text =
+            |body: Vec<u8>| String::from_utf8(body).map_err(|_| "invalid usage delivery payload");
+        if self.window_sec.is_some() {
+            return self
+                .window_delivery(events)?
+                .map(|(id, body)| {
+                    Ok(crate::usage_outbox::NewDelivery {
+                        id,
+                        payload: text(body)?,
+                    })
+                })
+                .into_iter()
+                .collect();
+        }
+        // Each transport names the sink in its body as its test sends do.
+        let name = match &self.transport {
+            ManagedUsageTransport::Kafka(_) => "Kafka",
+            ManagedUsageTransport::Sqs(_) => "Amazon SQS",
+            _ => self.sink_name.as_str(),
+        };
+        events
+            .iter()
+            .map(|event| {
+                Ok(crate::usage_outbox::NewDelivery {
+                    id: event.event_id.clone(),
+                    payload: text(usage_webhook_payload(&self.export_id, name, event, false)?)?,
+                })
+            })
+            .collect()
+    }
+
+    /// Send one stored delivery body through the transport.
+    async fn send_payload(&self, delivery_id: &str, body: &[u8]) -> Result<(), &'static str> {
+        match &self.transport {
+            ManagedUsageTransport::BigQuery(_) => Err("BigQuery usage rows are not queued"),
+            ManagedUsageTransport::Webhook(sink) => {
+                sink.send_payload(delivery_id, body.to_vec()).await
+            }
+            ManagedUsageTransport::RedDb(sink) => sink.send_payload(delivery_id, body).await,
+            ManagedUsageTransport::Sqs(sink) => sink.send_payload(delivery_id, body).await,
+            ManagedUsageTransport::Kafka(sink) => sink.send_payload(delivery_id, body).await,
+        }
+    }
+
+    /// The id and body of a window delivery, none for an empty window.
+    fn window_delivery(
+        &self,
+        events: &[StoredUsageExportEvent],
+    ) -> Result<Option<(String, Vec<u8>)>, &'static str> {
         if let Some(window_sec) = self.window_sec {
             let Some(first) = events.first() else {
-                return Ok(());
+                return Ok(None);
             };
             let Some(last) = events.last() else {
-                return Ok(());
+                return Ok(None);
             };
             let window_ms = window_sec.saturating_mul(1_000);
             let start = first.created_at_unix_ms.div_euclid(window_ms) * window_ms;
@@ -672,21 +728,12 @@ impl ManagedUsageRelay {
                 window_sec,
                 false,
             )?;
-            return match &self.transport {
-                ManagedUsageTransport::BigQuery(_) => Err("BigQuery window mode is unsupported"),
-                ManagedUsageTransport::Webhook(sink) => sink.send_payload(&delivery_id, body).await,
-                ManagedUsageTransport::RedDb(sink) => sink.send_payload(&delivery_id, &body).await,
-                ManagedUsageTransport::Sqs(sink) => sink.send_payload(&delivery_id, &body).await,
-                ManagedUsageTransport::Kafka(sink) => sink.send_payload(&delivery_id, &body).await,
-            };
+            if matches!(self.transport, ManagedUsageTransport::BigQuery(_)) {
+                return Err("BigQuery window mode is unsupported");
+            }
+            return Ok(Some((delivery_id, body)));
         }
-        match &self.transport {
-            ManagedUsageTransport::BigQuery(sink) => sink.send_usage(events).await,
-            ManagedUsageTransport::Webhook(sink) => sink.send(events, false).await,
-            ManagedUsageTransport::RedDb(sink) => sink.send(events, false).await,
-            ManagedUsageTransport::Sqs(sink) => sink.send(events, false).await,
-            ManagedUsageTransport::Kafka(sink) => sink.send(events, false).await,
-        }
+        Ok(None)
     }
 }
 
@@ -2192,16 +2239,51 @@ async fn drain_managed_usage_once(
                 })
                 .cloned()
                 .collect::<Vec<_>>();
-            relay.send(&selected).await?;
-            database
-                .advance_sink_cursor_position(
+            if let ManagedUsageTransport::BigQuery(sink) = &relay.transport {
+                // BigQuery inserts whole pages, so it keeps the cursor relay.
+                if relay.window_sec.is_some() {
+                    return Err("BigQuery window mode is unsupported");
+                }
+                sink.send_usage(&selected).await?;
+                database
+                    .advance_sink_cursor_position(
+                        &relay.sink_id,
+                        owner,
+                        last.created_at_unix_ms,
+                        &last.event_id,
+                        unix_time_ms()?,
+                    )
+                    .await?;
+            } else {
+                // Legacy commitUsageBatch: the page's deliveries and the
+                // cursor move together, whatever the destination does next.
+                let pool = database
+                    .sql_pool()
+                    .ok_or("managed usage export requires SQLite storage")?;
+                crate::usage_outbox::commit(
+                    pool,
+                    &relay.export_id,
                     &relay.sink_id,
                     owner,
                     last.created_at_unix_ms,
                     &last.event_id,
+                    &relay.deliveries(&selected)?,
                     unix_time_ms()?,
                 )
                 .await?;
+            }
+        }
+        if !matches!(relay.transport, ManagedUsageTransport::BigQuery(_)) {
+            let pool = database
+                .sql_pool()
+                .ok_or("managed usage export requires SQLite storage")?;
+            crate::usage_outbox::dispatch(
+                pool,
+                &relay.export_id,
+                unix_time_ms()?,
+                |id, payload| async move { relay.send_payload(&id, payload.as_bytes()).await },
+            )
+            .await?;
         }
         Ok(())
     }
