@@ -3035,6 +3035,14 @@ pub fn router(state: ProxyState) -> Router {
             "/api/usage-sinks/{id}/test",
             post(control_plane::test_usage_export),
         )
+        .route(
+            "/api/usage-sinks/{id}/deliveries",
+            get(control_plane::get_usage_export_deliveries),
+        )
+        .route(
+            "/api/usage-sinks/{id}/deliveries/{delivery_id}/retry",
+            post(control_plane::retry_usage_export_delivery),
+        )
         .route("/api/admin/tenants", get(control_plane::list_tenants))
         .route(
             "/api/admin/tenants/{id}",

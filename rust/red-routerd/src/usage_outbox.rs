@@ -11,7 +11,9 @@
 //! failed attempt marks the delivery dead. Delivered and dead rows stay until
 //! their export is deleted, as in the legacy store.
 
+use serde::Serialize;
 use sqlx::AnyPool;
+use std::collections::HashMap;
 
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_usage_export_deliveries (export_id TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, attempts BIGINT NOT NULL, next_attempt_at_unix_ms BIGINT, lease_until_unix_ms BIGINT, last_error TEXT, delivered_at_unix_ms BIGINT, created_at_unix_ms BIGINT NOT NULL, PRIMARY KEY (export_id, id))";
 pub(crate) const CREATE_DUE_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_usage_export_deliveries_due ON redrouter_usage_export_deliveries (export_id, status, next_attempt_at_unix_ms)";
@@ -218,26 +220,270 @@ where
 {
     let mut attempted = 0;
     for delivery in due(pool, export_id, now_unix_ms).await? {
-        let lease_until = now_unix_ms.saturating_add(LEASE_MS);
-        let Some(attempts) = claim(pool, export_id, &delivery.id, now_unix_ms, lease_until).await?
-        else {
-            continue;
-        };
-        let outcome = send(delivery.id.clone(), delivery.payload).await;
-        let state = finish(attempts, outcome, now_unix_ms);
-        record(
-            pool,
-            export_id,
-            &delivery.id,
-            lease_until,
-            &state,
-            outcome.err(),
-            now_unix_ms,
-        )
-        .await?;
-        attempted += 1;
+        if attempt(pool, export_id, delivery, now_unix_ms, &send)
+            .await?
+            .is_some()
+        {
+            attempted += 1;
+        }
     }
     Ok(attempted)
+}
+
+/// Legacy `attemptDelivery`: claim, send and finish one delivery. None when
+/// another worker holds it.
+async fn attempt<F, Fut>(
+    pool: &AnyPool,
+    export_id: &str,
+    delivery: DueDelivery,
+    now_unix_ms: i64,
+    send: &F,
+) -> Result<Option<Result<(), &'static str>>, &'static str>
+where
+    F: Fn(String, String) -> Fut,
+    Fut: std::future::Future<Output = Result<(), &'static str>>,
+{
+    let lease_until = now_unix_ms.saturating_add(LEASE_MS);
+    let Some(attempts) = claim(pool, export_id, &delivery.id, now_unix_ms, lease_until).await?
+    else {
+        return Ok(None);
+    };
+    let outcome = send(delivery.id.clone(), delivery.payload).await;
+    let state = finish(attempts, outcome, now_unix_ms);
+    record(
+        pool,
+        export_id,
+        &delivery.id,
+        lease_until,
+        &state,
+        outcome.err(),
+        now_unix_ms,
+    )
+    .await?;
+    Ok(Some(outcome))
+}
+
+/// The outcome of an operator retry (legacy `ManualRetryOutcome`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Retry {
+    NotFound,
+    Delivered,
+    InFlight,
+    Attempted(Result<(), &'static str>),
+}
+
+/// Legacy `retryUsageDelivery`: make a pending or dead delivery due now (a
+/// dead one gets a fresh retry budget, legacy `requeueUsageDelivery`) and
+/// attempt it through the same lease as the scheduled dispatch, keeping its
+/// id so the receiver can still dedupe it.
+pub(crate) async fn retry<F, Fut>(
+    pool: &AnyPool,
+    export_id: &str,
+    id: &str,
+    now_unix_ms: i64,
+    send: F,
+) -> Result<Retry, &'static str>
+where
+    F: Fn(String, String) -> Fut,
+    Fut: std::future::Future<Output = Result<(), &'static str>>,
+{
+    let current: Option<(String, String)> = sqlx::query_as(
+        "SELECT status, payload FROM redrouter_usage_export_deliveries WHERE export_id = $1 AND id = $2",
+    )
+    .bind(export_id)
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| "cannot read usage deliveries")?;
+    let Some((status, payload)) = current else {
+        return Ok(Retry::NotFound);
+    };
+    if status == "delivered" {
+        return Ok(Retry::Delivered);
+    }
+    let requeued = sqlx::query("UPDATE redrouter_usage_export_deliveries SET status = 'pending', next_attempt_at_unix_ms = $3, lease_until_unix_ms = NULL, attempts = CASE WHEN status = 'dead' THEN 0 ELSE attempts END WHERE export_id = $1 AND id = $2 AND (status IN ('pending', 'dead') OR (status = 'sending' AND lease_until_unix_ms <= $3))")
+        .bind(export_id)
+        .bind(id)
+        .bind(now_unix_ms)
+        .execute(pool)
+        .await
+        .map_err(|_| "cannot requeue usage delivery")?
+        .rows_affected();
+    if requeued != 1 {
+        return Ok(Retry::InFlight);
+    }
+    let delivery = DueDelivery {
+        id: id.to_owned(),
+        payload,
+    };
+    Ok(
+        match attempt(pool, export_id, delivery, now_unix_ms, &send).await? {
+            Some(outcome) => Retry::Attempted(outcome),
+            None => Retry::InFlight,
+        },
+    )
+}
+
+/// Delivery counts of one export (legacy `getUsageDeliveryStats`; a claimed
+/// delivery counts as pending).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub(crate) struct Stats {
+    pub(crate) pending: i64,
+    pub(crate) delivered: i64,
+    pub(crate) dead: i64,
+}
+
+pub(crate) async fn stats(pool: &AnyPool) -> Result<HashMap<String, Stats>, &'static str> {
+    let rows: Vec<(String, String, i64)> = sqlx::query_as("SELECT export_id, status, COUNT(*) FROM redrouter_usage_export_deliveries GROUP BY export_id, status")
+        .fetch_all(pool)
+        .await
+        .map_err(|_| "cannot read usage deliveries")?;
+    let mut stats = HashMap::<String, Stats>::new();
+    for (export_id, status, count) in rows {
+        let entry = stats.entry(export_id).or_default();
+        match status.as_str() {
+            "delivered" => entry.delivered += count,
+            "dead" => entry.dead += count,
+            _ => entry.pending += count,
+        }
+    }
+    Ok(stats)
+}
+
+/// One delivery as the history lists it: the stored row without its payload,
+/// with the legacy `summarize` of the payload. `lastStatus` is always null:
+/// the daemon's transports report a failure without its HTTP status.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DeliveryView {
+    pub(crate) id: String,
+    pub(crate) sink_id: String,
+    pub(crate) status: String,
+    pub(crate) attempts: i64,
+    pub(crate) next_attempt_at: Option<String>,
+    pub(crate) last_status: Option<i64>,
+    pub(crate) last_error: Option<String>,
+    pub(crate) delivered_at: Option<String>,
+    pub(crate) created_at: String,
+    pub(crate) kind: &'static str,
+    pub(crate) window_start: Option<String>,
+    pub(crate) window_end: Option<String>,
+    pub(crate) keys: i64,
+    pub(crate) requests: i64,
+    pub(crate) cost: f64,
+    pub(crate) model: Option<String>,
+}
+
+fn iso(unix_ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(unix_ms)
+        .unwrap_or_default()
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+type DeliveryRow = (
+    String,
+    String,
+    String,
+    i64,
+    Option<i64>,
+    Option<String>,
+    Option<i64>,
+    i64,
+);
+
+fn view(export_id: &str, row: DeliveryRow) -> DeliveryView {
+    let (id, payload, status, attempts, next_attempt, last_error, delivered_at, created_at) = row;
+    let payload: serde_json::Value = serde_json::from_str(&payload).unwrap_or_default();
+    let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+    let (kind, window_start, window_end, keys, requests, cost, model) =
+        if payload["type"] == "usage.window" {
+            let keys = payload["keys"].as_array().map_or(&[][..], Vec::as_slice);
+            (
+                "window",
+                text(&payload["window"]["start"]),
+                text(&payload["window"]["end"]),
+                i64::try_from(keys.len()).unwrap_or(i64::MAX),
+                keys.iter()
+                    .filter_map(|key| key["totals"]["requests"].as_i64())
+                    .sum(),
+                keys.iter()
+                    .filter_map(|key| key["totals"]["cost"].as_f64())
+                    .sum(),
+                None,
+            )
+        } else {
+            (
+                "event",
+                None,
+                None,
+                1,
+                1,
+                payload["event"]["cost"].as_f64().unwrap_or(0.0),
+                text(&payload["event"]["model"]),
+            )
+        };
+    DeliveryView {
+        id,
+        sink_id: export_id.to_owned(),
+        status,
+        attempts,
+        next_attempt_at: next_attempt.map(iso),
+        last_status: None,
+        last_error,
+        delivered_at: delivered_at.map(iso),
+        created_at: iso(created_at),
+        kind,
+        window_start,
+        window_end,
+        keys,
+        requests,
+        cost,
+        model,
+    }
+}
+
+/// Legacy `listUsageDeliveriesPage`: one page of an export's deliveries,
+/// newest first, with the total; `failed` is the dashboard name of `dead`.
+pub(crate) async fn page(
+    pool: &AnyPool,
+    export_id: &str,
+    status: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<DeliveryView>, i64), &'static str> {
+    let status = status.map(|status| if status == "failed" { "dead" } else { status });
+    let filter = if status.is_some() {
+        " AND status = $2"
+    } else {
+        ""
+    };
+    let total_sql = format!(
+        "SELECT COUNT(*) FROM redrouter_usage_export_deliveries WHERE export_id = $1{filter}"
+    );
+    let mut total = sqlx::query_scalar::<_, i64>(&total_sql).bind(export_id);
+    if let Some(status) = status {
+        total = total.bind(status);
+    }
+    let total = total
+        .fetch_one(pool)
+        .await
+        .map_err(|_| "cannot read usage deliveries")?;
+    let (limit_slot, offset_slot) = if status.is_some() { (3, 4) } else { (2, 3) };
+    let rows_sql = format!("SELECT id, payload, status, attempts, next_attempt_at_unix_ms, last_error, delivered_at_unix_ms, created_at_unix_ms FROM redrouter_usage_export_deliveries WHERE export_id = $1{filter} ORDER BY created_at_unix_ms DESC, id ASC LIMIT ${limit_slot} OFFSET ${offset_slot}");
+    let mut rows = sqlx::query_as::<_, DeliveryRow>(&rows_sql).bind(export_id);
+    if let Some(status) = status {
+        rows = rows.bind(status);
+    }
+    let rows = rows
+        .bind(limit.clamp(1, 100))
+        .bind(offset.max(0))
+        .fetch_all(pool)
+        .await
+        .map_err(|_| "cannot read usage deliveries")?;
+    Ok((
+        rows.into_iter().map(|row| view(export_id, row)).collect(),
+        total,
+    ))
 }
 
 /// Remove the deliveries of a deleted export (legacy `deleteUsageSink`).
@@ -309,6 +555,124 @@ mod tests {
             .fetch_all(pool)
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_history_pages_counts_and_retries_deliveries_like_the_legacy() {
+        let (_folder, database) = database().await;
+        let pool = database.sql_pool().unwrap();
+        let now = 1_700_000_000_000_i64;
+        let insert = |id: &'static str,
+                      status: &'static str,
+                      attempts: i64,
+                      created: i64,
+                      payload: &'static str| async move {
+            sqlx::query("INSERT INTO redrouter_usage_export_deliveries (export_id, id, payload, status, attempts, next_attempt_at_unix_ms, created_at_unix_ms) VALUES ('export', $1, $2, $3, $4, $5, $5)")
+                .bind(id)
+                .bind(payload)
+                .bind(status)
+                .bind(attempts)
+                .bind(created)
+                .execute(pool)
+                .await
+                .unwrap();
+        };
+        insert(
+            "event-a",
+            "delivered",
+            1,
+            now,
+            r#"{"type":"usage.recorded","event":{"cost":0.25,"model":"gpt"}}"#,
+        )
+        .await;
+        insert(
+            "event-b",
+            "dead",
+            9,
+            now + 1,
+            r#"{"type":"usage.recorded","event":{"cost":0.5,"model":"gpt"}}"#,
+        )
+        .await;
+        insert(
+            "window-c",
+            "pending",
+            2,
+            now + 2,
+            r#"{"type":"usage.window","window":{"start":"2023-11-14T22:00:00.000Z","end":"2023-11-14T22:15:00.000Z"},"keys":[{"totals":{"requests":3,"cost":1.5}},{"totals":{"requests":2,"cost":0.5}}]}"#,
+        )
+        .await;
+        assert_eq!(
+            stats(pool).await.unwrap()["export"],
+            Stats {
+                pending: 1,
+                delivered: 1,
+                dead: 1
+            }
+        );
+        let (all, total) = page(pool, "export", None, 25, 0).await.unwrap();
+        assert_eq!(total, 3);
+        // Newest first, the payload summarised.
+        assert_eq!(all[0].id, "window-c");
+        assert_eq!(
+            (all[0].kind, all[0].keys, all[0].requests, all[0].cost),
+            ("window", 2, 5, 2.0)
+        );
+        assert_eq!(
+            all[0].window_start.as_deref(),
+            Some("2023-11-14T22:00:00.000Z")
+        );
+        assert_eq!(all[2].model.as_deref(), Some("gpt"));
+        assert_eq!(all[2].created_at, "2023-11-14T22:13:20.000Z");
+        let (failed, total) = page(pool, "export", Some("failed"), 25, 0).await.unwrap();
+        assert_eq!(
+            (failed.len(), total, failed[0].id.as_str()),
+            (1, 1, "event-b")
+        );
+        let (second, total) = page(pool, "export", None, 1, 1).await.unwrap();
+        assert_eq!((second[0].id.as_str(), total), ("event-b", 3));
+
+        let fail = |_: String, _: String| async { Err("usage webhook rejected delivery") };
+        assert_eq!(
+            retry(pool, "export", "unknown", now, fail).await.unwrap(),
+            Retry::NotFound
+        );
+        assert_eq!(
+            retry(pool, "export", "event-a", now, fail).await.unwrap(),
+            Retry::Delivered
+        );
+        // A dead delivery gets a fresh budget: this failure is its first attempt.
+        assert_eq!(
+            retry(pool, "export", "event-b", now + 10, fail)
+                .await
+                .unwrap(),
+            Retry::Attempted(Err("usage webhook rejected delivery"))
+        );
+        let (failed, _) = page(pool, "export", Some("pending"), 25, 0).await.unwrap();
+        let retried = failed.iter().find(|row| row.id == "event-b").unwrap();
+        assert_eq!(retried.attempts, 1);
+        assert_eq!(
+            retried.next_attempt_at.as_deref(),
+            Some("2023-11-14T22:13:50.010Z")
+        );
+        // A delivery another worker holds a live lease on is left alone.
+        sqlx::query("UPDATE redrouter_usage_export_deliveries SET status = 'sending', lease_until_unix_ms = $1 WHERE id = 'window-c'")
+            .bind(now + 30_000)
+            .execute(pool)
+            .await
+            .unwrap();
+        let succeed = |_: String, _: String| async { Ok(()) };
+        assert_eq!(
+            retry(pool, "export", "window-c", now + 20, succeed)
+                .await
+                .unwrap(),
+            Retry::InFlight
+        );
+        assert_eq!(
+            retry(pool, "export", "window-c", now + 30_000, succeed)
+                .await
+                .unwrap(),
+            Retry::Attempted(Ok(()))
+        );
     }
 
     #[tokio::test]
