@@ -1220,6 +1220,7 @@ impl Database {
                         crate::control_plane::webhooks::CREATE,
                         crate::control_plane::webhooks::CREATE_DELIVERIES,
                         crate::control_plane::webhooks::CREATE_DELIVERIES_INDEX,
+                        crate::control_plane::webhooks::CREATE_METADATA,
                     ] {
                         sqlx::query(statement)
                             .execute(&pool)

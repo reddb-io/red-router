@@ -2,15 +2,18 @@
 //! `src/lib/db/webhookDeliveries.ts`, `src/lib/webhookDispatcher.ts` and the
 //! `/api/webhooks` routes, on the SQLite store like the request log.
 //!
-//! Ported: the `custom` kind (a JSON `{event, timestamp, data}` body signed
+//! Ported: the Slack, Discord and Telegram kinds (one unsigned attempt with
+//! the legacy message bodies of `webhook_integrations`; a Telegram webhook
+//! keeps its chat id in `url` and its bot token in encrypted metadata), the
+//! `custom` kind (a JSON `{event, timestamp, data}` body signed
 //! with `X-Webhook-Signature: sha256=<HMAC-SHA256 hex>`, retried three times
 //! after a 5xx or a network failure with 1, 2 and 4 s waits), the delivery
 //! history (the newest 100 per webhook), the failure counter that disables a
 //! webhook after 10 failures in a row, test pings and the
 //! `connection.unavailable`, `provider.circuit_open`,
 //! `provider.circuit_closed`, `request.completed`, `request.failed` and
-//! `quota.low` events. Not yet ported: the Slack, Discord and Telegram kinds,
-//! which are refused, and the `quota.exceeded`, budget and proxy events.
+//! `quota.low` events. Not yet ported: the `quota.exceeded`, budget and
+//! proxy events.
 //!
 //! Narrower than the legacy on purpose: the secret is stored encrypted and
 //! never read back (the legacy lists its first ten characters), and a
@@ -25,7 +28,9 @@ pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_webhooks (
 pub(crate) const CREATE_DELIVERIES: &str = "CREATE TABLE IF NOT EXISTS redrouter_webhook_deliveries (id TEXT PRIMARY KEY, webhook_id TEXT NOT NULL, event_type TEXT NOT NULL, status TEXT NOT NULL, http_status BIGINT, latency_ms BIGINT NOT NULL, error TEXT, payload_snapshot TEXT, created_at_unix_ms BIGINT NOT NULL)";
 pub(crate) const CREATE_DELIVERIES_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_webhook_deliveries_webhook_time ON redrouter_webhook_deliveries (webhook_id, created_at_unix_ms DESC)";
 
-const COLUMNS: &str = "id, url, events_json, secret_ciphertext, enabled, description, kind, created_at_unix_ms, last_triggered_at_unix_ms, last_status, failure_count";
+pub(crate) const CREATE_METADATA: &str = "CREATE TABLE IF NOT EXISTS redrouter_webhook_metadata (webhook_id TEXT PRIMARY KEY, metadata_ciphertext TEXT NOT NULL)";
+
+const SELECT: &str = "SELECT id, url, events_json, secret_ciphertext, enabled, description, kind, created_at_unix_ms, last_triggered_at_unix_ms, last_status, failure_count, EXISTS (SELECT 1 FROM redrouter_webhook_metadata WHERE webhook_id = redrouter_webhooks.id) AS has_metadata FROM redrouter_webhooks";
 
 /// Legacy `WEBHOOK_EVENT_VALUES`.
 pub(crate) const EVENTS: [&str; 11] = [
@@ -60,6 +65,9 @@ const MAX_TRACKED_KEYS: usize = 2_000;
 const QUOTA_LOW_THRESHOLD_PCT: f64 = 10.0;
 const QUOTA_LOW_REARM_PCT: f64 = 15.0;
 const BLOCKED: &str = "Blocked private or invalid webhook URL";
+/// Legacy Telegram failures (dispatch and test route).
+const MISSING_BOT_TOKEN: &str = "Missing Telegram botToken in metadata";
+const INVALID_BOT_TOKEN: &str = "Invalid Telegram bot token format (expected <id>:<secret>)";
 
 /// The events the enabled webhooks subscribe to. A request event checks it
 /// before any store read; every webhook change bumps the generation, so a
@@ -99,6 +107,8 @@ pub struct WebhookInput {
     pub description: Option<String>,
     pub enabled: Option<bool>,
     pub kind: Option<String>,
+    /// Legacy `metadata`, stored encrypted (a Telegram `botToken`).
+    pub metadata: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -107,6 +117,8 @@ pub struct WebhookView {
     pub url: String,
     pub events: Vec<String>,
     pub has_secret: bool,
+    /// Whether encrypted metadata is stored; it is never read back.
+    pub has_metadata: bool,
     pub enabled: bool,
     pub description: String,
     pub kind: String,
@@ -155,6 +167,7 @@ fn stored(row: &AnyRow) -> Result<Stored, &'static str> {
             url: row.try_get("url").map_err(invalid)?,
             events,
             has_secret: !secret_ciphertext.is_empty(),
+            has_metadata: row.try_get::<i64, _>("has_metadata").map_err(invalid)? != 0,
             enabled: row.try_get::<i64, _>("enabled").map_err(invalid)? != 0,
             description: row.try_get("description").map_err(invalid)?,
             kind: row.try_get("kind").map_err(invalid)?,
@@ -169,7 +182,7 @@ fn stored(row: &AnyRow) -> Result<Stored, &'static str> {
 
 async fn list(pool: &AnyPool, enabled_only: bool) -> Result<Vec<Stored>, &'static str> {
     let sql = format!(
-        "SELECT {COLUMNS} FROM redrouter_webhooks{} ORDER BY created_at_unix_ms DESC, id ASC",
+        "{SELECT}{} ORDER BY created_at_unix_ms DESC, id ASC",
         if enabled_only {
             " WHERE enabled = 1"
         } else {
@@ -186,16 +199,14 @@ async fn list(pool: &AnyPool, enabled_only: bool) -> Result<Vec<Stored>, &'stati
 }
 
 async fn get(pool: &AnyPool, id: &str) -> Result<Option<Stored>, &'static str> {
-    sqlx::query(&format!(
-        "SELECT {COLUMNS} FROM redrouter_webhooks WHERE id = $1"
-    ))
-    .bind(id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| "cannot read webhooks")?
-    .as_ref()
-    .map(stored)
-    .transpose()
+    sqlx::query(&format!("{SELECT} WHERE id = $1"))
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| "cannot read webhooks")?
+        .as_ref()
+        .map(stored)
+        .transpose()
 }
 
 async fn upsert(pool: &AnyPool, webhook: &Stored) -> Result<(), &'static str> {
@@ -340,10 +351,36 @@ fn validate_events(events: &[String]) -> Result<(), &'static str> {
 
 fn validate_kind(kind: &str) -> Result<(), &'static str> {
     match kind {
-        "custom" => Ok(()),
-        "slack" | "discord" | "telegram" => Err("webhook kind is not supported yet"),
+        "custom" | "slack" | "discord" | "telegram" => Ok(()),
         _ => Err("invalid webhook kind"),
     }
+}
+
+/// The `url` of a webhook: a Telegram webhook keeps its chat id there (the
+/// legacy skips the URL check for it), every other kind a checked URL.
+fn validate_target(kind: &str, url: &str, allow_private: bool) -> Result<(), &'static str> {
+    if kind == "telegram" {
+        if url.is_empty() || url.chars().count() > 2_000 {
+            return Err("invalid webhook URL");
+        }
+        return Ok(());
+    }
+    validate_url(url, allow_private)
+}
+
+fn validate_metadata(metadata: &BTreeMap<String, String>) -> Result<(), &'static str> {
+    if metadata.len() > 16
+        || metadata.iter().any(|(key, value)| {
+            key.is_empty() || key.chars().count() > 64 || value.chars().count() > 4_096
+        })
+    {
+        return Err("invalid webhook metadata");
+    }
+    Ok(())
+}
+
+fn metadata_aad(id: &str) -> String {
+    format!("webhook-metadata:{id}")
 }
 
 /// Legacy `whsec_` plus 24 random bytes in hex.
@@ -495,6 +532,36 @@ struct Outcome {
     error: Option<&'static str>,
 }
 
+/// Legacy `deliverRaw` for the Slack, Discord and Telegram kinds: one
+/// unsigned attempt, no retries.
+async fn deliver_raw(url: &str, allow_private: bool, payload: &serde_json::Value) -> Outcome {
+    match send(
+        url,
+        allow_private,
+        payload.to_string().into_bytes(),
+        &[],
+        false,
+    )
+    .await
+    {
+        Ok(sent) => Outcome {
+            success: (200..300).contains(&sent.status),
+            status: sent.status,
+            error: None,
+        },
+        Err(SendError::Blocked) => Outcome {
+            success: false,
+            status: 0,
+            error: Some(BLOCKED),
+        },
+        Err(SendError::Network(error)) => Outcome {
+            success: false,
+            status: 0,
+            error: Some(error),
+        },
+    }
+}
+
 /// Legacy `deliverWebhook`: a 2xx or any status below 500 ends the attempt;
 /// a 5xx or a network failure is retried with 1, 2 and 4 s waits, and a
 /// blocked target fails at once.
@@ -628,6 +695,104 @@ impl ControlPlane {
         .map(|secret| Some(secret.as_str().to_owned()))
     }
 
+    /// Store (or with `None` remove) the encrypted metadata of a webhook.
+    async fn write_webhook_metadata(
+        &self,
+        pool: &AnyPool,
+        id: &str,
+        metadata: Option<&BTreeMap<String, String>>,
+    ) -> Result<(), &'static str> {
+        let Some(metadata) = metadata else {
+            return sqlx::query("DELETE FROM redrouter_webhook_metadata WHERE webhook_id = $1")
+                .bind(id)
+                .execute(pool)
+                .await
+                .map(|_| ())
+                .map_err(|_| "cannot write webhook");
+        };
+        let plain = Zeroizing::new(
+            serde_json::to_string(metadata).map_err(|_| "invalid webhook metadata")?,
+        );
+        let ciphertext = encrypt_async(
+            plain.as_str(),
+            &metadata_aad(id),
+            self.0.encryption_key.as_str(),
+        )
+        .await?;
+        sqlx::query("INSERT INTO redrouter_webhook_metadata (webhook_id, metadata_ciphertext) VALUES ($1, $2) ON CONFLICT (webhook_id) DO UPDATE SET metadata_ciphertext = $2")
+            .bind(id)
+            .bind(ciphertext)
+            .execute(pool)
+            .await
+            .map(|_| ())
+            .map_err(|_| "cannot write webhook")
+    }
+
+    /// The Telegram `botToken` of a webhook's metadata.
+    async fn webhook_bot_token(
+        &self,
+        pool: &AnyPool,
+        id: &str,
+    ) -> Result<Option<Zeroizing<String>>, &'static str> {
+        let ciphertext: Option<String> = sqlx::query_scalar(
+            "SELECT metadata_ciphertext FROM redrouter_webhook_metadata WHERE webhook_id = $1",
+        )
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| "cannot read webhooks")?;
+        let Some(ciphertext) = ciphertext else {
+            return Ok(None);
+        };
+        let plain = decrypt_async(
+            &ciphertext,
+            &metadata_aad(id),
+            self.0.encryption_key.as_str(),
+        )
+        .await?;
+        let metadata: BTreeMap<String, String> =
+            serde_json::from_str(plain.as_str()).map_err(|_| "invalid webhook record")?;
+        Ok(metadata
+            .get("botToken")
+            .filter(|token| !token.is_empty())
+            .map(|token| Zeroizing::new(token.clone())))
+    }
+
+    /// Target and body of a Slack, Discord or Telegram delivery (legacy
+    /// `dispatchEvent` kind routing). `data` is the event JSON object.
+    async fn integration_request(
+        &self,
+        pool: &AnyPool,
+        webhook: &WebhookView,
+        event: &str,
+        data: &str,
+    ) -> Result<(String, serde_json::Value), &'static str> {
+        let data: serde_json::Value = serde_json::from_str(data).unwrap_or_default();
+        let now = iso_timestamp(unix_time_ms()?);
+        match webhook.kind.as_str() {
+            "slack" => Ok((
+                webhook.url.clone(),
+                crate::webhook_integrations::slack_payload(event, &data, &now),
+            )),
+            "discord" => Ok((
+                webhook.url.clone(),
+                crate::webhook_integrations::discord_payload(event, &data, &now),
+            )),
+            _ => {
+                let token = self
+                    .webhook_bot_token(pool, &webhook.id)
+                    .await?
+                    .ok_or(MISSING_BOT_TOKEN)?;
+                let url =
+                    crate::webhook_integrations::telegram_url(&token).ok_or(INVALID_BOT_TOKEN)?;
+                Ok((
+                    url,
+                    crate::webhook_integrations::telegram_payload(event, &data, &webhook.url, &now),
+                ))
+            }
+        }
+    }
+
     pub(crate) async fn list_webhooks(&self) -> Result<Vec<WebhookView>, &'static str> {
         Ok(list(self.webhook_pool().await?, false)
             .await?
@@ -655,11 +820,15 @@ impl ControlPlane {
             return Err("invalid webhook configuration");
         }
         let url = input.url.ok_or("invalid webhook URL")?;
-        validate_url(&url, self.0.allow_private)?;
         let events = input.events.unwrap_or_else(|| vec!["*".to_owned()]);
         validate_events(&events)?;
         let kind = input.kind.unwrap_or_else(|| "custom".to_owned());
         validate_kind(&kind)?;
+        validate_target(&kind, &url, self.0.allow_private)?;
+        let metadata = input.metadata.filter(|metadata| !metadata.is_empty());
+        if let Some(metadata) = &metadata {
+            validate_metadata(metadata)?;
+        }
         let description = input.description.unwrap_or_default();
         if description.chars().count() > 1_000 {
             return Err("invalid webhook description");
@@ -682,6 +851,7 @@ impl ControlPlane {
                 url,
                 events,
                 has_secret: true,
+                has_metadata: metadata.is_some(),
                 enabled: true,
                 description,
                 kind,
@@ -691,6 +861,10 @@ impl ControlPlane {
                 failure_count: 0,
             },
         };
+        // The metadata goes first: a failed webhook write leaves at most an
+        // unreachable metadata row under a fresh id.
+        self.write_webhook_metadata(pool, &webhook.view.id, metadata.as_ref())
+            .await?;
         upsert(pool, &webhook).await?;
         self.forget_webhook_subscriptions();
         self.record_audit_event(
@@ -719,8 +893,8 @@ impl ControlPlane {
         let pool = self.webhook_pool().await?;
         let mut webhook = get(pool, id).await?.ok_or("webhook not found")?;
         let before = webhook.view.clone();
+        let retarget = input.url.is_some() || input.kind.is_some();
         if let Some(url) = input.url {
-            validate_url(&url, self.0.allow_private)?;
             webhook.view.url = url;
         }
         if let Some(events) = input.events {
@@ -730,6 +904,14 @@ impl ControlPlane {
         if let Some(kind) = input.kind {
             validate_kind(&kind)?;
             webhook.view.kind = kind;
+        }
+        // A kind change revalidates the stored target too (the legacy only
+        // checks a new URL).
+        if retarget {
+            validate_target(&webhook.view.kind, &webhook.view.url, self.0.allow_private)?;
+        }
+        if let Some(metadata) = &input.metadata {
+            validate_metadata(metadata)?;
         }
         if let Some(description) = input.description {
             if description.chars().count() > 1_000 {
@@ -750,6 +932,12 @@ impl ControlPlane {
                 encrypt_async(&secret, &secret_aad(id), self.0.encryption_key.as_str()).await?
             };
             webhook.view.has_secret = !secret.is_empty();
+        }
+        // Present metadata replaces the stored one; an empty map removes it.
+        if let Some(metadata) = &input.metadata {
+            let metadata = (!metadata.is_empty()).then_some(metadata);
+            self.write_webhook_metadata(pool, id, metadata).await?;
+            webhook.view.has_metadata = metadata.is_some();
         }
         upsert(pool, &webhook).await?;
         self.forget_webhook_subscriptions();
@@ -774,6 +962,7 @@ impl ControlPlane {
         let mut transaction = pool.begin().await.map_err(|_| "cannot delete webhook")?;
         for statement in [
             "DELETE FROM redrouter_webhook_deliveries WHERE webhook_id = $1",
+            "DELETE FROM redrouter_webhook_metadata WHERE webhook_id = $1",
             "DELETE FROM redrouter_webhooks WHERE id = $1",
         ] {
             sqlx::query(statement)
@@ -848,7 +1037,12 @@ impl ControlPlane {
     pub(crate) async fn test_webhook(&self, id: &str) -> Result<TestResult, &'static str> {
         let pool = self.webhook_pool().await?;
         let webhook = get(pool, id).await?.ok_or("webhook not found")?;
-        let secret = self.webhook_secret(&webhook).await?;
+        let custom = webhook.view.kind == "custom";
+        let secret = if custom {
+            self.webhook_secret(&webhook).await?
+        } else {
+            None
+        };
         let started = std::time::Instant::now();
         let timestamp = iso_timestamp(unix_time_ms()?);
         let data = ordered_object(&[
@@ -861,7 +1055,17 @@ impl ControlPlane {
                 serde_json::Value::from(webhook.view.id.as_str()),
             ),
         ]);
-        let body = payload_body("test.ping", &timestamp, &data);
+        let (url, body) = if custom {
+            (
+                webhook.view.url.clone(),
+                payload_body("test.ping", &timestamp, &data),
+            )
+        } else {
+            let (url, payload) = self
+                .integration_request(pool, &webhook.view, "test.ping", &data)
+                .await?;
+            (url, payload.to_string())
+        };
         // The legacy test route sends the event headers only with a secret.
         let headers = match secret.as_deref() {
             Some(secret) => vec![
@@ -872,7 +1076,7 @@ impl ControlPlane {
             None => Vec::new(),
         };
         let sent = send(
-            &webhook.view.url,
+            &url,
             self.0.allow_private,
             body.clone().into_bytes(),
             &headers,
@@ -910,13 +1114,14 @@ impl ControlPlane {
                 String::new(),
             ),
         };
+        // Legacy: only a custom delivery keeps its payload snapshot.
         self.log_delivery(
             pool,
             &webhook.view,
             "test.ping",
             &outcome,
             latency_ms,
-            Some(&body),
+            custom.then_some(body.as_str()),
         )
         .await;
         Ok(TestResult {
@@ -952,23 +1157,39 @@ impl ControlPlane {
             })
             .map(|webhook| async {
                 let started = std::time::Instant::now();
-                let outcome = match self.webhook_secret(webhook).await {
-                    Ok(secret) => {
-                        deliver_custom(
-                            &webhook.view.url,
-                            self.0.allow_private,
-                            &body,
-                            event,
-                            &timestamp,
-                            secret.as_deref(),
-                        )
+                let outcome = if webhook.view.kind != "custom" {
+                    match self
+                        .integration_request(pool, &webhook.view, event, &data)
                         .await
+                    {
+                        Ok((url, payload)) => {
+                            deliver_raw(&url, self.0.allow_private, &payload).await
+                        }
+                        Err(error) => Outcome {
+                            success: false,
+                            status: 0,
+                            error: Some(error),
+                        },
                     }
-                    Err(_) => Outcome {
-                        success: false,
-                        status: 0,
-                        error: Some("Dispatch error"),
-                    },
+                } else {
+                    match self.webhook_secret(webhook).await {
+                        Ok(secret) => {
+                            deliver_custom(
+                                &webhook.view.url,
+                                self.0.allow_private,
+                                &body,
+                                event,
+                                &timestamp,
+                                secret.as_deref(),
+                            )
+                            .await
+                        }
+                        Err(_) => Outcome {
+                            success: false,
+                            status: 0,
+                            error: Some("Dispatch error"),
+                        },
+                    }
                 };
                 let latency_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
                 self.log_delivery(
@@ -977,7 +1198,7 @@ impl ControlPlane {
                     event,
                     &outcome,
                     latency_ms,
-                    Some(&body),
+                    (webhook.view.kind == "custom").then_some(body.as_str()),
                 )
                 .await;
             });
@@ -1322,10 +1543,11 @@ fn webhook_error(error: &'static str) -> Response {
             StatusCode::SERVICE_UNAVAILABLE,
             "Webhooks require the SQLite store",
         ),
-        "webhook kind is not supported yet" => api_error(
-            StatusCode::BAD_REQUEST,
-            "Only custom webhooks are supported; Slack, Discord and Telegram are not ported yet",
+        MISSING_BOT_TOKEN => api_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Missing Telegram botToken",
         ),
+        INVALID_BOT_TOKEN => api_error(StatusCode::UNPROCESSABLE_ENTITY, INVALID_BOT_TOKEN),
         BLOCKED => api_error(StatusCode::BAD_REQUEST, BLOCKED),
         error if is_runtime_error(error) => api_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -1516,12 +1738,20 @@ mod tests {
             validate_events(&["request.started".to_owned()]),
             Err("invalid webhook events")
         );
-        assert!(validate_kind("custom").is_ok());
-        assert_eq!(
-            validate_kind("slack"),
-            Err("webhook kind is not supported yet")
-        );
+        for kind in ["custom", "slack", "discord", "telegram"] {
+            assert!(validate_kind(kind).is_ok());
+        }
         assert_eq!(validate_kind("email"), Err("invalid webhook kind"));
+        // A Telegram webhook keeps its chat id in url.
+        assert!(validate_target("telegram", "-100123", false).is_ok());
+        assert_eq!(
+            validate_target("slack", "-100123", false),
+            Err("invalid webhook URL")
+        );
+        assert_eq!(
+            validate_target("telegram", "", false),
+            Err("invalid webhook URL")
+        );
         let secret = generated_secret().unwrap();
         assert!(
             secret.starts_with("whsec_") && secret.len() == 54,
