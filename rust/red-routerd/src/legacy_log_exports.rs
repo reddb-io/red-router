@@ -13,12 +13,6 @@ use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
 use std::path::Path;
 use zeroize::Zeroizing;
 
-type ParseConfig =
-    fn(
-        &serde_json::Map<String, serde_json::Value>,
-        bool,
-    ) -> Result<serde_json::Map<String, serde_json::Value>, Vec<log_export::ConfigIssue>>;
-
 #[derive(Debug, Default, serde::Serialize)]
 pub struct LogExportImport {
     pub imported: usize,
@@ -102,7 +96,7 @@ async fn copy(
             return Err("invalid legacy log export destination id");
         }
         let kind: String = row.try_get("type").map_err(invalid)?;
-        let (secret_field, parse): (&str, ParseConfig) = match kind.as_str() {
+        let (secret_field, parse): (&str, log_export::ParseConfig) = match kind.as_str() {
             "otlp" => ("headers", log_export::parse_otlp),
             "bigquery" => ("serviceAccountJson", log_export::parse_bigquery),
             _ => return Err("unsupported legacy log export destination type"),

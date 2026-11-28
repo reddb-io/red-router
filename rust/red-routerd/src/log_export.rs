@@ -204,11 +204,15 @@ struct DestinationType {
     secret_fields: &'static [&'static str],
     fields: fn() -> serde_json::Value,
     /// The type's config schema: the normalized config or the rejected fields.
-    parse: fn(
+    parse: ParseConfig,
+}
+
+/// A config schema: the normalized config, or every rejected field.
+pub(crate) type ParseConfig =
+    fn(
         &serde_json::Map<String, serde_json::Value>,
         bool,
-    ) -> Result<serde_json::Map<String, serde_json::Value>, Vec<ConfigIssue>>,
-}
+    ) -> Result<serde_json::Map<String, serde_json::Value>, Vec<ConfigIssue>>;
 
 /// Legacy otlp `FIELDS`.
 fn otlp_fields() -> serde_json::Value {
