@@ -69,6 +69,9 @@ mod oidc;
 mod openai_content;
 mod opencode_geo_block;
 pub mod opencode_go;
+// The log export runner (next slice) is the first caller outside the tests.
+#[cfg_attr(not(test), allow(dead_code))]
+mod otlp_logs;
 mod payload_rules;
 mod policy;
 pub mod product;
@@ -3034,6 +3037,10 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/usage-sinks/{id}/test",
             post(control_plane::test_usage_export),
+        )
+        .route(
+            "/api/log-export/otlp-templates",
+            get(control_plane::otlp_templates),
         )
         .route(
             "/api/usage-sinks/{id}/deliveries",

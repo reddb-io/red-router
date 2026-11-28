@@ -1,0 +1,730 @@
+{
+ "records": [
+  {
+   "id": "rq_1",
+   "timestamp": "2026-01-02T03:04:05.678Z",
+   "status": 200,
+   "provider": "openai",
+   "model": "gpt-5",
+   "duration": 1240,
+   "tokensIn": 100,
+   "tokensOut": 40,
+   "costUsd": 0.0123
+  },
+  {
+   "id": "rq_2",
+   "timestamp": "2026-01-02T03:04:05.678Z",
+   "status": 404,
+   "provider": "openai",
+   "model": "gpt-5",
+   "duration": 1240,
+   "tokensIn": 100,
+   "tokensOut": null,
+   "costUsd": null
+  },
+  {
+   "id": "rq_3",
+   "timestamp": "2026-01-02T03:04:05.678Z",
+   "status": 503,
+   "provider": "openai",
+   "model": "gpt-5",
+   "duration": null,
+   "tokensIn": null,
+   "tokensOut": null,
+   "costUsd": 0.0123
+  },
+  {
+   "id": "rq_4",
+   "timestamp": null,
+   "status": null,
+   "provider": null,
+   "model": "",
+   "duration": 1240,
+   "tokensIn": 100,
+   "tokensOut": 40
+  },
+  {
+   "id": "rq_5",
+   "timestamp": "not a date",
+   "status": 499,
+   "provider": "openai",
+   "model": "gpt-5",
+   "duration": 12,
+   "tokensIn": 7,
+   "tokensOut": 40,
+   "costUsd": 0.0123
+  },
+  {
+   "id": "rq_6",
+   "timestamp": "2026-01-02T03:04:05.678Z",
+   "status": 302,
+   "provider": "openai",
+   "model": "gpt-5",
+   "duration": 1240,
+   "tokensIn": 100,
+   "tokensOut": 40,
+   "costUsd": 0
+  }
+ ],
+ "request": {
+  "resourceLogs": [
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "red-router"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "VERSION"
+       }
+      }
+     ]
+    },
+    "scopeLogs": [
+     {
+      "scope": {
+       "name": "red-router.call-logs",
+       "version": "VERSION"
+      },
+      "logRecords": [
+       {
+        "timeUnixNano": "1767323045678000000",
+        "observedTimeUnixNano": "1767323045678000000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": {
+         "stringValue": "call_log"
+        },
+        "attributes": [
+         {
+          "key": "provider",
+          "value": {
+           "stringValue": "openai"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-5"
+          }
+         },
+         {
+          "key": "status",
+          "value": {
+           "intValue": "200"
+          }
+         },
+         {
+          "key": "latency_ms",
+          "value": {
+           "intValue": "1240"
+          }
+         },
+         {
+          "key": "tokens_in",
+          "value": {
+           "intValue": "100"
+          }
+         },
+         {
+          "key": "tokens_out",
+          "value": {
+           "intValue": "40"
+          }
+         },
+         {
+          "key": "tokens",
+          "value": {
+           "intValue": "140"
+          }
+         },
+         {
+          "key": "cost_usd",
+          "value": {
+           "doubleValue": 0.0123
+          }
+         },
+         {
+          "key": "request_id",
+          "value": {
+           "stringValue": "rq_1"
+          }
+         }
+        ]
+       },
+       {
+        "timeUnixNano": "1767323045678000000",
+        "observedTimeUnixNano": "1767323045678000000",
+        "severityNumber": 13,
+        "severityText": "WARN",
+        "body": {
+         "stringValue": "call_log"
+        },
+        "attributes": [
+         {
+          "key": "provider",
+          "value": {
+           "stringValue": "openai"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-5"
+          }
+         },
+         {
+          "key": "status",
+          "value": {
+           "intValue": "404"
+          }
+         },
+         {
+          "key": "latency_ms",
+          "value": {
+           "intValue": "1240"
+          }
+         },
+         {
+          "key": "tokens_in",
+          "value": {
+           "intValue": "100"
+          }
+         },
+         {
+          "key": "tokens",
+          "value": {
+           "intValue": "100"
+          }
+         },
+         {
+          "key": "request_id",
+          "value": {
+           "stringValue": "rq_2"
+          }
+         }
+        ]
+       },
+       {
+        "timeUnixNano": "1767323045678000000",
+        "observedTimeUnixNano": "1767323045678000000",
+        "severityNumber": 17,
+        "severityText": "ERROR",
+        "body": {
+         "stringValue": "call_log"
+        },
+        "attributes": [
+         {
+          "key": "provider",
+          "value": {
+           "stringValue": "openai"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-5"
+          }
+         },
+         {
+          "key": "status",
+          "value": {
+           "intValue": "503"
+          }
+         },
+         {
+          "key": "cost_usd",
+          "value": {
+           "doubleValue": 0.0123
+          }
+         },
+         {
+          "key": "request_id",
+          "value": {
+           "stringValue": "rq_3"
+          }
+         }
+        ]
+       },
+       {
+        "timeUnixNano": "1767323045678000000",
+        "observedTimeUnixNano": "1767323045678000000",
+        "severityNumber": 0,
+        "severityText": "UNSPECIFIED",
+        "body": {
+         "stringValue": "call_log"
+        },
+        "attributes": [
+         {
+          "key": "latency_ms",
+          "value": {
+           "intValue": "1240"
+          }
+         },
+         {
+          "key": "tokens_in",
+          "value": {
+           "intValue": "100"
+          }
+         },
+         {
+          "key": "tokens_out",
+          "value": {
+           "intValue": "40"
+          }
+         },
+         {
+          "key": "tokens",
+          "value": {
+           "intValue": "140"
+          }
+         },
+         {
+          "key": "request_id",
+          "value": {
+           "stringValue": "rq_4"
+          }
+         }
+        ]
+       },
+       {
+        "timeUnixNano": "1767323045678000000",
+        "observedTimeUnixNano": "1767323045678000000",
+        "severityNumber": 13,
+        "severityText": "WARN",
+        "body": {
+         "stringValue": "call_log"
+        },
+        "attributes": [
+         {
+          "key": "provider",
+          "value": {
+           "stringValue": "openai"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-5"
+          }
+         },
+         {
+          "key": "status",
+          "value": {
+           "intValue": "499"
+          }
+         },
+         {
+          "key": "latency_ms",
+          "value": {
+           "intValue": "12"
+          }
+         },
+         {
+          "key": "tokens_in",
+          "value": {
+           "intValue": "7"
+          }
+         },
+         {
+          "key": "tokens_out",
+          "value": {
+           "intValue": "40"
+          }
+         },
+         {
+          "key": "tokens",
+          "value": {
+           "intValue": "47"
+          }
+         },
+         {
+          "key": "cost_usd",
+          "value": {
+           "doubleValue": 0.0123
+          }
+         },
+         {
+          "key": "request_id",
+          "value": {
+           "stringValue": "rq_5"
+          }
+         }
+        ]
+       },
+       {
+        "timeUnixNano": "1767323045678000000",
+        "observedTimeUnixNano": "1767323045678000000",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": {
+         "stringValue": "call_log"
+        },
+        "attributes": [
+         {
+          "key": "provider",
+          "value": {
+           "stringValue": "openai"
+          }
+         },
+         {
+          "key": "model",
+          "value": {
+           "stringValue": "gpt-5"
+          }
+         },
+         {
+          "key": "status",
+          "value": {
+           "intValue": "302"
+          }
+         },
+         {
+          "key": "latency_ms",
+          "value": {
+           "intValue": "1240"
+          }
+         },
+         {
+          "key": "tokens_in",
+          "value": {
+           "intValue": "100"
+          }
+         },
+         {
+          "key": "tokens_out",
+          "value": {
+           "intValue": "40"
+          }
+         },
+         {
+          "key": "tokens",
+          "value": {
+           "intValue": "140"
+          }
+         },
+         {
+          "key": "cost_usd",
+          "value": {
+           "doubleValue": 0
+          }
+         },
+         {
+          "key": "request_id",
+          "value": {
+           "stringValue": "rq_6"
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "headers": [
+  {
+   "raw": "",
+   "headers": {}
+  },
+  {
+   "raw": "Authorization: Bearer abc",
+   "headers": {
+    "Authorization": "Bearer abc"
+   }
+  },
+  {
+   "raw": "  Authorization:   Bearer abc  \r\nx-team: one\n\n",
+   "headers": {
+    "Authorization": "Bearer abc",
+    "x-team": "one"
+   }
+  },
+  {
+   "raw": "NoSeparator",
+   "headers": {},
+   "error": "Each header must be written as Name: value"
+  },
+  {
+   "raw": ": value",
+   "headers": {},
+   "error": "Each header must be written as Name: value"
+  },
+  {
+   "raw": "Bad Name: value",
+   "headers": {},
+   "error": "A header name is not valid"
+  },
+  {
+   "raw": "Content-Type: text/plain",
+   "headers": {},
+   "error": "Content-Type is set by the exporter and cannot be overridden"
+  },
+  {
+   "raw": "HOST: example",
+   "headers": {},
+   "error": "HOST is set by the exporter and cannot be overridden"
+  },
+  {
+   "raw": "x-ok: value\u0001",
+   "headers": {},
+   "error": "A header value contains control characters"
+  },
+  {
+   "raw": "x-ok: a:b:c",
+   "headers": {
+    "x-ok": "a:b:c"
+   }
+  },
+  {
+   "raw": "x-h0: v\nx-h1: v\nx-h2: v\nx-h3: v\nx-h4: v\nx-h5: v\nx-h6: v\nx-h7: v\nx-h8: v\nx-h9: v\nx-h10: v\nx-h11: v\nx-h12: v\nx-h13: v\nx-h14: v\nx-h15: v\nx-h16: v\nx-h17: v\nx-h18: v\nx-h19: v\nx-h20: v",
+   "headers": {},
+   "error": "At most 20 headers"
+  },
+  {
+   "raw": "x-h0: v\nx-h1: v\nx-h2: v\nx-h3: v\nx-h4: v\nx-h5: v\nx-h6: v\nx-h7: v\nx-h8: v\nx-h9: v\nx-h10: v\nx-h11: v\nx-h12: v\nx-h13: v\nx-h14: v\nx-h15: v\nx-h16: v\nx-h17: v\nx-h18: v\nx-h19: v",
+   "headers": {
+    "x-h0": "v",
+    "x-h1": "v",
+    "x-h2": "v",
+    "x-h3": "v",
+    "x-h4": "v",
+    "x-h5": "v",
+    "x-h6": "v",
+    "x-h7": "v",
+    "x-h8": "v",
+    "x-h9": "v",
+    "x-h10": "v",
+    "x-h11": "v",
+    "x-h12": "v",
+    "x-h13": "v",
+    "x-h14": "v",
+    "x-h15": "v",
+    "x-h16": "v",
+    "x-h17": "v",
+    "x-h18": "v",
+    "x-h19": "v"
+   }
+  },
+  {
+   "raw": "x-dup: one\nx-dup: two",
+   "headers": {
+    "x-dup": "two"
+   }
+  },
+  {
+   "raw": "x-tab: a\tb",
+   "headers": {},
+   "error": "A header value contains control characters"
+  },
+  {
+   "raw": "x-del: a",
+   "headers": {},
+   "error": "A header value contains control characters"
+  }
+ ],
+ "urls": [
+  {
+   "endpoint": "https://otel.example.com",
+   "full": false,
+   "url": "https://otel.example.com/v1/logs"
+  },
+  {
+   "endpoint": "https://otel.example.com/",
+   "full": false,
+   "url": "https://otel.example.com/v1/logs"
+  },
+  {
+   "endpoint": "https://otel.example.com///",
+   "full": false,
+   "url": "https://otel.example.com/v1/logs"
+  },
+  {
+   "endpoint": "https://otel.example.com/v1/logs",
+   "full": false,
+   "url": "https://otel.example.com/v1/logs"
+  },
+  {
+   "endpoint": "https://otel.example.com/v1/logs/",
+   "full": false,
+   "url": "https://otel.example.com/v1/logs"
+  },
+  {
+   "endpoint": "  https://otel.example.com/otlp  ",
+   "full": false,
+   "url": "https://otel.example.com/otlp/v1/logs"
+  },
+  {
+   "endpoint": "https://otel.example.com/custom/path",
+   "full": true,
+   "url": "https://otel.example.com/custom/path"
+  },
+  {
+   "endpoint": "  https://otel.example.com/custom/  ",
+   "full": true,
+   "url": "https://otel.example.com/custom/"
+  }
+ ],
+ "severities": [
+  {
+   "status": null,
+   "number": 0,
+   "text": "UNSPECIFIED"
+  },
+  {
+   "status": 0,
+   "number": 9,
+   "text": "INFO"
+  },
+  {
+   "status": 199,
+   "number": 9,
+   "text": "INFO"
+  },
+  {
+   "status": 200,
+   "number": 9,
+   "text": "INFO"
+  },
+  {
+   "status": 399,
+   "number": 9,
+   "text": "INFO"
+  },
+  {
+   "status": 400,
+   "number": 13,
+   "text": "WARN"
+  },
+  {
+   "status": 499,
+   "number": 13,
+   "text": "WARN"
+  },
+  {
+   "status": 500,
+   "number": 17,
+   "text": "ERROR"
+  },
+  {
+   "status": 599,
+   "number": 17,
+   "text": "ERROR"
+  },
+  {
+   "status": "NaN",
+   "number": 0,
+   "text": "UNSPECIFIED"
+  }
+ ],
+ "templates": [
+  {
+   "id": "langfuse",
+   "label": "Langfuse",
+   "endpoint": "https://cloud.langfuse.com/api/public/otel",
+   "endpointIsFull": false,
+   "headers": "Authorization: Basic <basic-auth>\nx-langfuse-ingestion-version: 4",
+   "placeholders": [
+    "basic-auth"
+   ],
+   "verified": false,
+   "docsUrl": "https://langfuse.com/docs/opentelemetry/get-started",
+   "notes": "<basic-auth> is base64(publicKey:secretKey); use langfuseHeaders(). EU cloud shown; US is https://us.cloud.langfuse.com/api/public/otel. Langfuse documents its OTLP endpoint for traces; whether it accepts /v1/logs is unconfirmed, so run the destination test before enabling."
+  },
+  {
+   "id": "helicone",
+   "label": "Helicone",
+   "endpoint": "https://api.helicone.ai/otel",
+   "endpointIsFull": false,
+   "headers": "Authorization: Bearer <api-key>",
+   "placeholders": [
+    "api-key"
+   ],
+   "verified": false,
+   "docsUrl": "https://docs.helicone.ai",
+   "notes": "Endpoint and path are not confirmed against Helicone's docs. Helicone's OpenTelemetry ingestion may be trace-oriented; confirm the URL there, then set endpointIsFull if it differs from the standard /v1/logs path."
+  },
+  {
+   "id": "braintrust",
+   "label": "Braintrust",
+   "endpoint": "https://api.braintrust.dev/otel",
+   "endpointIsFull": false,
+   "headers": "Authorization: Bearer <api-key>\nx-bt-parent: project_id:<project-id>",
+   "placeholders": [
+    "api-key",
+    "project-id"
+   ],
+   "verified": false,
+   "docsUrl": "https://www.braintrust.dev/docs/guides/traces/integrations",
+   "notes": "Braintrust documents this endpoint for traces (/otel/v1/traces). Whether /otel/v1/logs is accepted is unconfirmed; run the destination test before enabling."
+  },
+  {
+   "id": "grafana-cloud",
+   "label": "Grafana Cloud",
+   "endpoint": "https://otlp-gateway-<zone>.grafana.net/otlp",
+   "endpointIsFull": false,
+   "headers": "Authorization: Basic <basic-auth>",
+   "placeholders": [
+    "zone",
+    "basic-auth"
+   ],
+   "verified": true,
+   "docsUrl": "https://grafana.com/docs/grafana-cloud/send-data/otlp/send-data-otlp/",
+   "notes": "<zone> is your stack's region (for example prod-us-central-0). <basic-auth> is base64(instanceId:accessPolicyToken) with the logs:write scope; see basicAuthValue(). Logs land in Loki."
+  },
+  {
+   "id": "honeycomb",
+   "label": "Honeycomb",
+   "endpoint": "https://api.honeycomb.io",
+   "endpointIsFull": false,
+   "headers": "x-honeycomb-team: <api-key>",
+   "placeholders": [
+    "api-key"
+   ],
+   "verified": true,
+   "docsUrl": "https://docs.honeycomb.io/send-data/opentelemetry/",
+   "notes": "US region shown; EU is https://api.eu1.honeycomb.io. The API key needs permission to create datasets; the dataset comes from the service name."
+  },
+  {
+   "id": "local-collector",
+   "label": "Local collector (http://localhost:4318)",
+   "endpoint": "http://localhost:4318",
+   "endpointIsFull": false,
+   "headers": "",
+   "placeholders": [],
+   "verified": true,
+   "docsUrl": "https://opentelemetry.io/docs/collector/",
+   "notes": "The default OTLP/HTTP port of the OpenTelemetry Collector. A loopback collector is only reachable with the operator's private-URL opt-in (OMNIROUTE_ALLOW_PRIVATE_PROVIDER_URLS)."
+  }
+ ],
+ "fills": [
+  {
+   "text": "https://otlp-gateway-<zone>.grafana.net/otlp",
+   "values": {
+    "zone": "prod-us-central-0"
+   },
+   "filled": "https://otlp-gateway-prod-us-central-0.grafana.net/otlp"
+  },
+  {
+   "text": "Authorization: Basic <basic-auth>",
+   "values": {},
+   "filled": "Authorization: Basic <basic-auth>"
+  },
+  {
+   "text": "<a-1> <b> <Upper> <9x> <a-1>",
+   "values": {
+    "a-1": "X",
+    "b": ""
+   },
+   "filled": "X  <Upper> <9x> X"
+  }
+ ],
+ "basicAuth": "cGstbGYtMTpzay1sZi0y",
+ "langfuseHeaders": "Authorization: Basic cGstbGYtMTpzay1sZi0y\nx-langfuse-ingestion-version: 4"
+}

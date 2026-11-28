@@ -16246,6 +16246,18 @@ pub struct UsageDeliveriesQuery {
     status: Option<String>,
 }
 
+/// Legacy `GET /api/log-export/otlp-templates`: read-only OTLP presets whose
+/// endpoint and header lines carry `<placeholders>`, never credentials.
+pub async fn otlp_templates(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
+    let Some(control) = &state.control_plane else {
+        return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    if control.management_scope(&headers).await.is_none() {
+        return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
+    }
+    Json(serde_json::json!({"templates": crate::otlp_logs::OTLP_TEMPLATES})).into_response()
+}
+
 /// Legacy `GET /api/usage-sinks/{id}/deliveries?page=&pageSize=&status=`.
 pub async fn get_usage_export_deliveries(
     State(state): State<ProxyState>,
