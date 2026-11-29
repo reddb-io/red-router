@@ -58,6 +58,8 @@
 //!   of the credential health sweep (0 turns it off, at most a day).
 //! - `responses_previous_response_id_mode`: the legacy
 //!   `responsesPreviousResponseIdMode` (auto, strip, preserve).
+//! - `response_cache`: the legacy `semanticCacheEnabled`, the exact-match
+//!   response cache (`response_cache_store`); off unless enabled.
 //! - `routing_policy`: the legacy `transparentModels`, `providerPriority`
 //!   and `delegateRoutingToTenants`, the instance routing policy
 //!   (`routing_policy`); the provider order is stored normalized.
@@ -96,6 +98,14 @@ pub(crate) const CLAUDE_CLASSIFIER_COMPAT: &str = "claude_classifier_compat";
 pub(crate) const ANTIGRAVITY_SIGNATURE_CACHE_MODE: &str = "antigravity_signature_cache_mode";
 pub(crate) const RESPONSES_PREVIOUS_RESPONSE_ID_MODE: &str = "responses_previous_response_id_mode";
 pub(crate) const ROUTING_POLICY: &str = "routing_policy";
+pub(crate) const RESPONSE_CACHE: &str = "response_cache";
+
+/// The `response_cache` setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ResponseCache {
+    pub(crate) enabled: bool,
+}
 const MAX_QUEUE_POLICIES: usize = 10_000;
 /// Legacy `clampStickyRoundRobinTargetLimit` ceiling.
 const MAX_COMBO_STICKY_LIMIT: u64 = 1_000;
@@ -247,9 +257,15 @@ pub(crate) struct Snapshot {
     request_queue_connections: BTreeMap<String, crate::request_queue::ConnectionQueuePolicy>,
     provider_quota_overrides: BTreeMap<String, crate::request_queue::ProviderQuotaOverride>,
     routing_policy: crate::routing_policy::InstanceSettings,
+    response_cache: ResponseCache,
 }
 
 impl Snapshot {
+    /// Whether the exact-match response cache serves and stores answers.
+    pub(crate) fn response_cache_enabled(&self) -> bool {
+        self.response_cache.enabled
+    }
+
     /// The instance routing settings (transparent with no provider order
     /// and no delegation by default).
     pub(crate) fn routing_policy(&self) -> &crate::routing_policy::InstanceSettings {
@@ -556,6 +572,11 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             }
             serde_json::to_value(mode).map_err(|_| "invalid Claude fast mode")
         }
+        RESPONSE_CACHE => serde_json::from_value::<ResponseCache>(value)
+            .map_err(|_| "invalid response cache setting")
+            .and_then(|cache| {
+                serde_json::to_value(cache).map_err(|_| "invalid response cache setting")
+            }),
         ROUTING_POLICY => {
             let mut settings: crate::routing_policy::InstanceSettings =
                 serde_json::from_value(value).map_err(|_| "invalid routing policy")?;
@@ -677,6 +698,10 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             CLAUDE_FAST_MODE => {
                 snapshot.claude_fast_mode =
                     serde_json::from_value(value).map_err(|_| "invalid Claude fast mode")?;
+            }
+            RESPONSE_CACHE => {
+                snapshot.response_cache =
+                    serde_json::from_value(value).map_err(|_| "invalid response cache setting")?;
             }
             ROUTING_POLICY => {
                 snapshot.routing_policy =
