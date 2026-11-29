@@ -6,7 +6,7 @@
 use crate::{
     legacy_aliases, legacy_archive, legacy_keys, legacy_log_exports, legacy_models,
     legacy_payload_rules, legacy_preflight, legacy_provider_nodes, legacy_providers,
-    legacy_settings, legacy_tables, legacy_webhooks,
+    legacy_routing, legacy_settings, legacy_tables, legacy_webhooks,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -26,6 +26,7 @@ pub struct CutoverReport {
     pub payload_rules: legacy_payload_rules::PayloadRulesImport,
     pub webhooks: legacy_webhooks::WebhookImport,
     pub log_exports: legacy_log_exports::LogExportImport,
+    pub routing: legacy_routing::RoutingImport,
     pub settings: legacy_settings::SettingsImport,
     pub providers: legacy_providers::ProviderStage,
     pub synced_models: legacy_preflight::SyncedModelStage,
@@ -191,6 +192,10 @@ pub async fn migrate(
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "log exports", error)),
     };
+    let routing = match legacy_routing::import(&source, &destination).await {
+        Ok(report) => report,
+        Err(error) => return Err(restore(&destination, &rollback, "routing policy", error)),
+    };
     let settings = match import_settings(&source, &destination).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "settings", error)),
@@ -225,6 +230,7 @@ pub async fn migrate(
         payload_rules,
         webhooks,
         log_exports,
+        routing,
         settings,
         providers,
         synced_models,

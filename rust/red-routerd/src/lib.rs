@@ -53,6 +53,7 @@ pub mod legacy_preflight;
 pub mod legacy_provider_nodes;
 pub mod legacy_providers;
 pub mod legacy_quota;
+pub mod legacy_routing;
 pub mod legacy_settings;
 pub mod legacy_tables;
 pub mod legacy_webhooks;
