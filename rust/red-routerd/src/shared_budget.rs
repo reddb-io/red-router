@@ -29,15 +29,21 @@ pub(crate) struct SoftAlert {
     pub(crate) reset_at_unix_ms: Option<i64>,
 }
 
-/// Legacy `effectiveSoftUsd` without an explicit soft value: 80% of the cap
-/// (`DEFAULT_SOFT_RATIO`). Native budgets have no configurable soft value.
+/// Legacy `DEFAULT_SOFT_RATIO`: 80% of the cap.
 fn soft_microusd(max_microusd: i64) -> i64 {
     max_microusd / 5 * 4 + max_microusd % 5 * 4 / 5
 }
 
+/// Legacy `effectiveSoftUsd`: the explicit soft value, or 80% of the cap.
+fn effective_soft_microusd(budget: &Budget) -> i64 {
+    budget
+        .soft_microusd
+        .unwrap_or_else(|| soft_microusd(budget.max_microusd))
+}
+
 /// Legacy `recordBudgetSpend` soft alert: every enabled budget of this
-/// request whose settled window spend reached 80% of its cap, claimed once
-/// per budget and window across processes.
+/// request whose settled window spend reached its soft threshold, claimed
+/// once per budget and window across processes.
 pub(crate) async fn crossed_soft_thresholds(
     database: &Arc<Database>,
     tenant_id: &str,
@@ -55,7 +61,7 @@ pub(crate) async fn crossed_soft_thresholds(
         }
         let (window_start, reset_at) = budget_window(&budget.duration, now_ms)?;
         let spent = ledger_total_pool(pool, &budget, window_start).await?;
-        let soft = soft_microusd(budget.max_microusd);
+        let soft = effective_soft_microusd(&budget);
         if spent < soft {
             continue;
         }
@@ -92,6 +98,10 @@ pub struct BudgetInput {
     pub name: String,
     pub max_spend_usd: f64,
     pub reservation_spend_usd: f64,
+    /// Legacy `softUsd`: the spend that raises `budget.warning`; null is
+    /// 80% of the cap.
+    #[serde(default)]
+    pub soft_spend_usd: Option<f64>,
     pub duration: String,
     #[serde(default = "enabled_default")]
     pub enabled: bool,
@@ -114,6 +124,8 @@ pub struct BudgetView {
     pub name: String,
     pub max_spend_usd: f64,
     pub reservation_spend_usd: f64,
+    pub soft_spend_usd: Option<f64>,
+    pub effective_soft_spend_usd: f64,
     pub duration: String,
     pub enabled: bool,
     pub key_ids: Vec<String>,
@@ -133,6 +145,7 @@ struct Budget {
     name: String,
     max_microusd: i64,
     reservation_microusd: i64,
+    soft_microusd: Option<i64>,
     duration: String,
     enabled: bool,
     key_ids: Vec<String>,
@@ -175,7 +188,7 @@ pub(crate) async fn admit_in(
     if reserved_microusd < 0 {
         return Err("invalid shared budget reservation");
     }
-    let rows = sqlx::query("SELECT id,tenant_id,name,max_microusd,reservation_microusd,duration,enabled,key_ids_json,tags_json,users_json,revision FROM redrouter_control_budgets WHERE tenant_id=$1 AND enabled=1 ORDER BY id")
+    let rows = sqlx::query("SELECT id,tenant_id,name,max_microusd,reservation_microusd,soft_microusd,duration,enabled,key_ids_json,tags_json,users_json,revision FROM redrouter_control_budgets WHERE tenant_id=$1 AND enabled=1 ORDER BY id")
         .bind(tenant_id)
         .fetch_all(&mut **connection)
         .await
@@ -216,12 +229,15 @@ pub async fn list(
         let (window_start, reset_at) = budget_window(&budget.duration, now_ms)?;
         let spent = ledger_total_pool(pool, &budget, window_start).await?;
         let reserved = reservation_total_pool(pool, &budget, window_start).await?;
+        let effective_soft = effective_soft_microusd(&budget);
         views.push(BudgetView {
             id: budget.id,
             tenant_id: budget.tenant_id,
             name: budget.name,
             max_spend_usd: micros_to_usd(budget.max_microusd),
             reservation_spend_usd: micros_to_usd(budget.reservation_microusd),
+            soft_spend_usd: budget.soft_microusd.map(micros_to_usd),
+            effective_soft_spend_usd: micros_to_usd(effective_soft),
             duration: budget.duration,
             enabled: budget.enabled,
             key_ids: budget.key_ids,
@@ -253,7 +269,7 @@ pub async fn upsert(
     let key_ids = serde_json::to_string(&input.key_ids).map_err(|_| "invalid shared budget")?;
     let tags = serde_json::to_string(&input.tags).map_err(|_| "invalid shared budget")?;
     let users = serde_json::to_string(&input.users).map_err(|_| "invalid shared budget")?;
-    let affected = sqlx::query("INSERT INTO redrouter_control_budgets (id,tenant_id,name,max_microusd,reservation_microusd,duration,enabled,key_ids_json,tags_json,users_json,revision) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (id) DO UPDATE SET name=$3,max_microusd=$4,reservation_microusd=$5,duration=$6,enabled=$7,key_ids_json=$8,tags_json=$9,users_json=$10,revision=$11 WHERE redrouter_control_budgets.tenant_id=$2")
+    let affected = sqlx::query("INSERT INTO redrouter_control_budgets (id,tenant_id,name,max_microusd,reservation_microusd,duration,enabled,key_ids_json,tags_json,users_json,revision,soft_microusd) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (id) DO UPDATE SET name=$3,max_microusd=$4,reservation_microusd=$5,duration=$6,enabled=$7,key_ids_json=$8,tags_json=$9,users_json=$10,revision=$11,soft_microusd=$12 WHERE redrouter_control_budgets.tenant_id=$2")
         .bind(id)
         .bind(tenant_id)
         .bind(&input.name)
@@ -265,6 +281,7 @@ pub async fn upsert(
         .bind(tags)
         .bind(users)
         .bind(revision)
+        .bind(input.soft_spend_usd.map(usd_to_micros).transpose()?)
         .execute(pool)
         .await
         .map_err(|_| "cannot save shared budget")?
@@ -310,12 +327,12 @@ async fn read_budgets(
     tenant_id: Option<&str>,
 ) -> Result<Vec<Budget>, &'static str> {
     let rows = if let Some(tenant_id) = tenant_id {
-        sqlx::query("SELECT id,tenant_id,name,max_microusd,reservation_microusd,duration,enabled,key_ids_json,tags_json,users_json,revision FROM redrouter_control_budgets WHERE tenant_id=$1 ORDER BY name,id")
+        sqlx::query("SELECT id,tenant_id,name,max_microusd,reservation_microusd,soft_microusd,duration,enabled,key_ids_json,tags_json,users_json,revision FROM redrouter_control_budgets WHERE tenant_id=$1 ORDER BY name,id")
             .bind(tenant_id)
             .fetch_all(pool)
             .await
     } else {
-        sqlx::query("SELECT id,tenant_id,name,max_microusd,reservation_microusd,duration,enabled,key_ids_json,tags_json,users_json,revision FROM redrouter_control_budgets ORDER BY tenant_id,name,id")
+        sqlx::query("SELECT id,tenant_id,name,max_microusd,reservation_microusd,soft_microusd,duration,enabled,key_ids_json,tags_json,users_json,revision FROM redrouter_control_budgets ORDER BY tenant_id,name,id")
             .fetch_all(pool)
             .await
     }
@@ -344,6 +361,9 @@ fn decode_budget(row: &sqlx::any::AnyRow) -> Result<Budget, &'static str> {
         name: text("name")?,
         max_microusd: integer("max_microusd")?,
         reservation_microusd: integer("reservation_microusd")?,
+        soft_microusd: row
+            .try_get::<Option<i64>, _>("soft_microusd")
+            .map_err(|_| "invalid shared budget")?,
         duration: text("duration")?,
         enabled: match integer("enabled")? {
             0 => false,
@@ -367,6 +387,9 @@ fn validate_budget(budget: &Budget) -> Result<(), &'static str> {
         || budget.name.chars().any(char::is_control)
         || !(1..=MAX_SAFE_INTEGER).contains(&budget.max_microusd)
         || !(1..=budget.max_microusd).contains(&budget.reservation_microusd)
+        || budget
+            .soft_microusd
+            .is_some_and(|soft| !(1..=budget.max_microusd).contains(&soft))
         || !matches!(budget.duration.as_str(), "daily" | "monthly" | "total")
         || budget.key_ids.len() > 1_000
         || budget.key_ids.iter().any(|id| validate_id(id).is_err())
@@ -413,6 +436,7 @@ fn validate_input(mut input: BudgetInput) -> Result<BudgetInput, &'static str> {
         name: input.name.clone(),
         max_microusd: usd_to_micros(input.max_spend_usd)?,
         reservation_microusd: usd_to_micros(input.reservation_spend_usd)?,
+        soft_microusd: input.soft_spend_usd.map(usd_to_micros).transpose()?,
         duration: input.duration.clone(),
         enabled: input.enabled,
         key_ids: input.key_ids.clone(),
@@ -669,6 +693,7 @@ mod tests {
             name: " Shared ".to_owned(),
             max_spend_usd: 10.0,
             reservation_spend_usd: 0.1,
+            soft_spend_usd: None,
             duration: "daily".to_owned(),
             enabled: true,
             key_ids: vec!["key-b".to_owned(), "key-a".to_owned(), "key-a".to_owned()],
@@ -690,6 +715,7 @@ mod tests {
             name: "Team".to_owned(),
             max_microusd: 1_000_000,
             reservation_microusd: 100_000,
+            soft_microusd: None,
             duration: "daily".to_owned(),
             enabled: true,
             key_ids: vec!["key-a".to_owned()],
@@ -744,6 +770,7 @@ mod tests {
                 name: "Team".to_owned(),
                 max_spend_usd: 1.0,
                 reservation_spend_usd: 0.1,
+                soft_spend_usd: None,
                 duration: "daily".to_owned(),
                 enabled: true,
                 key_ids: Vec::new(),
@@ -803,6 +830,98 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_explicit_soft_value_must_sit_within_the_cap() {
+        let input = |soft: Option<f64>| BudgetInput {
+            tenant_id: None,
+            name: "Team".to_owned(),
+            max_spend_usd: 1.0,
+            reservation_spend_usd: 0.1,
+            soft_spend_usd: soft,
+            duration: "daily".to_owned(),
+            enabled: true,
+            key_ids: Vec::new(),
+            tags: Vec::new(),
+            users: Vec::new(),
+        };
+        assert!(validate_input(input(None)).is_ok());
+        assert!(validate_input(input(Some(0.25))).is_ok());
+        assert!(validate_input(input(Some(1.0))).is_ok());
+        assert!(validate_input(input(Some(1.5))).is_err());
+        assert!(validate_input(input(Some(0.0))).is_err());
+        assert!(validate_input(input(Some(-1.0))).is_err());
+        assert!(validate_input(input(Some(f64::NAN))).is_err());
+    }
+
+    #[tokio::test]
+    async fn an_explicit_soft_value_replaces_the_default_threshold() {
+        let folder = TempDir::new().unwrap();
+        let database = Arc::new(
+            Database::connect(Backend::Sqlite, &sqlite_url(&folder))
+                .await
+                .unwrap(),
+        );
+        let view = upsert(
+            &database,
+            "budget-team",
+            "tenant",
+            BudgetInput {
+                tenant_id: Some("tenant".to_owned()),
+                name: "Team".to_owned(),
+                max_spend_usd: 1.0,
+                reservation_spend_usd: 0.1,
+                soft_spend_usd: Some(0.25),
+                duration: "daily".to_owned(),
+                enabled: true,
+                key_ids: Vec::new(),
+                tags: Vec::new(),
+                users: Vec::new(),
+            },
+            1,
+        )
+        .await
+        .unwrap();
+        assert_eq!(view.soft_spend_usd, Some(0.25));
+        assert_eq!(view.effective_soft_spend_usd, 0.25);
+        let pool = database.sql_pool().unwrap();
+        let day = 1_700_006_400_000_i64; // a UTC midnight
+        sqlx::query("INSERT INTO redrouter_usage_ledger (event_id,key_id,key_name,tenant_id,provider,model,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,pricing_snapshot,created_at_unix_ms) VALUES ('one','key-a','Key','tenant','openai','gpt',1,1,0,0,0,300000,1,NULL,$1)")
+            .bind(day + 1)
+            .execute(pool)
+            .await
+            .unwrap();
+        let attribution = crate::native_usage::UsageAttribution::default();
+        let alerts = crossed_soft_thresholds(&database, "tenant", "key-a", &attribution, day + 2)
+            .await
+            .unwrap();
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].soft_usd, 0.25);
+        assert_eq!(alerts[0].spent_usd, 0.3);
+        // Clearing the value falls back to 80% of the cap.
+        let view = upsert(
+            &database,
+            "budget-team",
+            "tenant",
+            BudgetInput {
+                tenant_id: Some("tenant".to_owned()),
+                name: "Team".to_owned(),
+                max_spend_usd: 1.0,
+                reservation_spend_usd: 0.1,
+                soft_spend_usd: None,
+                duration: "daily".to_owned(),
+                enabled: true,
+                key_ids: Vec::new(),
+                tags: Vec::new(),
+                users: Vec::new(),
+            },
+            2,
+        )
+        .await
+        .unwrap();
+        assert_eq!(view.soft_spend_usd, None);
+        assert_eq!(view.effective_soft_spend_usd, 0.8);
+    }
+
     #[tokio::test]
     async fn shared_budget_serializes_holds_across_proxy_instances() {
         let folder = TempDir::new().unwrap();
@@ -818,6 +937,7 @@ mod tests {
                 name: "Team".to_owned(),
                 max_spend_usd: 1.0,
                 reservation_spend_usd: 0.6,
+                soft_spend_usd: None,
                 duration: "daily".to_owned(),
                 enabled: true,
                 key_ids: Vec::new(),

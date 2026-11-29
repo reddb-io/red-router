@@ -17,6 +17,7 @@ type Draft = {
   name: string;
   maximum: string;
   reservation: string;
+  warning: string;
   duration: RustSharedBudgetDuration;
   enabled: boolean;
   keyIds: string[];
@@ -30,6 +31,7 @@ const emptyDraft: Draft = {
   name: "",
   maximum: "",
   reservation: "0.10",
+  warning: "",
   duration: "monthly",
   enabled: true,
   keyIds: [],
@@ -49,11 +51,16 @@ function input(draft: Draft): RustSharedBudgetInput {
   if (!Number.isFinite(reservation) || reservation <= 0 || reservation > max) {
     throw new Error("Reservation must be positive and cannot exceed the budget.");
   }
+  const warning = draft.warning.trim() === "" ? null : Number(draft.warning);
+  if (warning !== null && (!Number.isFinite(warning) || warning <= 0 || warning > max)) {
+    throw new Error("Warning spend must be positive and cannot exceed the budget.");
+  }
   return {
     tenant_id: draft.tenantId.trim() || "red",
     name: draft.name.trim(),
     max_spend_usd: max,
     reservation_spend_usd: reservation,
+    soft_spend_usd: warning,
     duration: draft.duration,
     enabled: draft.enabled,
     key_ids: draft.keyIds,
@@ -75,6 +82,7 @@ function fromBudget(budget: RustSharedBudget): Draft {
     name: budget.name,
     maximum: String(budget.max_spend_usd),
     reservation: String(budget.reservation_spend_usd),
+    warning: budget.soft_spend_usd === null ? "" : String(budget.soft_spend_usd),
     duration: budget.duration,
     enabled: budget.enabled,
     keyIds: budget.key_ids,
@@ -210,6 +218,16 @@ export default function SharedBudgets() {
             />
           </label>
           <label className="text-sm">
+            Warning at USD
+            <input
+              className={inputClass}
+              inputMode="decimal"
+              placeholder="80% of maximum"
+              value={draft.warning}
+              onChange={(event) => setDraft({ ...draft, warning: event.target.value })}
+            />
+          </label>
+          <label className="text-sm">
             Window
             <select
               className={inputClass}
@@ -331,6 +349,9 @@ export default function SharedBudgets() {
                 <td className="p-3">
                   ${budget.spent_usd.toFixed(4)} + ${budget.reserved_usd.toFixed(4)} / $
                   {budget.max_spend_usd.toFixed(2)}
+                  <div className="text-xs text-text-muted">
+                    warns at ${budget.effective_soft_spend_usd.toFixed(2)}
+                  </div>
                 </td>
                 <td className="p-3">
                   {budget.duration}

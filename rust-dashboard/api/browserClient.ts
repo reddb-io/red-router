@@ -69,6 +69,8 @@ export interface RustSharedBudget {
   name: string;
   max_spend_usd: number;
   reservation_spend_usd: number;
+  soft_spend_usd: number | null;
+  effective_soft_spend_usd: number;
   duration: RustSharedBudgetDuration;
   enabled: boolean;
   key_ids: string[];
@@ -86,6 +88,7 @@ export interface RustSharedBudgetInput {
   name: string;
   max_spend_usd: number;
   reservation_spend_usd: number;
+  soft_spend_usd?: number | null;
   duration: RustSharedBudgetDuration;
   enabled: boolean;
   key_ids: string[];
