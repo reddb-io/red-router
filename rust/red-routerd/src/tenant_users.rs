@@ -956,6 +956,18 @@ impl ControlPlane {
         Ok(Some((TenantUser::from_row(row), hash)))
     }
 
+    /// The same password under a stronger hash: the sessions stay valid.
+    async fn upgrade_tenant_user_hash(&self, user_id: &str, hash: &str) -> Result<(), Refusal> {
+        let pool = self.tenant_user_pool()?;
+        sqlx::query("UPDATE redrouter_tenant_users SET password_hash = $1 WHERE id = $2")
+            .bind(hash)
+            .bind(user_id)
+            .execute(pool)
+            .await
+            .map(|_| ())
+            .map_err(|_| unavailable())
+    }
+
     async fn touch_tenant_user_login(&self, user_id: &str) -> Result<(), Refusal> {
         let pool = self.tenant_user_pool()?;
         sqlx::query("UPDATE redrouter_tenant_users SET last_login_at = $1 WHERE id = $2")
@@ -1079,10 +1091,17 @@ pub async fn tenant_login(State(state): State<ProxyState>, request: Request) -> 
         .as_ref()
         .and_then(|(_, hash)| hash.clone())
         .unwrap_or_else(|| dummy_hash().to_owned());
-    let password_ok =
-        tokio::task::spawn_blocking(move || crate::tenant_password::verify(&password, &stored))
-            .await
-            .unwrap_or(false);
+    let legacy_hash = crate::tenant_password::is_legacy(&stored);
+    // A matching imported bcrypt hash is replaced with scrypt.
+    let (password_ok, rehashed) = tokio::task::spawn_blocking(move || {
+        let matched = crate::tenant_password::verify(&password, &stored);
+        let rehashed = (matched && legacy_hash)
+            .then(|| crate::tenant_password::hash(&password).ok())
+            .flatten();
+        (matched, rehashed)
+    })
+    .await
+    .unwrap_or((false, None));
     let signed_in = match (found, tenant) {
         (Some((user, Some(_))), Some(tenant)) if password_ok => Some((user, tenant)),
         _ => None,
@@ -1112,6 +1131,11 @@ pub async fn tenant_login(State(state): State<ProxyState>, request: Request) -> 
     };
     if let Err(refusal) = control.touch_tenant_user_login(&user.id).await {
         return auth_failure(refusal.0, refusal.1);
+    }
+    if let Some(hash) = rehashed {
+        if let Err(refusal) = control.upgrade_tenant_user_hash(&user.id, &hash).await {
+            return auth_failure(refusal.0, refusal.1);
+        }
     }
     guard.clear(&client);
     control

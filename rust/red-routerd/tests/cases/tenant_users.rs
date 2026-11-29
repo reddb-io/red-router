@@ -583,3 +583,72 @@ async fn a_tenant_user_signs_in_to_the_portal_with_a_password() {
 
     gateway_task.abort();
 }
+
+// An imported legacy bcrypt hash still signs the user in, and that sign-in
+// replaces it with scrypt without ending the new session.
+#[tokio::test]
+async fn an_imported_bcrypt_password_signs_in_and_is_rehashed() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("tenant-bcrypt.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
+    sqlx::query("INSERT INTO redrouter_tenant_users (id, tenant_id, email, display_name, role, password_hash, disabled, session_version, last_login_at, created_at, updated_at) VALUES ('legacy-user', 'red', 'ana@red.example', NULL, 'user', ?, 0, 2, NULL, '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z')")
+        .bind(bcrypt::hash("correct horse battery staple", 4).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let login = |password: &'static str| {
+        let request = client
+            .post(format!("{base}/api/auth/tenant/login"))
+            .json(&serde_json::json!({"email":"ana@red.example","password":password}));
+        async move {
+            let response = request.send().await.unwrap();
+            let cookie = response.headers().get(header::SET_COOKIE).map(|value| {
+                value
+                    .to_str()
+                    .unwrap()
+                    .split(';')
+                    .next()
+                    .unwrap()
+                    .to_owned()
+            });
+            (response.status(), cookie)
+        }
+    };
+    assert_eq!(
+        login("not the password at all").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (status, cookie) = login("correct horse battery staple").await;
+    assert_eq!(status, StatusCode::OK);
+    let hash: String = sqlx::query_scalar(
+        "SELECT password_hash FROM redrouter_tenant_users WHERE id = 'legacy-user'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(hash.starts_with("$scrypt$"), "{hash}");
+    // The rehash keeps the session that sign-in issued.
+    assert_eq!(
+        client
+            .get(format!("{base}/api/tenant/me"))
+            .header(header::COOKIE, cookie.unwrap())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        login("correct horse battery staple").await.0,
+        StatusCode::OK
+    );
+
+    gateway_task.abort();
+}

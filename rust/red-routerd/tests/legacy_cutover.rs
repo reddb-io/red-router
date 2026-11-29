@@ -113,7 +113,16 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         INSERT INTO routing_profile_bindings VALUES ('instance', NULL, 'night', 1, NULL);
         CREATE TABLE tenant_routing_policy (tenant_id TEXT PRIMARY KEY, owner_transparent INTEGER, owner_priority TEXT, tenant_transparent INTEGER, tenant_priority TEXT, updated_at TEXT NOT NULL);
         INSERT INTO tenant_routing_policy VALUES ('red', NULL, '["alpha-api"]', 0, NULL, '2026-01-02T03:04:05.678Z');
+        CREATE TABLE tenant_users (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, email TEXT NOT NULL UNIQUE, display_name TEXT, role TEXT NOT NULL, password_hash TEXT, disabled INTEGER NOT NULL DEFAULT 0, last_login_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, session_version INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO tenant_users VALUES ('invited-user', 'red', 'bruno@red.example', NULL, 'user', NULL, 0, NULL, '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 0);
+        CREATE TABLE tenant_invites (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, accepted_at TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
+        INSERT INTO tenant_invites VALUES ('invite-1', 'red', 'invited-user', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '2099-01-01T00:00:00.000Z', NULL, 'owner', '2026-01-02T03:04:05.678Z');
     "#).execute(&mut source_db).await.unwrap();
+    sqlx::query("INSERT INTO tenant_users VALUES ('signed-user', 'red', 'Ana@Red.Example', ' Ana ', 'admin', ?, 0, '2026-01-03T00:00:00.000Z', '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 3)")
+        .bind(bcrypt::hash("correct horse battery staple", 4).unwrap())
+        .execute(&mut source_db)
+        .await
+        .unwrap();
     source_db.close().await.unwrap();
     let before = tokio::fs::read(&source).await.unwrap();
     let backup = dir.path().join("rollback.sqlite");
@@ -128,6 +137,14 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     assert_eq!(report.log_exports.imported, 1);
     assert_eq!(report.log_exports.disabled, 0);
     assert_eq!(report.routing.profiles, 1);
+    assert_eq!(
+        (
+            report.tenant_users.users,
+            report.tenant_users.with_password,
+            report.tenant_users.invites
+        ),
+        (2, 1, 1)
+    );
     assert_eq!(report.routing.bindings, 1);
     assert_eq!(report.routing.tenant_policies, 1);
     assert!(!report.settings.runtime_settings_imported);
@@ -229,6 +246,30 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     .await
     .unwrap();
     assert_eq!(response_cache, r#"{"enabled":true}"#);
+    // Tenant users keep their bcrypt hash (verified, then replaced with
+    // scrypt at the next sign-in), session version and normalized address.
+    let ana = sqlx::query("SELECT email, display_name, role, password_hash, session_version, last_login_at FROM redrouter_tenant_users WHERE id = 'signed-user'")
+        .fetch_one(&mut saved)
+        .await
+        .unwrap();
+    assert_eq!(ana.get::<String, _>("email"), "ana@red.example");
+    assert_eq!(
+        ana.get::<Option<String>, _>("display_name").as_deref(),
+        Some("Ana")
+    );
+    assert_eq!(ana.get::<String, _>("role"), "admin");
+    assert!(ana.get::<String, _>("password_hash").starts_with("$2b$04$"));
+    assert_eq!(ana.get::<i64, _>("session_version"), 3);
+    assert_eq!(
+        ana.get::<Option<String>, _>("last_login_at").as_deref(),
+        Some("2026-01-03T00:00:00.000Z")
+    );
+    let invite: String =
+        sqlx::query_scalar("SELECT user_id FROM redrouter_tenant_invites WHERE id = 'invite-1'")
+            .fetch_one(&mut saved)
+            .await
+            .unwrap();
+    assert_eq!(invite, "invited-user");
     let profile = sqlx::query("SELECT name, transparent, priority_json, updated_at_unix_ms FROM redrouter_routing_profiles WHERE id = 'night'")
         .fetch_one(&mut saved)
         .await

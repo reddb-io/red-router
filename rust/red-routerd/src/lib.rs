@@ -59,6 +59,7 @@ pub mod legacy_quota;
 pub mod legacy_routing;
 pub mod legacy_settings;
 pub mod legacy_tables;
+pub mod legacy_tenant_users;
 pub mod legacy_webhooks;
 mod log_redaction;
 mod login_guard;
