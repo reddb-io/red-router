@@ -3246,6 +3246,20 @@ pub fn router(state: ProxyState) -> Router {
                 .delete(control_plane::routing_api::delete_routing_profile),
         )
         .route(
+            "/api/tenants/{id}/users",
+            get(control_plane::tenant_users::list_tenant_users)
+                .post(control_plane::tenant_users::post_tenant_user),
+        )
+        .route(
+            "/api/tenants/{id}/users/{user_id}",
+            axum::routing::patch(control_plane::tenant_users::patch_tenant_user)
+                .delete(control_plane::tenant_users::delete_tenant_user),
+        )
+        .route(
+            "/api/tenants/{id}/users/{user_id}/sessions",
+            axum::routing::delete(control_plane::tenant_users::delete_tenant_user_sessions),
+        )
+        .route(
             "/api/tenants/{id}/routing",
             get(control_plane::routing_api::get_tenant_routing)
                 .put(control_plane::routing_api::put_tenant_routing),

@@ -1,0 +1,166 @@
+[
+ {
+  "value": "ana@example.com",
+  "result": "ana@example.com"
+ },
+ {
+  "value": "  Ana@Example.COM  ",
+  "result": "ana@example.com"
+ },
+ {
+  "value": "a@b.co",
+  "result": "a@b.co"
+ },
+ {
+  "value": "a@b.c",
+  "result": null
+ },
+ {
+  "value": "a@.co",
+  "result": null
+ },
+ {
+  "value": "@b.co",
+  "result": null
+ },
+ {
+  "value": "a@b@c.co",
+  "result": null
+ },
+ {
+  "value": "a b@c.co",
+  "result": null
+ },
+ {
+  "value": "a@b .co",
+  "result": null
+ },
+ {
+  "value": "a @b.co",
+  "result": null
+ },
+ {
+  "value": "ab@c.co",
+  "result": "ab@c.co"
+ },
+ {
+  "value": "a﻿b@c.co",
+  "result": null
+ },
+ {
+  "value": "﻿a@b.co",
+  "result": "a@b.co"
+ },
+ {
+  "value": "a@b.c o",
+  "result": null
+ },
+ {
+  "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@b.co",
+  "result": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@b.co"
+ },
+ {
+  "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@b.co",
+  "result": null
+ },
+ {
+  "value": "a@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.co",
+  "result": "a@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.co"
+ },
+ {
+  "value": "a@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.co",
+  "result": null
+ },
+ {
+  "value": "a@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.co",
+  "result": "a@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.co"
+ },
+ {
+  "value": "a@x.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "result": "a@x.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+ },
+ {
+  "value": "a@b..co",
+  "result": "a@b..co"
+ },
+ {
+  "value": "a@b.co.",
+  "result": "a@b.co."
+ },
+ {
+  "value": "a@b.c.",
+  "result": "a@b.c."
+ },
+ {
+  "value": "a@.b.co",
+  "result": "a@.b.co"
+ },
+ {
+  "value": "a@b.co\n",
+  "result": "a@b.co"
+ },
+ {
+  "value": "İ@b.co",
+  "result": "i̇@b.co"
+ },
+ {
+  "value": "ÉLÈVE@ÉCOLE.FR",
+  "result": "élève@école.fr"
+ },
+ {
+  "value": "ΣΑΣ@b.co",
+  "result": "σας@b.co"
+ },
+ {
+  "value": "😀@b.co",
+  "result": "😀@b.co"
+ },
+ {
+  "value": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀@b.co",
+  "result": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀@b.co"
+ },
+ {
+  "value": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀@b.co",
+  "result": null
+ },
+ {
+  "value": "a@b.😀😀",
+  "result": "a@b.😀😀"
+ },
+ {
+  "value": "a@b.😀",
+  "result": "a@b.😀"
+ },
+ {
+  "value": "",
+  "result": null
+ },
+ {
+  "value": "   ",
+  "result": null
+ },
+ {
+  "value": "no-at-sign",
+  "result": null
+ },
+ {
+  "value": "a@b",
+  "result": null
+ },
+ {
+  "value": "a@b.co@d.ef",
+  "result": null
+ },
+ {
+  "value": "a.b+tag@sub.example.org",
+  "result": "a.b+tag@sub.example.org"
+ },
+ {
+  "value": "x@y.zz",
+  "result": "x@y.zz"
+ },
+ {
+  "value": "x@y.z\tz",
+  "result": null
+ }
+]

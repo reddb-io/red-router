@@ -12480,6 +12480,7 @@ include!("cases/audio_transcription.rs");
 include!("cases/client_key_rotation.rs");
 include!("cases/tenant_lifecycle.rs");
 include!("cases/tenant_portal.rs");
+include!("cases/tenant_users.rs");
 include!("cases/routing_policy.rs");
 include!("cases/response_cache.rs");
 include!("cases/request_dedup.rs");

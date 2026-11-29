@@ -1221,6 +1221,8 @@ impl Database {
                         crate::request_log::CREATE_TENANT_TIME_INDEX,
                         crate::request_log::CREATE_REQUEST_INDEX,
                         crate::control_plane::routing_api::CREATE_PROFILES,
+                        crate::control_plane::tenant_users::CREATE,
+                        crate::control_plane::tenant_users::CREATE_TENANT_INDEX,
                         crate::control_plane::response_cache_store::CREATE,
                         crate::control_plane::response_cache_store::CREATE_EXPIRY_INDEX,
                         crate::control_plane::response_cache_store::CREATE_METRICS,
