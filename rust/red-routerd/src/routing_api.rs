@@ -859,9 +859,8 @@ fn no_store(mut response: Response) -> Response {
     response
 }
 
-fn json_body(body: &[u8]) -> Result<serde_json::Value, Response> {
-    serde_json::from_slice(body)
-        .map_err(|_| routing_error(StatusCode::BAD_REQUEST, "Invalid JSON body"))
+fn json_body(body: &[u8]) -> Result<serde_json::Value, Refusal> {
+    serde_json::from_slice(body).map_err(|_| Refusal(StatusCode::BAD_REQUEST, "Invalid JSON body"))
 }
 
 /// `GET /api/routing`: the instance policy, the providers it can order,
@@ -938,7 +937,7 @@ pub async fn put_routing(
     };
     let body = match json_body(&body) {
         Ok(body) => body,
-        Err(response) => return response,
+        Err(refusal) => return refusal.response(),
     };
     let update = match parse_instance_update(&body) {
         Ok(update) => update,
@@ -954,9 +953,14 @@ pub async fn put_routing(
 }
 
 /// Legacy `profileSchema` (strict): a name and a mode or an order.
-fn parse_profile(
-    body: &serde_json::Value,
-) -> Result<(String, Option<bool>, Option<Vec<String>>), &'static str> {
+/// A profile body.
+struct ProfileInput {
+    name: String,
+    transparent: Option<bool>,
+    priority: Option<Vec<String>>,
+}
+
+fn parse_profile(body: &serde_json::Value) -> Result<ProfileInput, &'static str> {
     const INVALID: &str = "Provide a name and valid model visibility or provider priority.";
     let object = body.as_object().ok_or(INVALID)?;
     if object
@@ -985,7 +989,11 @@ fn parse_profile(
     if transparent.is_none() && priority.is_none() {
         return Err(INVALID);
     }
-    Ok((name.to_owned(), transparent, priority))
+    Ok(ProfileInput {
+        name: name.to_owned(),
+        transparent,
+        priority,
+    })
 }
 
 /// `GET /api/routing/profiles`.
@@ -1021,7 +1029,11 @@ async fn save_profile(
         Ok(body) => body,
         Err(_) => return routing_error(StatusCode::BAD_REQUEST, "Invalid JSON body."),
     };
-    let (name, transparent, priority) = match parse_profile(&body) {
+    let ProfileInput {
+        name,
+        transparent,
+        priority,
+    } = match parse_profile(&body) {
         Ok(parsed) => parsed,
         Err(message) => return routing_error(StatusCode::BAD_REQUEST, message),
     };
@@ -1079,15 +1091,11 @@ pub async fn delete_routing_profile(
     }
 }
 
-async fn known_tenant(control: &ControlPlane, id: &str) -> Result<(), Response> {
+async fn known_tenant(control: &ControlPlane, id: &str) -> Result<(), Refusal> {
     match control.0.database.tenants().await {
         Ok(tenants) if tenants.iter().any(|tenant| tenant.id == id) => Ok(()),
-        Ok(_) => Err((
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({"error": {"message": "Tenant not found."}})),
-        )
-            .into_response()),
-        Err(_) => Err(Refusal::unavailable().response()),
+        Ok(_) => Err(Refusal(StatusCode::NOT_FOUND, "Tenant not found.")),
+        Err(_) => Err(Refusal::unavailable()),
     }
 }
 
@@ -1104,8 +1112,8 @@ pub async fn get_tenant_routing(
     if control.authorized_admin_actor(&headers).await.is_none() {
         return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
     }
-    if let Err(response) = known_tenant(control, &id).await {
-        return response;
+    if let Err(refusal) = known_tenant(control, &id).await {
+        return refusal.response();
     }
     let Ok((effective, _, stored)) = control.resolved_routing_policy(&id).await else {
         return Refusal::unavailable().response();
@@ -1137,12 +1145,12 @@ pub async fn put_tenant_routing(
     let Some(actor) = control.authorized_admin_actor(&headers).await else {
         return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
     };
-    if let Err(response) = known_tenant(control, &id).await {
-        return response;
+    if let Err(refusal) = known_tenant(control, &id).await {
+        return refusal.response();
     }
     let body = match json_body(&body) {
         Ok(body) => body,
-        Err(response) => return response,
+        Err(refusal) => return refusal.response(),
     };
     let pin = match parse_tenant_pin(&body) {
         Ok(pin) => pin,
@@ -1173,7 +1181,11 @@ mod tests {
         ] {
             assert!(parse_profile(&body).is_err(), "{body}");
         }
-        let (name, transparent, priority) = parse_profile(&serde_json::json!({
+        let ProfileInput {
+            name,
+            transparent,
+            priority,
+        } = parse_profile(&serde_json::json!({
             "name":" Night ","transparent":null,"providerPriority":[" a ","A","b"]
         }))
         .unwrap();
