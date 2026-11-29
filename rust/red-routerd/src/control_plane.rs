@@ -929,6 +929,8 @@ pub struct ClientKeyInput {
     pub max_sessions: Option<u32>,
     /// Omitted keeps the per-request throttle delay (0 is none).
     pub throttle_delay_ms: Option<u64>,
+    /// Omitted keeps whether the key skips the response cache.
+    pub response_cache_bypass: Option<bool>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -972,6 +974,8 @@ pub struct ClientKeyIssueInput {
     pub max_sessions: Option<u32>,
     /// Omitted keeps the per-request throttle delay (0 is none).
     pub throttle_delay_ms: Option<u64>,
+    /// Omitted keeps whether the key skips the response cache.
+    pub response_cache_bypass: Option<bool>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -1128,6 +1132,7 @@ impl ClientKeyIssueInput {
             public_models_only: self.public_models_only,
             max_sessions: self.max_sessions,
             throttle_delay_ms: self.throttle_delay_ms,
+            response_cache_bypass: self.response_cache_bypass,
             enabled: self.enabled,
             expires_at_unix: self.expires_at_unix,
             access_schedule: self.access_schedule,
@@ -1163,6 +1168,7 @@ pub struct ClientKeyView {
     pub public_models_only: bool,
     pub max_sessions: u32,
     pub throttle_delay_ms: u64,
+    pub response_cache_bypass: bool,
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
     pub access_schedule: Option<AccessScheduleConfig>,
@@ -8695,6 +8701,9 @@ impl ControlPlane {
                 if let Some(delay) = input.throttle_delay_ms {
                     limits.throttle_delay_ms = delay;
                 }
+                if let Some(bypass) = input.response_cache_bypass {
+                    limits.response_cache_bypass = bypass;
+                }
                 limits.validate()?;
                 limits.encode()
             },
@@ -13165,6 +13174,7 @@ fn client_view(record: &StoredClientKey) -> Result<ClientKeyView, &'static str> 
         public_models_only: catalog.public_models_only,
         max_sessions: limits.max_sessions,
         throttle_delay_ms: limits.throttle_delay_ms,
+        response_cache_bypass: limits.response_cache_bypass,
         blocked_models: parse_list(&record.blocked_models_json)?,
         allowed_provider_ids: parse_list(&record.allowed_provider_ids_json)?,
         max_concurrent_requests: positive_u64(record.max_concurrent)?,
@@ -14113,6 +14123,7 @@ fn stored_policy(record: &StoredClientKey) -> Result<StoredPolicy, &'static str>
         limits: crate::client_key_limits::KeyRuntimeLimits {
             max_sessions: view.max_sessions,
             throttle_delay_ms: view.throttle_delay_ms,
+            response_cache_bypass: view.response_cache_bypass,
         },
         key_hash,
         enabled: record.enabled,

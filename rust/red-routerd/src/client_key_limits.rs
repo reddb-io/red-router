@@ -27,6 +27,10 @@ pub struct KeyRuntimeLimits {
     /// Delay before each admitted request; 0 is none.
     #[serde(default)]
     pub throttle_delay_ms: u64,
+    /// Legacy `cache_default_mode: "bypass"`: the key is never served from
+    /// nor stored into the response cache.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub response_cache_bypass: bool,
 }
 
 impl KeyRuntimeLimits {
@@ -199,6 +203,7 @@ mod tests {
         let limits = KeyRuntimeLimits {
             max_sessions: 3,
             throttle_delay_ms: 250,
+            response_cache_bypass: true,
         };
         assert_eq!(KeyRuntimeLimits::decode(&limits.encode()).unwrap(), limits);
         assert!(KeyRuntimeLimits::decode(r#"{"throttle_delay_ms":300001}"#).is_err());
