@@ -3206,6 +3206,16 @@ pub fn router(state: ProxyState) -> Router {
             put(control_plane::put_global_setting),
         )
         .route(
+            "/api/cache",
+            get(control_plane::response_cache_store::get_response_cache)
+                .delete(control_plane::response_cache_store::delete_response_cache),
+        )
+        .route(
+            "/api/cache/entries",
+            get(control_plane::response_cache_store::list_response_cache_entries)
+                .delete(control_plane::response_cache_store::delete_response_cache_entries),
+        )
+        .route(
             "/api/routing",
             get(control_plane::routing_api::get_routing)
                 .put(control_plane::routing_api::put_routing),
