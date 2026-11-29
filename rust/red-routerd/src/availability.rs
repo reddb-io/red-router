@@ -937,6 +937,54 @@ impl ProviderAvailability {
         Ok(())
     }
 
+    /// A fixed model lockout (legacy `checkFallbackError` fixed cooldowns on a
+    /// model-scoped account: a quota phrase, exhausted credits, the OpenRouter
+    /// 402 rule, a provider rule's declared window). Any failing status counts.
+    pub(crate) async fn record_fixed_model_lockout(
+        &self,
+        permit: AvailabilityPermit,
+        model: &str,
+        status: StatusCode,
+        duration_ms: u64,
+    ) -> Result<(), &'static str> {
+        if !(status.is_client_error() || status.is_server_error()) {
+            return Err("invalid provider model failure status");
+        }
+        validate_model(model)?;
+        let (key, expected) = self.lock_key(permit, model, status);
+        let model = key.as_str();
+        let now = unix_ms()?;
+        let mut inner = self.inner.lock().await;
+        let current = inner.model_lockouts.get(model);
+        if current.map(|lockout| lockout.generation) != expected
+            || current.is_some_and(|lockout| lockout.until_unix_ms > now)
+        {
+            return Ok(());
+        }
+        if current.is_none() && inner.model_lockouts.len() >= MAX_MODEL_LOCKOUTS {
+            return Err("provider model lockout capacity exceeded");
+        }
+        let backoff_level = current
+            .map_or(0, |lockout| lockout.backoff_level)
+            .saturating_add(1)
+            .min(MAX_BACKOFF_LEVEL);
+        let generation = current.map_or(1, |lockout| lockout.generation.wrapping_add(1));
+        let mut candidate = inner.clone();
+        candidate.model_lockouts.insert(
+            model.to_owned(),
+            ModelLockout {
+                until_unix_ms: now.saturating_add(duration_ms.clamp(1_000, RETRY_HINT_MAX_MS)),
+                status: status.as_u16(),
+                backoff_level,
+                generation,
+            },
+        );
+        self.persist(&candidate, now).await?;
+        *inner = candidate;
+        self.publish(&inner);
+        Ok(())
+    }
+
     /// The legacy opt-in model lockout of a combo target. A failure within the
     /// failure window after the previous lockout keeps escalating (legacy
     /// `modelFailureState`), counted on the lockout's backoff level.

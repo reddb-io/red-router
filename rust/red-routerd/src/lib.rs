@@ -5666,6 +5666,73 @@ fn quota_text_lockout(
     )
 }
 
+/// The fixed model lockout of a quota failure on a model-scoped account
+/// (`resilience::model_quota_lockout_ms`).
+fn model_quota_lockout(
+    class: resilience::ProviderFailureClass,
+    availability: &availability::ProviderAvailability,
+    scope: resilience::RateLimitScope,
+    provider: Option<&str>,
+    status: StatusCode,
+    headers: &HeaderMap,
+    body: Option<&[u8]>,
+) -> Option<u64> {
+    let hint = availability
+        .uses_upstream_retry_hints()
+        .then(|| upstream_retry_hint_ms(headers, body, provider))
+        .flatten();
+    resilience::model_quota_lockout_ms(
+        class,
+        scope,
+        provider,
+        status,
+        body,
+        availability.preserves_quota_signals(),
+        hint,
+        unix_time_ms(),
+    )
+}
+
+/// What an AgentRouter rule locks (legacy `ruleScopedResult`, honored only
+/// for the providers whose rule scope is consumed): its `额度不足` 429 backs
+/// off the connection rather than one model, and its `无权访问模型` 403 locks
+/// only the model for the declared window, clamped to the cooldown ceiling.
+enum RuleLockout {
+    Connection,
+    Model(u64),
+}
+
+fn agentrouter_rule_lockout(
+    availability: &availability::ProviderAvailability,
+    provider: Option<&str>,
+    status: StatusCode,
+    headers: &HeaderMap,
+    body: Option<&[u8]>,
+) -> Option<RuleLockout> {
+    if !provider.is_some_and(|provider| provider.eq_ignore_ascii_case("agentrouter"))
+        || !matches!(status.as_u16(), 403 | 429)
+    {
+        return None;
+    }
+    let text = String::from_utf8_lossy(body?);
+    let found = provider_error_rules::get_provider_error_rule_match(
+        provider,
+        status.as_u16(),
+        headers,
+        &serde_json::Value::String(text.into_owned()),
+        &[],
+    )?;
+    match found.scope {
+        provider_error_rules::RuleScope::Model => Some(RuleLockout::Model(
+            found
+                .cooldown_ms
+                .unwrap_or(resilience::PAYMENT_REQUIRED_COOLDOWN_MS)
+                .min(availability.max_cooldown_ms()),
+        )),
+        _ => Some(RuleLockout::Connection),
+    }
+}
+
 /// The opencode family's model-unavailable rule, clamped like the legacy
 /// model lockout to the connection's cooldown ceiling.
 fn opencode_model_lockout_ms(
@@ -5723,6 +5790,42 @@ async fn record_internal_provider_health(
         error_body,
         availability.preserves_quota_signals(),
     );
+    match agentrouter_rule_lockout(
+        availability,
+        Some(&target.provider_name),
+        status,
+        headers,
+        error_body,
+    ) {
+        Some(RuleLockout::Model(lockout_ms)) => {
+            return availability
+                .record_fixed_model_lockout(permit, &target.model, status, lockout_ms)
+                .await;
+        }
+        Some(RuleLockout::Connection) => {
+            return availability
+                .record_connection_failure(
+                    permit,
+                    status,
+                    upstream_retry_hint_ms(headers, error_body, Some(&target.provider_name)),
+                )
+                .await;
+        }
+        None => {}
+    }
+    if let Some(lockout_ms) = model_quota_lockout(
+        failure_class,
+        availability,
+        target.rate_limit_scope,
+        Some(&target.provider_name),
+        status,
+        headers,
+        error_body,
+    ) {
+        return availability
+            .record_fixed_model_lockout(permit, &target.model, status, lockout_ms)
+            .await;
+    }
     if let Some(lockout_ms) =
         daily_quota_lockout(failure_class, availability, status, headers, error_body)
     {
@@ -9860,6 +9963,22 @@ async fn proxy_attempts(
         // A quota phrase parks the connection and moves on (legacy shouldFallback).
         let mut quota_text_parked = false;
         if let (Some(availability), Some(permit)) = (availability, availability_permit) {
+            let rule_lockout = agentrouter_rule_lockout(
+                availability,
+                provider_name,
+                response.status(),
+                response.headers(),
+                response.error_body(),
+            );
+            let model_quota = model_quota_lockout(
+                failure_class,
+                availability,
+                rate_limit_scope,
+                provider_name,
+                response.status(),
+                response.headers(),
+                response.error_body(),
+            );
             let daily_lockout = daily_quota_lockout(
                 failure_class,
                 availability,
@@ -9921,6 +10040,43 @@ async fn proxy_attempts(
                             supervisor_cooldown
                                 .as_ref()
                                 .map_or(0, |cooldown| cooldown.cooldown_ms),
+                        )
+                        .await
+                }
+                _ if matches!(rule_lockout, Some(RuleLockout::Model(_))) => {
+                    let lockout_ms = match rule_lockout {
+                        Some(RuleLockout::Model(lockout_ms)) => lockout_ms,
+                        _ => 0,
+                    };
+                    availability
+                        .record_fixed_model_lockout(
+                            permit,
+                            target_model,
+                            response.status(),
+                            lockout_ms,
+                        )
+                        .await
+                }
+                _ if matches!(rule_lockout, Some(RuleLockout::Connection)) => {
+                    availability
+                        .record_connection_failure(
+                            permit,
+                            response.status(),
+                            upstream_retry_hint_ms(
+                                response.headers(),
+                                response.error_body(),
+                                provider_name,
+                            ),
+                        )
+                        .await
+                }
+                _ if model_quota.is_some() => {
+                    availability
+                        .record_fixed_model_lockout(
+                            permit,
+                            target_model,
+                            response.status(),
+                            model_quota.unwrap_or_default(),
                         )
                         .await
                 }
