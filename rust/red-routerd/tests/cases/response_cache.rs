@@ -271,6 +271,90 @@ async fn deterministic_answers_are_served_from_the_response_cache_per_key() {
     assert_eq!(folded, "stream 12");
     assert_eq!(hits.load(Ordering::SeqCst), 12);
 
+    // The legacy admin API: counters, the entry listing and invalidation.
+    let admin = |method: reqwest::Method, path: &str| {
+        let request = client
+            .request(method, format!("{base}{path}"))
+            .bearer_auth(ADMIN_KEY);
+        async move {
+            let response = request.send().await.unwrap();
+            let status = response.status();
+            (status, response.json::<serde_json::Value>().await.unwrap())
+        }
+    };
+    assert_eq!(
+        client
+            .get(format!("{base}/api/cache"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let (status, stats) = admin(reqwest::Method::GET, "/api/cache").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(stats["config"]["semanticCacheEnabled"], true);
+    let counters = &stats["semanticCache"];
+    assert_eq!(counters["hits"], 4, "{stats}");
+    assert_eq!(counters["misses"], 7, "{stats}");
+    assert_eq!(counters["hitRate"], "36.4");
+    assert!(counters["tokensSaved"].as_i64().unwrap() >= 6);
+    assert_eq!(counters["dbEntries"], 4);
+    let (_, page) = admin(
+        reqwest::Method::GET,
+        "/api/cache/entries?limit=2&sortBy=model&sortOrder=asc",
+    )
+    .await;
+    assert_eq!(page["entries"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        page["pagination"],
+        serde_json::json!({"page":1,"limit":2,"total":4,"totalPages":2})
+    );
+    assert!(page["entries"][0].get("response_json").is_none());
+    let (_, second) = admin(
+        reqwest::Method::GET,
+        "/api/cache/entries?search=cache-second",
+    )
+    .await;
+    assert_eq!(second["pagination"]["total"], 1);
+    let signature = second["entries"][0]["signature"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        admin(
+            reqwest::Method::DELETE,
+            "/api/cache?model=cache-api/model-1&staleMs=10"
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        admin(reqwest::Method::DELETE, "/api/cache?staleMs=abc")
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    let (_, deleted) = admin(
+        reqwest::Method::DELETE,
+        &format!(
+            "/api/cache/entries?signature={}",
+            url::form_urlencoded::byte_serialize(signature.as_bytes()).collect::<String>()
+        ),
+    )
+    .await;
+    assert_eq!(deleted, serde_json::json!({"ok":true,"deleted":1}));
+    let (_, cleared) = admin(reqwest::Method::DELETE, "/api/cache").await;
+    assert_eq!(cleared["scope"], "all");
+    assert_eq!(cleared["cleared"], 3);
+    let (_, stats) = admin(reqwest::Method::GET, "/api/cache").await;
+    assert_eq!(stats["semanticCache"]["hits"], 0);
+    assert_eq!(stats["semanticCache"]["dbEntries"], 0);
+    let (_, cache, _, _) = send(base.clone(), first_key, body("hello", 0.0), vec![]).await;
+    assert_eq!(cache, None);
+    assert_eq!(hits.load(Ordering::SeqCst), 13);
+
     gateway_task.abort();
     restarted_task.abort();
     upstream_task.abort();

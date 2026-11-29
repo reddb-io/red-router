@@ -221,6 +221,14 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         serde_json::from_str::<serde_json::Value>(&routing).unwrap(),
         serde_json::json!({"transparent":false,"providerPriority":["beta-api","alpha-api"],"delegated":true})
     );
+    // The legacy response cache is on unless the store turned it off.
+    let response_cache: String = sqlx::query_scalar(
+        "SELECT value_json FROM redrouter_control_global_settings WHERE setting_key = 'response_cache'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(response_cache, r#"{"enabled":true}"#);
     let profile = sqlx::query("SELECT name, transparent, priority_json, updated_at_unix_ms FROM redrouter_routing_profiles WHERE id = 'night'")
         .fetch_one(&mut saved)
         .await

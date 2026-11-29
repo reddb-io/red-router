@@ -1206,6 +1206,9 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
         // The instance routing policy (the `routing_policy` global setting):
         // only an explicit false hides providers, only an explicit true
         // delegates, and an empty normalized order is the default.
+        // The response cache (the `response_cache` global setting): on unless
+        // explicitly false, as the legacy `semanticCacheEnabled !== false`.
+        "semanticCacheEnabled" => return SettingClass::Imported,
         "transparentModels" => {
             return if parse_value(raw) == Value::Bool(false) {
                 SettingClass::Imported
@@ -1471,6 +1474,18 @@ pub async fn import(
         global.push((
             crate::global_settings::CLAUDE_FAST_MODE,
             serde_json::to_value(fast_mode).map_err(|_| "invalid legacy Claude fast mode")?,
+        ));
+    }
+    // Legacy `semanticCacheEnabled !== false`: the cache is on unless the
+    // store turned it off, while a native install starts with it off.
+    if rows
+        .iter()
+        .find(|(key, _)| key == "semanticCacheEnabled")
+        .is_none_or(|(_, raw)| parse_value(raw) != Value::Bool(false))
+    {
+        global.push((
+            crate::global_settings::RESPONSE_CACHE,
+            serde_json::json!({"enabled": true}),
         ));
     }
     let routing = legacy_routing_settings(&rows);
