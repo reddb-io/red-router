@@ -97,10 +97,13 @@ mod reasoning_placeholder;
 mod reasoning_replay;
 pub mod reconcile;
 mod request_cap;
+// The exact-match response cache rules; storage and the request path come next.
 mod request_log;
 mod request_queue;
 mod request_resource_errors;
 mod resilience;
+#[cfg_attr(not(test), allow(dead_code))]
+mod response_cache;
 mod responses_adapter;
 pub mod responses_helpers;
 pub mod responses_request;
