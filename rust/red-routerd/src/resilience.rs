@@ -451,6 +451,42 @@ pub(crate) fn quota_text_lockout_ms(
         .map(|fallback| fallback.cooldown_ms)
 }
 
+/// Legacy `COOLDOWN_MS.paymentRequired`: exhausted credits, and the OpenRouter
+/// 402 rule (#6842).
+pub(crate) const PAYMENT_REQUIRED_COOLDOWN_MS: u64 = 2 * 60 * 1000;
+
+/// The fixed cooldown the legacy `checkFallbackError` gives a quota failure on
+/// a model-scoped account, which the daemon applies to the model: a quota
+/// phrase (the `quota_text_lockout_ms` windows) on any failing status,
+/// exhausted credits, or any OpenRouter 402 (its provider rule). `None` keeps the scaled model lockout
+/// (a rate limit, or another provider's bare 402).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn model_quota_lockout_ms(
+    class: ProviderFailureClass,
+    configured: RateLimitScope,
+    provider: Option<&str>,
+    status: StatusCode,
+    body: Option<&[u8]>,
+    oauth: bool,
+    upstream_hint_ms: Option<u64>,
+    now_ms: i64,
+) -> Option<u64> {
+    if class != ProviderFailureClass::Model
+        || !per_model_failure_scope(configured, provider)
+        || !(status.is_client_error() || status.is_server_error())
+    {
+        return None;
+    }
+    let normalized = normalized_error_evidence(body);
+    let quota_signal =
+        status != StatusCode::TOO_MANY_REQUESTS || oauth || looks_like_quota_exhausted(body);
+    let credits = quota_signal && credits_exhausted_text(&normalized);
+    let openrouter_402 = status == StatusCode::PAYMENT_REQUIRED
+        && provider.is_some_and(|provider| provider.eq_ignore_ascii_case("openrouter"));
+    quota_text_lockout_ms(status, provider, body, oauth, upstream_hint_ms, now_ms)
+        .or((credits || openrouter_402).then_some(PAYMENT_REQUIRED_COOLDOWN_MS))
+}
+
 pub(crate) fn antigravity_credits_retry_eligible(body: Option<&[u8]>) -> bool {
     let text = normalized_error_evidence(body);
     if text.contains("reset after 0s") || text.contains("reset in 0s") {
@@ -788,6 +824,78 @@ mod tests {
             assert_eq!(actual, expected, "{row}");
         }
         assert!(checked > 500, "{checked}");
+    }
+
+    /// The fixed cooldowns of the legacy `checkFallbackError` for quota
+    /// failures on model-scoped accounts (the multiplexing providers of the
+    /// oracle): a failure the daemon locks on the model gets the legacy fixed
+    /// window exactly when the legacy cooldown is fixed, and the scaled model
+    /// lockout otherwise.
+    #[test]
+    fn model_scoped_quota_lockouts_match_the_legacy_fixed_cooldowns() {
+        let rows: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("fallback_cooldown_oracle.json")).unwrap();
+        let now = 1_700_000_000_000_i64;
+        let headers = HeaderMap::new();
+        let (mut fixed, mut scaled) = (0, 0);
+        for row in &rows {
+            let Some(provider) = row[2].as_str() else {
+                continue;
+            };
+            if !matches!(
+                provider,
+                "openrouter" | "agy" | "opencode-go" | "agentrouter"
+            ) {
+                continue;
+            }
+            let status = StatusCode::from_u16(row[0].as_u64().unwrap() as u16).unwrap();
+            let body = row[1].as_str().unwrap();
+            let oauth = provider == "agy";
+            let class = classify_provider_failure_with(
+                RateLimitScope::Auto,
+                Some(provider),
+                status,
+                &headers,
+                Some(body.as_bytes()),
+                oauth,
+            );
+            if class != ProviderFailureClass::Model {
+                continue;
+            }
+            let hint = (!oauth)
+                .then(|| {
+                    crate::error_text_classification::parse_retry_from_error_text(
+                        body,
+                        Some(provider),
+                        now,
+                    )
+                })
+                .flatten()
+                .filter(|hint| *hint > 0);
+            let actual = model_quota_lockout_ms(
+                class,
+                RateLimitScope::Auto,
+                Some(provider),
+                status,
+                Some(body.as_bytes()),
+                oauth,
+                hint,
+                now,
+            );
+            let legacy_fixed = row[4] == "quota_exhausted"
+                && row[5] == row[6]
+                && row[5].as_u64().unwrap() > 0
+                && row[7].is_null()
+                && row[9] == 0
+                && row[10] == 0;
+            let expected = legacy_fixed.then(|| row[5].as_u64().unwrap());
+            match expected {
+                Some(_) => fixed += 1,
+                None => scaled += 1,
+            }
+            assert_eq!(actual, expected, "{row}");
+        }
+        assert!(fixed > 50 && scaled > 10, "{fixed} {scaled}");
     }
 
     #[test]
