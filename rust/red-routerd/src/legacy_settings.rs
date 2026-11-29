@@ -1203,6 +1203,32 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
                 Err(reason) => SettingClass::Refused { reason },
             };
         }
+        // The instance routing policy (the `routing_policy` global setting):
+        // only an explicit false hides providers, only an explicit true
+        // delegates, and an empty normalized order is the default.
+        "transparentModels" => {
+            return if parse_value(raw) == Value::Bool(false) {
+                SettingClass::Imported
+            } else {
+                SettingClass::AtDefault
+            };
+        }
+        "delegateRoutingToTenants" => {
+            return if parse_value(raw) == Value::Bool(true) {
+                SettingClass::Imported
+            } else {
+                SettingClass::AtDefault
+            };
+        }
+        "providerPriority" => {
+            return if crate::routing_policy::normalize_provider_priority(&parse_value(raw))
+                .is_empty()
+            {
+                SettingClass::AtDefault
+            } else {
+                SettingClass::Imported
+            };
+        }
         _ => {}
     }
     match DEFAULTS.get(key) {
@@ -1213,6 +1239,24 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
         None => SettingClass::Refused {
             reason: "legacy setting is not in the migration inventory",
         },
+    }
+}
+
+/// The legacy `getInstanceRoutingPolicy` settings: `transparentModels !==
+/// false`, `normalizeProviderPriority(providerPriority)` and
+/// `delegateRoutingToTenants === true`.
+fn legacy_routing_settings(rows: &[(String, String)]) -> crate::routing_policy::InstanceSettings {
+    let value = |name: &str| {
+        rows.iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, raw)| parse_value(raw))
+    };
+    crate::routing_policy::InstanceSettings {
+        transparent: value("transparentModels") != Some(Value::Bool(false)),
+        provider_priority: value("providerPriority")
+            .map(|value| crate::routing_policy::normalize_provider_priority(&value))
+            .unwrap_or_default(),
+        delegated: value("delegateRoutingToTenants") == Some(Value::Bool(true)),
     }
 }
 
@@ -1427,6 +1471,13 @@ pub async fn import(
         global.push((
             crate::global_settings::CLAUDE_FAST_MODE,
             serde_json::to_value(fast_mode).map_err(|_| "invalid legacy Claude fast mode")?,
+        ));
+    }
+    let routing = legacy_routing_settings(&rows);
+    if routing != crate::routing_policy::InstanceSettings::default() {
+        global.push((
+            crate::global_settings::ROUTING_POLICY,
+            serde_json::to_value(routing).map_err(|_| "invalid legacy routing policy")?,
         ));
     }
     if let Some(mode) = rows

@@ -104,6 +104,15 @@ async fn cutover_imports_models_after_their_provider_definitions() {
           created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
         INSERT INTO log_export_destinations (id, name, type, enabled, config, cursor_row_id, exported_total, last_run_at, last_status, created_at, updated_at)
           VALUES ('collector', 'Collector', 'otlp', 1, '{"endpoint":"https://otel.example.com","headers":"Authorization: Bearer legacy-otlp-token","serviceName":"legacy","stale":1}', 4200, 4200, '2026-01-03T00:00:00.000Z', 'success', '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z');
+        INSERT INTO key_value VALUES ('settings', 'transparentModels', 'false');
+        INSERT INTO key_value VALUES ('settings', 'providerPriority', '["beta-api"," alpha-api ","BETA-API"]');
+        INSERT INTO key_value VALUES ('settings', 'delegateRoutingToTenants', 'true');
+        CREATE TABLE routing_profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, transparent INTEGER, priority TEXT, updated_at TEXT NOT NULL);
+        INSERT INTO routing_profiles VALUES ('night', ' Night ', 0, '["alpha-api"]', '2026-01-02T03:04:05.678Z');
+        CREATE TABLE routing_profile_bindings (scope TEXT PRIMARY KEY, tenant_id TEXT, profile_id TEXT NOT NULL, transparent_override INTEGER, priority_override TEXT);
+        INSERT INTO routing_profile_bindings VALUES ('instance', NULL, 'night', 1, NULL);
+        CREATE TABLE tenant_routing_policy (tenant_id TEXT PRIMARY KEY, owner_transparent INTEGER, owner_priority TEXT, tenant_transparent INTEGER, tenant_priority TEXT, updated_at TEXT NOT NULL);
+        INSERT INTO tenant_routing_policy VALUES ('red', NULL, '["alpha-api"]', 0, NULL, '2026-01-02T03:04:05.678Z');
     "#).execute(&mut source_db).await.unwrap();
     source_db.close().await.unwrap();
     let before = tokio::fs::read(&source).await.unwrap();
@@ -118,6 +127,9 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     assert_eq!(report.webhooks.disabled, 1);
     assert_eq!(report.log_exports.imported, 1);
     assert_eq!(report.log_exports.disabled, 0);
+    assert_eq!(report.routing.profiles, 1);
+    assert_eq!(report.routing.bindings, 1);
+    assert_eq!(report.routing.tenant_policies, 1);
     assert!(!report.settings.runtime_settings_imported);
     assert_eq!(report.provider_nodes.imported, 1);
     assert_eq!(report.custom_models.imported, 1);
@@ -198,6 +210,51 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     .await
     .unwrap();
     assert!(!metadata.contains("legacy-bot-token"));
+    // The routing settings land on the native global setting, normalized.
+    let routing: String = sqlx::query_scalar(
+        "SELECT value_json FROM redrouter_control_global_settings WHERE setting_key = 'routing_policy'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&routing).unwrap(),
+        serde_json::json!({"transparent":false,"providerPriority":["beta-api","alpha-api"],"delegated":true})
+    );
+    let profile = sqlx::query("SELECT name, transparent, priority_json, updated_at_unix_ms FROM redrouter_routing_profiles WHERE id = 'night'")
+        .fetch_one(&mut saved)
+        .await
+        .unwrap();
+    assert_eq!(profile.get::<String, _>("name"), "Night");
+    assert_eq!(profile.get::<Option<i64>, _>("transparent"), Some(0));
+    assert_eq!(
+        profile.get::<Option<String>, _>("priority_json").as_deref(),
+        Some(r#"["alpha-api"]"#)
+    );
+    assert_eq!(
+        profile.get::<i64, _>("updated_at_unix_ms"),
+        1_767_323_045_678
+    );
+    let binding = sqlx::query("SELECT profile_id, transparent_override FROM redrouter_routing_profile_bindings WHERE scope = 'instance'")
+        .fetch_one(&mut saved)
+        .await
+        .unwrap();
+    assert_eq!(binding.get::<String, _>("profile_id"), "night");
+    assert_eq!(
+        binding.get::<Option<i64>, _>("transparent_override"),
+        Some(1)
+    );
+    let pinned = sqlx::query("SELECT owner_priority_json, tenant_transparent FROM redrouter_tenant_routing_policy WHERE tenant_id = 'red'")
+        .fetch_one(&mut saved)
+        .await
+        .unwrap();
+    assert_eq!(
+        pinned
+            .get::<Option<String>, _>("owner_priority_json")
+            .as_deref(),
+        Some(r#"["alpha-api"]"#)
+    );
+    assert_eq!(pinned.get::<Option<i64>, _>("tenant_transparent"), Some(0));
     let exported = sqlx::query("SELECT config_json, secret_ciphertext, cursor_row_id, exported_total, last_run_at_unix_ms, last_status, created_at_unix_ms FROM redrouter_log_export_destinations WHERE id = 'collector'")
         .fetch_one(&mut saved)
         .await
