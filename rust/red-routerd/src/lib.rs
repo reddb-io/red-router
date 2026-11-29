@@ -3092,6 +3092,14 @@ pub fn router(state: ProxyState) -> Router {
             put(control_plane::put_identity_binding).delete(control_plane::delete_identity_binding),
         )
         .route(
+            "/api/tenant/me",
+            get(control_plane::tenant_portal::tenant_me),
+        )
+        .route(
+            "/api/tenant/users",
+            get(control_plane::tenant_portal::tenant_users),
+        )
+        .route(
             "/api/admin/audit-log",
             get(control_plane::list_audit_events),
         )

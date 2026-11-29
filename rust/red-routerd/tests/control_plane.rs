@@ -12478,6 +12478,7 @@ include!("cases/image_generation.rs");
 include!("cases/audio_transcription.rs");
 include!("cases/client_key_rotation.rs");
 include!("cases/tenant_lifecycle.rs");
+include!("cases/tenant_portal.rs");
 include!("cases/request_log.rs");
 include!("cases/credential_health.rs");
 include!("cases/webhooks.rs");
