@@ -22,6 +22,8 @@ pub mod webhooks;
 
 #[path = "log_export.rs"]
 pub mod log_export;
+#[path = "response_cache_store.rs"]
+pub mod response_cache_store;
 #[path = "routing_api.rs"]
 pub mod routing_api;
 #[path = "tenant_portal.rs"]
@@ -219,6 +221,7 @@ struct Inner {
     runtime_settings: RwLock<RuntimeSettingsView>,
     global_settings: RwLock<crate::global_settings::Snapshot>,
     account_rotation: crate::account_rotation::AccountRotation,
+    response_cache: response_cache_store::Memory,
     oidc: RwLock<Option<Arc<crate::oidc::OidcVerifier>>>,
     oidc_browser: RwLock<Option<Arc<crate::oidc::OidcBrowserConfig>>>,
     sqlite_changes: Option<tokio::sync::Mutex<SqliteChangeWatcher>>,
@@ -2434,6 +2437,7 @@ impl ControlPlane {
             runtime_settings: RwLock::new(runtime_settings),
             global_settings: RwLock::new(global_settings),
             account_rotation: crate::account_rotation::AccountRotation::default(),
+            response_cache: response_cache_store::Memory::default(),
             oidc: RwLock::new(oidc),
             oidc_browser: RwLock::new(oidc_browser),
             sqlite_changes,

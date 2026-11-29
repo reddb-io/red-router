@@ -96,11 +96,12 @@ mod reasoning_placeholder;
 mod reasoning_replay;
 pub mod reconcile;
 mod request_cap;
-// The exact-match response cache rules; storage and the request path come next.
 mod request_log;
 mod request_queue;
 mod request_resource_errors;
 mod resilience;
+// The exact-match response cache rules; the fuzzy-cache helpers are not
+// used yet.
 #[cfg_attr(not(test), allow(dead_code))]
 mod response_cache;
 mod responses_adapter;
@@ -6987,8 +6988,110 @@ async fn proxy_request(
     gemini: Option<(String, bool)>,
 ) -> Response {
     let pending = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let response = proxy_attempts(state, request, protocol, gemini, pending.clone()).await;
+    let cache = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let response = proxy_attempts(
+        state,
+        request,
+        protocol,
+        gemini,
+        pending.clone(),
+        cache.clone(),
+    )
+    .await;
+    let response = store_cached_response(response, &cache).await;
     observe_request_log(response, &pending)
+}
+
+/// An answer to store once the request succeeds (legacy
+/// `semanticCacheStore`): the key and the requested model.
+struct CacheWrite {
+    control: control_plane::ControlPlane,
+    key: String,
+    model: String,
+}
+
+/// A cache hit (legacy `checkSemanticCache`): the stored answer with
+/// `X-OmniRoute-Cache: HIT`, its synthetic latency and the saved tokens.
+fn cached_hit_response(entry: control_plane::response_cache_store::Entry) -> Response {
+    let mut response = Response::new(Body::from(entry.body));
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    headers.insert("x-omniroute-cache", HeaderValue::from_static("HIT"));
+    headers.insert(
+        "x-omniroute-cache-latency",
+        HeaderValue::from_static("synthetic"),
+    );
+    if let Ok(saved) = HeaderValue::from_str(&entry.tokens_saved.to_string()) {
+        headers.insert("x-omniroute-savings-tokens", saved);
+    }
+    response
+}
+
+/// Store a successful JSON answer the request arranged to cache, unless it
+/// was cut short or is larger than the cache takes; the client gets the same
+/// bytes either way.
+async fn store_cached_response(
+    response: Response,
+    slot: &std::sync::Mutex<Option<CacheWrite>>,
+) -> Response {
+    let Some(write) = slot.lock().ok().and_then(|mut slot| slot.take()) else {
+        return response;
+    };
+    let json = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(';')
+                .next()
+                .is_some_and(|media| media.trim().eq_ignore_ascii_case("application/json"))
+        });
+    if response.status() != StatusCode::OK || !json {
+        return response;
+    }
+    let (parts, body) = response.into_parts();
+    let mut stream = body.into_data_stream();
+    let mut buffered = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let passthrough = match chunk {
+            Ok(chunk) => {
+                buffered.extend_from_slice(&chunk);
+                if buffered.len() <= control_plane::response_cache_store::MAX_RESPONSE_BYTES {
+                    continue;
+                }
+                None
+            }
+            Err(error) => Some(error),
+        };
+        let prefix = futures_util::stream::once(std::future::ready(Ok::<_, axum::Error>(
+            axum::body::Bytes::from(std::mem::take(&mut buffered)),
+        )));
+        let rest = match passthrough {
+            None => Body::from_stream(prefix.chain(stream)),
+            Some(error) => Body::from_stream(
+                prefix.chain(futures_util::stream::once(std::future::ready(Err(error)))),
+            ),
+        };
+        return Response::from_parts(parts, rest);
+    }
+    let bytes = axum::body::Bytes::from(buffered);
+    if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+        if !response_cache::is_truncated_completion(&value) {
+            let saved = control_plane::response_cache_store::tokens_saved(&value);
+            let body = bytes.clone();
+            tokio::spawn(async move {
+                write
+                    .control
+                    .store_response(&write.key, &write.model, body, saved)
+                    .await;
+            });
+        }
+    }
+    Response::from_parts(parts, Body::from(bytes))
 }
 
 async fn proxy_attempts(
@@ -6997,6 +7100,7 @@ async fn proxy_attempts(
     protocol: ProviderProtocol,
     gemini: Option<(String, bool)>,
     pending_log: std::sync::Arc<std::sync::Mutex<Option<request_log::Pending>>>,
+    cache_write: std::sync::Arc<std::sync::Mutex<Option<CacheWrite>>>,
 ) -> Response {
     let request_started = std::time::Instant::now();
     let original_headers = request.headers().clone();
@@ -7747,6 +7851,35 @@ async fn proxy_attempts(
         });
         if eligible.is_empty() {
             return error(StatusCode::FORBIDDEN, "Model is not allowed");
+        }
+    }
+    // Legacy exact-match response cache (`checkSemanticCache`): a
+    // deterministic, non-streaming request is answered from the cache after
+    // every permission check and before quotas, limits and upstreams; a miss
+    // arranges the write. The key is per client key and protocol.
+    if let (Some(control), Some(identity)) = (&state.control_plane, policy.identity()) {
+        if parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true)
+            && response_cache::can_use_exact_cache(&original_headers)
+            && response_cache::cacheable_for_read(&parsed, &original_headers)
+            && control.response_cache_enabled().await
+        {
+            let key = format!(
+                "{}|{}",
+                request_log_protocol(protocol),
+                response_cache::signature(&requested_model, &parsed, Some(identity.id.as_ref()))
+            );
+            if let Some(entry) = control.cached_response(&key).await {
+                return cached_hit_response(entry);
+            }
+            if response_cache::cacheable_for_write(&parsed, &original_headers) {
+                if let Ok(mut slot) = cache_write.lock() {
+                    *slot = Some(CacheWrite {
+                        control: control.clone(),
+                        key,
+                        model: requested_model.clone(),
+                    });
+                }
+            }
         }
     }
     if let Some(threshold_ppm) = match &state.control_plane {
