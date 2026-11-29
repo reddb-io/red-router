@@ -459,7 +459,7 @@ pub(crate) fn normalize_finish_reason(value: &Value) -> String {
     }
 }
 
-fn non_empty<'a>(value: Option<&'a Value>) -> Option<&'a str> {
+fn non_empty(value: Option<&Value>) -> Option<&str> {
     value
         .and_then(Value::as_str)
         .filter(|text| !text.is_empty())
