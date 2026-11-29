@@ -3262,6 +3262,14 @@ pub fn router(state: ProxyState) -> Router {
             post(control_plane::tenant_users::post_tenant_user_invite),
         )
         .route(
+            "/api/auth/tenant/login",
+            post(control_plane::tenant_users::tenant_login),
+        )
+        .route(
+            "/api/auth/tenant/logout",
+            post(control_plane::tenant_users::tenant_logout),
+        )
+        .route(
             "/api/auth/tenant/accept-invite",
             post(control_plane::tenant_users::accept_tenant_invite),
         )

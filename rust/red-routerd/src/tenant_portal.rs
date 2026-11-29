@@ -2,9 +2,10 @@
 //! for OIDC members of an organization.
 //!
 //! A legacy tenant user signs in with a password and a tenant session cookie.
-//! The daemon stores tenant users (`tenant_users.rs`) but has no password
-//! sign-in yet, so a member is an enabled identity binding of a verified OIDC
-//! subject to an enabled tenant; `users` lists both kinds. The `user` binding role is
+//! A member is either such a tenant user (`tenant_users.rs`, signed in with
+//! a password and the sealed `rr_tenant` cookie) or an enabled identity
+//! binding of a verified OIDC subject to an enabled tenant; `users` lists
+//! both kinds. The `user` binding role is
 //! the legacy read-only member and grants no management route; `issuer` ranks
 //! as a user here, `tenant-admin` and `admin` as a tenant admin. As in the
 //! legacy router no management credential opens these routes: the bootstrap
@@ -80,6 +81,10 @@ fn portal_error(status: StatusCode, code: &'static str, message: &'static str) -
 struct Member {
     subject: String,
     binding_role: String,
+    /// A tenant user's address; an OIDC member has none.
+    email: Option<String>,
+    /// Who the audit log names.
+    actor: String,
     tenant: crate::storage::StoredTenant,
 }
 
@@ -115,6 +120,19 @@ impl Denial {
 
 impl ControlPlane {
     async fn tenant_member(&self, headers: &HeaderMap, admin_only: bool) -> Result<Member, Denial> {
+        // A tenant user's session (legacy `rr_tenant`) comes first.
+        if let Some(signed_in) = self.tenant_session(headers).await {
+            if admin_only && signed_in.user.role != "admin" {
+                return Err(Denial::RoleInsufficient);
+            }
+            return Ok(Member {
+                actor: format!("tenant:{}/{}", signed_in.tenant.slug, signed_in.user.email),
+                subject: signed_in.user.id,
+                binding_role: signed_in.user.role,
+                email: Some(signed_in.user.email),
+                tenant: signed_in.tenant,
+            });
+        }
         let actor = self
             .authorized_actor(headers)
             .await
@@ -155,6 +173,8 @@ impl ControlPlane {
         Ok(Member {
             subject: binding.subject.clone(),
             binding_role: binding.role.clone(),
+            email: None,
+            actor: binding.subject.clone(),
             tenant,
         })
     }
@@ -189,7 +209,7 @@ pub async fn tenant_me(State(state): State<ProxyState>, headers: HeaderMap) -> R
     Json(serde_json::json!({
         "user": {
             "id": member.subject,
-            "email": null,
+            "email": member.email,
             "role": role,
             "bindingRole": member.binding_role,
         },
@@ -667,7 +687,7 @@ pub async fn put_tenant_routing(
         .record_audit_event(
             AuditContext {
                 action: "routing.tenant.updated",
-                actor: &member.subject,
+                actor: &member.actor,
                 tenant_id: &tenant,
                 target: &tenant,
                 resource_type: "tenant",

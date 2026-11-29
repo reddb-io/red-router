@@ -372,3 +372,214 @@ async fn an_invited_tenant_user_sets_a_password_once() {
 
     gateway_task.abort();
 }
+
+// Legacy tenant sign-in: the password earns a sealed `rr_tenant` session the
+// portal reads (with the user's e-mail and role), never the management API;
+// one answer for every failure; a role change, a disable or "sign out
+// everywhere" ends the session at once; sign-out drops the cookie.
+#[tokio::test]
+async fn a_tenant_user_signs_in_to_the_portal_with_a_password() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("tenant-login.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/tenants/acme"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"slug":"acme","name":"Acme"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let mut ids = Vec::new();
+    for (email, role) in [
+        ("ana@acme.example", "admin"),
+        ("bruno@acme.example", "user"),
+    ] {
+        let created: serde_json::Value = client
+            .post(format!("{base}/api/tenants/acme/users"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"email":email,"role":role}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let id = created["user"]["id"].as_str().unwrap().to_owned();
+        let invite: serde_json::Value = client
+            .post(format!("{base}/api/tenants/acme/users/{id}/invite"))
+            .bearer_auth(ADMIN_KEY)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            client
+                .post(format!("{base}/api/auth/tenant/accept-invite"))
+                .json(&serde_json::json!({"token":invite["token"],"password":"correct horse battery staple"}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        ids.push(id);
+    }
+    let login = |email: &'static str, password: &'static str| {
+        let request = client
+            .post(format!("{base}/api/auth/tenant/login"))
+            .json(&serde_json::json!({"email":email,"password":password}));
+        async move {
+            let response = request.send().await.unwrap();
+            let status = response.status();
+            let cookie = response
+                .headers()
+                .get(header::SET_COOKIE)
+                .map(|value| value.to_str().unwrap().to_owned());
+            (
+                status,
+                cookie,
+                response.json::<serde_json::Value>().await.unwrap(),
+            )
+        }
+    };
+    let portal = |path: &'static str, cookie: String| {
+        let request = client
+            .get(format!("{base}{path}"))
+            .header(header::COOKIE, cookie);
+        async move {
+            let response = request.send().await.unwrap();
+            let status = response.status();
+            (
+                status,
+                response
+                    .json::<serde_json::Value>()
+                    .await
+                    .unwrap_or_default(),
+            )
+        }
+    };
+    let invalid = serde_json::json!({"error":"Invalid email or password"});
+    for (email, password) in [
+        ("ana@acme.example", "wrong password entirely"),
+        ("nobody@acme.example", "correct horse battery staple"),
+    ] {
+        let (status, cookie, body) = login(email, password).await;
+        assert_eq!(
+            (status, cookie, body),
+            (StatusCode::UNAUTHORIZED, None, invalid.clone())
+        );
+    }
+    let (status, cookie, body) = login("  ANA@acme.example ", "correct horse battery staple").await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, serde_json::json!({"success":true}))
+    );
+    let set_cookie = cookie.unwrap();
+    assert!(set_cookie.starts_with("rr_tenant="), "{set_cookie}");
+    assert!(set_cookie.contains("HttpOnly") && set_cookie.contains("SameSite=Lax"));
+    assert!(set_cookie.contains("Max-Age=43200"));
+    let session = set_cookie.split(';').next().unwrap().to_owned();
+
+    let (status, me) = portal("/api/tenant/me", session.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(me["user"]["email"], "ana@acme.example");
+    assert_eq!(me["user"]["role"], "admin");
+    assert_eq!(me["user"]["id"], ids[0].as_str());
+    assert_eq!(me["tenant"]["id"], "acme");
+    let (status, users) = portal("/api/tenant/users", session.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        users["users"][0]["lastLoginAt"]
+            .as_str()
+            .map(|at| at.ends_with('Z')),
+        Some(true)
+    );
+    // The session is not a management credential.
+    let (status, _) = portal("/api/admin/tenants", session.clone()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // A user reads the portal but not its admin routes.
+    let (_, user_cookie, _) = login("bruno@acme.example", "correct horse battery staple").await;
+    let user_session = user_cookie.unwrap().split(';').next().unwrap().to_owned();
+    assert_eq!(
+        portal("/api/tenant/me", user_session.clone()).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        portal("/api/tenant/users", user_session.clone()).await.0,
+        StatusCode::FORBIDDEN
+    );
+    // Promoting the user ends that session.
+    assert_eq!(
+        client
+            .patch(format!("{base}/api/tenants/acme/users/{}", ids[1]))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"role":"admin"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        portal("/api/tenant/me", user_session).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    // Signing out everywhere ends the admin's session too.
+    assert_eq!(
+        client
+            .delete(format!("{base}/api/tenants/acme/users/{}/sessions", ids[0]))
+            .bearer_auth(ADMIN_KEY)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        portal("/api/tenant/me", session).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    // A tampered cookie opens nothing.
+    assert_eq!(
+        portal("/api/tenant/me", "rr_tenant=not-a-session".to_owned())
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    let logout = client
+        .post(format!("{base}/api/auth/tenant/logout"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::OK);
+    let cleared = logout.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        cleared.starts_with("rr_tenant=;") && cleared.contains("Max-Age=0"),
+        "{cleared}"
+    );
+    assert!(database
+        .audit_events(None)
+        .await
+        .unwrap()
+        .iter()
+        .any(|event| event.action == "tenant.login.success"
+            && event.actor == "tenant:acme/ana@acme.example"));
+
+    gateway_task.abort();
+}
