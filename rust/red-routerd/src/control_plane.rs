@@ -5219,6 +5219,12 @@ impl ControlPlane {
                     (ProviderProtocol::OpenAiImages, ProviderProtocol::Antigravity) => {
                         ProviderProtocol::AntigravityImages
                     }
+                    // Legacy /v1/images/edits: OpenRouter's unified Image API.
+                    (ProviderProtocol::OpenAiImageEdits, ProviderProtocol::OpenAi)
+                        if account.record.provider == "openrouter" =>
+                    {
+                        ProviderProtocol::OpenAiImageEdits
+                    }
                     // Legacy audioRegistry: OpenRouter transcribes at its own endpoint.
                     (ProviderProtocol::OpenAiTranscriptions, ProviderProtocol::OpenAi)
                         if account.record.provider == "openrouter" =>
@@ -12925,7 +12931,9 @@ async fn probe_provider(
             "model":&model,
             "input":"RedRouter connection test"
         }),
-        ProviderProtocol::OpenAiImages | ProviderProtocol::AntigravityImages => {
+        ProviderProtocol::OpenAiImages
+        | ProviderProtocol::OpenAiImageEdits
+        | ProviderProtocol::AntigravityImages => {
             serde_json::json!({
                 "model":&model,
                 "prompt":"RedRouter connection test"
