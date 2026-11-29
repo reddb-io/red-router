@@ -311,6 +311,7 @@ export default function Organizations() {
                 >
                   <option value="tenant-admin">Tenant administrator</option>
                   <option value="issuer">API-key issuer</option>
+                  <option value="user">Member (read-only)</option>
                   <option value="admin">Global administrator</option>
                 </select>
               </label>

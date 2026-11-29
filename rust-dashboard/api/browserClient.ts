@@ -110,7 +110,7 @@ export interface RustTenantInput {
   enabled: boolean;
 }
 
-export type RustIdentityRole = "admin" | "tenant-admin" | "issuer";
+export type RustIdentityRole = "admin" | "tenant-admin" | "issuer" | "user";
 
 export interface RustIdentityBinding {
   id: string;
@@ -933,7 +933,10 @@ function isRustIdentityBinding(value: unknown): value is RustIdentityBinding {
     typeof binding.id === "string" &&
     typeof binding.subject === "string" &&
     typeof binding.tenant_id === "string" &&
-    (binding.role === "admin" || binding.role === "tenant-admin" || binding.role === "issuer") &&
+    (binding.role === "admin" ||
+      binding.role === "tenant-admin" ||
+      binding.role === "issuer" ||
+      binding.role === "user") &&
     typeof binding.enabled === "boolean" &&
     typeof binding.revision === "string"
   );

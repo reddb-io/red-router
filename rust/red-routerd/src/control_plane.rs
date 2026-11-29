@@ -22,6 +22,8 @@ pub mod webhooks;
 
 #[path = "log_export.rs"]
 pub mod log_export;
+#[path = "tenant_portal.rs"]
+pub mod tenant_portal;
 
 use crate::{
     availability::{AvailabilityStatus, ConnectionCooldownProfile, ProviderAvailability},
@@ -14319,7 +14321,7 @@ fn validate_bound_subject(value: &str) -> Result<(), &'static str> {
 }
 
 fn validate_identity_role(value: &str) -> Result<(), &'static str> {
-    if !matches!(value, "admin" | "tenant-admin" | "issuer") {
+    if !matches!(value, "admin" | "tenant-admin" | "issuer" | "user") {
         return Err("invalid identity role");
     }
     Ok(())

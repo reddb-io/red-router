@@ -158,12 +158,17 @@ bootstrap connection protocol; it has no effect on an already saved provider.
   cannot be disabled. Disabling another tenant atomically removes all of its keys from
   the live authentication snapshot without deleting their audit metadata.
 - `GET /api/admin/identity-bindings` and `PUT /api/admin/identity-bindings/{id}` map a
-  verified `oidc:` subject to an enabled tenant and one of `admin`, `tenant-admin` or
-  `issuer`. OIDC authentication alone grants no management authority; a durable enabled
+  verified `oidc:` subject to an enabled tenant and one of `admin`, `tenant-admin`,
+  `issuer` or `user`. OIDC authentication alone grants no management authority; a durable enabled
   binding is required. `admin` is global. `tenant-admin` can list and mutate providers,
   combos, client keys, provider health/quota observations and LKGP state only inside its
   bound tenant and can read the shared model catalog; omitted ownership defaults to that
-  bound tenant. `issuer` remains limited to the scoped provisioning endpoint. The bootstrap
+  bound tenant. `issuer` remains limited to the scoped provisioning endpoint. `user` is a read-only member: it
+  grants no management route and only opens the tenant portal. The portal (legacy
+  `/api/tenant/*`) accepts OIDC members only, never the bootstrap key or a management key:
+  `GET /api/tenant/me` returns the member, its tenant and the portal routes its role may call,
+  and `GET /api/tenant/users` lists the bindings of the member's own tenant to a
+  `tenant-admin` or `admin`. The bootstrap
   administrator remains the recovery identity. New bindings can supply `oidc_issuer` and
   `oidc_subject`; Rust stores a stable opaque identity derived from that pair, so a verified
   e-mail rename does not change ownership and reusing the e-mail with another subject does not
