@@ -74,7 +74,7 @@ pub mod opencode_go;
 #[cfg_attr(not(test), allow(dead_code))]
 mod otlp_logs;
 // Non-transparent routing (bare model names, provider priority, the tenant
-// routing policy): ported pure first, wired into the catalog and chat next.
+// routing policy); the profile and tenant-row parts are not wired yet.
 #[cfg_attr(not(test), allow(dead_code))]
 mod bare_models;
 mod payload_rules;
@@ -937,9 +937,14 @@ fn apply_catalog_role(mut model: ListedModel) -> ListedModel {
     model
 }
 
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 struct ListedModel {
     id: String,
+    /// Bare rows of a non-transparent listing (see `hide_providers`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    root: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model_identity: Option<String>,
     object: &'static str,
     created: u64,
     owned_by: String,
@@ -3196,6 +3201,11 @@ pub fn router(state: ProxyState) -> Router {
             put(control_plane::put_global_setting),
         )
         .route(
+            "/api/routing",
+            get(control_plane::routing_api::get_routing)
+                .put(control_plane::routing_api::put_routing),
+        )
+        .route(
             "/api/admin/banned-signals",
             get(control_plane::get_banned_signals).put(control_plane::put_banned_signals),
         )
@@ -3839,6 +3849,8 @@ fn listed_models(
         };
         models.push(ListedModel {
             id: id.to_owned(),
+            root: None,
+            model_identity: None,
             object: "model",
             created,
             owned_by: if is_combo { "combo" } else { "alias" }.to_owned(),
@@ -3887,6 +3899,8 @@ fn listed_direct_model(id: String, metadata: catalog::ModelMetadata, created: u6
         .to_owned();
     ListedModel {
         id,
+        root: None,
+        model_identity: None,
         object: "model",
         created,
         owned_by: owner,
@@ -4042,6 +4056,19 @@ async fn authorized_models(
     let Some(policy) = clients.authenticate(headers, ProviderProtocol::OpenAi) else {
         return Err(Box::new(error(StatusCode::UNAUTHORIZED, "Invalid API key")));
     };
+    listed_models_for(state, policy, &catalog, false).await
+}
+
+/// The listing a key sees: its combos and aliases, then its direct provider
+/// models. With `transparent` false, a policy that hides providers lists each
+/// chat model once under its bare name (legacy `collapseCatalogToBare`);
+/// the router's own lookups ask for the transparent view.
+async fn listed_models_for(
+    state: &ProxyState,
+    policy: &policy::ClientPolicy,
+    catalog: &catalog::ModelCatalog,
+    transparent: bool,
+) -> Result<Vec<ListedModel>, Box<Response>> {
     let control_routes = match &state.control_plane {
         Some(control) => match control.routes().await {
             Ok(routes) => routes,
@@ -4076,7 +4103,7 @@ async fn authorized_models(
     let mut models = listed_models(
         routes,
         policy,
-        &catalog,
+        catalog,
         overrides.as_deref(),
         published.as_ref(),
     )
@@ -4097,7 +4124,7 @@ async fn authorized_models(
             .identity()
             .map_or("red", |identity| identity.tenant_id.as_ref());
         let direct = control
-            .direct_discovery_models(policy, &catalog, overrides)
+            .direct_discovery_models(policy, catalog, overrides)
             .await
             .map_err(|_| {
                 Box::new(error(
@@ -4132,7 +4159,106 @@ async fn authorized_models(
     }
     // Every view (list, single model, kinds, info, discovery) reads the same
     // processed listing, so they agree on rows and on the catalog version.
-    Ok(catalog_rows(models))
+    let models = catalog_rows(models);
+    if transparent {
+        return Ok(models);
+    }
+    Ok(hide_providers(state, policy, models).await)
+}
+
+/// Legacy provider aliases (`aliasToProviderId`) for provider ranking.
+fn canonical_provider(provider: &str) -> String {
+    model_permissions::legacy_provider_id(provider)
+        .unwrap_or(provider)
+        .to_owned()
+}
+
+fn catalog_values(models: &[ListedModel]) -> Vec<serde_json::Value> {
+    models
+        .iter()
+        .map(|model| serde_json::to_value(model).unwrap_or_default())
+        .collect()
+}
+
+/// The non-transparent listing: each chat or decision model once, under its
+/// bare name, from the provider that ranks first in the key's routing
+/// policy. A transparent policy keeps the listing as it is.
+async fn hide_providers(
+    state: &ProxyState,
+    policy: &policy::ClientPolicy,
+    models: Vec<ListedModel>,
+) -> Vec<ListedModel> {
+    let Some(control) = &state.control_plane else {
+        return models;
+    };
+    let tenant = policy
+        .identity()
+        .map_or("red", |identity| identity.tenant_id.as_ref());
+    let routing = control.routing_policy(tenant).await;
+    if routing.transparent {
+        return models;
+    }
+    bare_models::collapse_plan(
+        &catalog_values(&models),
+        &routing.provider_priority,
+        &canonical_provider,
+    )
+    .into_iter()
+    .map(|row| match row {
+        bare_models::Collapsed::Keep(index) => models[index].clone(),
+        bare_models::Collapsed::Bare {
+            index,
+            id,
+            identity,
+        } => {
+            let mut model = models[index].clone();
+            model.id = id.clone();
+            model.root = Some(id);
+            model.model_identity = Some(identity);
+            model.owned_by = bare_models::ROUTER_OWNER.to_owned();
+            model
+        }
+    })
+    .collect()
+}
+
+/// Legacy `resolvePriorityRoutedCombo`: when the key's routing policy hides
+/// providers, a request for a model is tried at every provider that offers
+/// it to this key (its transparent listing), in the policy's provider order,
+/// falling through to the next on failure. `None` leaves the request to the
+/// usual resolution, as an unknown or hidden id, a combo or another modality
+/// does.
+async fn priority_routed_route(
+    state: &ProxyState,
+    control: &control_plane::ControlPlane,
+    policy: &policy::ClientPolicy,
+    requested: &str,
+    protocol: ProviderProtocol,
+) -> Option<Arc<ModelRoute>> {
+    let tenant = policy
+        .identity()
+        .map_or("red", |identity| identity.tenant_id.as_ref());
+    let routing = control.routing_policy(tenant).await;
+    if routing.transparent {
+        return None;
+    }
+    let catalog = control.model_catalog().await;
+    let models = listed_models_for(state, policy, &catalog, true)
+        .await
+        .ok()?;
+    let targets = bare_models::ordered_targets_for(
+        &catalog_values(&models),
+        requested,
+        &routing.provider_priority,
+        &canonical_provider,
+        bare_models::Kind::Chat,
+    );
+    if targets.is_empty() {
+        return None;
+    }
+    control
+        .priority_route(tenant, requested, &targets, protocol, policy)
+        .await
 }
 
 async fn models(State(state): State<ProxyState>, uri: Uri, headers: HeaderMap) -> Response {
@@ -7341,7 +7467,22 @@ async fn proxy_attempts(
         .and_then(|routes| routes.get(&model))
         .or_else(|| state.routes.get(&model))
         .filter(|route| policy.tenant_allowed(&route.tenant_id));
+    // Non-transparent model visibility (legacy `priorityRouting.ts`): only
+    // when no combo or alias claimed the request and the policy hides
+    // providers.
+    let priority_route = match &state.control_plane {
+        Some(control)
+            if configured_route.is_none()
+                && !alias_was_resolved
+                && state.product_combo.is_none()
+                && !state.product_client_keys =>
+        {
+            priority_routed_route(&state, control, policy, &model, protocol).await
+        }
+        _ => None,
+    };
     let direct_route = if configured_route.is_none()
+        && priority_route.is_none()
         && !alias_was_resolved
         && state.product_combo.is_none()
         && !state.product_client_keys
@@ -7380,7 +7521,9 @@ async fn proxy_attempts(
     } else {
         None
     };
-    let route = configured_route.or(direct_route.as_ref());
+    let route = configured_route
+        .or(priority_route.as_ref())
+        .or(direct_route.as_ref());
     if !alias_by_pattern
         && route.is_some_and(|route| {
             route
@@ -7392,6 +7535,7 @@ async fn proxy_attempts(
         return error(StatusCode::NOT_FOUND, "Unknown model alias");
     }
     if state.product_combo.is_none()
+        && priority_route.is_none()
         && !if route
             .is_some_and(|route| route.public_model_alias.is_some() || route.provider_direct)
         {

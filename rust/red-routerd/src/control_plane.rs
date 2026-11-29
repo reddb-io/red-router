@@ -22,6 +22,8 @@ pub mod webhooks;
 
 #[path = "log_export.rs"]
 pub mod log_export;
+#[path = "routing_api.rs"]
+pub mod routing_api;
 #[path = "tenant_portal.rs"]
 pub mod tenant_portal;
 
@@ -5068,6 +5070,28 @@ impl ControlPlane {
         request_protocol: ProviderProtocol,
         policy: &ClientPolicy,
     ) -> Result<Option<Arc<ModelRoute>>, &'static str> {
+        Ok(self
+            .direct_provider_targets(tenant, requested, request_protocol, policy)
+            .await?
+            .map(|targets| {
+                Arc::new(direct_model_route(
+                    tenant,
+                    requested,
+                    targets,
+                    request_protocol,
+                ))
+            }))
+    }
+
+    /// The targets of a direct `provider/model` route: the provider's usable
+    /// accounts for this key, first account first.
+    pub(crate) async fn direct_provider_targets(
+        &self,
+        tenant: &str,
+        requested: &str,
+        request_protocol: ProviderProtocol,
+        policy: &ClientPolicy,
+    ) -> Result<Option<Vec<crate::ModelTarget>>, &'static str> {
         let inferred;
         let (prefix, model) = match requested.split_once('/') {
             Some(parts) => parts,
@@ -5286,23 +5310,7 @@ impl ControlPlane {
         if targets.is_empty() {
             return Err("provider route has no available accounts");
         }
-        Ok(Some(Arc::new(ModelRoute {
-            public_model_alias: None,
-            provider_direct: true,
-            tenant_id: Arc::from(tenant),
-            targets,
-            protocol: request_protocol,
-            strategy: RouteStrategy::Priority,
-            auto_weights: crate::AutoRouteWeights::default(),
-            context_relay: ComboContextRelayConfig::default(),
-            fusion: ComboFusionConfig::default(),
-            pipeline: ComboPipelineConfig::default(),
-            fallback: true,
-            cursor: std::sync::atomic::AtomicUsize::new(0),
-            seed: crate::route_seed(requested),
-            last_good: std::sync::atomic::AtomicUsize::new(crate::NO_ROUTE_TARGET),
-            sticky: std::sync::atomic::AtomicU64::new(0),
-        })))
+        Ok(Some(targets))
     }
 
     pub async fn has_active_provider(&self) -> Result<bool, &'static str> {
@@ -13164,6 +13172,33 @@ fn client_view(record: &StoredClientKey) -> Result<ClientKeyView, &'static str> 
         reservation_spend_usd: positive_micros_usd(record.reservation_microusd)?,
         revision: record.revision.to_string(),
     })
+}
+
+/// A direct route: its targets in order, each tried after the previous one
+/// fails.
+pub(crate) fn direct_model_route(
+    tenant: &str,
+    requested: &str,
+    targets: Vec<crate::ModelTarget>,
+    protocol: ProviderProtocol,
+) -> ModelRoute {
+    ModelRoute {
+        public_model_alias: None,
+        provider_direct: true,
+        tenant_id: Arc::from(tenant),
+        targets,
+        protocol,
+        strategy: RouteStrategy::Priority,
+        auto_weights: crate::AutoRouteWeights::default(),
+        context_relay: ComboContextRelayConfig::default(),
+        fusion: ComboFusionConfig::default(),
+        pipeline: ComboPipelineConfig::default(),
+        fallback: true,
+        cursor: std::sync::atomic::AtomicUsize::new(0),
+        seed: crate::route_seed(requested),
+        last_good: std::sync::atomic::AtomicUsize::new(crate::NO_ROUTE_TARGET),
+        sticky: std::sync::atomic::AtomicU64::new(0),
+    }
 }
 
 fn tenant_view(record: &StoredTenant) -> TenantView {
