@@ -457,8 +457,8 @@ pub(crate) const PAYMENT_REQUIRED_COOLDOWN_MS: u64 = 2 * 60 * 1000;
 
 /// The fixed cooldown the legacy `checkFallbackError` gives a quota failure on
 /// a model-scoped account, which the daemon applies to the model: a quota
-/// phrase (the `quota_text_lockout_ms` windows), exhausted credits, or any
-/// OpenRouter 402 (its provider rule). `None` keeps the scaled model lockout
+/// phrase (the `quota_text_lockout_ms` windows) on any failing status,
+/// exhausted credits, or any OpenRouter 402 (its provider rule). `None` keeps the scaled model lockout
 /// (a rate limit, or another provider's bare 402).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn model_quota_lockout_ms(
@@ -483,10 +483,6 @@ pub(crate) fn model_quota_lockout_ms(
     let credits = quota_signal && credits_exhausted_text(&normalized);
     let openrouter_402 = status == StatusCode::PAYMENT_REQUIRED
         && provider.is_some_and(|provider| provider.eq_ignore_ascii_case("openrouter"));
-    let quota_status = matches!(status.as_u16(), 402 | 429);
-    if !(credits || quota_status) {
-        return None;
-    }
     quota_text_lockout_ms(status, provider, body, oauth, upstream_hint_ms, now_ms)
         .or((credits || openrouter_402).then_some(PAYMENT_REQUIRED_COOLDOWN_MS))
 }
