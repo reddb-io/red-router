@@ -766,9 +766,8 @@ pub async fn post_tenant_user_invite(
     let Some(control) = &state.control_plane else {
         return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
     };
-    let actor = match admin(control, &headers).await {
-        Ok(actor) => actor,
-        Err(response) => return response,
+    let Some(actor) = admin(control, &headers).await else {
+        return signed_out();
     };
     match control.create_tenant_invite(&id, &user_id, &actor).await {
         Ok((token, expires_at)) => (
