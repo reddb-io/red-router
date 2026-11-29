@@ -195,6 +195,7 @@ fn profile_view(row: &sqlx::any::AnyRow, attachments: bool) -> Result<ProfileVie
 }
 
 /// Why a routing mutation was refused, with its status.
+#[derive(Debug)]
 pub(crate) struct Refusal(pub(crate) StatusCode, pub(crate) &'static str);
 
 impl Refusal {
