@@ -475,7 +475,7 @@ fn payload_body(event: &str, timestamp: &str, data: &str) -> String {
     )
 }
 
-fn iso_timestamp(unix_ms: i64) -> String {
+pub(crate) fn iso_timestamp(unix_ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(unix_ms)
         .unwrap_or_default()
         .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)

@@ -162,7 +162,7 @@ async fn tenant_members_see_their_own_tenant_through_the_portal() {
     let (status, me) = get("/api/tenant/me", &manager).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(me["user"]["role"], "admin");
-    assert_eq!(me["capabilities"].as_array().unwrap().len(), 2);
+    assert_eq!(me["capabilities"].as_array().unwrap().len(), 3);
     let (status, users) = get("/api/tenant/users", &manager).await;
     assert_eq!(status, StatusCode::OK);
     let listed: Vec<(&str, &str, bool)> = users["users"]
@@ -185,6 +185,61 @@ async fn tenant_members_see_their_own_tenant_through_the_portal() {
             ("acme-member", "user", false),
             ("acme-viewer", "user", false),
         ]
+    );
+
+    // A tenant admin sees its tenant's keys, never their secret, with the
+    // last request of each.
+    let issue = |body: serde_json::Value| {
+        let client = client.clone();
+        let base = base.clone();
+        async move {
+            let response = client
+                .post(format!("{base}/api/admin/client-keys"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&body)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::CREATED);
+            let body: serde_json::Value = response.json().await.unwrap();
+            (
+                body["client_key"]["id"].as_str().unwrap().to_owned(),
+                body["key"].as_str().unwrap().to_owned(),
+            )
+        }
+    };
+    let (acme_key, acme_secret) = issue(serde_json::json!({
+        "label":"Acme app",
+        "scopes":["inference:chat"],
+        "tenant_id":"acme",
+        "expires_at_unix":4_102_444_800_u64
+    }))
+    .await;
+    issue(serde_json::json!({"label":"Beta app","tenant_id":"beta","scopes":["inference:chat"]}))
+        .await;
+    sqlx::query("INSERT INTO redrouter_request_log (id, created_at_unix_ms, request_id, attempt, tenant_id, key_id, protocol, requested_model, model, provider, provider_id, status, error, duration_ms, stream, usage_event_id) VALUES ('log-1', 1767323045678, 'request-1', 1, 'acme', $1, 'openai', 'gpt', 'gpt', 'openai', 'openai', 200, '', 10, 0, '')")
+        .bind(&acme_key)
+        .execute(database.sql_pool().unwrap())
+        .await
+        .unwrap();
+    let (status, keys) = get("/api/tenant/keys", &manager).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        keys,
+        serde_json::json!({"keys":[{
+            "id":acme_key,
+            "name":"Acme app",
+            "prefix":null,
+            "isActive":true,
+            "createdAt":null,
+            "expiresAt":"2100-01-01T00:00:00.000Z",
+            "lastUsedAt":"2026-01-02T03:04:05.678Z"
+        }]})
+    );
+    assert!(!keys.to_string().contains(&acme_secret));
+    assert_eq!(
+        get("/api/tenant/keys", &member).await.0,
+        StatusCode::FORBIDDEN
     );
 
     // A subject holds one binding, so a member belongs to one tenant.

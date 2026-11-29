@@ -19,7 +19,7 @@ struct PortalRoute {
 }
 
 /// The portal routes the daemon serves, in legacy manifest order. The legacy
-/// usage, keys and routing rows are not ported yet.
+/// usage and routing rows are not ported yet.
 const ROUTES: &[PortalRoute] = &[
     PortalRoute {
         method: "GET",
@@ -32,6 +32,12 @@ const ROUTES: &[PortalRoute] = &[
         path: "/api/tenant/users",
         admin_only: true,
         description: "Admins and users of my tenant",
+    },
+    PortalRoute {
+        method: "GET",
+        path: "/api/tenant/keys",
+        admin_only: true,
+        description: "API keys of my tenant (masked)",
     },
 ];
 
@@ -217,6 +223,57 @@ pub async fn tenant_users(State(state): State<ProxyState>, headers: HeaderMap) -
     Json(serde_json::json!({"users": users})).into_response()
 }
 
+/// Legacy `GET /api/tenant/keys`: the client keys of my tenant, never their
+/// secret. Native keys keep no creation time or prefix, so `createdAt` and
+/// `prefix` are null; `lastUsedAt` is the newest request log attempt of the
+/// key, within the log's retention.
+pub async fn tenant_keys(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
+    let Some(control) = &state.control_plane else {
+        return disabled_portal();
+    };
+    let member = match control.tenant_member(&headers, true).await {
+        Ok(member) => member,
+        Err(denial) => return denial.response(),
+    };
+    let Ok(mut keys) = control.client_views(Some(&member.tenant.id)).await else {
+        return Denial::Unavailable.response();
+    };
+    keys.sort_by(|left, right| (&left.label, &left.id).cmp(&(&right.label, &right.id)));
+    let mut last_used = std::collections::HashMap::new();
+    if let Some(pool) = control.0.database.sql_pool() {
+        let Ok(rows) = sqlx::query_as::<_, (String, i64)>(
+            "SELECT key_id, MAX(created_at_unix_ms) FROM redrouter_request_log WHERE tenant_id = $1 GROUP BY key_id",
+        )
+        .bind(&member.tenant.id)
+        .fetch_all(pool)
+        .await
+        else {
+            return Denial::Unavailable.response();
+        };
+        last_used.extend(rows);
+    }
+    let iso = super::webhooks::iso_timestamp;
+    let keys: Vec<serde_json::Value> = keys
+        .iter()
+        .map(|key| {
+            let expires_at = key
+                .expires_at_unix
+                .and_then(|unix| i64::try_from(unix).ok())
+                .map(|unix| iso(unix.saturating_mul(1000)));
+            serde_json::json!({
+                "id": key.id,
+                "name": key.label,
+                "prefix": null,
+                "isActive": key.enabled,
+                "createdAt": null,
+                "expiresAt": expires_at,
+                "lastUsedAt": last_used.get(&key.id).map(|unix_ms| iso(*unix_ms)),
+            })
+        })
+        .collect();
+    Json(serde_json::json!({"keys": keys})).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +289,9 @@ mod tests {
     #[test]
     fn the_route_manifest_lists_only_served_paths() {
         let paths: Vec<_> = ROUTES.iter().map(|route| route.path).collect();
-        assert_eq!(paths, ["/api/tenant/me", "/api/tenant/users"]);
+        assert_eq!(
+            paths,
+            ["/api/tenant/me", "/api/tenant/users", "/api/tenant/keys"]
+        );
     }
 }
