@@ -366,9 +366,10 @@ pub async fn tenant_usage(
         Ok(member) => member,
         Err(denial) => return denial.response(),
     };
-    let month = query
-        .month
-        .unwrap_or_else(|| chrono::Utc::now().format("%Y-%m").to_string());
+    let month = query.month.unwrap_or_else(|| {
+        let now = time::OffsetDateTime::now_utc();
+        format!("{:04}-{:02}", now.year(), u8::from(now.month()))
+    });
     let Some((since, until)) = month_window(&month) else {
         return usage_error(400, "Use a month in YYYY-MM format.");
     };
