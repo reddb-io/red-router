@@ -162,7 +162,7 @@ async fn tenant_members_see_their_own_tenant_through_the_portal() {
     let (status, me) = get("/api/tenant/me", &manager).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(me["user"]["role"], "admin");
-    assert_eq!(me["capabilities"].as_array().unwrap().len(), 3);
+    assert_eq!(me["capabilities"].as_array().unwrap().len(), 4);
     let (status, users) = get("/api/tenant/users", &manager).await;
     assert_eq!(status, StatusCode::OK);
     let listed: Vec<(&str, &str, bool)> = users["users"]
@@ -239,6 +239,185 @@ async fn tenant_members_see_their_own_tenant_through_the_portal() {
     assert!(!keys.to_string().contains(&acme_secret));
     assert_eq!(
         get("/api/tenant/keys", &member).await.0,
+        StatusCode::FORBIDDEN
+    );
+
+    // The monthly usage of the tenant's keys: a request counts once however
+    // many attempts it took, and a deleted key keeps its recorded rows.
+    let raw = sqlx::SqlitePool::connect(&url).await.unwrap();
+    for (id, at, request, attempt, tenant, key, status, error) in [
+        (
+            "log-2",
+            1_767_323_046_000_i64,
+            "request-2",
+            1,
+            "acme",
+            acme_key.as_str(),
+            502,
+            "upstream",
+        ),
+        (
+            "log-3",
+            1_767_323_047_000,
+            "request-2",
+            2,
+            "acme",
+            acme_key.as_str(),
+            200,
+            "",
+        ),
+        (
+            "log-4",
+            1_767_323_048_000,
+            "request-3",
+            1,
+            "acme",
+            acme_key.as_str(),
+            500,
+            "",
+        ),
+        (
+            "log-5",
+            1_767_323_049_000,
+            "request-4",
+            1,
+            "acme",
+            "gone-key",
+            200,
+            "",
+        ),
+        (
+            "log-6",
+            1_767_323_050_000,
+            "request-5",
+            1,
+            "beta",
+            "beta-key",
+            200,
+            "",
+        ),
+        (
+            "log-7",
+            1_769_904_000_000,
+            "request-6",
+            1,
+            "acme",
+            acme_key.as_str(),
+            200,
+            "",
+        ),
+    ] {
+        sqlx::query("INSERT INTO redrouter_request_log (id, created_at_unix_ms, request_id, attempt, tenant_id, key_id, protocol, requested_model, model, provider, provider_id, status, error, duration_ms, stream, usage_event_id) VALUES ($1, $2, $3, $4, $5, $6, 'openai', 'gpt', 'gpt', 'openai', 'openai', $7, $8, 10, 0, '')")
+            .bind(id)
+            .bind(at)
+            .bind(request)
+            .bind(attempt)
+            .bind(tenant)
+            .bind(key)
+            .bind(status)
+            .bind(error)
+            .execute(&raw)
+            .await
+            .unwrap();
+    }
+    for (event, key, name, tenant, input, output, microusd, at) in [
+        (
+            "event-1",
+            acme_key.as_str(),
+            "Acme app",
+            "acme",
+            10,
+            20,
+            1_500_000_i64,
+            1_767_323_045_678_i64,
+        ),
+        (
+            "event-2",
+            acme_key.as_str(),
+            "Acme app",
+            "acme",
+            5,
+            5,
+            500_000,
+            1_767_323_047_000,
+        ),
+        (
+            "event-3",
+            "gone-key",
+            "Old app",
+            "acme",
+            1,
+            1,
+            250_000,
+            1_767_323_049_000,
+        ),
+        (
+            "event-4",
+            "beta-key",
+            "Beta app",
+            "beta",
+            7,
+            7,
+            900_000,
+            1_767_323_050_000,
+        ),
+    ] {
+        sqlx::query("INSERT INTO redrouter_usage_ledger (event_id,key_id,key_name,tenant_id,provider,model,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,pricing_snapshot,created_at_unix_ms) VALUES ($1,$2,$3,$4,'openai','gpt',$5,$6,0,0,0,$7,1,NULL,$8)")
+            .bind(event)
+            .bind(key)
+            .bind(name)
+            .bind(tenant)
+            .bind(input)
+            .bind(output)
+            .bind(microusd)
+            .bind(at)
+            .execute(&raw)
+            .await
+            .unwrap();
+    }
+    let (status, usage) = get("/api/tenant/usage?month=2026-01", &manager).await;
+    assert_eq!(status, StatusCode::OK);
+    let usage = &usage["usage"];
+    assert_eq!(usage["since"], "2026-01-01T00:00:00.000Z");
+    assert_eq!(usage["until"], "2026-02-01T00:00:00.000Z");
+    assert_eq!(
+        usage["total"],
+        serde_json::json!({
+            "requests":4,"errors":1,"inputTokens":16,"outputTokens":26,
+            "recordedCostUsd":2.25,"pricedRequests":3
+        })
+    );
+    assert_eq!(
+        usage["keys"],
+        serde_json::json!([
+            {"requests":3,"errors":1,"inputTokens":15,"outputTokens":25,"recordedCostUsd":2,
+             "pricedRequests":2,"apiKeyId":acme_key,"name":"Acme app","current":true},
+            {"requests":1,"errors":0,"inputTokens":1,"outputTokens":1,"recordedCostUsd":0.25,
+             "pricedRequests":1,"apiKeyId":"gone-key","name":"Old app","current":false}
+        ])
+    );
+    let report = &usage["reconciliation"];
+    assert_eq!(report["keys"][0]["lastUsed"], "2026-01-02T03:04:08.000Z");
+    assert_eq!(report["keys"][1]["tenantName"], "Acme");
+    assert_eq!(report["total"]["ledgerEntries"], 3);
+    assert_eq!(report["sources"]["cost"], "redrouter_usage_ledger");
+    // An empty month lists the current keys with unknown cost.
+    let (status, empty) = get("/api/tenant/usage?month=2025-12", &manager).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(empty["usage"]["keys"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        empty["usage"]["reconciliation"]["total"]["recordedCostUsd"],
+        serde_json::Value::Null
+    );
+    assert_eq!(empty["usage"]["total"]["recordedCostUsd"], 0);
+    let (status, invalid) = get("/api/tenant/usage?month=2026-13", &manager).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        invalid["error"]["message"],
+        "Use a month in YYYY-MM format."
+    );
+    assert_eq!(
+        get("/api/tenant/usage", &member).await.0,
         StatusCode::FORBIDDEN
     );
 
