@@ -58,6 +58,8 @@
 //!   of the credential health sweep (0 turns it off, at most a day).
 //! - `responses_previous_response_id_mode`: the legacy
 //!   `responsesPreviousResponseIdMode` (auto, strip, preserve).
+//! - `compression`: the legacy `compression` namespace, the prompt
+//!   compression plan (`compression_plan`); off unless enabled.
 //! - `response_cache`: the legacy `semanticCacheEnabled`, the exact-match
 //!   response cache (`response_cache_store`); off unless enabled.
 //! - `routing_policy`: the legacy `transparentModels`, `providerPriority`
@@ -99,6 +101,7 @@ pub(crate) const ANTIGRAVITY_SIGNATURE_CACHE_MODE: &str = "antigravity_signature
 pub(crate) const RESPONSES_PREVIOUS_RESPONSE_ID_MODE: &str = "responses_previous_response_id_mode";
 pub(crate) const ROUTING_POLICY: &str = "routing_policy";
 pub(crate) const RESPONSE_CACHE: &str = "response_cache";
+pub(crate) const COMPRESSION: &str = "compression";
 
 /// The `response_cache` setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -258,9 +261,15 @@ pub(crate) struct Snapshot {
     provider_quota_overrides: BTreeMap<String, crate::request_queue::ProviderQuotaOverride>,
     routing_policy: crate::routing_policy::InstanceSettings,
     response_cache: ResponseCache,
+    compression: crate::compression_plan::CompressionSettings,
 }
 
 impl Snapshot {
+    /// The prompt compression settings.
+    pub(crate) fn compression(&self) -> &crate::compression_plan::CompressionSettings {
+        &self.compression
+    }
+
     /// Whether the exact-match response cache serves and stores answers.
     pub(crate) fn response_cache_enabled(&self) -> bool {
         self.response_cache.enabled
@@ -572,6 +581,14 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             }
             serde_json::to_value(mode).map_err(|_| "invalid Claude fast mode")
         }
+        COMPRESSION => {
+            serde_json::from_value::<crate::compression_plan::CompressionSettings>(value)
+                .map_err(|_| "invalid compression settings")
+                .and_then(crate::compression_plan::CompressionSettings::normalized)
+                .and_then(|settings| {
+                    serde_json::to_value(settings).map_err(|_| "invalid compression settings")
+                })
+        }
         RESPONSE_CACHE => serde_json::from_value::<ResponseCache>(value)
             .map_err(|_| "invalid response cache setting")
             .and_then(|cache| {
@@ -698,6 +715,10 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             CLAUDE_FAST_MODE => {
                 snapshot.claude_fast_mode =
                     serde_json::from_value(value).map_err(|_| "invalid Claude fast mode")?;
+            }
+            COMPRESSION => {
+                snapshot.compression =
+                    serde_json::from_value(value).map_err(|_| "invalid compression settings")?;
             }
             RESPONSE_CACHE => {
                 snapshot.response_cache =

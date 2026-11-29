@@ -10,7 +10,7 @@
 //! count UTF-16 code units, as the legacy code does. Pinned to
 //! `lossless_compression_oracle.json`, generated from the legacy modules.
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
@@ -503,7 +503,8 @@ impl Default for DedupOptions {
 
 impl DedupOptions {
     /// `enabled === false` turns it off; any number is the block size.
-    pub(crate) fn from_step_config(config: &Map<String, Value>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn from_step_config(config: &serde_json::Map<String, Value>) -> Self {
         Self {
             enabled: config.get("enabled") != Some(&Value::Bool(false)),
             min_block_chars: config

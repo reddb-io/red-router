@@ -20,9 +20,8 @@ pub mod claude_classifier_compat;
 pub mod client_key_catalog;
 pub mod client_key_limits;
 mod codex_request;
-// The lossless compression engines; the compression plan wires them next.
-#[cfg_attr(not(test), allow(dead_code))]
 mod compression_lossless;
+mod compression_plan;
 pub mod control_plane;
 mod cooldown_retry;
 mod credential_health;
@@ -7004,6 +7003,7 @@ async fn proxy_request(
 ) -> Response {
     let pending = std::sync::Arc::new(std::sync::Mutex::new(None));
     let cache = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let compression = std::sync::Arc::new(std::sync::Mutex::new(None));
     let response = proxy_attempts(
         state,
         request,
@@ -7011,9 +7011,21 @@ async fn proxy_request(
         gemini,
         pending.clone(),
         cache.clone(),
+        compression.clone(),
     )
     .await;
-    let response = store_cached_response(response, &cache).await;
+    let mut response = store_cached_response(response, &cache).await;
+    // Legacy X-OmniRoute-Compression: the plan of a compressed request.
+    if let Some(meta) = compression
+        .lock()
+        .ok()
+        .and_then(|mut meta| meta.take())
+        .and_then(|meta: String| HeaderValue::from_str(&meta).ok())
+    {
+        response
+            .headers_mut()
+            .insert("x-omniroute-compression", meta);
+    }
     observe_request_log(response, &pending)
 }
 
@@ -7184,6 +7196,7 @@ async fn proxy_attempts(
     gemini: Option<(String, bool)>,
     pending_log: std::sync::Arc<std::sync::Mutex<Option<request_log::Pending>>>,
     cache_write: std::sync::Arc<std::sync::Mutex<Option<CacheWrite>>>,
+    compression_meta: std::sync::Arc<std::sync::Mutex<Option<String>>>,
 ) -> Response {
     let request_started = std::time::Instant::now();
     let original_headers = request.headers().clone();
@@ -7971,6 +7984,33 @@ async fn proxy_attempts(
                         stream: wants_stream,
                     });
                 }
+            }
+        }
+    }
+    // Legacy prompt compression (chatCore): with the setting on, a
+    // `messages[]` body runs the plan's engines before translation, after the
+    // response cache read (which keys the original body). The key opt-out
+    // and the model exclusions turn it off.
+    if let Some(control) = &state.control_plane {
+        let settings = control.compression_settings().await;
+        if settings.enabled
+            && parsed
+                .get("messages")
+                .is_some_and(serde_json::Value::is_array)
+        {
+            let plan = if policy.runtime_limits().compression_disabled
+                || compression_plan::excluded(&settings, &requested_model)
+            {
+                compression_plan::resolve(&compression_plan::CompressionSettings::default(), None)
+            } else {
+                compression_plan::resolve(
+                    &settings,
+                    compression_plan::request_header(&original_headers).as_deref(),
+                )
+            };
+            compression_plan::apply(&settings, &plan, &mut parsed);
+            if let Ok(mut meta) = compression_meta.lock() {
+                *meta = Some(plan.meta());
             }
         }
     }

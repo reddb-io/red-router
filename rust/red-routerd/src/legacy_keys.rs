@@ -213,6 +213,9 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                 // Legacy cache_default_mode='bypass' opts the key out of the
                 // response cache.
                 response_cache_bypass: get("cache_default_mode")?.as_deref() == Some("bypass"),
+                // Legacy compression_enabled=0 opts the key out of prompt
+                // compression.
+                compression_disabled: number("compression_enabled")? == Some(0),
             }
             .encode();
             for field in ["usage_limit_enabled", "chaos_mode_enabled"] {
@@ -237,10 +240,8 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                     return Err("legacy spending limits require migration; no keys imported");
                 }
             }
-            // compression_enabled=0 opts a key out of prompt compression. The
-            // native gateway has none, so the opt-out already holds for every
-            // key (compression added later must honor it); the response cache
-            // opt-out is imported above.
+            // The prompt compression and response cache opt-outs are imported
+            // above; anything other than 0 or 1 is refused.
             if !matches!(number("compression_enabled")?, Some(0 | 1)) {
                 return Err("legacy key behavior is unsupported; no keys imported");
             }
