@@ -97,6 +97,7 @@ mod reasoning_placeholder;
 mod reasoning_replay;
 pub mod reconcile;
 mod request_cap;
+mod request_dedup;
 mod request_log;
 mod request_queue;
 mod request_resource_errors;
@@ -9453,15 +9454,41 @@ async fn proxy_attempts(
             .map(ProviderLoadGuard::new);
         let mut include_antigravity_project = true;
         let attempt_started = std::time::Instant::now();
-        let response = match tokio::time::timeout(
-            HEADER_TIMEOUT,
-            build_upstream(include_antigravity_project, &payload).send(),
-        )
-        .await
-        {
-            Ok(Ok(response)) => Ok(response),
-            Ok(Err(_)) => Err(false),
-            Err(_) => Err(true),
+        let response = match request_dedup::key(
+            policy.identity().map(|identity| identity.id.as_ref()),
+            target_url.as_str(),
+            wants_stream,
+            &payload,
+        ) {
+            // Legacy request dedup: an identical in-flight upstream call of
+            // this key is joined, and each request continues with its copy.
+            Some(key) => {
+                let send = build_upstream(include_antigravity_project, &payload).send();
+                let call = futures_util::FutureExt::boxed(async move {
+                    match tokio::time::timeout(HEADER_TIMEOUT, send).await {
+                        Ok(Ok(response)) => request_dedup::Snapshot::read(response)
+                            .await
+                            .map(std::sync::Arc::new)
+                            .map_err(|()| false),
+                        Ok(Err(_)) => Err(false),
+                        Err(_) => Err(true),
+                    }
+                });
+                request_dedup::deduplicate(key, call)
+                    .await
+                    .0
+                    .map(|snapshot| snapshot.response())
+            }
+            None => match tokio::time::timeout(
+                HEADER_TIMEOUT,
+                build_upstream(include_antigravity_project, &payload).send(),
+            )
+            .await
+            {
+                Ok(Ok(response)) => Ok(response),
+                Ok(Err(_)) => Err(false),
+                Err(_) => Err(true),
+            },
         };
         let response = match response {
             Ok(response)
