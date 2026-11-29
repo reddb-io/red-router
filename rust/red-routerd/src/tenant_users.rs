@@ -50,6 +50,8 @@ pub(crate) struct TenantUser {
     pub(crate) role: String,
     pub(crate) has_password: bool,
     pub(crate) disabled: bool,
+    /// Read by the password sign-in, which checks it against the session.
+    #[allow(dead_code)]
     pub(crate) session_version: i64,
     pub(crate) last_login_at: Option<String>,
     pub(crate) created_at: String,
