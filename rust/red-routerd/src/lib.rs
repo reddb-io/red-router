@@ -3206,6 +3206,26 @@ pub fn router(state: ProxyState) -> Router {
                 .put(control_plane::routing_api::put_routing),
         )
         .route(
+            "/api/routing/profiles",
+            get(control_plane::routing_api::list_routing_profiles)
+                .post(control_plane::routing_api::create_routing_profile),
+        )
+        .route(
+            "/api/routing/profiles/{id}",
+            put(control_plane::routing_api::put_routing_profile)
+                .delete(control_plane::routing_api::delete_routing_profile),
+        )
+        .route(
+            "/api/tenants/{id}/routing",
+            get(control_plane::routing_api::get_tenant_routing)
+                .put(control_plane::routing_api::put_tenant_routing),
+        )
+        .route(
+            "/api/tenant/routing",
+            get(control_plane::tenant_portal::get_tenant_routing)
+                .put(control_plane::tenant_portal::put_tenant_routing),
+        )
+        .route(
             "/api/admin/banned-signals",
             get(control_plane::get_banned_signals).put(control_plane::put_banned_signals),
         )

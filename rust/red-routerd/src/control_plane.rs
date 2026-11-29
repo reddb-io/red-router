@@ -8904,6 +8904,7 @@ impl ControlPlane {
         }
         let before = tenant_view(&tenant);
         database.delete_tenant(id).await?;
+        self.clear_tenant_routing(id).await?;
         self.record_audit_event::<TenantView>(
             AuditContext {
                 action: "tenant.delete",
