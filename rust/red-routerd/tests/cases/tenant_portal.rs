@@ -219,7 +219,7 @@ async fn tenant_members_see_their_own_tenant_through_the_portal() {
         .await;
     sqlx::query("INSERT INTO redrouter_request_log (id, created_at_unix_ms, request_id, attempt, tenant_id, key_id, protocol, requested_model, model, provider, provider_id, status, error, duration_ms, stream, usage_event_id) VALUES ('log-1', 1767323045678, 'request-1', 1, 'acme', $1, 'openai', 'gpt', 'gpt', 'openai', 'openai', 200, '', 10, 0, '')")
         .bind(&acme_key)
-        .execute(database.sql_pool().unwrap())
+        .execute(&sqlx::SqlitePool::connect(&url).await.unwrap())
         .await
         .unwrap();
     let (status, keys) = get("/api/tenant/keys", &manager).await;
