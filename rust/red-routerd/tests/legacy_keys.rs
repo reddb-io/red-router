@@ -360,6 +360,11 @@ async fn imports_unrestricted_keys_as_hashes_and_preserves_status_tenant_and_for
         serde_json::from_str::<serde_json::Value>(&first.catalog_policy_json).unwrap(),
         serde_json::json!({"catalog_scope":"models","list_auto_combos":false,"public_models_only":true})
     );
+    // The response cache opt-out carries over.
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&first.limits_json).unwrap(),
+        serde_json::json!({"max_sessions":0,"throttle_delay_ms":0,"response_cache_bypass":true})
+    );
     let second = records.iter().find(|key| key.id == "second").unwrap();
     // Custom rate rules replace the request-limit columns; the strictest rule
     // per window wins.

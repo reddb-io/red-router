@@ -355,6 +355,32 @@ async fn deterministic_answers_are_served_from_the_response_cache_per_key() {
     assert_eq!(cache, None);
     assert_eq!(hits.load(Ordering::SeqCst), 13);
 
+    // A key that opts out of the cache (legacy cache_default_mode bypass) is
+    // never served from it nor stored into it.
+    let bypass_key = "response-cache-bypass-key-123456789";
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/client-keys/cache-bypass"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":"cache-bypass","api_key":bypass_key,"scopes":["inference:chat"],
+                "allowed_models":["cache-api/model-1"],"response_cache_bypass":true
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    for _ in 0..2 {
+        let (_, cache, _, _) = send(base.clone(), bypass_key, body("hello", 0.0), vec![]).await;
+        assert_eq!(cache, None);
+        settle().await;
+    }
+    assert_eq!(hits.load(Ordering::SeqCst), 15);
+    let (_, stats) = admin(reqwest::Method::GET, "/api/cache").await;
+    assert_eq!(stats["semanticCache"]["dbEntries"], 1);
+
     gateway_task.abort();
     restarted_task.abort();
     upstream_task.abort();

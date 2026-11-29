@@ -7940,7 +7940,8 @@ async fn proxy_attempts(
     // the stored completion.
     let wants_stream = parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true);
     if let (Some(control), Some(identity)) = (&state.control_plane, policy.identity()) {
-        if (!wants_stream || protocol == ProviderProtocol::OpenAi)
+        if !policy.runtime_limits().response_cache_bypass
+            && (!wants_stream || protocol == ProviderProtocol::OpenAi)
             && response_cache::can_use_exact_cache(&original_headers)
             && response_cache::cacheable_for_read(&parsed, &original_headers)
             && control.response_cache_enabled().await

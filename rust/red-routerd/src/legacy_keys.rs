@@ -210,6 +210,9 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                     None => 0,
                     Some(value) => u64::try_from(value).unwrap_or(0).min(crate::client_key_limits::MAX_THROTTLE_DELAY_MS),
                 },
+                // Legacy cache_default_mode='bypass' opts the key out of the
+                // response cache.
+                response_cache_bypass: get("cache_default_mode")?.as_deref() == Some("bypass"),
             }
             .encode();
             for field in ["usage_limit_enabled", "chaos_mode_enabled"] {
@@ -234,10 +237,10 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                     return Err("legacy spending limits require migration; no keys imported");
                 }
             }
-            // compression_enabled=0 and cache_default_mode='bypass' opt a key
-            // out of prompt compression and the semantic cache. The native
-            // gateway has neither, so both opt-outs already hold for every key
-            // (any such feature added later must honor a per-key opt-out).
+            // compression_enabled=0 opts a key out of prompt compression. The
+            // native gateway has none, so the opt-out already holds for every
+            // key (compression added later must honor it); the response cache
+            // opt-out is imported above.
             if !matches!(number("compression_enabled")?, Some(0 | 1)) {
                 return Err("legacy key behavior is unsupported; no keys imported");
             }
