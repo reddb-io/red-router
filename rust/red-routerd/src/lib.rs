@@ -73,6 +73,10 @@ pub mod opencode_go;
 // The preset helpers are only called by the tests; the dashboard fills presets.
 #[cfg_attr(not(test), allow(dead_code))]
 mod otlp_logs;
+// Non-transparent routing (bare model names, provider priority, the tenant
+// routing policy): ported pure first, wired into the catalog and chat next.
+#[cfg_attr(not(test), allow(dead_code))]
+mod bare_models;
 mod payload_rules;
 mod policy;
 pub mod product;
@@ -108,6 +112,8 @@ pub mod responses_tool_identity;
 pub mod retained_size;
 mod role_normalizer;
 mod route_explain;
+#[cfg_attr(not(test), allow(dead_code))]
+mod routing_policy;
 pub mod self_service;
 mod session_stickiness;
 pub mod shared_budget;
