@@ -168,7 +168,9 @@ bootstrap connection protocol; it has no effect on an already saved provider.
   `/api/tenant/*`) accepts OIDC members only, never the bootstrap key or a management key:
   `GET /api/tenant/me` returns the member, its tenant and the portal routes its role may call,
   `GET /api/tenant/users` lists the bindings of the member's own tenant to a
-  `tenant-admin` or `admin`, and `GET /api/tenant/keys` lists that tenant's client keys
+  `tenant-admin` or `admin`, `GET /api/tenant/usage?month=YYYY-MM` reports that tenant's
+  monthly requests, errors, tokens and recorded cost per key (requests from the request log,
+  tokens and cost from the usage ledger), and `GET /api/tenant/keys` lists its client keys
   (never their secret; `prefix` and `createdAt` are null, `lastUsedAt` comes from the
   request log). The bootstrap
   administrator remains the recovery identity. New bindings can supply `oidc_issuer` and

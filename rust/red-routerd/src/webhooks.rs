@@ -89,7 +89,7 @@ fn percentage_value(ppm: i64) -> serde_json::Value {
 }
 
 /// A number as `JSON.stringify` writes it: whole values without a fraction.
-fn js_number_value(value: f64) -> serde_json::Value {
+pub(crate) fn js_number_value(value: f64) -> serde_json::Value {
     if value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
         serde_json::Value::from(value as i64)
     } else {
