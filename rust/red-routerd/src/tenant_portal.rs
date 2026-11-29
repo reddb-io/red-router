@@ -2,8 +2,9 @@
 //! for OIDC members of an organization.
 //!
 //! A legacy tenant user signs in with a password and a tenant session cookie.
-//! The daemon has no tenant users: a member is an enabled identity binding of
-//! a verified OIDC subject to an enabled tenant. The `user` binding role is
+//! The daemon stores tenant users (`tenant_users.rs`) but has no password
+//! sign-in yet, so a member is an enabled identity binding of a verified OIDC
+//! subject to an enabled tenant; `users` lists both kinds. The `user` binding role is
 //! the legacy read-only member and grants no management route; `issuer` ranks
 //! as a user here, `tenant-admin` and `admin` as a tenant admin. As in the
 //! legacy router no management credential opens these routes: the bootstrap
@@ -226,19 +227,22 @@ pub async fn tenant_users(State(state): State<ProxyState>, headers: HeaderMap) -
             &right.id,
         ))
     });
-    let users: Vec<serde_json::Value> = bindings
-        .iter()
-        .map(|binding| {
-            serde_json::json!({
-                "id": binding.id,
-                "tenantId": binding.tenant_id,
-                "subject": binding.subject,
-                "role": portal_role(&binding.role),
-                "bindingRole": binding.role,
-                "disabled": !binding.enabled,
-            })
+    let Ok(people) = control.tenant_users(&member.tenant.id).await else {
+        return Denial::Unavailable.response();
+    };
+    // Tenant users (legacy `toUser`, admins first, then by e-mail), then the
+    // OIDC members.
+    let mut users: Vec<serde_json::Value> = people.iter().map(|user| user.view()).collect();
+    users.extend(bindings.iter().map(|binding| {
+        serde_json::json!({
+            "id": binding.id,
+            "tenantId": binding.tenant_id,
+            "subject": binding.subject,
+            "role": portal_role(&binding.role),
+            "bindingRole": binding.role,
+            "disabled": !binding.enabled,
         })
-        .collect();
+    }));
     Json(serde_json::json!({"users": users})).into_response()
 }
 

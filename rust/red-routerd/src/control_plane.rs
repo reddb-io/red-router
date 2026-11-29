@@ -28,6 +28,8 @@ pub mod response_cache_store;
 pub mod routing_api;
 #[path = "tenant_portal.rs"]
 pub mod tenant_portal;
+#[path = "tenant_users.rs"]
+pub mod tenant_users;
 
 use crate::{
     availability::{AvailabilityStatus, ConnectionCooldownProfile, ProviderAvailability},
@@ -8927,6 +8929,7 @@ impl ControlPlane {
         let before = tenant_view(&tenant);
         database.delete_tenant(id).await?;
         self.clear_tenant_routing(id).await?;
+        self.clear_tenant_users(id).await?;
         self.record_audit_event::<TenantView>(
             AuditContext {
                 action: "tenant.delete",
