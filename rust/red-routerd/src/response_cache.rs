@@ -410,6 +410,218 @@ pub(crate) fn is_truncated_stream_body(body: &Value) -> bool {
     }
 }
 
+const OPENAI_FINISH_REASONS: [&str; 5] = [
+    "stop",
+    "length",
+    "tool_calls",
+    "content_filter",
+    "function_call",
+];
+const SAFETY_FINISH_REASONS: [&str; 7] = [
+    "safety",
+    "recitation",
+    "blocklist",
+    "prohibited_content",
+    "content_filtered",
+    "policy_violation",
+    "malformed_response",
+];
+
+/// Legacy `normalizeOpenAICompatibleFinishReasonString` (`finishReason.ts`):
+/// OpenAI names kept, `max_tokens` and safety blocks mapped, Claude stop
+/// reasons translated, anything else lowercased; a missing or empty reason
+/// is `stop`.
+pub(crate) fn normalize_finish_reason(value: &Value) -> String {
+    let Some(reason) = value.as_str() else {
+        return "stop".to_owned();
+    };
+    let normalized = reason.to_lowercase();
+    if OPENAI_FINISH_REASONS.contains(&normalized.as_str()) {
+        return normalized;
+    }
+    if normalized == "max_tokens" {
+        return "length".to_owned();
+    }
+    if SAFETY_FINISH_REASONS.contains(&normalized.as_str()) {
+        return "content_filter".to_owned();
+    }
+    let claude = match normalized.as_str() {
+        "end_turn" | "stop_sequence" | "pause_turn" => Some("stop"),
+        "refusal" => Some("content_filter"),
+        "tool_use" => Some("tool_calls"),
+        "model_context_window_exceeded" => Some("length"),
+        _ => None,
+    };
+    match claude {
+        Some(reason) => reason.to_owned(),
+        None if normalized.is_empty() => "stop".to_owned(),
+        None => normalized,
+    }
+}
+
+fn non_empty(value: Option<&Value>) -> Option<&str> {
+    value
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+}
+
+/// Legacy `getUnsupportedReasoningValue` (`reasoningFields.ts`): the
+/// `reasoning_text`, `thinking`, `thought` or joined `reasoning_details`
+/// text of a message.
+fn unsupported_reasoning(message: &Map<String, Value>) -> String {
+    for field in ["reasoning_text", "thinking", "thought"] {
+        if let Some(text) = non_empty(message.get(field)) {
+            return text.to_owned();
+        }
+    }
+    message
+        .get("reasoning_details")
+        .and_then(Value::as_array)
+        .map(|details| {
+            details
+                .iter()
+                .map(|detail| {
+                    non_empty(detail.get("text"))
+                        .or_else(|| non_empty(detail.get("content")))
+                        .unwrap_or("")
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Legacy `buildReasoningDelta`.
+fn reasoning_delta(message: &Map<String, Value>) -> Option<Map<String, Value>> {
+    let mut delta = Map::new();
+    if let Some(details) = message
+        .get("reasoning_details")
+        .filter(|value| value.is_array())
+    {
+        delta.insert("reasoning_details".to_owned(), details.clone());
+    }
+    if let Some(text) = non_empty(message.get("reasoning_content")) {
+        delta.insert("reasoning_content".to_owned(), text.into());
+    } else if let Some(text) = non_empty(message.get("reasoning")) {
+        delta.insert("reasoning".to_owned(), text.into());
+    }
+    if non_empty(message.get("reasoning_content")).is_none() {
+        let unsupported = unsupported_reasoning(message);
+        if !unsupported.is_empty() {
+            delta.insert("reasoning_content".to_owned(), unsupported.into());
+        }
+    }
+    (!delta.is_empty()).then_some(delta)
+}
+
+/// Legacy `synthesizeOpenAiSseFromJson` (`jsonToSse.ts`): a cached
+/// `chat.completion` replayed as a `chat.completion.chunk` stream (role,
+/// reasoning, content and tool calls as separate deltas, then the finish
+/// with the usage). Empty when the body is not a completion with a choice.
+pub(crate) fn synthesize_openai_sse(text: &str) -> String {
+    let Ok(Value::Object(parsed)) = serde_json::from_str::<Value>(text) else {
+        return String::new();
+    };
+    let Some(choices) = parsed
+        .get("choices")
+        .and_then(Value::as_array)
+        .filter(|choices| !choices.is_empty())
+    else {
+        return String::new();
+    };
+    let id = non_empty(parsed.get("id")).unwrap_or("chatcmpl-omniroute-sse");
+    let created = parsed
+        .get("created")
+        .filter(|value| value.is_number())
+        .cloned()
+        .unwrap_or(Value::from(0));
+    let model = parsed.get("model").and_then(Value::as_str).unwrap_or("");
+    let chunk = |choice: Value| {
+        serde_json::json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [choice],
+        })
+    };
+    let mut out = String::new();
+    let mut emitted = false;
+    for (fallback, choice) in choices.iter().enumerate() {
+        let Some(choice) = choice.as_object() else {
+            continue;
+        };
+        let index = choice
+            .get("index")
+            .filter(|value| value.is_number())
+            .cloned()
+            .unwrap_or(Value::from(fallback));
+        let empty = Map::new();
+        let message = choice
+            .get("message")
+            .and_then(Value::as_object)
+            .unwrap_or(&empty);
+        let mut emit = |delta: Value| {
+            let frame =
+                chunk(serde_json::json!({"index": index, "delta": delta, "finish_reason": null}));
+            out.push_str(&format!("data: {frame}\n\n"));
+        };
+        let role = message
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or("assistant");
+        emit(serde_json::json!({ "role": role }));
+        if let Some(delta) = reasoning_delta(message) {
+            emit(Value::Object(delta));
+        }
+        if let Some(content) = non_empty(message.get("content")) {
+            emit(serde_json::json!({ "content": content }));
+        }
+        if let Some(calls) = message
+            .get("tool_calls")
+            .and_then(Value::as_array)
+            .filter(|calls| !calls.is_empty())
+        {
+            emit(serde_json::json!({ "tool_calls": calls }));
+        }
+        let finish = normalize_finish_reason(choice.get("finish_reason").unwrap_or(&Value::Null));
+        let mut last =
+            chunk(serde_json::json!({"index": index, "delta": {}, "finish_reason": finish}));
+        if let Some(usage) = parsed.get("usage").filter(|usage| usage.is_object()) {
+            last["usage"] = usage.clone();
+        }
+        out.push_str(&format!("data: {last}\n\n"));
+        emitted = true;
+    }
+    if !emitted {
+        return String::new();
+    }
+    out.push_str("data: [DONE]\n\n");
+    out
+}
+
+/// A streamed chat answer folded back into the `chat.completion` the cache
+/// stores (legacy `storeStreamingSemanticCacheResponse` stores the
+/// assembled body): `None` for anything that is not a chunk stream.
+pub(crate) fn fold_chat_sse(bytes: &[u8]) -> Option<Value> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let mut chunks = Vec::new();
+    for line in text.split('\n') {
+        let Some(payload) = js_trim(line).strip_prefix("data:") else {
+            continue;
+        };
+        let payload = js_trim(payload);
+        if payload.is_empty() || payload == "[DONE]" {
+            continue;
+        }
+        let chunk: Value = serde_json::from_str(payload).ok()?;
+        if chunk.get("object").and_then(Value::as_str) != Some("chat.completion.chunk") {
+            return None;
+        }
+        chunks.push(chunk);
+    }
+    crate::responses_adapter::fold(chunks).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -535,6 +747,56 @@ mod tests {
                 case["body"]
             );
         }
+    }
+
+    fn frames(sse: &str) -> Vec<Value> {
+        sse.split("\n\n")
+            .filter(|frame| !frame.is_empty())
+            .map(|frame| {
+                let payload = frame.strip_prefix("data: ").unwrap();
+                if payload == "[DONE]" {
+                    Value::from("[DONE]")
+                } else {
+                    serde_json::from_str(payload).unwrap()
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn cached_completions_replay_as_the_legacy_sse_stream() {
+        let oracle: Value = serde_json::from_str(include_str!("json_to_sse_oracle.json")).unwrap();
+        for case in oracle["sseCases"].as_array().unwrap() {
+            let text = case["text"].as_str().unwrap();
+            let expected = case["sse"].as_str().unwrap();
+            let actual = synthesize_openai_sse(text);
+            assert_eq!(actual.is_empty(), expected.is_empty(), "{text}");
+            assert_eq!(frames(&actual), frames(expected), "{text}");
+        }
+        for case in oracle["finishCases"].as_array().unwrap() {
+            assert_eq!(
+                normalize_finish_reason(&case["value"]),
+                case["out"],
+                "{}",
+                case["value"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_streamed_answer_folds_back_into_the_completion() {
+        let sse = synthesize_openai_sse(
+            r#"{"id":"c","created":1,"model":"m","choices":[{"message":{"content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"#,
+        );
+        let folded = fold_chat_sse(sse.as_bytes()).unwrap();
+        assert_eq!(folded["choices"][0]["message"]["content"], "hi");
+        assert_eq!(folded["choices"][0]["finish_reason"], "stop");
+        assert_eq!(folded["usage"]["prompt_tokens"], 1);
+        assert_eq!(
+            fold_chat_sse(b"event: message_start\ndata: {\"type\":\"message_start\"}\n\n"),
+            None
+        );
+        assert_eq!(fold_chat_sse(b"data: not json\n\n"), None);
     }
 
     #[test]

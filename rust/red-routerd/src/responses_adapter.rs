@@ -126,7 +126,8 @@ pub(crate) fn aggregate(bytes: &[u8]) -> Result<Value, ()> {
     fold(chunks)
 }
 
-fn fold(chunks: Vec<Value>) -> Result<Value, ()> {
+/// Fold `chat.completion.chunk` values into one `chat.completion` body.
+pub(crate) fn fold(chunks: Vec<Value>) -> Result<Value, ()> {
     let mut id = Value::Null;
     let mut created = Value::Null;
     let mut model = Value::Null;

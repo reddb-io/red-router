@@ -22,6 +22,24 @@ async fn deterministic_answers_are_served_from_the_response_cache_per_key() {
             async move {
                 let number = counted.fetch_add(1, Ordering::SeqCst) + 1;
                 let finish = if body["max_tokens"] == 1 { "length" } else { "stop" };
+                if body["stream"] == true {
+                    let first = serde_json::json!({
+                        "id": format!("chat-{number}"), "object": "chat.completion.chunk", "created": 1,
+                        "model": body["model"],
+                        "choices": [{"index":0,"delta":{"role":"assistant","content":format!("stream {number}")},"finish_reason":null}]
+                    });
+                    let last = serde_json::json!({
+                        "id": format!("chat-{number}"), "object": "chat.completion.chunk", "created": 1,
+                        "model": body["model"],
+                        "choices": [{"index":0,"delta":{},"finish_reason":finish}],
+                        "usage": {"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}
+                    });
+                    return (
+                        [(header::CONTENT_TYPE, "text/event-stream")],
+                        format!("data: {first}\n\ndata: {last}\n\ndata: [DONE]\n\n"),
+                    )
+                        .into_response();
+                }
                 Json(serde_json::json!({
                     "id": format!("chat-{number}"),
                     "object": "chat.completion",
@@ -29,6 +47,7 @@ async fn deterministic_answers_are_served_from_the_response_cache_per_key() {
                     "choices": [{"index":0,"message":{"role":"assistant","content":format!("answer {number}")},"finish_reason":finish}],
                     "usage": {"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
                 }))
+                .into_response()
             }
         }),
     );
@@ -209,6 +228,48 @@ async fn deterministic_answers_are_served_from_the_response_cache_per_key() {
     assert_eq!(cache.as_deref(), Some("HIT"));
     assert_eq!(replay, first);
     assert_eq!(hits.load(Ordering::SeqCst), 11);
+
+    // Chat streams share the entries: a stored completion replays as SSE,
+    // and a streamed answer is folded and stored for the next request.
+    let stream = |content: &str| {
+        let mut streamed = body(content, 0.0);
+        streamed["stream"] = true.into();
+        let request = client
+            .post(format!("{base}/v1/chat/completions"))
+            .bearer_auth(first_key)
+            .json(&streamed);
+        async move {
+            let response = request.send().await.unwrap();
+            let cache = response
+                .headers()
+                .get("x-omniroute-cache")
+                .map(|value| value.to_str().unwrap().to_owned());
+            let media = response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .map(|value| value.to_str().unwrap().to_owned())
+                .unwrap_or_default();
+            (cache, media, response.text().await.unwrap())
+        }
+    };
+    let (cache, media, text) = stream("hello").await;
+    assert_eq!(cache.as_deref(), Some("HIT"));
+    assert!(media.starts_with("text/event-stream"), "{media}");
+    assert!(text.contains(first.as_str().unwrap()), "{text}");
+    assert!(text.trim_end().ends_with("data: [DONE]"), "{text}");
+    assert_eq!(hits.load(Ordering::SeqCst), 11);
+    let (cache, _, text) = stream("streamed").await;
+    assert_eq!(cache, None);
+    assert!(text.contains("stream 12"), "{text}");
+    assert_eq!(hits.load(Ordering::SeqCst), 12);
+    settle().await;
+    let (status, cache, saved, folded) =
+        send(base.clone(), first_key, body("streamed", 0.0), vec![]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.as_deref(), Some("HIT"));
+    assert!(saved.is_some());
+    assert_eq!(folded, "stream 12");
+    assert_eq!(hits.load(Ordering::SeqCst), 12);
 
     gateway_task.abort();
     restarted_task.abort();
