@@ -111,22 +111,24 @@ pub(crate) fn key(
 /// Legacy `deduplicate`: join the in-flight call of `key`, or send with
 /// `send` and let later identical requests join it. `true` when joined.
 pub(crate) async fn deduplicate(key: String, send: BoxFuture<'static, Outcome>) -> (Outcome, bool) {
-    let (call, joined) = {
-        let Ok(mut inflight) = INFLIGHT.lock() else {
-            return (send.await, false);
-        };
-        match inflight.get(&key) {
-            Some(call) => (call.clone(), true),
-            None if inflight.len() >= MAX_INFLIGHT => {
-                drop(inflight);
-                return (send.await, false);
-            }
+    // Decide under the lock, await after it: no guard (not even a poisoned
+    // one) may live across an await of the request future.
+    let plan = match INFLIGHT.lock() {
+        Ok(mut inflight) => match inflight.get(&key) {
+            Some(call) => Plan::Join(call.clone()),
+            None if inflight.len() >= MAX_INFLIGHT => Plan::Alone(send),
             None => {
                 let call = send.shared();
                 inflight.insert(key.clone(), call.clone());
-                (call, false)
+                Plan::Lead(call)
             }
-        }
+        },
+        Err(_) => Plan::Alone(send),
+    };
+    let (call, joined) = match plan {
+        Plan::Alone(send) => return (send.await, false),
+        Plan::Join(call) => (call, true),
+        Plan::Lead(call) => (call, false),
     };
     let outcome = call.clone().await;
     // Whoever finishes first forgets the call; later requests send anew.
@@ -139,6 +141,12 @@ pub(crate) async fn deduplicate(key: String, send: BoxFuture<'static, Outcome>) 
         }
     }
     (outcome, joined)
+}
+
+enum Plan {
+    Join(InFlight),
+    Lead(InFlight),
+    Alone(BoxFuture<'static, Outcome>),
 }
 
 #[cfg(test)]
