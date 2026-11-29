@@ -12482,6 +12482,7 @@ include!("cases/tenant_portal.rs");
 include!("cases/routing_policy.rs");
 include!("cases/response_cache.rs");
 include!("cases/request_dedup.rs");
+include!("cases/prompt_compression.rs");
 include!("cases/request_log.rs");
 include!("cases/credential_health.rs");
 include!("cases/webhooks.rs");

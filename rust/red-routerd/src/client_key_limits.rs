@@ -31,6 +31,10 @@ pub struct KeyRuntimeLimits {
     /// nor stored into the response cache.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub response_cache_bypass: bool,
+    /// Legacy `compression_enabled = 0`: prompt compression never runs for
+    /// the key.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compression_disabled: bool,
 }
 
 impl KeyRuntimeLimits {
@@ -204,6 +208,7 @@ mod tests {
             max_sessions: 3,
             throttle_delay_ms: 250,
             response_cache_bypass: true,
+            compression_disabled: true,
         };
         assert_eq!(KeyRuntimeLimits::decode(&limits.encode()).unwrap(), limits);
         assert!(KeyRuntimeLimits::decode(r#"{"throttle_delay_ms":300001}"#).is_err());

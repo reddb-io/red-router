@@ -931,6 +931,8 @@ pub struct ClientKeyInput {
     pub throttle_delay_ms: Option<u64>,
     /// Omitted keeps whether the key skips the response cache.
     pub response_cache_bypass: Option<bool>,
+    /// Omitted keeps whether prompt compression is off for the key.
+    pub compression_disabled: Option<bool>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -976,6 +978,8 @@ pub struct ClientKeyIssueInput {
     pub throttle_delay_ms: Option<u64>,
     /// Omitted keeps whether the key skips the response cache.
     pub response_cache_bypass: Option<bool>,
+    /// Omitted keeps whether prompt compression is off for the key.
+    pub compression_disabled: Option<bool>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -1133,6 +1137,7 @@ impl ClientKeyIssueInput {
             max_sessions: self.max_sessions,
             throttle_delay_ms: self.throttle_delay_ms,
             response_cache_bypass: self.response_cache_bypass,
+            compression_disabled: self.compression_disabled,
             enabled: self.enabled,
             expires_at_unix: self.expires_at_unix,
             access_schedule: self.access_schedule,
@@ -1169,6 +1174,7 @@ pub struct ClientKeyView {
     pub max_sessions: u32,
     pub throttle_delay_ms: u64,
     pub response_cache_bypass: bool,
+    pub compression_disabled: bool,
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
     pub access_schedule: Option<AccessScheduleConfig>,
@@ -8704,6 +8710,9 @@ impl ControlPlane {
                 if let Some(bypass) = input.response_cache_bypass {
                     limits.response_cache_bypass = bypass;
                 }
+                if let Some(disabled) = input.compression_disabled {
+                    limits.compression_disabled = disabled;
+                }
                 limits.validate()?;
                 limits.encode()
             },
@@ -12417,6 +12426,13 @@ impl ControlPlane {
             .clone()
     }
 
+    /// The `compression` global setting.
+    pub(crate) async fn compression_settings(
+        &self,
+    ) -> crate::compression_plan::CompressionSettings {
+        self.0.global_settings.read().await.compression().clone()
+    }
+
     /// The client cache-marker policy (legacy `alwaysPreserveClientCache`).
     pub(crate) async fn cache_control_mode(&self) -> crate::openai_content::CacheControlMode {
         self.0.global_settings.read().await.cache_control_mode()
@@ -13175,6 +13191,7 @@ fn client_view(record: &StoredClientKey) -> Result<ClientKeyView, &'static str> 
         max_sessions: limits.max_sessions,
         throttle_delay_ms: limits.throttle_delay_ms,
         response_cache_bypass: limits.response_cache_bypass,
+        compression_disabled: limits.compression_disabled,
         blocked_models: parse_list(&record.blocked_models_json)?,
         allowed_provider_ids: parse_list(&record.allowed_provider_ids_json)?,
         max_concurrent_requests: positive_u64(record.max_concurrent)?,
@@ -14124,6 +14141,7 @@ fn stored_policy(record: &StoredClientKey) -> Result<StoredPolicy, &'static str>
             max_sessions: view.max_sessions,
             throttle_delay_ms: view.throttle_delay_ms,
             response_cache_bypass: view.response_cache_bypass,
+            compression_disabled: view.compression_disabled,
         },
         key_hash,
         enabled: record.enabled,

@@ -503,6 +503,7 @@ impl Default for DedupOptions {
 
 impl DedupOptions {
     /// `enabled === false` turns it off; any number is the block size.
+    #[cfg(test)]
     pub(crate) fn from_step_config(config: &Map<String, Value>) -> Self {
         Self {
             enabled: config.get("enabled") != Some(&Value::Bool(false)),
