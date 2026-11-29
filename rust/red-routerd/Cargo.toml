@@ -31,6 +31,7 @@ base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = "0.10"
 scrypt = "0.11"
+bcrypt = "0.17"
 hex = "0.4"
 jsonwebtoken = { version = "10.4.0", features = ["aws_lc_rs"] }
 libc = "0.2"

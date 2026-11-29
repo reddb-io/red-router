@@ -3,7 +3,8 @@
 //!
 //! The legacy router stores bcrypt hashes; the daemon stores scrypt hashes
 //! in the PHC string format (N = 2^15, r = 8, p = 1), so a hash names its own
-//! parameters and can be strengthened later without a migration.
+//! parameters and can be strengthened later without a migration. An imported
+//! bcrypt hash still verifies, and the sign-in replaces it with scrypt.
 
 use scrypt::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 
@@ -72,9 +73,29 @@ pub(crate) fn hash(password: &str) -> Result<String, &'static str> {
         .map_err(|_| "cannot hash the password")
 }
 
-/// Whether the password matches a stored hash; anything that is not a PHC
-/// scrypt hash never matches. CPU bound: call it from a blocking task.
+/// Legacy `isBcryptHash`: `^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$`.
+pub(crate) fn is_legacy(stored: &str) -> bool {
+    let bytes = stored.as_bytes();
+    bytes.len() == 60
+        && bytes.starts_with(b"$2")
+        && matches!(bytes[2], b'a' | b'b' | b'y')
+        && bytes[3] == b'$'
+        && bytes[4].is_ascii_digit()
+        && bytes[5].is_ascii_digit()
+        && bytes[6] == b'$'
+        && bytes[7..]
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'/'))
+}
+
+/// Whether the password matches a stored hash: a PHC scrypt hash, or an
+/// imported legacy bcrypt hash (legacy `verifyManagementPassword`, which
+/// like bcryptjs reads the first 72 bytes); anything else never matches.
+/// CPU bound: call it from a blocking task.
 pub(crate) fn verify(password: &str, stored: &str) -> bool {
+    if is_legacy(stored) {
+        return bcrypt::verify(password, stored).unwrap_or(false);
+    }
     PasswordHash::new(stored)
         .ok()
         .filter(|hash| hash.algorithm.as_str() == "scrypt")
@@ -126,5 +147,12 @@ mod tests {
             "$2b$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234"
         ));
         assert!(!verify("anything", ""));
+        let legacy = bcrypt::hash("correct horse battery staple", 4).unwrap();
+        assert!(is_legacy(&legacy) && !is_legacy(&stored));
+        assert!(verify("correct horse battery staple", &legacy));
+        assert!(!verify("correct horse battery stapler", &legacy));
+        assert!(!is_legacy(
+            "$2x$12$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz0123"
+        ));
     }
 }
