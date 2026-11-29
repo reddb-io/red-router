@@ -13,6 +13,8 @@ use serde_json::{json, Map, Value};
 pub(crate) struct Form {
     fields: Vec<(String, String)>,
     files: Vec<UploadedFile>,
+    /// Every entry name in order, and whether it is a file.
+    order: Vec<(String, bool)>,
 }
 
 pub(crate) struct UploadedFile {
@@ -40,6 +42,43 @@ impl Form {
 
     fn file(&self, name: &str) -> Option<&UploadedFile> {
         self.files.iter().find(|file| file.name == name)
+    }
+
+    /// `FormData.get(name)` as a string: the first entry of that name, absent
+    /// when it is a file.
+    pub(crate) fn first_text(&self, name: &str) -> Option<&str> {
+        match self.order.iter().find(|(key, _)| key == name) {
+            Some((_, false)) => self.field(name),
+            _ => None,
+        }
+    }
+
+    /// The entries, text or file, under any of these names.
+    pub(crate) fn count_named(&self, names: &[&str]) -> usize {
+        self.order
+            .iter()
+            .filter(|(key, _)| names.contains(&key.as_str()))
+            .count()
+    }
+
+    /// The files under any of these names, in order.
+    pub(crate) fn files_named<'a>(
+        &'a self,
+        names: &'a [&str],
+    ) -> impl Iterator<Item = &'a UploadedFile> + 'a {
+        self.files
+            .iter()
+            .filter(move |file| names.contains(&file.name.as_str()))
+    }
+}
+
+impl UploadedFile {
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub(crate) fn content_type(&self) -> Option<&str> {
+        self.content_type.as_deref()
     }
 }
 
@@ -137,6 +176,8 @@ pub(crate) fn parse_form(body: &[u8], boundary: &str) -> Result<Form, &'static s
         }
         let disposition = disposition.ok_or("Invalid multipart body")?;
         let name = header_parameter(&disposition, "name").ok_or("Invalid multipart body")?;
+        let is_file = header_parameter(&disposition, "filename").is_some();
+        form.order.push((name.clone(), is_file));
         match header_parameter(&disposition, "filename") {
             Some(file_name) => form.files.push(UploadedFile {
                 name,

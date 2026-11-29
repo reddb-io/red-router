@@ -39,6 +39,7 @@ pub mod fastllm_supervisor;
 mod global_settings;
 mod icon_url;
 mod idempotency;
+mod image_edit;
 mod image_generation;
 pub mod ip_utils;
 pub mod json_hash;
@@ -479,7 +480,9 @@ fn request_log_protocol(protocol: ProviderProtocol) -> &'static str {
         ProviderProtocol::Gemini => "gemini",
         ProviderProtocol::Antigravity => "antigravity",
         ProviderProtocol::OpenAiEmbeddings => "embeddings",
-        ProviderProtocol::OpenAiImages | ProviderProtocol::AntigravityImages => "images",
+        ProviderProtocol::OpenAiImages
+        | ProviderProtocol::OpenAiImageEdits
+        | ProviderProtocol::AntigravityImages => "images",
         ProviderProtocol::OpenAiTranscriptions => "transcriptions",
         ProviderProtocol::CohereRerank => "rerank",
         ProviderProtocol::OpenAiToAnthropic
@@ -796,6 +799,8 @@ pub(crate) enum ProviderProtocol {
     OpenAiResponses,
     OpenAiEmbeddings,
     OpenAiImages,
+    /// OpenRouter's unified Image API with reference images (`/v1/images/edits`).
+    OpenAiImageEdits,
     AntigravityImages,
     OpenAiTranscriptions,
     CohereRerank,
@@ -1905,6 +1910,7 @@ impl ProxyState {
                     }
                     ProviderProtocol::OpenAiEmbeddings => "/embeddings",
                     ProviderProtocol::OpenAiImages => "/images/generations",
+                    ProviderProtocol::OpenAiImageEdits => "/images",
                     ProviderProtocol::OpenAiTranscriptions => "/audio/transcriptions",
                     ProviderProtocol::CohereRerank => "/rerank",
                     ProviderProtocol::Anthropic | ProviderProtocol::OpenAiToAnthropic => {
@@ -2102,6 +2108,12 @@ impl ProxyState {
         } else if protocol == ProviderProtocol::OpenAiImages {
             if let Some(prefix) = upstream.path().strip_suffix("/chat/completions") {
                 let path = format!("{prefix}/images/generations");
+                upstream.set_path(&path);
+            }
+        } else if protocol == ProviderProtocol::OpenAiImageEdits {
+            // Legacy handleOpenRouterImageEdit: `.../images` beside the chat URL.
+            if let Some(prefix) = upstream.path().strip_suffix("/chat/completions") {
+                let path = format!("{prefix}/images");
                 upstream.set_path(&path);
             }
         } else if protocol == ProviderProtocol::OpenAiTranscriptions {
@@ -3279,6 +3291,7 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/responses", post(responses))
         .route("/v1/embeddings", post(embeddings))
         .route("/v1/images/generations", post(images_generations))
+        .route("/v1/images/edits", post(images_edits))
         .route("/v1/audio/transcriptions", post(audio_transcriptions))
         .route("/v1/rerank", post(rerank))
         .route("/v1/messages", post(messages))
@@ -3367,6 +3380,7 @@ fn payload_rule_format(protocol: ProviderProtocol) -> Option<&'static str> {
         }
         ProviderProtocol::OpenAiEmbeddings
         | ProviderProtocol::OpenAiImages
+        | ProviderProtocol::OpenAiImageEdits
         | ProviderProtocol::AntigravityImages
         | ProviderProtocol::OpenAiTranscriptions
         | ProviderProtocol::CohereRerank => None,
@@ -3660,7 +3674,7 @@ fn attach_served_model(response: &mut Response, served_model: Option<&HeaderValu
 fn route_category(protocol: ProviderProtocol) -> &'static str {
     match protocol {
         ProviderProtocol::OpenAiEmbeddings => "embeddings",
-        ProviderProtocol::OpenAiImages => "images",
+        ProviderProtocol::OpenAiImages | ProviderProtocol::OpenAiImageEdits => "images",
         ProviderProtocol::OpenAiTranscriptions => "audio",
         ProviderProtocol::CohereRerank => "rerank",
         _ => "chat",
@@ -3670,7 +3684,7 @@ fn route_category(protocol: ProviderProtocol) -> &'static str {
 fn route_model_type(protocol: ProviderProtocol) -> &'static str {
     match protocol {
         ProviderProtocol::OpenAiEmbeddings => "embedding",
-        ProviderProtocol::OpenAiImages => "image",
+        ProviderProtocol::OpenAiImages | ProviderProtocol::OpenAiImageEdits => "image",
         ProviderProtocol::OpenAiTranscriptions => "transcription",
         ProviderProtocol::CohereRerank => "rerank",
         _ => "chat",
@@ -4771,6 +4785,51 @@ async fn audio_transcriptions(State(state): State<ProxyState>, request: Request)
 
 async fn images_generations(State(state): State<ProxyState>, request: Request) -> Response {
     proxy_request(state, request, ProviderProtocol::OpenAiImages, None).await
+}
+
+/// Legacy `/v1/images/edits`: a multipart form or a JSON body with data URL
+/// images becomes OpenRouter's reference image request.
+async fn images_edits(State(state): State<ProxyState>, request: Request) -> Response {
+    let content_type = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    let configured = match &state.control_plane {
+        Some(control) => control.max_body_size_bytes().await,
+        None => None,
+    };
+    let (mut parts, body) = request.into_parts();
+    let bytes = match to_bytes(body, body_limits::upload_limit(configured)).await {
+        Ok(bytes) => bytes,
+        Err(_) => return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large"),
+    };
+    let input = if content_type.contains("multipart/form-data") {
+        audio_transcription::boundary(&content_type)
+            .and_then(|boundary| audio_transcription::parse_form(&bytes, &boundary).ok())
+            .map(|form| image_edit::from_form(&form))
+    } else if content_type.contains("application/json") {
+        serde_json::from_slice::<serde_json::Value>(&bytes)
+            .ok()
+            .and_then(|body| image_edit::from_json(&body))
+    } else {
+        None
+    };
+    let Some(input) = input else {
+        return error(StatusCode::BAD_REQUEST, image_edit::INVALID_BODY);
+    };
+    let json = match image_edit::upstream_body(&input) {
+        Ok(json) => json,
+        Err(message) => return error(StatusCode::BAD_REQUEST, message),
+    };
+    parts.headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    parts.headers.remove(header::CONTENT_LENGTH);
+    let request = Request::from_parts(parts, Body::from(json));
+    proxy_request(state, request, ProviderProtocol::OpenAiImageEdits, None).await
 }
 
 async fn rerank(State(state): State<ProxyState>, request: Request) -> Response {
@@ -6886,6 +6945,7 @@ fn inject_context_relay_handoff(
         }
         ProviderProtocol::OpenAiEmbeddings
         | ProviderProtocol::OpenAiImages
+        | ProviderProtocol::OpenAiImageEdits
         | ProviderProtocol::AntigravityImages
         | ProviderProtocol::OpenAiTranscriptions
         | ProviderProtocol::CohereRerank => return Err(()),
@@ -7312,7 +7372,7 @@ async fn proxy_attempts(
     }
     let category = match protocol {
         ProviderProtocol::OpenAiEmbeddings => "embeddings",
-        ProviderProtocol::OpenAiImages => "images",
+        ProviderProtocol::OpenAiImages | ProviderProtocol::OpenAiImageEdits => "images",
         ProviderProtocol::OpenAiTranscriptions => "audio",
         ProviderProtocol::CohereRerank => "rerank",
         _ => "chat",
@@ -9187,6 +9247,13 @@ async fn proxy_attempts(
                     .into_response(),
             };
         }
+        if attempt_protocol == ProviderProtocol::OpenAiImageEdits {
+            let routed = target.map_or(model.as_str(), |target| target.model.as_str());
+            payload = match image_edit::attempt_body(&payload, routed) {
+                Ok(payload) => payload,
+                Err(message) => return error(StatusCode::BAD_REQUEST, message),
+            };
+        }
         let claude_identity = target
             .and_then(|target| target.claude_identity.as_deref())
             .or_else(|| {
@@ -10893,7 +10960,11 @@ async fn proxy_attempts(
     }
     // Legacy fetchImageEndpoint: an image answer is reduced to {created, data}, and
     // a 2xx without a usable image is a retryable 502.
-    if protocol == ProviderProtocol::OpenAiImages && response.status().is_success() {
+    if matches!(
+        protocol,
+        ProviderProtocol::OpenAiImages | ProviderProtocol::OpenAiImageEdits
+    ) && response.status().is_success()
+    {
         let Some(response) = response.into_streaming() else {
             return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
         };
@@ -10942,6 +11013,7 @@ async fn proxy_attempts(
                 | ProviderProtocol::Anthropic
                 | ProviderProtocol::OpenAiResponses
                 | ProviderProtocol::OpenAiImages
+                | ProviderProtocol::OpenAiImageEdits
                 | ProviderProtocol::OpenAiTranscriptions
         )
     {
