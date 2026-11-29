@@ -6171,6 +6171,7 @@ async fn execute_fusion_panel_target(
         object.insert("stream".to_owned(), serde_json::Value::Bool(false));
     }
     let translate_anthropic = target.protocol == ProviderProtocol::OpenAiToAnthropic;
+    let translate_responses = target.protocol == ProviderProtocol::OpenAiToResponses;
     let translate_antigravity = target.protocol == ProviderProtocol::OpenAiToAntigravity;
     let antigravity = matches!(
         target.protocol,
@@ -6184,6 +6185,26 @@ async fn execute_fusion_panel_target(
             None,
         )
         .and_then(|value| serde_json::to_vec(&value).map_err(|_| ()))
+    } else if translate_responses {
+        // A Responses-only model (the OpenCode Go table): the panel member is
+        // translated like the main attempt, always streamed upstream, and the
+        // answer folded back into one chat completion below.
+        let provider = Some(target.provider_name.as_str()).filter(|name| !name.is_empty());
+        let mut value = responses_request::openai_to_responses_request(
+            &serde_json::Value::String(target.model.clone()),
+            &body,
+            false,
+            provider,
+            &mut responses_request::generate_tool_call_id,
+        );
+        apply_provider_payload_rules(
+            &mut value,
+            payload_rules.as_deref(),
+            provider,
+            &target.model,
+            payload_rule_format(target.protocol),
+        );
+        serde_json::to_vec(&value).map_err(|_| ())
     } else if translate_anthropic {
         translation::request(&body, &target.model)
             .and_then(|value| serde_json::to_vec(&value).map_err(|_| ()))
@@ -6463,6 +6484,11 @@ async fn execute_fusion_panel_target(
             .value;
         let usage = accounting::ChatUsage::from_response(&translated).ok();
         (translated, usage)
+    } else if translate_responses {
+        let folded =
+            responses_adapter::aggregate(&bytes).map_err(|_| InternalTargetFailure::internal())?;
+        let usage = accounting::ChatUsage::from_response(&folded).ok();
+        (folded, usage)
     } else {
         let raw: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|_| InternalTargetFailure::internal())?;

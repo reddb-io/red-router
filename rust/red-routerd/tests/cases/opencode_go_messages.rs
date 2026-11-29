@@ -394,3 +394,148 @@ async fn opencode_go_messages_stream_settles_usage() {
     provider_task.abort();
     database.close().await.unwrap();
 }
+
+// A fusion panel member on an OpenCode Go Responses model is translated like
+// the main attempt (a streamed Responses request) and its answer folded back
+// into chat, so the judge sees its text instead of a failed member.
+#[tokio::test]
+async fn a_fusion_panel_member_on_a_responses_model_is_translated() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("go-fusion.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (judge_url, judge_bodies, judge_task) = fusion_provider(
+        "go-fusion-judge-secret",
+        "alpha evidence",
+        Duration::ZERO,
+        None,
+    )
+    .await;
+    let seen = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+    let observed = seen.clone();
+    let app = Router::new().route(
+        "/zen/go/v1/responses",
+        post(move |Json(body): Json<serde_json::Value>| {
+            let observed = observed.clone();
+            async move {
+                observed.lock().unwrap().push(body);
+                let events = [
+                    serde_json::json!({"type":"response.created","response":{"model":"grok-4.7"}}),
+                    serde_json::json!({"type":"response.output_text.delta","delta":"responses "}),
+                    serde_json::json!({"type":"response.output_text.delta","delta":"evidence"}),
+                    serde_json::json!({"type":"response.completed","response":{"model":"grok-4.7","usage":{"input_tokens":4,"output_tokens":2,"total_tokens":6}}}),
+                ];
+                (
+                    [(header::CONTENT_TYPE, "text/event-stream")],
+                    events
+                        .iter()
+                        .map(|event| format!("data: {event}\n\n"))
+                        .collect::<String>(),
+                )
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let go_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for (id, body) in [
+        (
+            "go-fusion-judge",
+            serde_json::json!({"provider":"openai-compatible","upstream_url":judge_url,"api_key":"go-fusion-judge-secret"}),
+        ),
+        (
+            "go",
+            serde_json::json!({"provider":"opencode-go","upstream_url":format!("http://{address}/zen/go/v1/chat/completions"),"api_key":"go-secret"}),
+        ),
+    ] {
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/providers/{id}"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+    }
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/client-keys/go-fusion-client"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":"Go fusion","api_key":RUST_CLIENT_KEY,
+                "scopes":["inference:chat"],"allowed_endpoints":["chat"],
+                "allowed_models":["go-fusion","judge-model","grok-4.7"],
+                "allowed_provider_ids":["go-fusion-judge","go"]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let configured = client
+        .put(format!("{base}/api/admin/combos/go-fusion"))
+        .bearer_auth(ADMIN_KEY)
+        .json(&serde_json::json!({
+            "strategy":"fusion",
+            "fusion":{"judgeModel":"go-fusion-judge/judge-model","minPanel":2,"panelTimeoutMs":30000},
+            "targets":[
+                {"provider_id":"go-fusion-judge","model":"judge-model"},
+                {"provider_id":"go","model":"grok-4.7"}
+            ]
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status = configured.status();
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "{}",
+        configured.text().await.unwrap()
+    );
+
+    let response = chat_model_with_body(
+        &client,
+        &base,
+        RUST_CLIENT_KEY,
+        serde_json::json!({
+            "model":"go-fusion",
+            "messages":[{"role":"user","content":"compare the options"}]
+        }),
+    )
+    .await;
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert!(text.contains("fused-answer"), "{text}");
+
+    let go_bodies = seen.lock().unwrap().clone();
+    assert_eq!(go_bodies.len(), 1);
+    assert_eq!(go_bodies[0]["model"], "grok-4.7");
+    assert_eq!(go_bodies[0]["stream"], true);
+    assert!(go_bodies[0].get("input").is_some(), "{}", go_bodies[0]);
+    assert!(go_bodies[0].get("messages").is_none(), "{}", go_bodies[0]);
+    let judge = judge_bodies
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|body| body["messages"].as_array().unwrap().len() == 2)
+        .cloned()
+        .unwrap();
+    let prompt = judge["messages"][1]["content"].as_str().unwrap();
+    assert!(prompt.contains("responses evidence"), "{prompt}");
+    assert!(prompt.contains("alpha evidence"), "{prompt}");
+
+    gateway_task.abort();
+    judge_task.abort();
+    go_task.abort();
+}
