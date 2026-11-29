@@ -1189,24 +1189,28 @@ async fn serve_proxy(
         Some(path) => router_with_spa(state, SpaAssets::open(path)?),
         None => router(state),
     };
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            let stop = async move {
-                if let Some(mut receiver) = shutdown {
-                    if !*receiver.borrow() {
-                        let _ = receiver.changed().await;
-                    }
-                } else {
-                    shutdown_signal().await;
+    // The peer address keys the tenant sign-in lockout.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        let stop = async move {
+            if let Some(mut receiver) = shutdown {
+                if !*receiver.borrow() {
+                    let _ = receiver.changed().await;
                 }
-            };
-            if let Some(reload) = reload {
-                tokio::select! { _ = stop => {}, _ = reload => {} }
             } else {
-                stop.await;
+                shutdown_signal().await;
             }
-        })
-        .await?;
+        };
+        if let Some(reload) = reload {
+            tokio::select! { _ = stop => {}, _ = reload => {} }
+        } else {
+            stop.await;
+        }
+    })
+    .await?;
     Ok(())
 }
 

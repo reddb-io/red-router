@@ -3,7 +3,9 @@
 //! `/api/tenants/{id}/users`).
 //!
 //! A tenant user is a person of one tenant, an `admin` or a `user`, who signs
-//! in to the tenant portal; the credentials and invitations come next. As in
+//! in to the tenant portal. An invitation (legacy `createTenantInvite`) lets
+//! the user set a password through `/api/auth/tenant/accept-invite`; the
+//! password sign-in comes next. As in
 //! the legacy router a tenant user is not a management identity: identity
 //! bindings only take `oidc:` subjects, so no binding can name a tenant user,
 //! and the portal is the only surface a tenant user reaches. The rows live in
@@ -16,6 +18,8 @@ use serde_json::{json, Map, Value};
 
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_tenant_users (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, email TEXT NOT NULL UNIQUE, display_name TEXT, role TEXT NOT NULL, password_hash TEXT, disabled BIGINT NOT NULL, session_version BIGINT NOT NULL, last_login_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)";
 pub(crate) const CREATE_TENANT_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_tenant_users_tenant ON redrouter_tenant_users (tenant_id)";
+pub(crate) const CREATE_INVITES: &str = "CREATE TABLE IF NOT EXISTS redrouter_tenant_invites (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, accepted_at TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL)";
+pub(crate) const CREATE_INVITES_USER_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_tenant_invites_user ON redrouter_tenant_invites (user_id)";
 
 const COLUMNS: &str = "id, tenant_id, email, display_name, role, password_hash, disabled, session_version, last_login_at, created_at, updated_at";
 const EMAIL_INVALID: &str = "A valid e-mail address is required.";
@@ -293,12 +297,17 @@ impl ControlPlane {
         let Some(pool) = self.0.database.sql_pool() else {
             return Ok(());
         };
-        sqlx::query("DELETE FROM redrouter_tenant_users WHERE tenant_id = $1")
-            .bind(tenant_id)
-            .execute(pool)
-            .await
-            .map(|_| ())
-            .map_err(|_| "tenant user storage unavailable")
+        for statement in [
+            "DELETE FROM redrouter_tenant_invites WHERE tenant_id = $1",
+            "DELETE FROM redrouter_tenant_users WHERE tenant_id = $1",
+        ] {
+            sqlx::query(statement)
+                .bind(tenant_id)
+                .execute(pool)
+                .await
+                .map_err(|_| "tenant user storage unavailable")?;
+        }
+        Ok(())
     }
 
     async fn audit_tenant_user(
@@ -438,11 +447,16 @@ impl ControlPlane {
         let pool = self.tenant_user_pool()?;
         let _mutation = self.0.mutation.lock().await;
         let user = self.tenant_user_in(tenant_id, user_id).await?;
-        sqlx::query("DELETE FROM redrouter_tenant_users WHERE id = $1")
-            .bind(&user.id)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?;
+        for statement in [
+            "DELETE FROM redrouter_tenant_invites WHERE user_id = $1",
+            "DELETE FROM redrouter_tenant_users WHERE id = $1",
+        ] {
+            sqlx::query(statement)
+                .bind(&user.id)
+                .execute(pool)
+                .await
+                .map_err(|_| unavailable())?;
+        }
         self.audit_tenant_user(
             "tenant.user.deleted",
             actor,
@@ -616,6 +630,269 @@ pub async fn delete_tenant_user_sessions(
         Ok(()) => Json(json!({"success": true})).into_response(),
         Err(refusal) => refusal.response(),
     }
+}
+
+/// Seven days, as the legacy `INVITE_TTL_MS`.
+const INVITE_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+const INVALID_INVITE: &str = "This invitation is invalid or has expired.";
+const TOO_MANY_ATTEMPTS: &str = "Too many failed attempts. Try again later.";
+
+fn iso(unix_ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(unix_ms)
+        .unwrap_or_default()
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
+fn token_digest(token: &str) -> String {
+    hex::encode(Sha256::digest(token.as_bytes()))
+}
+
+impl ControlPlane {
+    /// Legacy `createTenantInvite`: a fresh single-use token for the user;
+    /// earlier pending invitations stop working, and only the hash is kept.
+    async fn create_tenant_invite(
+        &self,
+        tenant_id: &str,
+        user_id: &str,
+        actor: &str,
+    ) -> Result<(String, String), Refusal> {
+        let pool = self.tenant_user_pool()?;
+        let _mutation = self.0.mutation.lock().await;
+        self.existing_tenant(tenant_id)
+            .await
+            .map_err(|_| user_not_found())?;
+        let user = self.tenant_user_in(tenant_id, user_id).await?;
+        let token = format!("rri_{}", random_token(32).map_err(|_| unavailable())?);
+        let now = unix_time_ms().map_err(|_| unavailable())?;
+        let expires_at = iso(now + INVITE_TTL_MS);
+        let mut transaction = pool.begin().await.map_err(|_| unavailable())?;
+        sqlx::query(
+            "UPDATE redrouter_tenant_invites SET expires_at = $1 WHERE user_id = $2 AND accepted_at IS NULL",
+        )
+        .bind(iso(0))
+        .bind(&user.id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| unavailable())?;
+        sqlx::query(
+            "INSERT INTO redrouter_tenant_invites (id, tenant_id, user_id, token_hash, expires_at, accepted_at, created_by, created_at) VALUES ($1, $2, $3, $4, $5, NULL, $6, $7)",
+        )
+        .bind(random_uuid_v4().map_err(|_| unavailable())?)
+        .bind(tenant_id)
+        .bind(&user.id)
+        .bind(token_digest(&token))
+        .bind(&expires_at)
+        .bind(actor)
+        .bind(iso(now))
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| unavailable())?;
+        transaction.commit().await.map_err(|_| unavailable())?;
+        self.audit_tenant_user(
+            "tenant.invite.created",
+            actor,
+            tenant_id,
+            &user.id,
+            None,
+            None,
+        )
+        .await;
+        Ok((token, expires_at))
+    }
+
+    /// Legacy `consumeTenantInvite`: a token works once, before it expires.
+    async fn consume_tenant_invite(&self, token: &str) -> Result<Option<String>, Refusal> {
+        let length = token.encode_utf16().count();
+        if !(20..=200).contains(&length) {
+            return Ok(None);
+        }
+        let pool = self.tenant_user_pool()?;
+        let digest = token_digest(token);
+        let now = iso(unix_time_ms().map_err(|_| unavailable())?);
+        let spent = sqlx::query(
+            "UPDATE redrouter_tenant_invites SET accepted_at = $1 WHERE token_hash = $2 AND accepted_at IS NULL AND expires_at > $3",
+        )
+        .bind(&now)
+        .bind(&digest)
+        .bind(&now)
+        .execute(pool)
+        .await
+        .map_err(|_| unavailable())?;
+        if spent.rows_affected() != 1 {
+            return Ok(None);
+        }
+        sqlx::query_scalar::<_, String>(
+            "SELECT user_id FROM redrouter_tenant_invites WHERE token_hash = $1",
+        )
+        .bind(&digest)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| unavailable())
+    }
+
+    /// Legacy `setTenantUserPassword`: the new password ends every session.
+    async fn set_tenant_user_password(&self, user_id: &str, hash: &str) -> Result<(), Refusal> {
+        let pool = self.tenant_user_pool()?;
+        sqlx::query(
+            "UPDATE redrouter_tenant_users SET password_hash = $1, session_version = session_version + 1, updated_at = $2 WHERE id = $3",
+        )
+        .bind(hash)
+        .bind(now_iso()?)
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .map(|_| ())
+        .map_err(|_| unavailable())
+    }
+
+    /// The enabled tenant a usable tenant user belongs to.
+    async fn usable_tenant(&self, user: &TenantUser) -> Result<Option<StoredTenant>, Refusal> {
+        if user.disabled {
+            return Ok(None);
+        }
+        self.0
+            .database
+            .tenants()
+            .await
+            .map(|tenants| {
+                tenants
+                    .into_iter()
+                    .find(|tenant| tenant.enabled && tenant.id == user.tenant_id)
+            })
+            .map_err(|_| unavailable())
+    }
+}
+
+/// Legacy `POST /api/tenants/{id}/users/{userId}/invite`.
+pub async fn post_tenant_user_invite(
+    State(state): State<ProxyState>,
+    Path((id, user_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(control) = &state.control_plane else {
+        return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    let actor = match admin(control, &headers).await {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    match control.create_tenant_invite(&id, &user_id, &actor).await {
+        Ok((token, expires_at)) => (
+            StatusCode::CREATED,
+            Json(json!({"token": token, "expiresAt": expires_at})),
+        )
+            .into_response(),
+        Err(refusal) => refusal.response(),
+    }
+}
+
+/// The legacy tenant sign-in answers: `{error}` with a plain message.
+fn auth_failure(status: StatusCode, message: &str) -> Response {
+    (status, Json(json!({"error": message}))).into_response()
+}
+
+fn locked_out(retry_after_seconds: Option<u64>) -> Response {
+    let mut response = auth_failure(StatusCode::TOO_MANY_REQUESTS, TOO_MANY_ATTEMPTS);
+    if let Ok(value) = HeaderValue::from_str(&retry_after_seconds.unwrap_or(60).to_string()) {
+        response.headers_mut().insert(header::RETRY_AFTER, value);
+    }
+    response
+}
+
+/// The lockout key of a sign-in: the socket peer (legacy
+/// `getLoginLockoutKey`), never a forwarded address the caller chooses.
+pub(crate) fn peer_key(request: &Request) -> String {
+    request
+        .extensions()
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|info| format!("tenant-ip:{}", info.0.ip()))
+        .unwrap_or_else(|| "tenant-ip:unknown".to_owned())
+}
+
+pub(crate) fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
+/// A JSON object with `token` (20 to 200 units) and `password` (1 to 200).
+fn invite_acceptance(body: &[u8]) -> Option<(String, String)> {
+    let body: Value = serde_json::from_slice(body).ok()?;
+    let token = body.get("token")?.as_str()?;
+    let password = body.get("password")?.as_str()?;
+    let token_units = token.encode_utf16().count();
+    let password_units = password.encode_utf16().count();
+    ((20..=200).contains(&token_units) && (1..=200).contains(&password_units))
+        .then(|| (token.to_owned(), password.to_owned()))
+}
+
+/// Legacy `POST /api/auth/tenant/accept-invite`: the invited user sets a
+/// password with the single-use token. A weak password is refused before
+/// the token is spent; a bad token counts toward the client's lockout. It
+/// does not sign the user in.
+pub async fn accept_tenant_invite(State(state): State<ProxyState>, request: Request) -> Response {
+    let Some(control) = &state.control_plane else {
+        return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    let client = peer_key(&request);
+    let Ok(body) = to_bytes(request.into_body(), 64 * 1024).await else {
+        return auth_failure(StatusCode::BAD_REQUEST, "Invalid request");
+    };
+    let Some((token, password)) = invite_acceptance(&body) else {
+        return auth_failure(StatusCode::BAD_REQUEST, "Invalid request");
+    };
+    let guard = &control.0.login_guard;
+    let decision = guard.check(&client, now_ms());
+    if !decision.allowed {
+        return locked_out(decision.retry_after_seconds);
+    }
+    if let Some(problem) = crate::tenant_password::problem(&password) {
+        return auth_failure(StatusCode::BAD_REQUEST, problem);
+    }
+    let accepted = async {
+        let Some(user_id) = control.consume_tenant_invite(&token).await? else {
+            return Ok(None);
+        };
+        let Some(user) = control.tenant_user(&user_id).await? else {
+            return Ok(None);
+        };
+        Ok::<_, Refusal>(
+            control
+                .usable_tenant(&user)
+                .await?
+                .map(|tenant| (user, tenant)),
+        )
+    }
+    .await;
+    let (user, tenant) = match accepted {
+        Ok(Some(found)) => found,
+        Ok(None) => {
+            guard.record_failure(&client, now_ms());
+            return auth_failure(StatusCode::BAD_REQUEST, INVALID_INVITE);
+        }
+        Err(refusal) => return auth_failure(refusal.0, refusal.1),
+    };
+    let hash =
+        match tokio::task::spawn_blocking(move || crate::tenant_password::hash(&password)).await {
+            Ok(Ok(hash)) => hash,
+            _ => return auth_failure(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error"),
+        };
+    if let Err(refusal) = control.set_tenant_user_password(&user.id, &hash).await {
+        return auth_failure(refusal.0, refusal.1);
+    }
+    control
+        .audit_tenant_user(
+            "tenant.invite.accepted",
+            &format!("tenant:{}/{}", tenant.slug, user.email),
+            &tenant.id,
+            &user.id,
+            None,
+            None,
+        )
+        .await;
+    Json(json!({"success": true})).into_response()
 }
 
 #[cfg(test)]
