@@ -20,6 +20,9 @@ pub mod claude_classifier_compat;
 pub mod client_key_catalog;
 pub mod client_key_limits;
 mod codex_request;
+// The lossless compression engines; the compression plan wires them next.
+#[cfg_attr(not(test), allow(dead_code))]
+mod compression_lossless;
 pub mod control_plane;
 mod cooldown_retry;
 mod credential_health;
