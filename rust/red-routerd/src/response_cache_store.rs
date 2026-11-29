@@ -401,7 +401,9 @@ pub async fn delete_response_cache(
     if control.authorized_admin_actor(&headers).await.is_none() {
         return cache_error(StatusCode::UNAUTHORIZED, "Unauthorized");
     }
-    let given = |value: &Option<String>| value.as_deref().filter(|value| !value.is_empty());
+    fn given(value: &Option<String>) -> Option<&str> {
+        value.as_deref().filter(|value| !value.is_empty())
+    }
     let (model, signature, stale) = (
         given(&query.model),
         given(&query.signature),
