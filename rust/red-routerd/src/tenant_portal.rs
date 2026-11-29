@@ -45,6 +45,19 @@ const ROUTES: &[PortalRoute] = &[
         admin_only: true,
         description: "API keys of my tenant (masked)",
     },
+    PortalRoute {
+        method: "GET",
+        path: "/api/tenant/routing",
+        admin_only: true,
+        description: "Model visibility and provider order for my tenant, and what the owner locked",
+    },
+    PortalRoute {
+        method: "PUT",
+        path: "/api/tenant/routing",
+        admin_only: true,
+        description:
+            "Set my tenant's model visibility and provider order, where the owner allows it",
+    },
 ];
 
 /// Legacy `TenantRouteRole`.
@@ -533,6 +546,135 @@ pub async fn tenant_usage(
     .into_response()
 }
 
+/// Legacy `GET /api/tenant/routing`: my tenant's policy, and which parts
+/// the owner has locked.
+pub async fn get_tenant_routing(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
+    let Some(control) = &state.control_plane else {
+        return disabled_portal();
+    };
+    let member = match control.tenant_member(&headers, true).await {
+        Ok(member) => member,
+        Err(denial) => return denial.response(),
+    };
+    match control.tenant_routing_view(&member.tenant.id).await {
+        Ok(view) => Json(view).into_response(),
+        Err(_) => Denial::Unavailable.response(),
+    }
+}
+
+/// Legacy `PUT /api/tenant/routing`: the tenant's admin sets the mode and
+/// provider order, where the owner delegated and did not pin them. Only
+/// providers the tenant has accounts for may be ordered.
+pub async fn put_tenant_routing(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    use super::routing_api::{parse_flag, parse_priority, Field};
+    let Some(control) = &state.control_plane else {
+        return disabled_portal();
+    };
+    let member = match control.tenant_member(&headers, true).await {
+        Ok(member) => member,
+        Err(denial) => return denial.response(),
+    };
+    let invalid = |message: &str| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": {"message": message}})),
+        )
+            .into_response()
+    };
+    let Ok(body) = serde_json::from_slice::<serde_json::Value>(&body) else {
+        return invalid("Invalid JSON body");
+    };
+    let Some(object) = body.as_object() else {
+        return invalid("Invalid request body");
+    };
+    let transparent = match parse_flag(
+        object.get("transparent"),
+        "transparent must be a boolean or null",
+    ) {
+        Ok(field) => field,
+        Err(message) => return invalid(message),
+    };
+    let priority = match parse_priority(object.get("priority")) {
+        Ok(field) => field,
+        Err(message) => return invalid(message),
+    };
+    if matches!(transparent, Field::Absent) && matches!(priority, Field::Absent) {
+        return invalid("Nothing to update");
+    }
+    let tenant = member.tenant.id.clone();
+    let _mutation = control.0.mutation.lock().await;
+    let Ok(before) = control.tenant_routing_view(&tenant).await else {
+        return Denial::Unavailable.response();
+    };
+    let locked = |name: &str| before["locked"][name].as_bool().unwrap_or(true);
+    if (!matches!(transparent, Field::Absent) && locked("transparent"))
+        || (!matches!(priority, Field::Absent) && locked("priority"))
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({"error": {
+                "code": "routing_locked",
+                "message": "The owner controls this setting for your tenant.",
+            }})),
+        )
+            .into_response();
+    }
+    if let Field::Set(ids) = &priority {
+        let usable: std::collections::HashSet<String> = before["providers"]
+            .as_array()
+            .map(|providers| {
+                providers
+                    .iter()
+                    .filter_map(|provider| provider["id"].as_str())
+                    .map(str::to_lowercase)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let unknown: Vec<&String> = ids
+            .iter()
+            .filter(|id| !usable.contains(&id.to_lowercase()))
+            .collect();
+        if !unknown.is_empty() {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": {
+                    "code": "unknown_providers",
+                    "message": "Some providers are not available to your tenant.",
+                    "providers": unknown,
+                }})),
+            )
+                .into_response();
+        }
+    }
+    if let Err(refusal) = control
+        .set_tenant_routing_side(&tenant, false, transparent, priority)
+        .await
+    {
+        return refusal.response();
+    }
+    let Ok(after) = control.tenant_routing_view(&tenant).await else {
+        return Denial::Unavailable.response();
+    };
+    control
+        .record_audit_event(
+            AuditContext {
+                action: "routing.tenant.updated",
+                actor: &member.subject,
+                tenant_id: &tenant,
+                target: &tenant,
+                resource_type: "tenant",
+            },
+            Some(&before["choice"]),
+            Some(&after["choice"]),
+        )
+        .await;
+    Json(after).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -554,7 +696,9 @@ mod tests {
                 "/api/tenant/me",
                 "/api/tenant/users",
                 "/api/tenant/usage",
-                "/api/tenant/keys"
+                "/api/tenant/keys",
+                "/api/tenant/routing",
+                "/api/tenant/routing"
             ]
         );
     }

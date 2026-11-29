@@ -162,7 +162,7 @@ async fn tenant_members_see_their_own_tenant_through_the_portal() {
     let (status, me) = get("/api/tenant/me", &manager).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(me["user"]["role"], "admin");
-    assert_eq!(me["capabilities"].as_array().unwrap().len(), 4);
+    assert_eq!(me["capabilities"].as_array().unwrap().len(), 6);
     let (status, users) = get("/api/tenant/users", &manager).await;
     assert_eq!(status, StatusCode::OK);
     let listed: Vec<(&str, &str, bool)> = users["users"]
