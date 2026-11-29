@@ -61,6 +61,7 @@ pub mod legacy_settings;
 pub mod legacy_tables;
 pub mod legacy_webhooks;
 mod log_redaction;
+mod login_guard;
 mod mistral_ambiguous_auth;
 mod model_alias_response;
 mod model_endpoint_policy;
@@ -74,6 +75,7 @@ mod oidc;
 mod openai_content;
 mod opencode_geo_block;
 pub mod opencode_go;
+mod tenant_password;
 // The preset helpers are only called by the tests; the dashboard fills presets.
 #[cfg_attr(not(test), allow(dead_code))]
 mod otlp_logs;
@@ -3254,6 +3256,14 @@ pub fn router(state: ProxyState) -> Router {
             "/api/tenants/{id}/users/{user_id}",
             axum::routing::patch(control_plane::tenant_users::patch_tenant_user)
                 .delete(control_plane::tenant_users::delete_tenant_user),
+        )
+        .route(
+            "/api/tenants/{id}/users/{user_id}/invite",
+            post(control_plane::tenant_users::post_tenant_user_invite),
+        )
+        .route(
+            "/api/auth/tenant/accept-invite",
+            post(control_plane::tenant_users::accept_tenant_invite),
         )
         .route(
             "/api/tenants/{id}/users/{user_id}/sessions",

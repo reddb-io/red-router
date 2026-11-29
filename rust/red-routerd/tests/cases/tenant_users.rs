@@ -221,3 +221,154 @@ async fn the_admin_manages_the_users_of_a_tenant() {
 
     gateway_task.abort();
 }
+
+// Legacy invitations: the admin mints a single-use token (an earlier one
+// stops working), the user sets a policy-compliant password with it, a weak
+// password leaves the token unspent, a spent, stale or unknown token is the
+// legacy 400 and counts toward the client's lockout, and a disabled user
+// cannot accept.
+#[tokio::test]
+async fn an_invited_tenant_user_sets_a_password_once() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("tenant-invites.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/tenants/acme"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"slug":"acme","name":"Acme"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let created: serde_json::Value = client
+        .post(format!("{base}/api/tenants/acme/users"))
+        .bearer_auth(ADMIN_KEY)
+        .json(&serde_json::json!({"email":"ana@acme.example"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let user_id = created["user"]["id"].as_str().unwrap().to_owned();
+    let invite = || {
+        let request = client
+            .post(format!("{base}/api/tenants/acme/users/{user_id}/invite"))
+            .bearer_auth(ADMIN_KEY);
+        async move {
+            let response = request.send().await.unwrap();
+            assert_eq!(response.status(), StatusCode::CREATED);
+            response.json::<serde_json::Value>().await.unwrap()
+        }
+    };
+    let accept = |body: serde_json::Value| {
+        let request = client
+            .post(format!("{base}/api/auth/tenant/accept-invite"))
+            .json(&body);
+        async move {
+            let response = request.send().await.unwrap();
+            let status = response.status();
+            (status, response.json::<serde_json::Value>().await.unwrap())
+        }
+    };
+    let first = invite().await;
+    let first_token = first["token"].as_str().unwrap().to_owned();
+    assert!(first_token.starts_with("rri_"));
+    assert!(first["expiresAt"].as_str().unwrap().ends_with('Z'));
+    // A new invitation retires the first.
+    let second = invite().await;
+    let token = second["token"].as_str().unwrap().to_owned();
+    let invalid = serde_json::json!({"error":"This invitation is invalid or has expired."});
+    assert_eq!(
+        accept(serde_json::json!({"token":first_token,"password":"correct horse battery staple"}))
+            .await,
+        (StatusCode::BAD_REQUEST, invalid.clone())
+    );
+    // A weak password is refused before the token is spent.
+    assert_eq!(
+        accept(serde_json::json!({"token":token,"password":"Welcome2026!!"})).await,
+        (
+            StatusCode::BAD_REQUEST,
+            serde_json::json!({"error":"That password is too common. Choose a less guessable one."})
+        )
+    );
+    assert_eq!(
+        accept(serde_json::json!({"token":"short","password":"x"})).await,
+        (
+            StatusCode::BAD_REQUEST,
+            serde_json::json!({"error":"Invalid request"})
+        )
+    );
+    assert_eq!(
+        accept(serde_json::json!({"token":token,"password":"correct horse battery staple"})).await,
+        (StatusCode::OK, serde_json::json!({"success":true}))
+    );
+    // The token works once.
+    assert_eq!(
+        accept(serde_json::json!({"token":token,"password":"another long passphrase"})).await,
+        (StatusCode::BAD_REQUEST, invalid.clone())
+    );
+    let users: serde_json::Value = client
+        .get(format!("{base}/api/tenants/acme/users"))
+        .bearer_auth(ADMIN_KEY)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(users["users"][0]["hasPassword"], true);
+    // A disabled user cannot accept a fresh invitation.
+    assert_eq!(
+        client
+            .patch(format!("{base}/api/tenants/acme/users/{user_id}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"disabled":true}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let third = invite().await;
+    assert_eq!(
+        accept(
+            serde_json::json!({"token":third["token"],"password":"correct horse battery staple"})
+        )
+        .await,
+        (StatusCode::BAD_REQUEST, invalid.clone())
+    );
+    // Five bad tokens from one client lock it out with Retry-After.
+    for _ in 0..2 {
+        assert_eq!(
+            accept(serde_json::json!({"token":"rri_unknown-token-value-0000","password":"correct horse battery staple"})).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let locked = client
+        .post(format!("{base}/api/auth/tenant/accept-invite"))
+        .json(&serde_json::json!({"token":"rri_unknown-token-value-0000","password":"correct horse battery staple"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(locked.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(locked.headers()[header::RETRY_AFTER], "900");
+    assert!(database
+        .audit_events(None)
+        .await
+        .unwrap()
+        .iter()
+        .any(|event| event.action == "tenant.invite.accepted"
+            && event.actor == "tenant:acme/ana@acme.example"));
+
+    gateway_task.abort();
+}
