@@ -267,15 +267,25 @@ fn display_id(entry: &Value, identity: &str, families: &Families) -> String {
     }
 }
 
-/// Legacy `collapseCatalogToBare`: the catalog with each chat or decision
-/// model listed once under its bare name, taken from the provider that ranks
-/// first. Chat and decisions remain separate; combos and other modalities
-/// keep their ids.
-pub(crate) fn collapse_catalog_to_bare(
+/// One row of a collapsed catalog: an entry kept as it is, or the entry
+/// chosen for a priority model, listed under its bare id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Collapsed {
+    Keep(usize),
+    Bare {
+        index: usize,
+        id: String,
+        identity: String,
+    },
+}
+
+/// The plan of [`collapse_catalog_to_bare`], for a caller whose rows are
+/// not JSON values: which entry each output row comes from.
+pub(crate) fn collapse_plan(
     models: &[Value],
     priority: &[String],
     canonical: &dyn Fn(&str) -> String,
-) -> Vec<Value> {
+) -> Vec<Collapsed> {
     let rank = ranker(priority, canonical);
     let (identities, families) = identity_index(models, canonical);
     let priority_key = |index: usize| {
@@ -300,10 +310,10 @@ pub(crate) fn collapse_catalog_to_bare(
         }
     }
     let mut emitted = HashSet::new();
-    let mut out = Vec::with_capacity(models.len());
+    let mut plan = Vec::with_capacity(models.len());
     for (index, entry) in models.iter().enumerate() {
         if !is_priority_model(entry) {
-            out.push(entry.clone());
+            plan.push(Collapsed::Keep(index));
             continue;
         }
         let key = priority_key(index);
@@ -312,20 +322,47 @@ pub(crate) fn collapse_catalog_to_bare(
         }
         let chosen = best[&key].0;
         let identity = identities[chosen].clone().unwrap_or_default();
-        let bare = display_id(&models[chosen], &identity, &families);
-        let mut rewritten = models[chosen].clone();
-        if let Some(object) = rewritten.as_object_mut() {
-            object.insert("id".to_owned(), bare.clone().into());
-            object.insert("root".to_owned(), bare.into());
-            object.insert("model_identity".to_owned(), identity.into());
-            object.insert("owned_by".to_owned(), ROUTER_OWNER.into());
-            for field in PROVIDER_ONLY_FIELDS {
-                object.remove(field);
-            }
-        }
-        out.push(rewritten);
+        plan.push(Collapsed::Bare {
+            index: chosen,
+            id: display_id(&models[chosen], &identity, &families),
+            identity,
+        });
     }
-    out
+    plan
+}
+
+/// Legacy `collapseCatalogToBare`: the catalog with each chat or decision
+/// model listed once under its bare name, taken from the provider that ranks
+/// first. Chat and decisions remain separate; combos and other modalities
+/// keep their ids.
+pub(crate) fn collapse_catalog_to_bare(
+    models: &[Value],
+    priority: &[String],
+    canonical: &dyn Fn(&str) -> String,
+) -> Vec<Value> {
+    collapse_plan(models, priority, canonical)
+        .into_iter()
+        .map(|row| match row {
+            Collapsed::Keep(index) => models[index].clone(),
+            Collapsed::Bare {
+                index,
+                id,
+                identity,
+            } => {
+                let mut rewritten = models[index].clone();
+                if let Some(object) = rewritten.as_object_mut() {
+                    object.insert("id".to_owned(), id.clone().into());
+                    object.insert("root".to_owned(), id.into());
+                    object.insert("model_identity".to_owned(), identity.into());
+                    object.insert("owned_by".to_owned(), ROUTER_OWNER.into());
+                    for field in PROVIDER_ONLY_FIELDS {
+                        object.remove(field);
+                    }
+                }
+                rewritten
+            }
+        })
+        .collect()
 }
 
 /// Legacy `orderedTargetsFor`: where a request for `requested` may go, best

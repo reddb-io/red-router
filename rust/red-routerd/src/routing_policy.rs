@@ -57,7 +57,7 @@ pub(crate) struct TenantRoutingRow {
 /// The instance settings the policy starts from (legacy `transparentModels`,
 /// `providerPriority` and `delegateRoutingToTenants`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct InstanceSettings {
     pub(crate) transparent: bool,
     pub(crate) provider_priority: Vec<String>,
