@@ -32,11 +32,17 @@ pub(crate) fn request_body_limit(path: &str, configured: Option<usize>) -> usize
     limit_for(path, configured.unwrap_or(*CONFIGURED_LIMIT))
 }
 
+/// The limit of a client upload before it is re-encoded (legacy
+/// `getBodySizeLimit` of an ordinary route).
+pub(crate) fn upload_limit(configured: Option<usize>) -> usize {
+    configured.unwrap_or(*CONFIGURED_LIMIT)
+}
+
 fn limit_for(path: &str, configured: usize) -> usize {
     let path = path.strip_prefix("/api").unwrap_or(path);
     if path.starts_with("/v1/chat/completions") || path.starts_with("/v1/responses") {
         LLM_API_BODY_LIMIT_BYTES.max(configured)
-    } else if path.starts_with("/v1/audio/transcriptions") {
+    } else if path.starts_with("/v1/audio/transcriptions") || path.starts_with("/v1/images/edits") {
         // The upload is re-encoded as base64 JSON (a third larger) before it is proxied.
         configured.saturating_add(configured / 2)
     } else {
@@ -76,6 +82,11 @@ mod tests {
             limit_for("/v1/audio/transcriptions", configured),
             configured + configured / 2
         );
+        assert_eq!(
+            limit_for("/v1/images/edits", configured),
+            configured + configured / 2
+        );
+        assert_eq!(upload_limit(Some(configured)), configured);
         for path in ["/v1/messages", "/v1/embeddings", "/v1/rerank"] {
             assert_eq!(limit_for(path, configured), configured, "{path}");
         }
