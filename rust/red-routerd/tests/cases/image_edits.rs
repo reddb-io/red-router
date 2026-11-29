@@ -70,7 +70,9 @@ async fn an_openrouter_account_edits_an_uploaded_image_through_its_image_api() {
             .status(),
         StatusCode::OK
     );
-    let multipart = |parts: &[(&str, Option<(&str, &str)>, &str)]| {
+    // (field name, optional (file name, content type), value)
+    type Part<'a> = (&'a str, Option<(&'a str, &'a str)>, &'a str);
+    let multipart = |parts: &[Part]| {
         let mut body = String::new();
         for (name, file, value) in parts {
             body.push_str("--edit-boundary\r\n");
