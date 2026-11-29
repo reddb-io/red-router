@@ -7008,17 +7008,30 @@ struct CacheWrite {
     control: control_plane::ControlPlane,
     key: String,
     model: String,
+    /// A chat stream, folded into its completion before it is stored.
+    stream: bool,
 }
 
 /// A cache hit (legacy `checkSemanticCache`): the stored answer with
 /// `X-OmniRoute-Cache: HIT`, its synthetic latency and the saved tokens.
-fn cached_hit_response(entry: control_plane::response_cache_store::Entry) -> Response {
-    let mut response = Response::new(Body::from(entry.body));
+/// A streaming request gets the stored completion replayed as SSE (legacy
+/// `synthesizeOpenAiSseFromJson`); `None` when it cannot be.
+fn cached_hit_response(
+    entry: control_plane::response_cache_store::Entry,
+    stream: bool,
+) -> Option<Response> {
+    let (body, content_type) = if stream {
+        let sse = response_cache::synthesize_openai_sse(std::str::from_utf8(&entry.body).ok()?);
+        if sse.is_empty() {
+            return None;
+        }
+        (Body::from(sse), "text/event-stream")
+    } else {
+        (Body::from(entry.body), "application/json")
+    };
+    let mut response = Response::new(body);
     let headers = response.headers_mut();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/json"),
-    );
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert("x-omniroute-cache", HeaderValue::from_static("HIT"));
     headers.insert(
         "x-omniroute-cache-latency",
@@ -7027,7 +7040,54 @@ fn cached_hit_response(entry: control_plane::response_cache_store::Entry) -> Res
     if let Ok(saved) = HeaderValue::from_str(&entry.tokens_saved.to_string()) {
         headers.insert("x-omniroute-savings-tokens", saved);
     }
-    response
+    Some(response)
+}
+
+/// The most SSE text a streamed answer is buffered for the cache.
+const MAX_CACHED_STREAM_BYTES: usize = 1024 * 1024;
+
+/// Pass a chat stream through unchanged while keeping a copy; once it ends
+/// cleanly, the folded completion is stored like a non-streaming answer. An
+/// error, an overflow or a client that leaves early stores nothing.
+fn tee_cached_stream(
+    parts: axum::http::response::Parts,
+    body: Body,
+    write: CacheWrite,
+) -> Response {
+    let copy = std::sync::Arc::new(std::sync::Mutex::new(Some(Vec::new())));
+    let tee = copy.clone();
+    let passthrough = body.into_data_stream().map(move |chunk| {
+        if let Ok(mut buffered) = tee.lock() {
+            match (&chunk, buffered.as_mut()) {
+                (Ok(bytes), Some(buffer))
+                    if buffer.len() + bytes.len() <= MAX_CACHED_STREAM_BYTES =>
+                {
+                    buffer.extend_from_slice(bytes);
+                }
+                _ => *buffered = None,
+            }
+        }
+        chunk
+    });
+    let finish = futures_util::stream::once(async move {
+        let bytes = copy.lock().ok().and_then(|mut buffered| buffered.take());
+        if let Some(value) = bytes.and_then(|bytes| response_cache::fold_chat_sse(&bytes)) {
+            if !response_cache::is_truncated_completion(&value) {
+                if let Ok(body) = serde_json::to_vec(&value) {
+                    if body.len() <= control_plane::response_cache_store::MAX_RESPONSE_BYTES {
+                        let saved = control_plane::response_cache_store::tokens_saved(&value);
+                        write
+                            .control
+                            .store_response(&write.key, &write.model, body.into(), saved)
+                            .await;
+                    }
+                }
+            }
+        }
+        None::<Result<axum::body::Bytes, axum::Error>>
+    })
+    .filter_map(std::future::ready);
+    Response::from_parts(parts, Body::from_stream(passthrough.chain(finish)))
 }
 
 /// Store a successful JSON answer the request arranged to cache, unless it
@@ -7040,17 +7100,29 @@ async fn store_cached_response(
     let Some(write) = slot.lock().ok().and_then(|mut slot| slot.take()) else {
         return response;
     };
-    let json = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| {
-            value
-                .split(';')
-                .next()
-                .is_some_and(|media| media.trim().eq_ignore_ascii_case("application/json"))
-        });
-    if response.status() != StatusCode::OK || !json {
+    let media = |expected: &str| {
+        response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| {
+                value
+                    .split(';')
+                    .next()
+                    .is_some_and(|media| media.trim().eq_ignore_ascii_case(expected))
+            })
+    };
+    if response.status() != StatusCode::OK {
+        return response;
+    }
+    if write.stream {
+        if !media("text/event-stream") {
+            return response;
+        }
+        let (parts, body) = response.into_parts();
+        return tee_cached_stream(parts, body, write);
+    }
+    if !media("application/json") {
         return response;
     }
     let (parts, body) = response.into_parts();
@@ -7854,11 +7926,14 @@ async fn proxy_attempts(
         }
     }
     // Legacy exact-match response cache (`checkSemanticCache`): a
-    // deterministic, non-streaming request is answered from the cache after
-    // every permission check and before quotas, limits and upstreams; a miss
-    // arranges the write. The key is per client key and protocol.
+    // deterministic request is answered from the cache after every
+    // permission check and before quotas, limits and upstreams; a miss
+    // arranges the write. The key is per client key and protocol. Streaming
+    // is served and stored for chat completions, whose stream folds back into
+    // the stored completion.
+    let wants_stream = parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true);
     if let (Some(control), Some(identity)) = (&state.control_plane, policy.identity()) {
-        if parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true)
+        if (!wants_stream || protocol == ProviderProtocol::OpenAi)
             && response_cache::can_use_exact_cache(&original_headers)
             && response_cache::cacheable_for_read(&parsed, &original_headers)
             && control.response_cache_enabled().await
@@ -7868,8 +7943,12 @@ async fn proxy_attempts(
                 request_log_protocol(protocol),
                 response_cache::signature(&requested_model, &parsed, Some(identity.id.as_ref()))
             );
-            if let Some(entry) = control.cached_response(&key).await {
-                return cached_hit_response(entry);
+            if let Some(hit) = control
+                .cached_response(&key)
+                .await
+                .and_then(|entry| cached_hit_response(entry, wants_stream))
+            {
+                return hit;
             }
             if response_cache::cacheable_for_write(&parsed, &original_headers) {
                 if let Ok(mut slot) = cache_write.lock() {
@@ -7877,6 +7956,7 @@ async fn proxy_attempts(
                         control: control.clone(),
                         key,
                         model: requested_model.clone(),
+                        stream: wants_stream,
                     });
                 }
             }
