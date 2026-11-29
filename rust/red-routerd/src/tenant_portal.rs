@@ -57,39 +57,51 @@ struct Member {
     tenant: crate::storage::StoredTenant,
 }
 
-impl ControlPlane {
-    async fn tenant_member(
-        &self,
-        headers: &HeaderMap,
-        admin_only: bool,
-    ) -> Result<Member, Response> {
-        let signed_out = || {
-            portal_error(
+/// Why a request is refused before its handler runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Denial {
+    SignedOut,
+    Unavailable,
+    RoleInsufficient,
+}
+
+impl Denial {
+    fn response(self) -> Response {
+        match self {
+            Self::SignedOut => portal_error(
                 StatusCode::UNAUTHORIZED,
                 "TENANT_AUTH_REQUIRED",
                 "Sign in to continue",
-            )
-        };
-        let unavailable = || {
-            portal_error(
+            ),
+            Self::Unavailable => portal_error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "TENANT_STORE_UNAVAILABLE",
                 "Organization storage unavailable",
-            )
-        };
+            ),
+            Self::RoleInsufficient => portal_error(
+                StatusCode::FORBIDDEN,
+                "TENANT_ROLE_INSUFFICIENT",
+                "Your role cannot use this endpoint",
+            ),
+        }
+    }
+}
+
+impl ControlPlane {
+    async fn tenant_member(&self, headers: &HeaderMap, admin_only: bool) -> Result<Member, Denial> {
         let actor = self
             .authorized_actor(headers)
             .await
-            .ok_or_else(signed_out)?;
+            .ok_or(Denial::SignedOut)?;
         if actor.matches("bootstrap-admin") {
-            return Err(signed_out());
+            return Err(Denial::SignedOut);
         }
         let bindings = self
             .0
             .database
             .identity_bindings()
             .await
-            .map_err(|_| unavailable())?;
+            .map_err(|_| Denial::Unavailable)?;
         // A subject holds one binding; an actor's subjects are tried in
         // order (the stable issuer and subject pair before an e-mail alias),
         // as for the management routes.
@@ -101,29 +113,24 @@ impl ControlPlane {
                     .iter()
                     .find(|binding| binding.enabled && &binding.subject == subject)
             })
-            .ok_or_else(signed_out)?;
+            .ok_or(Denial::SignedOut)?;
         let tenant = self
             .0
             .database
             .tenants()
             .await
-            .map_err(|_| unavailable())?
+            .map_err(|_| Denial::Unavailable)?
             .into_iter()
             .find(|tenant| tenant.enabled && tenant.id == binding.tenant_id)
-            .ok_or_else(signed_out)?;
-        let member = Member {
+            .ok_or(Denial::SignedOut)?;
+        if admin_only && portal_role(&binding.role) != "admin" {
+            return Err(Denial::RoleInsufficient);
+        }
+        Ok(Member {
             subject: binding.subject.clone(),
             binding_role: binding.role.clone(),
             tenant,
-        };
-        if admin_only && portal_role(&member.binding_role) != "admin" {
-            return Err(portal_error(
-                StatusCode::FORBIDDEN,
-                "TENANT_ROLE_INSUFFICIENT",
-                "Your role cannot use this endpoint",
-            ));
-        }
-        Ok(member)
+        })
     }
 }
 
@@ -139,7 +146,7 @@ pub async fn tenant_me(State(state): State<ProxyState>, headers: HeaderMap) -> R
     };
     let member = match control.tenant_member(&headers, false).await {
         Ok(member) => member,
-        Err(response) => return response,
+        Err(denial) => return denial.response(),
     };
     let role = portal_role(&member.binding_role);
     let capabilities: Vec<serde_json::Value> = ROUTES
@@ -178,14 +185,10 @@ pub async fn tenant_users(State(state): State<ProxyState>, headers: HeaderMap) -
     };
     let member = match control.tenant_member(&headers, true).await {
         Ok(member) => member,
-        Err(response) => return response,
+        Err(denial) => return denial.response(),
     };
     let Ok(bindings) = control.0.database.identity_bindings().await else {
-        return portal_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "TENANT_STORE_UNAVAILABLE",
-            "Organization storage unavailable",
-        );
+        return Denial::Unavailable.response();
     };
     let mut bindings: Vec<_> = bindings
         .into_iter()
