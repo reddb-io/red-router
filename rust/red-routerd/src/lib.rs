@@ -3100,6 +3100,10 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::tenant_portal::tenant_users),
         )
         .route(
+            "/api/tenant/usage",
+            get(control_plane::tenant_portal::tenant_usage),
+        )
+        .route(
             "/api/tenant/keys",
             get(control_plane::tenant_portal::tenant_keys),
         )
