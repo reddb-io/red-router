@@ -160,7 +160,6 @@ impl LoginGuard {
     }
 
     /// Legacy `clearLoginAttempts`: a successful sign-in resets the key.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn clear(&self, client: &str) {
         if let Ok(mut attempts) = self.attempts.lock() {
             attempts.remove(&key(client));

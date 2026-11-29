@@ -4,8 +4,9 @@
 //!
 //! A tenant user is a person of one tenant, an `admin` or a `user`, who signs
 //! in to the tenant portal. An invitation (legacy `createTenantInvite`) lets
-//! the user set a password through `/api/auth/tenant/accept-invite`; the
-//! password sign-in comes next. As in
+//! the user set a password through `/api/auth/tenant/accept-invite`, and
+//! `/api/auth/tenant/login` signs the user in with a sealed `rr_tenant`
+//! session cookie that only the tenant portal reads. As in
 //! the legacy router a tenant user is not a management identity: identity
 //! bindings only take `oidc:` subjects, so no binding can name a tenant user,
 //! and the portal is the only surface a tenant user reaches. The rows live in
@@ -50,8 +51,6 @@ pub(crate) struct TenantUser {
     pub(crate) role: String,
     pub(crate) has_password: bool,
     pub(crate) disabled: bool,
-    /// Read by the password sign-in, which checks it against the session.
-    #[allow(dead_code)]
     pub(crate) session_version: i64,
     pub(crate) last_login_at: Option<String>,
     pub(crate) created_at: String,
@@ -895,6 +894,260 @@ pub async fn accept_tenant_invite(State(state): State<ProxyState>, request: Requ
         )
         .await;
     Json(json!({"success": true})).into_response()
+}
+
+/// Legacy `TENANT_SESSION_COOKIE` and `TENANT_SESSION_MAX_AGE_SECONDS`.
+pub(crate) const TENANT_SESSION_COOKIE: &str = "rr_tenant";
+const TENANT_SESSION_SECONDS: u64 = 12 * 60 * 60;
+/// The session is sealed under its own label, so it never opens as a
+/// dashboard session and a dashboard session never opens as this.
+const TENANT_SESSION_LABEL: &str = "tenant-user-session";
+const INVALID_LOGIN: &str = "Invalid email or password";
+
+/// What a tenant session carries: a reference, not authority. The user, its
+/// tenant and its role are loaded on every request, and the version must
+/// match the user's.
+#[derive(Deserialize, Serialize)]
+struct TenantSession {
+    user_id: String,
+    tenant_id: String,
+    session_version: i64,
+    expires_at: u64,
+}
+
+/// A signed-in tenant user with its enabled tenant.
+pub(crate) struct SignedInTenantUser {
+    pub(crate) user: TenantUser,
+    pub(crate) tenant: StoredTenant,
+}
+
+/// A user and its stored password hash.
+type Credential = (TenantUser, Option<String>);
+
+/// A real hash to compare against when the e-mail is unknown, so the time
+/// taken does not tell.
+fn dummy_hash() -> &'static str {
+    static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DUMMY.get_or_init(|| {
+        crate::tenant_password::hash("not-a-real-tenant-password").unwrap_or_default()
+    })
+}
+
+/// Legacy `isSecureRequest`: `AUTH_COOKIE_SECURE`, a forwarded `https`, or
+/// an `https` origin.
+fn secure_request(headers: &HeaderMap) -> bool {
+    std::env::var("AUTH_COOKIE_SECURE").is_ok_and(|value| value == "true")
+        || headers
+            .get("x-forwarded-proto")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(',').next())
+            .is_some_and(|value| value.trim().eq_ignore_ascii_case("https"))
+        || headers
+            .get(header::ORIGIN)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("https://"))
+}
+
+impl ControlPlane {
+    async fn tenant_user_by_email(&self, email: &str) -> Result<Option<Credential>, Refusal> {
+        let pool = self.tenant_user_pool()?;
+        let Some(row) = sqlx::query_as::<_, Row>(&format!(
+            "SELECT {COLUMNS} FROM redrouter_tenant_users WHERE email = $1"
+        ))
+        .bind(email.trim_matches(js_whitespace).to_lowercase())
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| unavailable())?
+        else {
+            return Ok(None);
+        };
+        let hash = row.5.clone().filter(|hash| !hash.is_empty());
+        Ok(Some((TenantUser::from_row(row), hash)))
+    }
+
+    async fn touch_tenant_user_login(&self, user_id: &str) -> Result<(), Refusal> {
+        let pool = self.tenant_user_pool()?;
+        sqlx::query("UPDATE redrouter_tenant_users SET last_login_at = $1 WHERE id = $2")
+            .bind(now_iso()?)
+            .bind(user_id)
+            .execute(pool)
+            .await
+            .map(|_| ())
+            .map_err(|_| unavailable())
+    }
+
+    async fn seal_tenant_session(&self, user: &TenantUser) -> Result<String, &'static str> {
+        let session = TenantSession {
+            user_id: user.id.clone(),
+            tenant_id: user.tenant_id.clone(),
+            session_version: user.session_version,
+            expires_at: unix_time_seconds()?
+                .checked_add(TENANT_SESSION_SECONDS)
+                .ok_or("system clock is out of range")?,
+        };
+        let session =
+            serde_json::to_string(&session).map_err(|_| "cannot encode tenant session")?;
+        encrypt_async(
+            &session,
+            TENANT_SESSION_LABEL,
+            self.0.encryption_key.as_str(),
+        )
+        .await
+    }
+
+    /// Legacy `authenticateTenantToken`: fails closed on every doubt.
+    pub(crate) async fn tenant_session(&self, headers: &HeaderMap) -> Option<SignedInTenantUser> {
+        let sealed = unique_cookie(headers, TENANT_SESSION_COOKIE)?;
+        if sealed.is_empty() || sealed.len() > 4096 {
+            return None;
+        }
+        let session = decrypt_async(
+            &sealed,
+            TENANT_SESSION_LABEL,
+            self.0.encryption_key.as_str(),
+        )
+        .await
+        .ok()?;
+        let session: TenantSession = serde_json::from_str(&session).ok()?;
+        if session.expires_at < unix_time_seconds().ok()? {
+            return None;
+        }
+        let user = self.tenant_user(&session.user_id).await.ok()??;
+        if user.tenant_id != session.tenant_id || user.session_version != session.session_version {
+            return None;
+        }
+        let tenant = self.usable_tenant(&user).await.ok()??;
+        Some(SignedInTenantUser { user, tenant })
+    }
+}
+
+fn session_cookie(value: &str, max_age: u64, secure: bool) -> Option<HeaderValue> {
+    HeaderValue::from_str(&cookie(
+        TENANT_SESSION_COOKIE,
+        value,
+        max_age,
+        true,
+        secure,
+        "Lax",
+    ))
+    .ok()
+}
+
+/// `{email (3 to 254 units, trimmed), password (1 to 200)}`.
+fn login_input(body: &[u8]) -> Option<(String, String)> {
+    let body: Value = serde_json::from_slice(body).ok()?;
+    let email = body.get("email")?.as_str()?.trim_matches(js_whitespace);
+    let password = body.get("password")?.as_str()?;
+    ((3..=254).contains(&utf16_len(email)) && (1..=200).contains(&utf16_len(password)))
+        .then(|| (email.to_owned(), password.to_owned()))
+}
+
+/// Legacy `POST /api/auth/tenant/login`: a tenant admin or user signs in
+/// with e-mail and password. One answer for every failure, so it never tells
+/// whether an address exists, has a password, or is disabled; failures count
+/// toward the client's lockout.
+pub async fn tenant_login(State(state): State<ProxyState>, request: Request) -> Response {
+    let Some(control) = &state.control_plane else {
+        return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    let client = peer_key(&request);
+    let secure = secure_request(request.headers());
+    let Ok(body) = to_bytes(request.into_body(), 64 * 1024).await else {
+        return auth_failure(StatusCode::BAD_REQUEST, "Invalid request");
+    };
+    let Some((email, password)) = login_input(&body) else {
+        return auth_failure(StatusCode::BAD_REQUEST, "Invalid request");
+    };
+    let guard = &control.0.login_guard;
+    let decision = guard.check(&client, now_ms());
+    if !decision.allowed {
+        control
+            .audit_tenant_user(
+                "tenant.login.locked",
+                "anonymous",
+                "red",
+                "tenant-auth",
+                None,
+                None,
+            )
+            .await;
+        return locked_out(decision.retry_after_seconds);
+    }
+    let found = match control.tenant_user_by_email(&email).await {
+        Ok(found) => found,
+        Err(refusal) => return auth_failure(refusal.0, refusal.1),
+    };
+    let tenant = match &found {
+        Some((user, _)) => match control.usable_tenant(user).await {
+            Ok(tenant) => tenant,
+            Err(refusal) => return auth_failure(refusal.0, refusal.1),
+        },
+        None => None,
+    };
+    let stored = found
+        .as_ref()
+        .and_then(|(_, hash)| hash.clone())
+        .unwrap_or_else(|| dummy_hash().to_owned());
+    let password_ok =
+        tokio::task::spawn_blocking(move || crate::tenant_password::verify(&password, &stored))
+            .await
+            .unwrap_or(false);
+    let signed_in = match (found, tenant) {
+        (Some((user, Some(_))), Some(tenant)) if password_ok => Some((user, tenant)),
+        _ => None,
+    };
+    let Some((user, tenant)) = signed_in else {
+        let failure = guard.record_failure(&client, now_ms());
+        control
+            .audit_tenant_user(
+                "tenant.login.failed",
+                "anonymous",
+                "red",
+                "tenant-auth",
+                None,
+                None,
+            )
+            .await;
+        if !failure.allowed {
+            return locked_out(failure.retry_after_seconds);
+        }
+        return auth_failure(StatusCode::UNAUTHORIZED, INVALID_LOGIN);
+    };
+    let Ok(sealed) = control.seal_tenant_session(&user).await else {
+        return auth_failure(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error");
+    };
+    let Some(cookie) = session_cookie(&sealed, TENANT_SESSION_SECONDS, secure) else {
+        return auth_failure(StatusCode::INTERNAL_SERVER_ERROR, "Internal server error");
+    };
+    if let Err(refusal) = control.touch_tenant_user_login(&user.id).await {
+        return auth_failure(refusal.0, refusal.1);
+    }
+    guard.clear(&client);
+    control
+        .audit_tenant_user(
+            "tenant.login.success",
+            &format!("tenant:{}/{}", tenant.slug, user.email),
+            &tenant.id,
+            "tenant-auth",
+            None,
+            None,
+        )
+        .await;
+    let mut response = Json(json!({"success": true})).into_response();
+    response.headers_mut().insert(header::SET_COOKIE, cookie);
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+/// Legacy `POST /api/auth/tenant/logout`: drop the tenant session cookie.
+pub async fn tenant_logout(headers: HeaderMap) -> Response {
+    let mut response = Json(json!({"success": true})).into_response();
+    if let Some(cookie) = session_cookie("", 0, secure_request(&headers)) {
+        response.headers_mut().insert(header::SET_COOKIE, cookie);
+    }
+    response
 }
 
 #[cfg(test)]

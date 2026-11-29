@@ -74,8 +74,6 @@ pub(crate) fn hash(password: &str) -> Result<String, &'static str> {
 
 /// Whether the password matches a stored hash; anything that is not a PHC
 /// scrypt hash never matches. CPU bound: call it from a blocking task.
-/// The password sign-in uses it next.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn verify(password: &str, stored: &str) -> bool {
     PasswordHash::new(stored)
         .ok()
