@@ -7100,29 +7100,25 @@ async fn store_cached_response(
     let Some(write) = slot.lock().ok().and_then(|mut slot| slot.take()) else {
         return response;
     };
-    let media = |expected: &str| {
-        response
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|value| {
-                value
-                    .split(';')
-                    .next()
-                    .is_some_and(|media| media.trim().eq_ignore_ascii_case(expected))
-            })
-    };
+    // Owned, so no borrow of the (not `Sync`) response lives across an await.
+    let media = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .map(|media| media.trim().to_ascii_lowercase())
+        .unwrap_or_default();
     if response.status() != StatusCode::OK {
         return response;
     }
     if write.stream {
-        if !media("text/event-stream") {
+        if media != "text/event-stream" {
             return response;
         }
         let (parts, body) = response.into_parts();
         return tee_cached_stream(parts, body, write);
     }
-    if !media("application/json") {
+    if media != "application/json" {
         return response;
     }
     let (parts, body) = response.into_parts();

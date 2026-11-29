@@ -792,18 +792,11 @@ mod tests {
         assert_eq!(folded["choices"][0]["message"]["content"], "hi");
         assert_eq!(folded["choices"][0]["finish_reason"], "stop");
         assert_eq!(folded["usage"]["prompt_tokens"], 1);
-        assert_eq!(fold_chat_sse(b"event: message_start
-data: {"type":"message_start"}
-
-"), None);
         assert_eq!(
-            fold_chat_sse(
-                b"data: not json
-
-"
-            ),
+            fold_chat_sse(b"event: message_start\ndata: {\"type\":\"message_start\"}\n\n"),
             None
         );
+        assert_eq!(fold_chat_sse(b"data: not json\n\n"), None);
     }
 
     #[test]
