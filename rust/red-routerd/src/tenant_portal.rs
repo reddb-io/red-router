@@ -7,7 +7,8 @@
 //! the legacy read-only member and grants no management route; `issuer` ranks
 //! as a user here, `tenant-admin` and `admin` as a tenant admin. As in the
 //! legacy router no management credential opens these routes: the bootstrap
-//! key and management keys answer 401.
+//! key and management keys answer 401. A subject holds a single binding, so
+//! a member belongs to one tenant, like a legacy tenant user.
 use super::*;
 
 struct PortalRoute {
@@ -34,23 +35,11 @@ const ROUTES: &[PortalRoute] = &[
     },
 ];
 
-/// Binding roles from the most to the least privileged; a subject bound to a
-/// tenant more than once acts with the first.
-fn binding_rank(role: &str) -> usize {
-    match role {
-        "admin" => 0,
-        "tenant-admin" => 1,
-        "issuer" => 2,
-        _ => 3,
-    }
-}
-
 /// Legacy `TenantRouteRole`.
 fn portal_role(binding_role: &str) -> &'static str {
-    if binding_rank(binding_role) <= 1 {
-        "admin"
-    } else {
-        "user"
+    match binding_role {
+        "admin" | "tenant-admin" => "admin",
+        _ => "user",
     }
 }
 
@@ -60,13 +49,6 @@ fn portal_error(status: StatusCode, code: &'static str, message: &'static str) -
         Json(serde_json::json!({"error":{"code":code,"message":message}})),
     )
         .into_response()
-}
-
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PortalQuery {
-    /// The tenant id or slug, required when the subject belongs to several.
-    pub tenant: Option<String>,
 }
 
 struct Member {
@@ -79,7 +61,6 @@ impl ControlPlane {
     async fn tenant_member(
         &self,
         headers: &HeaderMap,
-        wanted: Option<&str>,
         admin_only: bool,
     ) -> Result<Member, Response> {
         let signed_out = || {
@@ -109,57 +90,31 @@ impl ControlPlane {
             .identity_bindings()
             .await
             .map_err(|_| unavailable())?;
-        let tenants = self.0.database.tenants().await.map_err(|_| unavailable())?;
-        let mut members: Vec<Member> = Vec::new();
-        for binding in bindings
+        // A subject holds one binding; an actor's subjects are tried in
+        // order (the stable issuer and subject pair before an e-mail alias),
+        // as for the management routes.
+        let binding = actor
+            .subjects
             .iter()
-            .filter(|binding| binding.enabled && actor.matches(&binding.subject))
-        {
-            let Some(tenant) = tenants
-                .iter()
-                .find(|tenant| tenant.enabled && tenant.id == binding.tenant_id)
-            else {
-                continue;
-            };
-            match members
-                .iter_mut()
-                .find(|member| member.tenant.id == tenant.id)
-            {
-                Some(member) => {
-                    if binding_rank(&binding.role) < binding_rank(&member.binding_role) {
-                        member.subject = binding.subject.clone();
-                        member.binding_role = binding.role.clone();
-                    }
-                }
-                None => members.push(Member {
-                    subject: binding.subject.clone(),
-                    binding_role: binding.role.clone(),
-                    tenant: tenant.clone(),
-                }),
-            }
-        }
-        if members.is_empty() {
-            return Err(signed_out());
-        }
-        let member = match wanted {
-            Some(wanted) => members
-                .into_iter()
-                .find(|member| member.tenant.id == wanted || member.tenant.slug == wanted)
-                .ok_or_else(|| {
-                    portal_error(
-                        StatusCode::FORBIDDEN,
-                        "TENANT_NOT_A_MEMBER",
-                        "You are not a member of this tenant",
-                    )
-                })?,
-            None if members.len() == 1 => members.remove(0),
-            None => {
-                return Err(portal_error(
-                    StatusCode::CONFLICT,
-                    "TENANT_SELECTION_REQUIRED",
-                    "Choose a tenant with ?tenant=<id or slug>",
-                ))
-            }
+            .find_map(|subject| {
+                bindings
+                    .iter()
+                    .find(|binding| binding.enabled && &binding.subject == subject)
+            })
+            .ok_or_else(signed_out)?;
+        let tenant = self
+            .0
+            .database
+            .tenants()
+            .await
+            .map_err(|_| unavailable())?
+            .into_iter()
+            .find(|tenant| tenant.enabled && tenant.id == binding.tenant_id)
+            .ok_or_else(signed_out)?;
+        let member = Member {
+            subject: binding.subject.clone(),
+            binding_role: binding.role.clone(),
+            tenant,
         };
         if admin_only && portal_role(&member.binding_role) != "admin" {
             return Err(portal_error(
@@ -178,18 +133,11 @@ fn disabled_portal() -> Response {
 
 /// Legacy `GET /api/tenant/me`: who I am, my tenant, and what my role may
 /// call. `email` stays null: a binding subject is not an e-mail address.
-pub async fn tenant_me(
-    State(state): State<ProxyState>,
-    headers: HeaderMap,
-    Query(query): Query<PortalQuery>,
-) -> Response {
+pub async fn tenant_me(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
     let Some(control) = &state.control_plane else {
         return disabled_portal();
     };
-    let member = match control
-        .tenant_member(&headers, query.tenant.as_deref(), false)
-        .await
-    {
+    let member = match control.tenant_member(&headers, false).await {
         Ok(member) => member,
         Err(response) => return response,
     };
@@ -224,18 +172,11 @@ pub async fn tenant_me(
 
 /// Legacy `GET /api/tenant/users`: the members of my tenant only, admins
 /// first, disabled bindings included.
-pub async fn tenant_users(
-    State(state): State<ProxyState>,
-    headers: HeaderMap,
-    Query(query): Query<PortalQuery>,
-) -> Response {
+pub async fn tenant_users(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
     let Some(control) = &state.control_plane else {
         return disabled_portal();
     };
-    let member = match control
-        .tenant_member(&headers, query.tenant.as_deref(), true)
-        .await
-    {
+    let member = match control.tenant_member(&headers, true).await {
         Ok(member) => member,
         Err(response) => return response,
     };

@@ -168,8 +168,7 @@ bootstrap connection protocol; it has no effect on an already saved provider.
   `/api/tenant/*`) accepts OIDC members only, never the bootstrap key or a management key:
   `GET /api/tenant/me` returns the member, its tenant and the portal routes its role may call,
   and `GET /api/tenant/users` lists the bindings of the member's own tenant to a
-  `tenant-admin` or `admin`. A subject bound to several tenants picks one with `?tenant=<id or
-  slug>` (409 `TENANT_SELECTION_REQUIRED` otherwise). The bootstrap
+  `tenant-admin` or `admin`. The bootstrap
   administrator remains the recovery identity. New bindings can supply `oidc_issuer` and
   `oidc_subject`; Rust stores a stable opaque identity derived from that pair, so a verified
   e-mail rename does not change ownership and reusing the e-mail with another subject does not

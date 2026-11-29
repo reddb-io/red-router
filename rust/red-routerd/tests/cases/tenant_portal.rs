@@ -40,7 +40,7 @@ async fn tenant_members_see_their_own_tenant_through_the_portal() {
                 "allowed_subjects":[
                     "member@acme.example",
                     "manager@acme.example",
-                    "multi@example.com",
+                    "beta@example.com",
                     "outsider@example.com"
                 ]
             }),
@@ -80,10 +80,16 @@ async fn tenant_members_see_their_own_tenant_through_the_portal() {
             "user",
             false,
         ),
-        ("multi-acme", "oidc:multi@example.com", "acme", "user", true),
         (
-            "multi-beta",
-            "oidc:multi@example.com",
+            "acme-viewer",
+            "oidc:viewer@example.com",
+            "acme",
+            "user",
+            true,
+        ),
+        (
+            "beta-manager",
+            "oidc:beta@example.com",
             "beta",
             "tenant-admin",
             true,
@@ -109,7 +115,7 @@ async fn tenant_members_see_their_own_tenant_through_the_portal() {
     };
     let member = token("member-1", "member@acme.example");
     let manager = token("manager-1", "manager@acme.example");
-    let multi = token("multi-1", "multi@example.com");
+    let beta = token("beta-1", "beta@example.com");
     let outsider = token("outsider-1", "outsider@example.com");
     let get = |path: &str, bearer: &str| {
         let request = client.get(format!("{base}{path}")).bearer_auth(bearer);
@@ -177,33 +183,33 @@ async fn tenant_members_see_their_own_tenant_through_the_portal() {
             ("acme-manager", "admin", false),
             ("acme-former", "user", true),
             ("acme-member", "user", false),
-            ("multi-acme", "user", false),
+            ("acme-viewer", "user", false),
         ]
     );
 
-    // A subject in several tenants picks one; the role is per tenant.
-    let (status, conflict) = get("/api/tenant/me", &multi).await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(conflict["error"]["code"], "TENANT_SELECTION_REQUIRED");
-    let (status, me) = get("/api/tenant/me?tenant=beta", &multi).await;
+    // A subject holds one binding, so a member belongs to one tenant.
+    assert_eq!(
+        admin_put(
+            "/api/admin/identity-bindings/member-in-beta".to_owned(),
+            serde_json::json!({
+                "subject":"oidc:member@acme.example",
+                "tenant_id":"beta",
+                "role":"user"
+            }),
+        )
+        .await,
+        StatusCode::BAD_REQUEST
+    );
+    let (status, me) = get("/api/tenant/me", &beta).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(me["user"]["role"], "admin");
     assert_eq!(me["tenant"]["id"], "beta");
-    let (status, me) = get("/api/tenant/me?tenant=acme", &multi).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(me["user"]["role"], "user");
-    assert_eq!(
-        get("/api/tenant/users?tenant=acme", &multi).await.0,
-        StatusCode::FORBIDDEN
-    );
-    let (status, users) = get("/api/tenant/users?tenant=beta", &multi).await;
+    let (status, users) = get("/api/tenant/users", &beta).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(users["users"].as_array().unwrap().len(), 1);
-    let (status, foreign) = get("/api/tenant/me?tenant=red", &multi).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert_eq!(foreign["error"]["code"], "TENANT_NOT_A_MEMBER");
+    assert_eq!(users["users"][0]["id"], "beta-manager");
 
-    // A disabled tenant drops out of the subject's memberships.
+    // A disabled tenant signs its members out.
     assert_eq!(
         admin_put(
             "/api/admin/tenants/beta".to_owned(),
@@ -212,12 +218,9 @@ async fn tenant_members_see_their_own_tenant_through_the_portal() {
         .await,
         StatusCode::OK
     );
-    let (status, me) = get("/api/tenant/me", &multi).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(me["tenant"]["id"], "acme");
 
     // No membership, or a management credential, is signed out.
-    for bearer in [outsider.as_str(), ADMIN_KEY] {
+    for bearer in [beta.as_str(), outsider.as_str(), ADMIN_KEY] {
         let (status, body) = get("/api/tenant/me", bearer).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(body["error"]["code"], "TENANT_AUTH_REQUIRED");
