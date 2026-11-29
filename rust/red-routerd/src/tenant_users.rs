@@ -488,16 +488,16 @@ impl ControlPlane {
     }
 }
 
-async fn admin(control: &ControlPlane, headers: &HeaderMap) -> Result<String, Response> {
-    control
-        .authorized_admin_actor(headers)
-        .await
-        .ok_or_else(|| api_error(StatusCode::UNAUTHORIZED, "Invalid admin key"))
+async fn admin(control: &ControlPlane, headers: &HeaderMap) -> Option<String> {
+    control.authorized_admin_actor(headers).await
 }
 
-fn json_body(body: &Bytes) -> Result<Value, Response> {
-    serde_json::from_slice(body)
-        .map_err(|_| Refusal(StatusCode::BAD_REQUEST, "Invalid JSON body").response())
+fn signed_out() -> Response {
+    api_error(StatusCode::UNAUTHORIZED, "Invalid admin key")
+}
+
+fn json_body(body: &Bytes) -> Result<Value, Refusal> {
+    serde_json::from_slice(body).map_err(|_| Refusal(StatusCode::BAD_REQUEST, "Invalid JSON body"))
 }
 
 /// Legacy `GET /api/tenants/{id}/users`.
@@ -509,8 +509,8 @@ pub async fn list_tenant_users(
     let Some(control) = &state.control_plane else {
         return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
     };
-    if let Err(response) = admin(control, &headers).await {
-        return response;
+    if admin(control, &headers).await.is_none() {
+        return signed_out();
     }
     if let Err(refusal) = control.existing_tenant(&id).await {
         return refusal.response();
@@ -534,15 +534,12 @@ pub async fn post_tenant_user(
     let Some(control) = &state.control_plane else {
         return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
     };
-    let actor = match admin(control, &headers).await {
-        Ok(actor) => actor,
-        Err(response) => return response,
+    let Some(actor) = admin(control, &headers).await else {
+        return signed_out();
     };
-    let input = match json_body(&body)
-        .and_then(|body| parse_new_user(&body).map_err(|refusal| refusal.response()))
-    {
+    let input = match json_body(&body).and_then(|body| parse_new_user(&body)) {
         Ok(input) => input,
-        Err(response) => return response,
+        Err(refusal) => return refusal.response(),
     };
     match control.create_tenant_user(&id, input, &actor).await {
         Ok(user) => (StatusCode::CREATED, Json(json!({"user": user.view()}))).into_response(),
@@ -560,15 +557,12 @@ pub async fn patch_tenant_user(
     let Some(control) = &state.control_plane else {
         return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
     };
-    let actor = match admin(control, &headers).await {
-        Ok(actor) => actor,
-        Err(response) => return response,
+    let Some(actor) = admin(control, &headers).await else {
+        return signed_out();
     };
-    let patch = match json_body(&body)
-        .and_then(|body| parse_patch(&body).map_err(|refusal| refusal.response()))
-    {
+    let patch = match json_body(&body).and_then(|body| parse_patch(&body)) {
         Ok(patch) => patch,
-        Err(response) => return response,
+        Err(refusal) => return refusal.response(),
     };
     match control
         .update_tenant_user(&id, &user_id, patch, &actor)
@@ -588,9 +582,8 @@ pub async fn delete_tenant_user(
     let Some(control) = &state.control_plane else {
         return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
     };
-    let actor = match admin(control, &headers).await {
-        Ok(actor) => actor,
-        Err(response) => return response,
+    let Some(actor) = admin(control, &headers).await else {
+        return signed_out();
     };
     match control.delete_tenant_user(&id, &user_id, &actor).await {
         Ok(()) => Json(json!({"success": true})).into_response(),
@@ -607,9 +600,8 @@ pub async fn delete_tenant_user_sessions(
     let Some(control) = &state.control_plane else {
         return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
     };
-    let actor = match admin(control, &headers).await {
-        Ok(actor) => actor,
-        Err(response) => return response,
+    let Some(actor) = admin(control, &headers).await else {
+        return signed_out();
     };
     match control
         .revoke_tenant_user_sessions(&id, &user_id, &actor)
