@@ -126,20 +126,21 @@ pub(crate) fn failure_message(text: &str, status: u16) -> String {
     let Ok(parsed) = serde_json::from_str::<Value>(text) else {
         return fallback();
     };
-    [
+    let found = [
         parsed.get("error").and_then(|error| error.get("message")),
         parsed.get("error").filter(|error| error.is_string()),
         parsed.get("message"),
     ]
     .into_iter()
     .flatten()
-    .find(|value| crate::audio_speech::truthy(value))
-    .map(|value| match value {
-        Value::String(text) => text.clone(),
-        Value::Object(_) => "[object Object]".to_owned(),
-        other => other.to_string(),
-    })
-    .unwrap_or_else(fallback)
+    .find(|value| crate::audio_speech::truthy(value));
+    found
+        .map(|value| match value {
+            Value::String(text) => text.clone(),
+            Value::Object(_) => "[object Object]".to_owned(),
+            other => other.to_string(),
+        })
+        .unwrap_or_else(fallback)
 }
 
 #[cfg(test)]

@@ -139,12 +139,8 @@ pub(crate) fn failure_message(text: &str, status: u16) -> String {
             None => None,
         },
     ];
-    candidates
-        .into_iter()
-        .flatten()
-        .find(|value| truthy(value))
-        .map(js_string)
-        .unwrap_or_else(fallback)
+    let found = candidates.into_iter().flatten().find(|value| truthy(value));
+    found.map(js_string).unwrap_or_else(fallback)
 }
 
 #[cfg(test)]
