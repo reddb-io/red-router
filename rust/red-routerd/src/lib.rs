@@ -8215,7 +8215,9 @@ async fn proxy_attempts(
                 && !(protocol == ProviderProtocol::OpenAi
                     && matches!(
                         route.protocol,
-                        ProviderProtocol::OpenAiToAnthropic | ProviderProtocol::OpenAiToAntigravity
+                        ProviderProtocol::OpenAiToAnthropic
+                            | ProviderProtocol::OpenAiToAntigravity
+                            | ProviderProtocol::OpenAiToResponses
                     ))
         })
     {
