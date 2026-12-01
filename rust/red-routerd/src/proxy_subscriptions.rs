@@ -865,20 +865,16 @@ fn not_found() -> Response {
 }
 
 /// Local proxy cores and the Clash selector control are declared gaps.
-fn refuse_gaps(body: &Map<String, Value>) -> Result<(), Response> {
+fn refuse_gaps(body: &Map<String, Value>) -> Result<(), &'static str> {
     let filled = |key: &str| match body.get(key) {
         Some(Value::String(text)) => !text.trim().is_empty(),
         _ => false,
     };
     if filled("localCoreEndpoint") {
-        return Err(bad_request(
-            "localCoreEndpoint is not supported: local proxy cores are not available",
-        ));
+        return Err("localCoreEndpoint is not supported: local proxy cores are not available");
     }
     if filled("controlUrl") || filled("controlSecret") {
-        return Err(bad_request(
-            "controlUrl is not supported: Clash selector control is not available",
-        ));
+        return Err("controlUrl is not supported: Clash selector control is not available");
     }
     Ok(())
 }
@@ -895,9 +891,9 @@ fn rule_providers_of(body: &Map<String, Value>) -> Option<Vec<String>> {
         })
 }
 
-fn create_payload(body: &[u8]) -> Result<Payload, Response> {
+fn create_payload(body: &[u8]) -> Result<Payload, &'static str> {
     let Ok(Value::Object(body)) = serde_json::from_slice::<Value>(body) else {
-        return Err(bad_request("Invalid JSON body"));
+        return Err("Invalid JSON body");
     };
     let text = |key: &str| {
         body.get(key)
@@ -908,10 +904,10 @@ fn create_payload(body: &[u8]) -> Result<Payload, Response> {
     };
     let (name, url) = (text("name"), text("url"));
     if name.is_empty() {
-        return Err(bad_request("name is required"));
+        return Err("name is required");
     }
     if url.is_empty() {
-        return Err(bad_request("url is required"));
+        return Err("url is required");
     }
     let mode = if body.get("mode").and_then(Value::as_str) == Some("rule") {
         "rule"
@@ -920,7 +916,7 @@ fn create_payload(body: &[u8]) -> Result<Payload, Response> {
     };
     let rule_providers = rule_providers_of(&body);
     if mode == "rule" && rule_providers.as_ref().is_none_or(Vec::is_empty) {
-        return Err(bad_request("ruleProviders is required when mode is 'rule'"));
+        return Err("ruleProviders is required when mode is 'rule'");
     }
     refuse_gaps(&body)?;
     let interval = body.get("updateIntervalMinutes").map_or(0, js_port);
@@ -934,9 +930,9 @@ fn create_payload(body: &[u8]) -> Result<Payload, Response> {
     })
 }
 
-fn update_payload(body: &[u8]) -> Result<Payload, Response> {
+fn update_payload(body: &[u8]) -> Result<Payload, &'static str> {
     let Ok(Value::Object(body)) = serde_json::from_slice::<Value>(body) else {
-        return Err(bad_request("Invalid JSON body"));
+        return Err("Invalid JSON body");
     };
     refuse_gaps(&body)?;
     let text = |key: &str| {
@@ -1499,13 +1495,12 @@ impl ControlPlane {
                         subscription.last_fetched_at.as_deref(),
                         subscription.interval_minutes,
                         now,
-                    ) {
-                        if plane.sync_subscription(&subscription.id).await.is_err() {
-                            eprintln!(
-                                "Proxy subscription refresh failed for {}: storage unavailable",
-                                subscription.id
-                            );
-                        }
+                    ) && plane.sync_subscription(&subscription.id).await.is_err()
+                    {
+                        eprintln!(
+                            "Proxy subscription refresh failed for {}: storage unavailable",
+                            subscription.id
+                        );
                     }
                 }
             }
@@ -1536,7 +1531,7 @@ pub async fn create(State(state): State<ProxyState>, headers: HeaderMap, body: B
     };
     let payload = match create_payload(&body) {
         Ok(payload) => payload,
-        Err(response) => return response,
+        Err(message) => return bad_request(message),
     };
     match control.create_subscription(payload, &actor).await {
         Ok(view) => (StatusCode::CREATED, Json(view)).into_response(),
@@ -1574,7 +1569,7 @@ pub async fn update(
     };
     let payload = match update_payload(&body) {
         Ok(payload) => payload,
-        Err(response) => return response,
+        Err(message) => return bad_request(message),
     };
     match control.update_subscription(&id, payload, &actor).await {
         Ok(Some(view)) => Json(view).into_response(),
@@ -1646,7 +1641,6 @@ pub async fn nodes(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ::base64::Engine as _;
 
     fn parsed_json(parsed: &Parsed) -> Value {
         let nodes: Vec<Value> = parsed
