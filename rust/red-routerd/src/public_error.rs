@@ -761,9 +761,102 @@ pub fn upstream_retry_after_ms(
     retry.map(|ms| ms.min(MAX_RETRY_MS))
 }
 
+/// Legacy `RED_ROUTER_REASON_HEADER` and `LEGACY_ROUTING_REASON_HEADER`.
+pub const REASON_HEADERS: [&str; 2] = ["x-redrouter-reason", "x-9router-reason"];
+/// Legacy `RED_ROUTER_RETRY_AT_HEADER` and `LEGACY_ROUTING_RETRY_AT_HEADER`.
+pub const RETRY_AT_HEADERS: [&str; 2] = ["x-redrouter-retry-at", "x-9router-retry-at"];
+
+/// Legacy `ROUTING_REASON_BY_CODE`.
+fn routing_reason_by_code(code: &str) -> Option<&'static str> {
+    match code {
+        "model_disabled" => Some("model_disabled"),
+        "model_not_allowed" => Some("model_not_allowed"),
+        "rate_limit_exceeded" | "budget_exceeded" | "BUDGET_EXCEEDED" => Some("api_key_limit"),
+        "insufficient_quota" | "quota_exceeded" => Some("quota_exhausted"),
+        "ALL_ACCOUNTS_INACTIVE" => Some("no_active_credentials"),
+        _ => None,
+    }
+}
+
+/// Legacy `headerSafe`: single-line values of at most 512 characters.
+fn header_safe(value: &str) -> Option<&str> {
+    let trimmed = value.trim();
+    (!trimmed.is_empty()
+        && trimmed.encode_utf16().count() <= 512
+        && !trimmed.chars().any(|c| matches!(u32::from(c), 0 | 10 | 13)))
+    .then_some(trimmed)
+}
+
+/// Legacy `routingErrorHeaders` over a `build_error_body` value: the routing
+/// reason (the body's `reason`, else the one its `code` maps to, else
+/// `overloaded` for a 529) and, with a reason, the `reset_at` instant.
+pub fn routing_error_headers(status: u16, body: &Value) -> Vec<(&'static str, String)> {
+    let error = body.get("error");
+    let text = |key: &str| {
+        error
+            .and_then(|error| error.get(key))
+            .and_then(Value::as_str)
+    };
+    let reason = text("reason")
+        .or_else(|| text("code").and_then(routing_reason_by_code))
+        .or((status == 529).then_some("overloaded"));
+    let mut headers = Vec::new();
+    let Some(reason) = reason.and_then(header_safe) else {
+        return headers;
+    };
+    for name in REASON_HEADERS {
+        headers.push((name, reason.to_owned()));
+    }
+    if let Some(retry_at) = text("reset_at").and_then(header_safe) {
+        for name in RETRY_AT_HEADERS {
+            headers.push((name, retry_at.to_owned()));
+        }
+    }
+    headers
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Ported from the legacy routingErrorHeaders (open-sse/utils/error.ts).
+    #[test]
+    fn routing_headers_follow_the_reason_or_the_mapped_code() {
+        let headers =
+            |status: u16, error: Value| routing_error_headers(status, &json!({"error": error}));
+        assert_eq!(
+            headers(429, json!({"code": "rate_limit_exceeded"})),
+            vec![
+                ("x-redrouter-reason", "api_key_limit".to_owned()),
+                ("x-9router-reason", "api_key_limit".to_owned())
+            ]
+        );
+        assert_eq!(
+            headers(
+                402,
+                json!({"code": "insufficient_quota", "reset_at": "2026-12-01T10:00:00.000Z"})
+            ),
+            vec![
+                ("x-redrouter-reason", "quota_exhausted".to_owned()),
+                ("x-9router-reason", "quota_exhausted".to_owned()),
+                (
+                    "x-redrouter-retry-at",
+                    "2026-12-01T10:00:00.000Z".to_owned()
+                ),
+                ("x-9router-retry-at", "2026-12-01T10:00:00.000Z".to_owned())
+            ]
+        );
+        assert_eq!(
+            headers(400, json!({"code": "x", "reason": "model_disabled"}))[0].1,
+            "model_disabled"
+        );
+        assert_eq!(
+            headers(529, json!({"code": "server_error"}))[0].1,
+            "overloaded"
+        );
+        assert!(headers(400, json!({"code": "bad_request", "reset_at": "2026"})).is_empty());
+        assert!(headers(400, json!({"reason": "two\nlines"})).is_empty());
+    }
 
     /// Outputs the legacy TypeScript produced for the same inputs
     /// (`public_error_oracle.json`, generated with Node).

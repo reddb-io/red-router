@@ -1491,6 +1491,7 @@ impl Database {
         self.delete_provider_concurrency(id).await?;
         self.delete_provider_health_intervals(id).await?;
         self.delete_provider_node_bindings(id).await?;
+        crate::control_plane::provider_groups::forget(self, id).await?;
         let params = || vec![reddb_client::Value::Text(id.to_owned())];
         match self {
             Self::Sql(pool) => {

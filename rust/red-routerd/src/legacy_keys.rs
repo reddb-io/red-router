@@ -218,9 +218,12 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                 compression_disabled: number("compression_enabled")? == Some(0),
                 rate_windows: Vec::new(),
             };
-            for field in ["usage_limit_enabled", "chaos_mode_enabled"] {
-                if number(field)?.unwrap_or(0) != 0 { return Err("legacy key policy is unsupported; no keys imported"); }
-            }
+            if number("chaos_mode_enabled")?.unwrap_or(0) != 0 { return Err("legacy key policy is unsupported; no keys imported"); }
+            let usage_limit_enabled = match number("usage_limit_enabled")?.unwrap_or(0) {
+                0 => false,
+                1 => true,
+                _ => return Err("legacy key policy is unsupported; no keys imported"),
+            };
             // Legacy request limits (fixed 60-second and one-day windows, used
             // while the key has no custom rate rules) become the native per-key
             // limits, whose sliding windows never admit more requests.
@@ -237,8 +240,14 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
             let (max_rpm, max_rpd, rate_windows) = import_rate_rules(get("rate_limits")?.as_deref())?
                 .unwrap_or((max_rpm, max_rpd, Vec::new()));
             let limits = crate::client_key_limits::KeyRuntimeLimits { rate_windows, ..limits }.encode();
+            // Legacy getApiKeyUsageLimitStatus enforces the daily and weekly USD
+            // limits only while usage_limit_enabled is set, and only a positive
+            // amount is a limit (normalizeLimitUsd); otherwise they are stored
+            // and never read on a request, so they import as nothing. An
+            // enforced limit stays refused.
             for field in ["daily_usage_limit_usd", "weekly_usage_limit_usd"] {
-                if row.try_get::<Option<f64>, _>(field).map_err(|_| "invalid legacy key")?.is_some() {
+                let limit = row.try_get::<Option<f64>, _>(field).map_err(|_| "invalid legacy key")?;
+                if !legacy_spend_limit_is_dormant(usage_limit_enabled, limit) {
                     return Err("legacy spending limits require migration; no keys imported");
                 }
             }
@@ -468,6 +477,13 @@ fn import_endpoint_grants(value: Option<&str>) -> Result<String, &'static str> {
     serde_json::to_string(&grants).map_err(|_| "invalid legacy key policy")
 }
 
+/// Whether a legacy daily or weekly USD limit is never enforced: the key's
+/// usage limits are off, or the amount is not positive (legacy
+/// `normalizeLimitUsd` turns those into "no limit").
+fn legacy_spend_limit_is_dormant(enabled: bool, limit: Option<f64>) -> bool {
+    !enabled || !limit.is_some_and(|limit| limit > 0.0)
+}
+
 /// A legacy key's custom rate rules (`{limit, window}` in seconds, fixed
 /// windows) as native per-minute and per-day limits and the other windows as
 /// custom rate windows, or `None` when it has none. Several rules on one
@@ -583,6 +599,15 @@ fn empty_list(value: Option<&str>) -> Result<bool, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_enforced_spend_limits_stay_refused() {
+        assert!(legacy_spend_limit_is_dormant(false, Some(5.0)));
+        assert!(legacy_spend_limit_is_dormant(true, None));
+        assert!(legacy_spend_limit_is_dormant(true, Some(0.0)));
+        assert!(legacy_spend_limit_is_dormant(true, Some(-1.0)));
+        assert!(!legacy_spend_limit_is_dormant(true, Some(0.01)));
+    }
 
     #[test]
     fn custom_rate_rules_map_to_native_minute_and_day_limits() {

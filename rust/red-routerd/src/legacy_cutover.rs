@@ -4,10 +4,10 @@
 //! a durable rollback boundary around them so a later unsupported slice cannot
 //! leave an operator with a partially migrated Rust database.
 use crate::{
-    legacy_aliases, legacy_archive, legacy_batches, legacy_capability_overrides, legacy_keys,
-    legacy_log_exports, legacy_models, legacy_payload_rules, legacy_preflight, legacy_prometheus,
-    legacy_provider_nodes, legacy_providers, legacy_routing, legacy_settings, legacy_tables,
-    legacy_tenant_users, legacy_webhooks,
+    legacy_aliases, legacy_archive, legacy_batches, legacy_capability_overrides,
+    legacy_fallback_chains, legacy_keys, legacy_log_exports, legacy_models, legacy_payload_rules,
+    legacy_preflight, legacy_prometheus, legacy_provider_nodes, legacy_providers, legacy_routing,
+    legacy_settings, legacy_tables, legacy_tenant_users, legacy_usage_sinks, legacy_webhooks,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,7 @@ pub struct CutoverReport {
     pub provider_nodes: legacy_provider_nodes::ProviderNodeImport,
     pub custom_models: legacy_models::ModelImport,
     pub model_aliases: legacy_aliases::AliasImport,
+    pub fallback_chains: legacy_fallback_chains::FallbackChainImport,
     pub payload_rules: legacy_payload_rules::PayloadRulesImport,
     pub capability_overrides: legacy_capability_overrides::CapabilityOverrideImport,
     pub webhooks: legacy_webhooks::WebhookImport,
@@ -33,6 +34,7 @@ pub struct CutoverReport {
     pub batches: legacy_batches::BatchImport,
     pub settings: legacy_settings::SettingsImport,
     pub prometheus: legacy_prometheus::PrometheusImport,
+    pub usage_sinks: legacy_usage_sinks::UsageSinkStage,
     pub providers: legacy_providers::ProviderStage,
     pub synced_models: legacy_preflight::SyncedModelStage,
     pub usage_archive: legacy_archive::ArchiveReport,
@@ -185,6 +187,10 @@ pub async fn migrate(
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "model aliases", error)),
     };
+    let fallback_chains = match legacy_fallback_chains::import(&source, &destination).await {
+        Ok(report) => report,
+        Err(error) => return Err(restore(&destination, &rollback, "fallback chains", error)),
+    };
     let payload_rules = match legacy_payload_rules::import(&source, &destination).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "payload rules", error)),
@@ -236,6 +242,10 @@ pub async fn migrate(
             ))
         }
     };
+    let usage_sinks = match legacy_usage_sinks::stage(&source, &destination, storage_key).await {
+        Ok(report) => report,
+        Err(error) => return Err(restore(&destination, &rollback, "usage sinks", error)),
+    };
     let providers = match legacy_providers::stage(&source, &destination, storage_key).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "providers", error)),
@@ -263,6 +273,7 @@ pub async fn migrate(
         provider_nodes,
         custom_models,
         model_aliases,
+        fallback_chains,
         payload_rules,
         capability_overrides,
         webhooks,
@@ -272,6 +283,7 @@ pub async fn migrate(
         batches,
         settings,
         prometheus,
+        usage_sinks,
         providers,
         synced_models,
         usage_archive,
@@ -282,6 +294,7 @@ pub async fn migrate(
             "migrate and verify legacy aliases and remaining model compatibility settings",
             "adopt and verify staged per-connection synced model inventories after provider migration",
             "adopt the archived legacy combos once their providers are adopted",
+            "adopt the staged legacy usage sinks as usage exports",
             "adopt the staged Antigravity MITM aliases once the MITM proxy is ported",
             "adopt quota state with explicit reservation bounds",
             "verify providers, policies, counters and historical usage",
