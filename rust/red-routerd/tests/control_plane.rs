@@ -12552,3 +12552,4 @@ include!("cases/model_spec_guards.rs");
 include!("cases/provider_pool_target.rs");
 include!("cases/self_service_status.rs");
 include!("cases/agy_project_bootstrap.rs");
+include!("cases/embedding_upstream_failure.rs");

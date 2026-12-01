@@ -68,6 +68,8 @@ static WILL_RESET_AFTER: LazyLock<Regex> = LazyLock::new(|| {
 static RESETS_IN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)resets? in ([0-9]+h)?([0-9]+m)?([0-9]+s)?").expect("static pattern")
 });
+static RETRY_AFTER_SECONDS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)retry\s+after\s+([0-9]+)\s*s").expect("static pattern"));
 static RETRY_IN_SEC: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)please retry in ([0-9]+(?:\.[0-9]+)?)\s*s").expect("static pattern")
 });
@@ -332,6 +334,75 @@ pub fn parse_detailed_retry_hint_from_json_body(
     positive_capped_ms(numeric, max_ms).map(hint)
 }
 
+/// JavaScript truthiness of a JSON value.
+fn js_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(number) => number.as_f64() != Some(0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+/// JavaScript `String(value)` of a JSON value.
+fn js_string(value: &Value) -> String {
+    match value {
+        Value::Null => "null".to_owned(),
+        Value::Bool(value) => value.to_string(),
+        Value::Number(number) => number.to_string(),
+        Value::String(text) => text.clone(),
+        Value::Array(items) => items
+            .iter()
+            .map(|item| {
+                if item.is_null() {
+                    String::new()
+                } else {
+                    js_string(item)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        Value::Object(_) => "[object Object]".to_owned(),
+    }
+}
+
+/// The first truthy value, like an `a || b` chain.
+fn first_truthy<'a>(values: [Option<&'a Value>; 2]) -> Option<&'a Value> {
+    values.into_iter().flatten().find(|value| js_truthy(value))
+}
+
+/// Legacy `parseRetryAfterFromBody` (`accountFallback.ts`), the wait it reads for the
+/// request queue (`rateLimitManager.updateFromResponseBody`): the first Gemini
+/// `details[].retryDelay` (under `error` or at the top level, even when it does not
+/// parse), else "retry after N s" in the error message. A body that is not a JSON object
+/// has none. The value is not capped and may be zero or negative; the caller keeps only
+/// a positive wait.
+pub fn parse_retry_after_from_body(body: &str) -> Option<i64> {
+    let parsed: Value = serde_json::from_str(body).ok()?;
+    let root = record(Some(&parsed));
+    if root.is_empty() {
+        return None;
+    }
+    let error = record(root.get("error"));
+    let details = first_truthy([error.get("details"), root.get("details")]);
+    for detail in details.and_then(Value::as_array).into_iter().flatten() {
+        if let Some(delay) = record(Some(detail))
+            .get("retryDelay")
+            .filter(|delay| js_truthy(delay))
+        {
+            return parse_delay_string(delay);
+        }
+    }
+    let message = first_truthy([error.get("message"), root.get("message")])
+        .map(js_string)
+        .unwrap_or_default();
+    RETRY_AFTER_SECONDS
+        .captures(&message)
+        .and_then(|captures| captures[1].parse::<f64>().ok())
+        .map(|seconds| (seconds * 1_000.0) as i64)
+}
+
 /// Legacy `parseRetryHintFromJsonBody`.
 pub fn parse_retry_hint_from_json_body(body: &str, max_ms: u64, now_ms: i64) -> Option<u64> {
     parse_detailed_retry_hint_from_json_body(body, max_ms, now_ms).map(|hint| hint.retry_after_ms)
@@ -449,6 +520,69 @@ pub fn classify_error_text(text: &str) -> ErrorReason {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    // Expected values follow the legacy `parseRetryAfterFromBody` branch by branch.
+    #[test]
+    fn body_retry_waits_follow_the_legacy_parse_retry_after_from_body() {
+        let cases: &[(&str, Option<i64>)] = &[
+            (
+                r#"{"error":{"details":[{"retryDelay":"33s"}]}}"#,
+                Some(33_000),
+            ),
+            (
+                r#"{"details":[{"@type":"x"},{"retryDelay":"1.5m"}]}"#,
+                Some(90_000),
+            ),
+            (
+                r#"{"error":{"details":[{"retryDelay":"1500ms"}]}}"#,
+                Some(1_500),
+            ),
+            (r#"{"error":{"details":[{"retryDelay":12}]}}"#, Some(12_000)),
+            // The first retryDelay wins even when it does not parse.
+            (
+                r#"{"error":{"details":[{"retryDelay":"soon"},{"retryDelay":"5s"}],"message":"retry after 9s"}}"#,
+                None,
+            ),
+            // A truthy non-array `error.details` hides the top-level details.
+            (
+                r#"{"error":{"details":{"retryDelay":"5s"}},"details":[{"retryDelay":"7s"}]}"#,
+                None,
+            ),
+            (
+                r#"{"error":{"details":[]},"details":[{"retryDelay":"7s"}]}"#,
+                None,
+            ),
+            (
+                r#"{"error":{"details":""},"details":[{"retryDelay":"7s"}]}"#,
+                Some(7_000),
+            ),
+            (
+                r#"{"error":{"message":"Please retry after 20s."}}"#,
+                Some(20_000),
+            ),
+            (
+                r#"{"message":"Rate limited, RETRY AFTER 3 s"}"#,
+                Some(3_000),
+            ),
+            (r#"{"error":{"message":"retry after 2 minutes"}}"#, None),
+            (
+                r#"{"error":{"message":"","type":"rate_limit_error"},"message":"retry after 4s"}"#,
+                Some(4_000),
+            ),
+            (
+                r#"{"error":{"details":[{"retryDelay":"-5s"}]}}"#,
+                Some(-5_000),
+            ),
+            (r#"{"error":{"type":"rate_limit_error"}}"#, None),
+            (r#"{}"#, None),
+            (r#"[{"retryDelay":"5s"}]"#, None),
+            ("retry after 5s", None),
+            ("", None),
+        ];
+        for (body, expected) in cases {
+            assert_eq!(parse_retry_after_from_body(body), *expected, "{body}");
+        }
+    }
 
     /// Outputs the legacy functions produced for the same inputs, with the
     /// clock fixed and the zone UTC (`error_text_classification_oracle.json`,

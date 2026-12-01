@@ -139,6 +139,7 @@ mod strict_system_hoist;
 mod tool_call_ids;
 mod tool_schemas;
 mod translation;
+mod upstream_error_payload;
 pub mod url_sanitize;
 pub mod usage_command;
 mod usage_outbox;
@@ -11253,6 +11254,12 @@ async fn proxy_attempts(
             Err(message) => error(StatusCode::BAD_GATEWAY, message),
         };
     }
+    // Legacy embeddings handler (handleUpstreamFailure, then toJsonErrorPayload in
+    // the embeddings service): a failed embedding keeps the upstream status and
+    // answers the error body normalized to an {error} payload.
+    if !response.status().is_success() && protocol == ProviderProtocol::OpenAiEmbeddings {
+        return embedding_upstream_failure(response).await;
+    }
     // Legacy chatCore createErrorResult: a failed chat, messages or responses
     // request answers with the sanitized public envelope, never the raw
     // provider body; a Claude-format client keeps an eligible 4xx shape.
@@ -11323,17 +11330,10 @@ fn httpdate_to_system_time(value: &str) -> Option<SystemTime> {
     Some(SystemTime::UNIX_EPOCH + Duration::from_millis(millis))
 }
 
-/// The public answer to a provider failure (legacy createErrorResult over
-/// parseUpstreamError), with the upstream Retry-After kept.
-async fn public_upstream_failure(
-    response: ProviderResponse,
-    claude_client: bool,
-    provider: &str,
-) -> Response {
-    let status = response.status();
-    let retry_after = response.headers().get(header::RETRY_AFTER).cloned();
-    let header_ms = retry_after_header_ms(response.headers());
-    let text = match response.error_body() {
+/// The error body of a failed provider answer as text (bounded in size and time;
+/// empty when unreadable).
+async fn provider_error_text(response: ProviderResponse) -> String {
+    match response.error_body() {
         Some(body) => String::from_utf8_lossy(body).into_owned(),
         None => match response.into_body_stream() {
             Some(mut stream) => {
@@ -11355,7 +11355,34 @@ async fn public_upstream_failure(
             }
             None => String::new(),
         },
-    };
+    }
+}
+
+/// The answer to a failed embedding (legacy embeddings service): the upstream
+/// status and Retry-After with the body normalized by `toJsonErrorPayload`.
+async fn embedding_upstream_failure(response: ProviderResponse) -> Response {
+    let status = response.status();
+    let retry_after = response.headers().get(header::RETRY_AFTER).cloned();
+    let text = provider_error_text(response).await;
+    let payload = upstream_error_payload::from_text(&text, "Embedding provider error");
+    let mut result = (status, Json(payload)).into_response();
+    if let Some(value) = retry_after {
+        result.headers_mut().insert(header::RETRY_AFTER, value);
+    }
+    result
+}
+
+/// The public answer to a provider failure (legacy createErrorResult over
+/// parseUpstreamError), with the upstream Retry-After kept.
+async fn public_upstream_failure(
+    response: ProviderResponse,
+    claude_client: bool,
+    provider: &str,
+) -> Response {
+    let status = response.status();
+    let retry_after = response.headers().get(header::RETRY_AFTER).cloned();
+    let header_ms = retry_after_header_ms(response.headers());
+    let text = provider_error_text(response).await;
     let upstream = public_error::parse_upstream_error(status.as_u16(), &text, provider);
     let retry_after_ms = public_error::upstream_retry_after_ms(
         status.as_u16(),

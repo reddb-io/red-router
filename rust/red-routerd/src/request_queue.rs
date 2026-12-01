@@ -13,8 +13,10 @@
 //! the gap, a nearly spent allowance throttles to what remains until the
 //! reset, plenty of headroom lifts the reservoir, and a 429 starts the
 //! limiter over. The legacy limiter is on by default; the native one is off
-//! unless configured, and the cutover imports the legacy settings. Limits
-//! learned from 429 bodies and their persistence are not ported yet.
+//! unless configured, and the cutover imports the legacy settings. Error
+//! bodies tune it too (legacy `updateFromResponseBody`): a wait the body asks
+//! for drains the reservoir until it passes, and a cap stated in a 429 body
+//! paces the connection. Learned limits are not persisted across restarts.
 
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
@@ -618,7 +620,8 @@ impl ConnectionLimiter {
         }
     }
 
-    /// Legacy `updateFromHeaders`: tune the limiter from an upstream answer.
+    /// Legacy `updateFromHeaders` then `updateFromResponseBody`: tune the limiter
+    /// from an upstream answer, its rate headers first and its error body second.
     pub(crate) fn learn_from_headers(
         &self,
         provider: Option<&str>,
@@ -628,102 +631,152 @@ impl ConnectionLimiter {
         body: Option<&[u8]>,
         rpm_overridden: bool,
     ) {
-        let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
-        let [limit_name, remaining_name, reset_name] =
-            if matches!(provider, Some("claude" | "anthropic")) {
-                ANTHROPIC_HEADERS
-            } else {
-                STANDARD_HEADERS
-            };
         let Ok(mut state) = self.state.lock() else {
             return;
         };
-        if state.settings != Some(*settings) {
-            state.configure(settings);
-            state.learned_cap = None;
-        }
-        // A 429 starts the limiter over (the legacy limiter is evicted), then
-        // a cap stated in its body, or one learned before, paces it (legacy
-        // updateFromResponseBody and the learned-cap rebuild).
-        if status == 429 {
-            let learned = state.learned_cap;
-            state.configure(settings);
-            state.next_start_ms = 0;
-            let stated = body.and_then(|body| {
-                crate::request_cap::parse_request_cap_from_body(&String::from_utf8_lossy(body))
-            });
-            let Some(cap) = stated.or(learned) else {
-                return;
-            };
-            let min_time = crate::request_cap::request_cap_min_time_ms(cap)
-                .max(settings.min_time_between_requests_ms);
-            // Legacy capSettingsWithinBudget: a cap the queue budget cannot
-            // honour is left unlearned.
-            if min_time > settings.max_wait_ms {
-                state.learned_cap = learned;
-                return;
-            }
-            state.learned_cap = Some(cap);
-            let now = now_ms();
-            if rpm_overridden {
-                // The operator's rate keeps its pacing; the window is spent.
-                if stated.is_some() {
-                    state.reservoir = Some(Reservoir {
-                        start_ms: now,
-                        used: 0,
-                        capacity: Some(0),
-                        refill: settings.requests_per_minute,
-                        interval_ms: MINUTE_MS,
-                    });
-                }
-                return;
-            }
-            state.learned_min_time_ms = Some(min_time);
-            // A stated cap means this window is spent; a remembered one
-            // rebuilds the limiter full.
-            state.reservoir = Some(Reservoir {
-                start_ms: now,
-                used: 0,
-                capacity: Some(if stated.is_some() { 0 } else { cap.requests }),
-                refill: cap.requests,
-                interval_ms: cap.window_ms,
-            });
+        let rebuilt_from_stated_cap = learn(
+            &mut state,
+            provider,
+            status,
+            headers,
+            settings,
+            body,
+            rpm_overridden,
+        );
+        // Legacy `parseRetryAfterFromBody`: a positive wait in the body empties the
+        // reservoir, which then refills 60 requests per wait. A cap stated in a 429 body
+        // rebuilds the limiter after it, so that limiter wins.
+        if rebuilt_from_stated_cap {
             return;
         }
-        // Fireworks' soft warning near capacity.
-        if header("x-ratelimit-over-limit") == Some("yes") {
-            state.learned_min_time_ms = Some(200);
-            return;
-        }
-        let Some(limit) = header(limit_name)
-            .and_then(parse_int)
-            .filter(|limit| *limit > 0)
+        let Some(wait_ms) = body
+            .and_then(|body| {
+                crate::error_text_classification::parse_retry_after_from_body(
+                    &String::from_utf8_lossy(body),
+                )
+            })
+            .and_then(|wait_ms| u64::try_from(wait_ms).ok())
+            .filter(|wait_ms| *wait_ms > 0)
         else {
             return;
         };
+        state.reservoir = Some(Reservoir {
+            start_ms: now_ms(),
+            used: 0,
+            capacity: Some(0),
+            refill: BODY_RETRY_REFILL,
+            interval_ms: wait_ms,
+        });
+    }
+}
+
+/// Legacy `updateFromResponseBody` `reservoirRefreshAmount` after a body-stated wait.
+const BODY_RETRY_REFILL: u32 = 60;
+
+/// Legacy `updateFromHeaders` and the request cap of `updateFromResponseBody`. True when a
+/// cap stated in a 429 body rebuilt the limiter.
+fn learn(
+    state: &mut State,
+    provider: Option<&str>,
+    status: u16,
+    headers: &HeaderMap,
+    settings: &RequestQueue,
+    body: Option<&[u8]>,
+    rpm_overridden: bool,
+) -> bool {
+    let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    let [limit_name, remaining_name, reset_name] =
+        if matches!(provider, Some("claude" | "anthropic")) {
+            ANTHROPIC_HEADERS
+        } else {
+            STANDARD_HEADERS
+        };
+    if state.settings != Some(*settings) {
+        state.configure(settings);
+        state.learned_cap = None;
+    }
+    // A 429 starts the limiter over (the legacy limiter is evicted), then
+    // a cap stated in its body, or one learned before, paces it (legacy
+    // updateFromResponseBody and the learned-cap rebuild).
+    if status == 429 {
+        let learned = state.learned_cap;
+        state.configure(settings);
+        state.next_start_ms = 0;
+        let stated = body.and_then(|body| {
+            crate::request_cap::parse_request_cap_from_body(&String::from_utf8_lossy(body))
+        });
+        let Some(cap) = stated.or(learned) else {
+            return false;
+        };
+        let min_time = crate::request_cap::request_cap_min_time_ms(cap)
+            .max(settings.min_time_between_requests_ms);
+        // Legacy capSettingsWithinBudget: a cap the queue budget cannot
+        // honour is left unlearned.
+        if min_time > settings.max_wait_ms {
+            state.learned_cap = learned;
+            return false;
+        }
+        state.learned_cap = Some(cap);
         let now = now_ms();
-        let reset_ms = header(reset_name)
-            .and_then(|reset| parse_reset_time(reset, now))
-            .filter(|reset| *reset > 0)
-            .unwrap_or(MINUTE_MS);
-        let mut min_time = (MINUTE_MS / limit.unsigned_abs()).saturating_sub(10);
-        if let Some(remaining) = header(remaining_name).and_then(parse_int) {
-            let limit_f = limit as f64;
-            if (remaining as f64) < limit_f * 0.1 {
+        if rpm_overridden {
+            // The operator's rate keeps its pacing; the window is spent.
+            if stated.is_some() {
                 state.reservoir = Some(Reservoir {
                     start_ms: now,
                     used: 0,
-                    capacity: Some(u32::try_from(remaining.max(0)).unwrap_or(u32::MAX)),
-                    refill: u32::try_from(limit).unwrap_or(u32::MAX),
-                    interval_ms: reset_ms,
+                    capacity: Some(0),
+                    refill: settings.requests_per_minute,
+                    interval_ms: MINUTE_MS,
                 });
-            } else if (remaining as f64) > limit_f * 0.5 {
-                min_time = settings.min_time_between_requests_ms;
-                state.reservoir = None;
             }
+            return stated.is_some();
         }
         state.learned_min_time_ms = Some(min_time);
+        // A stated cap means this window is spent; a remembered one
+        // rebuilds the limiter full.
+        state.reservoir = Some(Reservoir {
+            start_ms: now,
+            used: 0,
+            capacity: Some(if stated.is_some() { 0 } else { cap.requests }),
+            refill: cap.requests,
+            interval_ms: cap.window_ms,
+        });
+        return stated.is_some();
     }
+    // Fireworks' soft warning near capacity.
+    if header("x-ratelimit-over-limit") == Some("yes") {
+        state.learned_min_time_ms = Some(200);
+        return false;
+    }
+    let Some(limit) = header(limit_name)
+        .and_then(parse_int)
+        .filter(|limit| *limit > 0)
+    else {
+        return false;
+    };
+    let now = now_ms();
+    let reset_ms = header(reset_name)
+        .and_then(|reset| parse_reset_time(reset, now))
+        .filter(|reset| *reset > 0)
+        .unwrap_or(MINUTE_MS);
+    let mut min_time = (MINUTE_MS / limit.unsigned_abs()).saturating_sub(10);
+    if let Some(remaining) = header(remaining_name).and_then(parse_int) {
+        let limit_f = limit as f64;
+        if (remaining as f64) < limit_f * 0.1 {
+            state.reservoir = Some(Reservoir {
+                start_ms: now,
+                used: 0,
+                capacity: Some(u32::try_from(remaining.max(0)).unwrap_or(u32::MAX)),
+                refill: u32::try_from(limit).unwrap_or(u32::MAX),
+                interval_ms: reset_ms,
+            });
+        } else if (remaining as f64) > limit_f * 0.5 {
+            min_time = settings.min_time_between_requests_ms;
+            state.reservoir = None;
+        }
+    }
+    state.learned_min_time_ms = Some(min_time);
+    false
 }
 
 #[cfg(test)]
@@ -991,6 +1044,76 @@ mod tests {
             false,
         );
         assert_eq!(state(&limiter), (None, Some(Some(60))));
+    }
+
+    #[test]
+    fn a_wait_in_the_error_body_drains_the_reservoir() {
+        let limiter = ConnectionLimiter::default();
+        let settings = settings();
+        let reservoir = |limiter: &ConnectionLimiter| limiter.state.lock().unwrap().reservoir;
+        // A Gemini RetryInfo on a 503 (any status) empties the reservoir for the wait.
+        let gemini = br#"{"error":{"details":[{"retryDelay":"33s"}]}}"#;
+        limiter.learn_from_headers(
+            Some("gemini"),
+            503,
+            &HeaderMap::new(),
+            &settings,
+            Some(gemini),
+            false,
+        );
+        let drained = reservoir(&limiter).unwrap();
+        assert_eq!(
+            (drained.capacity, drained.refill, drained.interval_ms),
+            (Some(0), 60, 33_000)
+        );
+        // The next start waits for the refill.
+        let (at, _) = drained.reserve(drained.start_ms + 1);
+        assert_eq!(at, drained.start_ms + 33_000);
+        // On a 429 the limiter starts over first, then the body drains it.
+        let openai = br#"{"error":{"message":"Please retry after 20s."}}"#;
+        limiter.learn_from_headers(
+            Some("openai"),
+            429,
+            &HeaderMap::new(),
+            &settings,
+            Some(openai),
+            false,
+        );
+        let drained = reservoir(&limiter).unwrap();
+        assert_eq!((drained.capacity, drained.interval_ms), (Some(0), 20_000));
+        assert_eq!(limiter.state.lock().unwrap().learned_min_time_ms, None);
+        // A cap stated in the same 429 body rebuilds the limiter after the drain.
+        let capped =
+            br#"{"error":{"message":"Maximum 5 requests within 1 minutes, retry after 20s"}}"#;
+        limiter.learn_from_headers(
+            Some("openai"),
+            429,
+            &HeaderMap::new(),
+            &settings,
+            Some(capped),
+            false,
+        );
+        let rebuilt = reservoir(&limiter).unwrap();
+        assert_eq!(
+            (rebuilt.capacity, rebuilt.refill, rebuilt.interval_ms),
+            (Some(0), 5, 60_000)
+        );
+        // A zero or negative wait and a body without one leave the limiter alone.
+        for body in [
+            br#"{"error":{"details":[{"retryDelay":"0s"}]}}"#.as_slice(),
+            br#"{"error":{"details":[{"retryDelay":"-5s"}]}}"#.as_slice(),
+            br#"{"error":{"message":"bad request"}}"#.as_slice(),
+        ] {
+            limiter.learn_from_headers(
+                Some("openai"),
+                400,
+                &HeaderMap::new(),
+                &settings,
+                Some(body),
+                false,
+            );
+            assert_eq!(reservoir(&limiter), Some(rebuilt), "{body:?}");
+        }
     }
 
     #[tokio::test]
