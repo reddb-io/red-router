@@ -414,19 +414,18 @@ enum Caller {
     Product,
 }
 
-async fn authenticate(state: &ProxyState, headers: &HeaderMap) -> Result<Caller, Response> {
+async fn authenticate(state: &ProxyState, headers: &HeaderMap) -> Result<Caller, Box<Response>> {
     if state.product_client_keys {
         return crate::authenticate_product_request(state, headers, ProviderProtocol::Anthropic)
             .await
-            .map(|_| Caller::Product)
-            .map_err(|refusal| *refusal);
+            .map(|_| Caller::Product);
     }
     let control_clients = match &state.control_plane {
         Some(control) => control.client_policies().await.map_err(|_| {
-            crate::error(
+            Box::new(crate::error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Client key policy unavailable",
-            )
+            ))
         })?,
         None => None,
     };
@@ -435,7 +434,10 @@ async fn authenticate(state: &ProxyState, headers: &HeaderMap) -> Result<Caller,
         .authenticate(headers, ProviderProtocol::Anthropic)
         .is_none()
     {
-        return Err(crate::error(StatusCode::UNAUTHORIZED, "Invalid API key"));
+        return Err(Box::new(crate::error(
+            StatusCode::UNAUTHORIZED,
+            "Invalid API key",
+        )));
     }
     Ok(Caller::Key(clients))
 }
@@ -451,7 +453,7 @@ pub(crate) async fn messages_count_tokens(
 ) -> Response {
     let caller = match authenticate(&state, request.headers()).await {
         Ok(caller) => caller,
-        Err(refusal) => return refusal,
+        Err(refusal) => return *refusal,
     };
     let Some((parts, bytes)) = crate::read_route_body(&state, request).await else {
         return crate::error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
@@ -646,7 +648,7 @@ pub(crate) async fn responses_input_tokens(
 ) -> Response {
     let caller = match authenticate(&state, request.headers()).await {
         Ok(caller) => caller,
-        Err(refusal) => return refusal,
+        Err(refusal) => return *refusal,
     };
     let Some((parts, bytes)) = crate::read_route_body(&state, request).await else {
         return crate::error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
