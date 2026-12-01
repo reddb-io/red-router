@@ -10,12 +10,18 @@
 //! pool, as the legacy global lookup matched any scope id), and rotation rows
 //! keep their strategy, cursor, window and last rotation. Refused with a
 //! named reason: edge relays (`vercel`, `deno`, `cloudflare`), entries owned
-//! by another subsystem (`wireguard-egress`) or synced from a proxy
-//! subscription, an assignment of a missing entry or without a scope id,
-//! and a destination that already has a registry.
+//! by another subsystem (`wireguard-egress`), an assignment of a missing
+//! entry or without a scope id, and a destination that already has a
+//! registry. Proxy subscriptions (`proxy_subscriptions`) import with their
+//! URL encrypted, their state and last nodes, and the entries they synced
+//! stay theirs; a subscription with a local core endpoint or the Clash
+//! selector control is refused.
 use crate::control_plane::proxy_registry::{
     self, CREATE_ASSIGNMENTS, CREATE_DIRECT_ACCOUNTS, CREATE_REGISTRY, CREATE_ROTATION,
     CREATE_SETTINGS, GLOBAL_SCOPE_ID,
+};
+use crate::control_plane::proxy_subscriptions::{
+    self, CREATE as CREATE_SUBSCRIPTIONS, CREATE_MEMBERS as CREATE_SUBSCRIPTION_MEMBERS,
 };
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
 use std::collections::HashSet;
@@ -33,6 +39,10 @@ pub struct ProxyRegistryImport {
     pub direct_accounts: usize,
     /// Whether the legacy instance switch turned proxying off.
     pub disabled: bool,
+    /// Proxy subscriptions, whose synced entries stay theirs.
+    pub subscriptions: usize,
+    /// The legacy `PROXY_SKIP_RECENTLY_FAILED` override, when one was stored.
+    pub skip_recently_failed: Option<bool>,
 }
 
 pub async fn import(
@@ -138,6 +148,29 @@ async fn copy(
             .await
             .map_err(|_| "cannot read legacy proxy assignments")?
     };
+    let subscription_columns = columns(input, "proxy_subscriptions").await?;
+    let subscriptions = if subscription_columns.is_empty() {
+        Vec::new()
+    } else {
+        let pick = |name: &str| {
+            if subscription_columns.iter().any(|column| column == name) {
+                name.to_owned()
+            } else {
+                format!("NULL AS {name}")
+            }
+        };
+        sqlx::query(&format!(
+            "SELECT id, name, url, enabled, mode, rule_providers, update_interval_minutes, status, error, last_nodes, last_fetched_at, created_at, updated_at, {}, {}, {}, {}, {} FROM proxy_subscriptions ORDER BY id",
+            pick("local_core_endpoint"),
+            pick("control_url"),
+            pick("control_secret_enc"),
+            pick("last_error_at"),
+            pick("consecutive_failures"),
+        ))
+        .fetch_all(&mut *input)
+        .await
+        .map_err(|_| "cannot read legacy proxy subscriptions")?
+    };
     let rotations = if columns(input, "proxy_scope_rotation").await?.is_empty() {
         Vec::new()
     } else {
@@ -155,6 +188,19 @@ async fn copy(
         .fetch_optional(&mut *input)
         .await
         .map_err(|_| "cannot read legacy proxy setting")?
+    };
+    // Legacy `isFeatureFlagEnabled` over the stored override (the only
+    // feature flag with a native setting; the inventory refuses the others).
+    report.skip_recently_failed = if columns(input, "key_value").await?.is_empty() {
+        None
+    } else {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT value FROM key_value WHERE namespace = 'feature_flags' AND key = 'PROXY_SKIP_RECENTLY_FAILED'",
+        )
+        .fetch_optional(&mut *input)
+        .await
+        .map_err(|_| "cannot read legacy feature flags")?
+        .map(|value| matches!(value.as_deref(), Some("true" | "1" | "yes")))
     };
     // Legacy `JSON.parse(value) !== false`.
     report.disabled = enabled
@@ -176,9 +222,11 @@ async fn copy(
         Vec::new()
     };
     if proxies.is_empty()
+        && subscriptions.is_empty()
         && assignments.is_empty()
         && rotations.is_empty()
         && !report.disabled
+        && report.skip_recently_failed.is_none()
         && direct.is_empty()
     {
         return Ok(report);
@@ -193,6 +241,8 @@ async fn copy(
         CREATE_ROTATION,
         CREATE_SETTINGS,
         CREATE_DIRECT_ACCOUNTS,
+        CREATE_SUBSCRIPTIONS,
+        CREATE_SUBSCRIPTION_MEMBERS,
     ] {
         sqlx::query(statement)
             .execute(&mut *target)
@@ -205,6 +255,8 @@ async fn copy(
         "redrouter_proxy_scope_rotation",
         "redrouter_proxy_settings",
         "redrouter_proxy_direct_accounts",
+        "redrouter_proxy_subscriptions",
+        "redrouter_proxy_subscription_members",
     ] {
         let existing: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
             .fetch_one(&mut *target)
@@ -213,6 +265,82 @@ async fn copy(
         if existing != 0 {
             return Err("destination proxy registry is already configured");
         }
+    }
+    let mut imported_subscriptions = HashSet::new();
+    for row in &subscriptions {
+        let invalid = |_| "invalid legacy proxy subscription";
+        let id: String = row.try_get("id").map_err(invalid)?;
+        let name: String = row.try_get("name").map_err(invalid)?;
+        let url: String = row.try_get("url").map_err(invalid)?;
+        let enabled: Option<i64> = row.try_get("enabled").map_err(invalid)?;
+        let mode: Option<String> = row.try_get("mode").map_err(invalid)?;
+        let rule_providers: Option<String> = row.try_get("rule_providers").map_err(invalid)?;
+        let interval: Option<i64> = row.try_get("update_interval_minutes").map_err(invalid)?;
+        let status: Option<String> = row.try_get("status").map_err(invalid)?;
+        let error: Option<String> = row.try_get("error").map_err(invalid)?;
+        let last_nodes: Option<String> = row.try_get("last_nodes").map_err(invalid)?;
+        let last_fetched_at: Option<String> = row.try_get("last_fetched_at").map_err(invalid)?;
+        let last_error_at: Option<String> = row.try_get("last_error_at").map_err(invalid)?;
+        let failures: Option<i64> = row.try_get("consecutive_failures").map_err(invalid)?;
+        let created_at: String = row.try_get("created_at").map_err(invalid)?;
+        let updated_at: String = row.try_get("updated_at").map_err(invalid)?;
+        let filled = |column: &str| -> Result<bool, &'static str> {
+            let value: Option<String> = row.try_get(column).map_err(invalid)?;
+            Ok(value.is_some_and(|value| !value.trim().is_empty()))
+        };
+        if filled("local_core_endpoint")? {
+            return Err("legacy proxy subscription local core endpoints are not supported");
+        }
+        if filled("control_url")? || filled("control_secret_enc")? {
+            return Err("legacy proxy subscription selector control is not supported");
+        }
+        if !valid_text(&id, 128)
+            || !valid_text(&name, 200)
+            || !valid_text(&url, 4096)
+            || !valid_text(&created_at, 64)
+            || !valid_text(&updated_at, 64)
+        {
+            return Err("invalid legacy proxy subscription");
+        }
+        let rule_providers = rule_providers
+            .as_deref()
+            .and_then(|text| serde_json::from_str::<Vec<serde_json::Value>>(text).ok())
+            .map(|items| {
+                serde_json::Value::from(
+                    items
+                        .into_iter()
+                        .filter(serde_json::Value::is_string)
+                        .collect::<Vec<_>>(),
+                )
+                .to_string()
+            });
+        let url = crate::control_plane::encrypt(
+            url.trim(),
+            &proxy_subscriptions::url_aad(&id),
+            storage_key,
+        )?;
+        sqlx::query("INSERT INTO redrouter_proxy_subscriptions (id, name, url_ciphertext, enabled, mode, rule_providers, update_interval_minutes, last_fetched_at, status, error, last_nodes, last_error_at, consecutive_failures, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&id)
+            .bind(name.trim())
+            .bind(&url)
+            .bind(i64::from(enabled == Some(1)))
+            .bind(if mode.as_deref() == Some("rule") { "rule" } else { "global" })
+            .bind(rule_providers)
+            // Legacy `Number(update_interval_minutes) || 60`.
+            .bind(interval.filter(|minutes| *minutes != 0).unwrap_or(60))
+            .bind(&last_fetched_at)
+            .bind(status.filter(|status| !status.is_empty()).unwrap_or_else(|| "empty".to_owned()))
+            .bind(&error)
+            .bind(&last_nodes)
+            .bind(&last_error_at)
+            .bind(failures.unwrap_or(0))
+            .bind(&created_at)
+            .bind(&updated_at)
+            .execute(&mut *target)
+            .await
+            .map_err(|_| "cannot write destination proxy subscription")?;
+        imported_subscriptions.insert(id);
+        report.subscriptions += 1;
     }
     let mut imported = HashSet::new();
     for row in &proxies {
@@ -244,8 +372,12 @@ async fn copy(
         if source == "wireguard-egress" {
             return Err("legacy WireGuard egress proxies are not supported");
         }
-        if subscription.is_some() || source == "subscription" {
-            return Err("legacy proxy subscriptions are not supported yet");
+        let subscription = subscription.filter(|owner| !owner.is_empty());
+        if subscription
+            .as_ref()
+            .is_some_and(|owner| !imported_subscriptions.contains(owner))
+        {
+            return Err("legacy proxy names a subscription the import does not have");
         }
         if !valid_text(&source, 64) {
             return Err("invalid legacy proxy source");
@@ -292,6 +424,14 @@ async fn copy(
             .execute(&mut *target)
             .await
             .map_err(|_| "cannot write destination proxy")?;
+        if let Some(owner) = &subscription {
+            sqlx::query("INSERT INTO redrouter_proxy_subscription_members (proxy_id, subscription_id) VALUES (?, ?)")
+                .bind(&id)
+                .bind(owner)
+                .execute(&mut *target)
+                .await
+                .map_err(|_| "cannot write destination proxy subscription member")?;
+        }
         imported.insert(id);
         report.proxies += 1;
     }
@@ -382,6 +522,15 @@ async fn copy(
         sqlx::query(
             "INSERT INTO redrouter_proxy_settings (key, value) VALUES ('enabled', 'false')",
         )
+        .execute(&mut *target)
+        .await
+        .map_err(|_| "cannot write destination proxy setting")?;
+    }
+    if let Some(skip) = report.skip_recently_failed {
+        sqlx::query(
+            "INSERT INTO redrouter_proxy_settings (key, value) VALUES ('skip_recently_failed', ?)",
+        )
+        .bind(if skip { "true" } else { "false" })
         .execute(&mut *target)
         .await
         .map_err(|_| "cannot write destination proxy setting")?;
