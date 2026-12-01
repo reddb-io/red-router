@@ -24,6 +24,8 @@ pub mod webhooks;
 
 #[path = "batches_api.rs"]
 pub mod batches_api;
+#[path = "compression_analytics.rs"]
+pub mod compression_analytics;
 #[path = "files_api.rs"]
 pub mod files_api;
 #[path = "legacy_combo_adoption.rs"]

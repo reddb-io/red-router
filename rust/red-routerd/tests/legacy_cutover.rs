@@ -714,3 +714,110 @@ async fn key_value_namespaces_have_explicit_cutover_decisions() {
         std::fs::remove_file(&copy).unwrap();
     }
 }
+
+/// The legacy `compression` namespace is imported onto the native
+/// `compression` setting at cutover; what the native plan cannot honor (an
+/// unported mode, or a stacked default whose default combo is RTK + Caveman)
+/// refuses the cutover.
+#[tokio::test]
+async fn legacy_compression_settings_import_onto_the_native_setting() {
+    let directory = tempdir().unwrap();
+    let source = directory.path().join("legacy.sqlite");
+    let mut legacy = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "fixtures/legacy_reference/legacy_reference.sql"
+    ))
+    .execute(&mut legacy)
+    .await
+    .unwrap();
+    legacy.close().await.unwrap();
+
+    for (setup, expected) in [
+        (
+            "UPDATE key_value SET value = '\"standard\"' WHERE namespace = 'compression' AND key = 'defaultMode'",
+            "compression mode standard (defaultMode) is not ported",
+        ),
+        (
+            "UPDATE key_value SET value = 'true' WHERE namespace = 'compression' AND key = 'enabled'; UPDATE key_value SET value = '\"stacked\"' WHERE namespace = 'compression' AND key = 'defaultMode'",
+            "not the lossless [session-dedup, lite] pipeline",
+        ),
+    ] {
+        let copy = directory.path().join("copy.sqlite");
+        std::fs::copy(&source, &copy).unwrap();
+        let mut legacy =
+            SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&copy))
+                .await
+                .unwrap();
+        sqlx::raw_sql(setup).execute(&mut legacy).await.unwrap();
+        legacy.close().await.unwrap();
+        let refusal = red_routerd::legacy_tables::refusal(&copy)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(refusal.contains("key_value namespace compression"), "{refusal}");
+        assert!(refusal.contains(expected), "{setup}: {refusal}");
+        std::fs::remove_file(&copy).unwrap();
+    }
+
+    // Enabled with the lossless default combo, a stacked default, the lite
+    // and dedup limits and exclusions.
+    let mut legacy = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        r#"UPDATE key_value SET value = 'true' WHERE namespace = 'compression' AND key = 'enabled';
+        UPDATE key_value SET value = '"stacked"' WHERE namespace = 'compression' AND key = 'defaultMode';
+        INSERT INTO key_value VALUES ('compression', 'lite', '{"compressToolResults":true,"maxToolLength":3000}');
+        INSERT INTO key_value VALUES ('compression', 'sessionDedup', '{"minBlockChars":100,"fuzzy":false}');
+        INSERT INTO key_value VALUES ('compression', 'exclusions', '["Claude-*"]');
+        UPDATE compression_combos SET description = 'Default lossless dedup and whitespace compression', pipeline = '[{"engine":"session-dedup"},{"engine":"lite"}]' WHERE id = 'default-caveman';"#,
+    )
+    .execute(&mut legacy)
+    .await
+    .unwrap();
+    legacy.close().await.unwrap();
+    assert_eq!(
+        red_routerd::legacy_tables::refusal(&source).await.unwrap(),
+        None
+    );
+    let destination = directory.path().join("rust.sqlite");
+    let file = Url::from_file_path(&destination).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    let rollback = directory.path().join("rollback.sqlite");
+    legacy_cutover::migrate(&source, &destination, &rollback, STORAGE_KEY)
+        .await
+        .unwrap();
+    let mut saved =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
+            .await
+            .unwrap();
+    let compression: String = sqlx::query_scalar(
+        "SELECT value_json FROM redrouter_control_global_settings WHERE setting_key = 'compression'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&compression).unwrap(),
+        serde_json::json!({
+            "enabled": true, "defaultMode": "stacked", "engines": null,
+            "preserveSystemPrompt": true,
+            "lite": {"compressToolResults": true, "maxToolLength": 3000},
+            "sessionDedup": {"minBlockChars": 100},
+            "exclusions": ["claude-*"]
+        })
+    );
+    saved.close().await.unwrap();
+}
