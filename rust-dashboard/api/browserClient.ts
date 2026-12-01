@@ -1970,9 +1970,19 @@ export async function createRustQuotaPool(input: RustQuotaPoolInput): Promise<Ru
   return value.pool;
 }
 
+export async function listRustQuotaKeyScopes(): Promise<
+  Array<{ apiKeyId: string; allowedQuotas: string[] }>
+> {
+  const value = (await rustAdminJson("/api/quota/key-scopes")) as {
+    scopes?: Array<{ apiKeyId: string; allowedQuotas: string[] }>;
+  };
+  if (!Array.isArray(value.scopes)) throw new Error("Invalid quota key scope response");
+  return value.scopes;
+}
+
 export async function updateRustQuotaPool(
   id: string,
-  input: Partial<RustQuotaPoolInput>
+  input: Partial<RustQuotaPoolInput> & { exclusive?: boolean }
 ): Promise<RustQuotaPool> {
   const value = (await rustAdminJson(
     `/api/quota/pools/${encodeURIComponent(id)}`,
@@ -2010,6 +2020,26 @@ export async function replaceRustQuotaPlan(
     `/api/quota/plans/${encodeURIComponent(connectionId)}`,
     jsonRequest("PUT", { dimensions })
   );
+}
+
+export async function listRustQuotaSchedules(poolId: string): Promise<unknown[]> {
+  const value = (await rustAdminJson(
+    `/api/quota/pools/${encodeURIComponent(poolId)}/schedules`
+  )) as { schedules?: unknown[] };
+  if (!Array.isArray(value.schedules)) throw new Error("Invalid quota schedule response");
+  return value.schedules;
+}
+
+export async function replaceRustQuotaSchedules(
+  poolId: string,
+  schedules: unknown[]
+): Promise<unknown[]> {
+  const value = (await rustAdminJson(
+    `/api/quota/pools/${encodeURIComponent(poolId)}/schedules`,
+    jsonRequest("PUT", { schedules })
+  )) as { schedules?: unknown[] };
+  if (!Array.isArray(value.schedules)) throw new Error("Invalid quota schedule response");
+  return value.schedules;
 }
 
 export async function deleteRustQuotaPlan(connectionId: string): Promise<void> {

@@ -184,6 +184,10 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         INSERT INTO quota_allocations VALUES ('pool-1', 'key-a', 60, NULL, NULL, 'soft'), ('pool-1', 'key-b', 40, 1000, 'tokens', 'hard'), ('pool-gone', 'key-c', 10, NULL, NULL, 'hard');
         CREATE TABLE provider_plans (connection_id TEXT PRIMARY KEY, provider TEXT NOT NULL, dimensions_json TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         INSERT INTO provider_plans VALUES ('conn-b', 'kimi', '[{"unit":"requests","window":"hourly","limit":900}]', 'manual', '2026-01-02 03:04:05');
+        CREATE TABLE quota_allocation_model_caps (pool_id TEXT NOT NULL, api_key_id TEXT NOT NULL, model TEXT NOT NULL, cap_value REAL NOT NULL CHECK (cap_value > 0), cap_unit TEXT NOT NULL, PRIMARY KEY (pool_id, api_key_id, model));
+        CREATE TABLE quota_schedules (id TEXT PRIMARY KEY, pool_id TEXT NOT NULL, label TEXT, days TEXT NOT NULL, start_minute INTEGER NOT NULL, end_minute INTEGER NOT NULL, timezone TEXT, mode TEXT NOT NULL DEFAULT 'allow', reserves TEXT, budget_value REAL, budget_unit TEXT, budget_window TEXT NOT NULL DEFAULT 'daily', priority INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        INSERT INTO quota_schedules (id, pool_id, label, days, start_minute, end_minute, timezone, mode, reserves, budget_value, budget_unit, budget_window, priority, enabled) VALUES ('sched-a', 'pool-1', 'Office', '5,1,9,1', 540, 1080, 'America/Sao_Paulo', 'allow', '[{"window":"weekly","percent":30},{"window":"bogus","percent":5}]', 100, 'requests', 'daily', 2, 1), ('sched-gone', 'pool-gone', NULL, '1', 0, 60, NULL, 'block', NULL, NULL, NULL, 'daily', 0, 1);
+        INSERT INTO quota_allocation_model_caps VALUES ('pool-1', 'key-a', 'kimi-k2', 50, 'requests'), ('pool-gone', 'key-c', 'kimi-k2', 5, 'tokens');
         CREATE TABLE tenant_profiles (tenant_id TEXT PRIMARY KEY, owner_user_id TEXT, owner_email TEXT NOT NULL DEFAULT '', technical_email TEXT NOT NULL DEFAULT '', billing_email TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', metadata TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL);
         INSERT INTO tenant_profiles VALUES ('red', 'signed-user', ' ops@red.example ', '', '', ' Main tenant ', '{" region ":"eu"}', '2026-01-02T03:04:05.678Z');
         CREATE TABLE cli_access_tokens (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, token_prefix TEXT NOT NULL, name TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'read', created_at TEXT NOT NULL DEFAULT (datetime('now')), last_used_at TEXT, expires_at TEXT, revoked_at TEXT);
@@ -216,6 +220,20 @@ async fn cutover_imports_models_after_their_provider_definitions() {
             report.quota_pools.plans
         ),
         (2, 1, 2, 1, 1)
+    );
+    assert_eq!(
+        (
+            report.quota_pools.model_caps,
+            report.quota_pools.skipped_model_caps
+        ),
+        (1, 1)
+    );
+    assert_eq!(
+        (
+            report.quota_pools.schedules,
+            report.quota_pools.skipped_schedules
+        ),
+        (1, 1)
     );
     assert_eq!(report.routing.profiles, 1);
     assert_eq!(
@@ -286,6 +304,18 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     .await
     .unwrap();
     assert_eq!(members, ["conn-b", "conn-a"]);
+    let schedule = sqlx::query(
+        "SELECT days, reserves, budget_value, timezone FROM redrouter_quota_schedules WHERE id = 'sched-a'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(schedule.get::<String, _>("days"), "1,5");
+    assert_eq!(
+        schedule.get::<String, _>("reserves"),
+        r#"[{"percent":30.0,"window":"weekly"}]"#
+    );
+    assert_eq!(schedule.get::<f64, _>("budget_value"), 100.0);
     let allocations = sqlx::query(
         "SELECT api_key_id, weight, cap_value, cap_unit, policy FROM redrouter_quota_allocations WHERE pool_id = 'pool-1' ORDER BY api_key_id",
     )

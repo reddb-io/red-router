@@ -1,6 +1,11 @@
 //! Offline import of the legacy quota pools (`quota_groups`, `quota_pools`,
-//! `quota_pool_connections`, `quota_allocations` and `provider_plans`, from
-//! `src/lib/db/quotaPools.ts`, `quotaGroups.ts` and `providerPlans.ts`).
+//! `quota_pool_connections`, `quota_allocations`, `provider_plans`,
+//! `quota_allocation_model_caps` and `quota_schedules`, from
+//! `src/lib/db/quotaPools.ts`, `quotaGroups.ts`, `providerPlans.ts`,
+//! `quotaModelCaps.ts` and `quotaSchedules.ts`). Caps and schedules of a
+//! missing pool are skipped and counted like its allocations. A key's
+//! `allowed_quotas` (the legacy key importer validates the list and leaves
+//! it here) becomes its quota-exclusive scope.
 //!
 //! Pools keep their ids, connection ids and key ids (the provider and key
 //! importers keep the legacy ids too), members keep their order, and a pool
@@ -12,9 +17,12 @@
 //! pools start their windows empty. Anything else out of range refuses the
 //! cutover.
 use crate::control_plane::quota_pools::{
-    validate_dimensions, QuotaUnit, CREATE_ALLOCATIONS, CREATE_ALLOCATIONS_KEY_INDEX,
-    CREATE_GROUPS, CREATE_PLANS, CREATE_POOLS, CREATE_POOL_CONNECTIONS, DEFAULT_GROUP,
+    validate_dimensions, QuotaUnit, QuotaWindow, CREATE_ALLOCATIONS, CREATE_ALLOCATIONS_KEY_INDEX,
+    CREATE_GROUPS, CREATE_MODEL_CAPS, CREATE_PLANS, CREATE_POOLS, CREATE_POOL_CONNECTIONS,
+    DEFAULT_GROUP,
 };
+use crate::control_plane::quota_schedules;
+use crate::control_plane::quota_share;
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -26,6 +34,11 @@ pub struct QuotaPoolImport {
     pub allocations: usize,
     pub plans: usize,
     pub skipped_allocations: usize,
+    pub model_caps: usize,
+    pub skipped_model_caps: usize,
+    pub schedules: usize,
+    pub skipped_schedules: usize,
+    pub exclusive_keys: usize,
 }
 
 pub async fn import(source: &Path, destination: &Path) -> Result<QuotaPoolImport, &'static str> {
@@ -92,6 +105,23 @@ struct Allocation {
     cap_value: Option<f64>,
     cap_unit: Option<String>,
     policy: &'static str,
+}
+
+struct ScheduleRow {
+    id: String,
+    pool_id: String,
+    label: Option<String>,
+    days: String,
+    start_minute: i64,
+    end_minute: i64,
+    timezone: Option<String>,
+    mode: String,
+    reserves: Option<String>,
+    budget_value: Option<f64>,
+    budget_unit: Option<String>,
+    budget_window: String,
+    priority: i64,
+    enabled: i64,
 }
 
 struct Plan {
@@ -270,6 +300,138 @@ async fn copy(
         }
     }
 
+    // Per-(pool, key, model) caps (legacy `quota_allocation_model_caps`);
+    // the caps of a deleted pool were never read.
+    let mut caps: Vec<(String, String, String, f64, String)> = Vec::new();
+    if !table_columns(input, "quota_allocation_model_caps")
+        .await?
+        .is_empty()
+    {
+        for row in sqlx::query("SELECT pool_id, api_key_id, model, CAST(cap_value AS REAL) AS cap_value, cap_unit FROM quota_allocation_model_caps ORDER BY rowid")
+            .fetch_all(&mut *input)
+            .await
+            .map_err(|_| "cannot read legacy quota model caps")?
+        {
+            let pool_id: String = row.try_get("pool_id").map_err(invalid)?;
+            if !pool_ids.contains(pool_id.as_str()) {
+                report.skipped_model_caps += 1;
+                continue;
+            }
+            let api_key_id: String = row.try_get("api_key_id").map_err(invalid)?;
+            let model: String = row.try_get("model").map_err(invalid)?;
+            let cap_value: f64 = row.try_get("cap_value").map_err(invalid)?;
+            let cap_unit: String = row.try_get("cap_unit").map_err(invalid)?;
+            if !valid_id(&api_key_id)
+                || !valid_id(&model)
+                || !cap_value.is_finite()
+                || cap_value <= 0.0
+                || QuotaUnit::parse(&cap_unit).is_none()
+            {
+                return Err("invalid legacy quota model cap");
+            }
+            caps.push((pool_id, api_key_id, model, cap_value, cap_unit));
+        }
+    }
+
+    // Time-aware windows (legacy `quota_schedules`), with the legacy read
+    // normalization of their day lists and reserves.
+    let mut schedules: Vec<ScheduleRow> = Vec::new();
+    if !table_columns(input, "quota_schedules").await?.is_empty() {
+        for row in sqlx::query("SELECT id, pool_id, label, days, start_minute, end_minute, timezone, mode, reserves, CAST(budget_value AS REAL) AS budget_value, budget_unit, budget_window, priority, enabled FROM quota_schedules ORDER BY rowid")
+            .fetch_all(&mut *input)
+            .await
+            .map_err(|_| "cannot read legacy quota schedules")?
+        {
+            let pool_id: String = row.try_get("pool_id").map_err(invalid)?;
+            if !pool_ids.contains(pool_id.as_str()) {
+                report.skipped_schedules += 1;
+                continue;
+            }
+            let id: String = row.try_get("id").map_err(invalid)?;
+            let label: Option<String> = row.try_get("label").map_err(invalid)?;
+            let days: String = row.try_get("days").map_err(invalid)?;
+            let start_minute: i64 = row.try_get("start_minute").map_err(invalid)?;
+            let end_minute: i64 = row.try_get("end_minute").map_err(invalid)?;
+            let timezone: Option<String> = row.try_get("timezone").map_err(invalid)?;
+            let mode: String = row.try_get("mode").map_err(invalid)?;
+            let reserves: Option<String> = row.try_get("reserves").map_err(invalid)?;
+            let budget_value: Option<f64> = row.try_get("budget_value").map_err(invalid)?;
+            let budget_unit: Option<String> = row.try_get("budget_unit").map_err(invalid)?;
+            let budget_window: String = row.try_get("budget_window").map_err(invalid)?;
+            let priority: i64 = row.try_get("priority").map_err(invalid)?;
+            let enabled: i64 = row.try_get("enabled").map_err(invalid)?;
+            if !valid_id(&id)
+                || label.as_ref().is_some_and(|label| label.chars().count() > 120)
+                || !(0..1440).contains(&start_minute)
+                || !(1..=1440).contains(&end_minute)
+                || timezone.as_ref().is_some_and(|zone| zone.chars().count() > 64)
+                || !matches!(mode.as_str(), "allow" | "block")
+                || budget_value.is_some_and(|value| !value.is_finite() || value <= 0.0)
+                || budget_unit
+                    .as_deref()
+                    .is_some_and(|unit| !matches!(unit, "requests" | "tokens" | "usd"))
+                || QuotaWindow::parse(&budget_window).is_none()
+                || !matches!(enabled, 0 | 1)
+            {
+                return Err("invalid legacy quota schedule");
+            }
+            // The legacy read keeps a budget only with both its parts.
+            let (budget_value, budget_unit) = match (budget_value, budget_unit) {
+                (Some(value), Some(unit)) => (Some(value), Some(unit)),
+                _ => (None, None),
+            };
+            schedules.push(ScheduleRow {
+                id,
+                pool_id,
+                label,
+                days: quota_schedules::normalize_days(&days),
+                start_minute,
+                end_minute,
+                timezone,
+                mode,
+                reserves: quota_schedules::normalize_reserves(reserves.as_deref()),
+                budget_value,
+                budget_unit,
+                budget_window,
+                priority,
+                enabled,
+            });
+        }
+    }
+
+    // Quota-exclusive keys (legacy `api_keys.allowed_quotas`): the pools a
+    // key is confined to; ids of missing pools are dropped, as the legacy
+    // scope resolution skipped them.
+    let mut scopes: Vec<(String, Vec<String>)> = Vec::new();
+    if table_columns(input, "api_keys")
+        .await?
+        .iter()
+        .any(|column| column == "allowed_quotas")
+    {
+        for row in sqlx::query("SELECT id, allowed_quotas FROM api_keys WHERE allowed_quotas IS NOT NULL AND allowed_quotas NOT IN ('', '[]') ORDER BY rowid")
+            .fetch_all(&mut *input)
+            .await
+            .map_err(|_| "cannot read legacy key quota scopes")?
+        {
+            let id: String = row.try_get("id").map_err(invalid)?;
+            let raw: String = row.try_get("allowed_quotas").map_err(invalid)?;
+            let listed: Vec<String> = serde_json::from_str(&raw)
+                .map_err(|_| "invalid legacy key quota scope")?;
+            if !valid_id(&id) || listed.len() > 1_000 || listed.iter().any(|pool| !valid_id(pool)) {
+                return Err("invalid legacy key quota scope");
+            }
+            let mut kept: Vec<String> = Vec::new();
+            for pool_id in listed {
+                if pool_ids.contains(pool_id.as_str()) && !kept.contains(&pool_id) {
+                    kept.push(pool_id);
+                }
+            }
+            if !kept.is_empty() {
+                scopes.push((id, kept));
+            }
+        }
+    }
+
     if groups.is_empty() && pools.is_empty() && plans.is_empty() {
         return Ok(report);
     }
@@ -284,6 +446,10 @@ async fn copy(
         CREATE_ALLOCATIONS,
         CREATE_ALLOCATIONS_KEY_INDEX,
         CREATE_PLANS,
+        CREATE_MODEL_CAPS,
+        quota_schedules::CREATE,
+        quota_schedules::CREATE_POOL_INDEX,
+        quota_share::CREATE_KEY_SCOPES,
     ] {
         sqlx::query(statement)
             .execute(&mut *target)
@@ -349,9 +515,111 @@ async fn copy(
             .map_err(|_| "provider plan already exists")?;
         report.plans += 1;
     }
+    for (pool_id, api_key_id, model, cap_value, cap_unit) in &caps {
+        sqlx::query("INSERT INTO redrouter_quota_model_caps (pool_id, api_key_id, model, cap_value, cap_unit) VALUES (?, ?, ?, ?, ?)")
+            .bind(pool_id)
+            .bind(api_key_id)
+            .bind(model)
+            .bind(cap_value)
+            .bind(cap_unit)
+            .execute(&mut *target)
+            .await
+            .map_err(|_| "quota model cap already exists")?;
+        report.model_caps += 1;
+    }
+    let now = crate::control_plane::webhooks::iso_timestamp(
+        i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| "system clock is before the Unix epoch")?
+                .as_millis(),
+        )
+        .map_err(|_| "system clock is out of range")?,
+    );
+    for schedule in &schedules {
+        sqlx::query("INSERT INTO redrouter_quota_schedules (id, pool_id, label, days, start_minute, end_minute, timezone, mode, reserves, budget_value, budget_unit, budget_window, priority, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&schedule.id)
+            .bind(&schedule.pool_id)
+            .bind(schedule.label.as_deref())
+            .bind(&schedule.days)
+            .bind(schedule.start_minute)
+            .bind(schedule.end_minute)
+            .bind(schedule.timezone.as_deref())
+            .bind(&schedule.mode)
+            .bind(schedule.reserves.as_deref())
+            .bind(schedule.budget_value)
+            .bind(schedule.budget_unit.as_deref())
+            .bind(&schedule.budget_window)
+            .bind(schedule.priority)
+            .bind(schedule.enabled)
+            .bind(&now)
+            .execute(&mut *target)
+            .await
+            .map_err(|_| "quota schedule already exists")?;
+        report.schedules += 1;
+    }
+    for (key_id, pools) in &scopes {
+        let json = serde_json::to_string(pools).map_err(|_| "invalid legacy key quota scope")?;
+        sqlx::query("INSERT INTO redrouter_quota_key_scopes (api_key_id, pool_ids_json) VALUES (?, ?) ON CONFLICT (api_key_id) DO UPDATE SET pool_ids_json = excluded.pool_ids_json")
+            .bind(key_id)
+            .bind(json)
+            .execute(&mut *target)
+            .await
+            .map_err(|_| "cannot write key quota scope")?;
+        report.exclusive_keys += 1;
+    }
     target
         .commit()
         .await
         .map_err(|_| "cannot commit quota pool import")?;
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::{Backend, Database};
+
+    #[tokio::test]
+    async fn quota_exclusive_keys_import_with_their_pools() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let source = folder.path().join("legacy.sqlite");
+        let destination = folder.path().join("native.sqlite");
+        let mut legacy = SqliteConnection::connect_with(
+            &SqliteConnectOptions::new()
+                .filename(&source)
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+        sqlx::raw_sql(
+            r#"
+            CREATE TABLE quota_pools (id TEXT PRIMARY KEY, connection_id TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL, group_id TEXT);
+            INSERT INTO quota_pools VALUES ('pool-1', 'conn-a', 'Shared', '2026-01-02 03:04:05', NULL);
+            CREATE TABLE api_keys (id TEXT PRIMARY KEY, allowed_quotas TEXT NOT NULL DEFAULT '[]');
+            INSERT INTO api_keys VALUES ('exclusive', '["pool-1","pool-gone","pool-1"]'), ('gone-only', '["pool-gone"]'), ('plain', '[]');
+            "#,
+        )
+        .execute(&mut legacy)
+        .await
+        .unwrap();
+        legacy.close().await.unwrap();
+        let file = url::Url::from_file_path(&destination).unwrap();
+        let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+        let database = Database::connect(Backend::Sqlite, &url).await.unwrap();
+        let report = import(&source, &destination).await.unwrap();
+        assert_eq!((report.pools, report.exclusive_keys), (1, 1));
+        let pool = database.sql_pool().unwrap();
+        assert_eq!(
+            quota_share::allowed_quotas(pool, "exclusive")
+                .await
+                .unwrap(),
+            ["pool-1"]
+        );
+        assert!(quota_share::allowed_quotas(pool, "gone-only")
+            .await
+            .unwrap()
+            .is_empty());
+        database.close().await.unwrap();
+    }
 }

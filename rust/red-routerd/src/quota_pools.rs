@@ -18,11 +18,19 @@
 //! Like the legacy engine every failure is open: a storage error never blocks
 //! a request (B16) and a failed record is dropped (B29).
 //!
-//! Not yet ported: the upstream saturation signal (`percent` dimensions read
-//! 0, generous mode), per-model caps, schedules, quota-exclusive keys and the
-//! `qtSd/` combos, the `quota.exceeded` webhook and the soft-policy
-//! deprioritization of a combo step (a soft overage is admitted).
+//! The `percent` dimensions and the strict mode read the connection's
+//! provider quota windows (legacy `getSaturation`), per-(key, model) caps
+//! block one model over an hourly window, the pool's schedules (in
+//! `quota_schedules`) close or limit it in time, and every refusal sends the
+//! legacy `quota.exceeded` webhook.
+//!
+//! Quota-exclusive keys and the virtual `qtSd/` models are in `quota_share`.
+//!
+//! Not yet ported: the soft-policy deprioritization of a combo step (a soft
+//! overage is admitted).
 
+use super::quota_schedules;
+use super::quota_share;
 use super::*;
 use sqlx::AnyPool;
 
@@ -37,6 +45,7 @@ pub(crate) const CREATE_PLANS: &str = "CREATE TABLE IF NOT EXISTS redrouter_quot
 pub(crate) const CREATE_CONSUMPTION: &str = "CREATE TABLE IF NOT EXISTS redrouter_quota_consumption (api_key_id TEXT NOT NULL, dimension_key TEXT NOT NULL, bucket_index BIGINT NOT NULL, consumed REAL NOT NULL, updated_at_unix_ms BIGINT NOT NULL, PRIMARY KEY (api_key_id, dimension_key, bucket_index))";
 pub(crate) const CREATE_CONSUMPTION_DIMENSION_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_quota_consumption_dimension ON redrouter_quota_consumption (dimension_key, bucket_index)";
 pub(crate) const CREATE_CONSUMPTION_TIME_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_quota_consumption_time ON redrouter_quota_consumption (updated_at_unix_ms)";
+pub(crate) const CREATE_MODEL_CAPS: &str = "CREATE TABLE IF NOT EXISTS redrouter_quota_model_caps (pool_id TEXT NOT NULL, api_key_id TEXT NOT NULL, model TEXT NOT NULL, cap_value REAL NOT NULL, cap_unit TEXT NOT NULL, PRIMARY KEY (pool_id, api_key_id, model))";
 
 /// Legacy default group (`group-demo`), protected from deletion.
 pub(crate) const DEFAULT_GROUP: &str = "group-demo";
@@ -498,6 +507,9 @@ pub(crate) struct PoolCreate {
 pub(crate) struct PoolUpdate {
     name: Option<String>,
     allocations: Option<Vec<Allocation>>,
+    /// Legacy `exclusive`: the allocated keys become quota-exclusive keys
+    /// of this pool (or stop being so).
+    exclusive: Option<bool>,
     group_id: Option<String>,
     connection_ids: Option<Vec<String>>,
 }
@@ -626,13 +638,10 @@ pub(crate) fn parse_create(body: &[u8]) -> Result<PoolCreate, ()> {
 pub(crate) fn parse_update(body: &[u8]) -> Result<PoolUpdate, ()> {
     let value: serde_json::Value = serde_json::from_slice(body).map_err(|_| ())?;
     let object = value.as_object().ok_or(())?;
-    // `exclusive` (quota-exclusive keys) is checked; it has no effect yet.
-    if object
-        .get("exclusive")
-        .is_some_and(|value| !value.is_boolean())
-    {
-        return Err(());
-    }
+    let exclusive = match object.get("exclusive") {
+        None => None,
+        Some(value) => Some(value.as_bool().ok_or(())?),
+    };
     let group_id = match object.get("groupId") {
         None => None,
         Some(value) => Some(value.as_str().ok_or(())?.to_owned()),
@@ -640,6 +649,7 @@ pub(crate) fn parse_update(body: &[u8]) -> Result<PoolUpdate, ()> {
     Ok(PoolUpdate {
         name: name_field(object.get("name"))?,
         allocations: allocations_field(object.get("allocations"))?,
+        exclusive,
         group_id,
         connection_ids: id_list(object.get("connectionIds"))?,
     })
@@ -909,6 +919,8 @@ pub(crate) async fn update_pool(
             .execute(&mut *transaction)
             .await
             .map_err(|_| STORAGE)?;
+        // Legacy `updatePool`: new members drop the pool's schedules.
+        quota_schedules::delete_for_pool(&mut transaction, id).await?;
         write_members(&mut transaction, id, members).await?;
         sqlx::query("UPDATE redrouter_quota_pools SET connection_id = $1 WHERE id = $2")
             .bind(&members[0])
@@ -992,6 +1004,8 @@ pub(crate) async fn delete_pool(pool: &AnyPool, id: &str) -> Result<bool, &'stat
     for statement in [
         "DELETE FROM redrouter_quota_pool_connections WHERE pool_id = $1",
         "DELETE FROM redrouter_quota_allocations WHERE pool_id = $1",
+        "DELETE FROM redrouter_quota_model_caps WHERE pool_id = $1",
+        "DELETE FROM redrouter_quota_schedules WHERE pool_id = $1",
     ] {
         sqlx::query(statement)
             .bind(id)
@@ -999,6 +1013,8 @@ pub(crate) async fn delete_pool(pool: &AnyPool, id: &str) -> Result<bool, &'stat
             .await
             .map_err(|_| STORAGE)?;
     }
+    // Legacy: the pool leaves every key's `allowed_quotas`.
+    quota_share::prune_pool(&mut transaction, id).await?;
     let deleted = sqlx::query("DELETE FROM redrouter_quota_pools WHERE id = $1")
         .bind(id)
         .execute(&mut *transaction)
@@ -1501,9 +1517,155 @@ pub(crate) async fn pool_usage(
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PoolBlock {
     pub(crate) message: String,
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// The legacy reason tag (`fair-share`, `model-cap`, `blackout`, ...).
     pub(crate) reason: &'static str,
     pub(crate) retry_after_seconds: Option<u64>,
+    /// The capped model of a `model-cap` refusal.
+    pub(crate) model: Option<String>,
+    /// The schedule that refused it.
+    pub(crate) schedule_id: Option<String>,
+}
+
+/// Legacy `EnforceDecision`: no pool applies, the fair share admitted the
+/// attempt (possibly over a soft share), or it is refused.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum PoolDecision {
+    Unrestricted,
+    Allow { deprioritize: bool },
+    Block(PoolBlock),
+}
+
+impl PoolDecision {
+    fn view(&self) -> serde_json::Value {
+        match self {
+            Self::Unrestricted => serde_json::json!({"kind": "allow"}),
+            Self::Allow { deprioritize } => {
+                serde_json::json!({"kind": "allow", "deprioritize": deprioritize})
+            }
+            Self::Block(block) => {
+                let mut view = serde_json::json!({
+                    "kind": "block",
+                    "reason": block.message,
+                    "httpStatus": 429,
+                });
+                if let Some(seconds) = block.retry_after_seconds {
+                    view["retryAfterSeconds"] = seconds.into();
+                }
+                view
+            }
+        }
+    }
+}
+
+/// One attempt against a pool member (legacy `EnforceInput`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Attempt<'a> {
+    pub(crate) api_key_id: &'a str,
+    pub(crate) connection_id: &'a str,
+    pub(crate) provider: &'a str,
+    /// The resolved model id; per-model caps apply only with one.
+    pub(crate) model: Option<&'a str>,
+}
+
+/// The account's own quota windows as the daemon last observed them (the
+/// provider quota of the connection): used fractions, 0..1.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct AccountSaturation {
+    pub(crate) session: Option<f64>,
+    pub(crate) weekly: Option<f64>,
+}
+
+impl AccountSaturation {
+    /// From the remaining parts per million of the provider quota (-1 is
+    /// unknown).
+    pub(crate) fn from_remaining_ppm(session: i64, weekly: i64) -> Self {
+        let used =
+            |ppm: i64| (ppm >= 0).then_some((1.0 - ppm as f64 / 1_000_000.0).clamp(0.0, 1.0));
+        Self {
+            session: used(session),
+            weekly: used(weekly),
+        }
+    }
+
+    fn worst(self) -> Option<f64> {
+        match (self.session, self.weekly) {
+            (Some(session), Some(weekly)) => Some(session.max(weekly)),
+            (session, weekly) => session.or(weekly),
+        }
+    }
+}
+
+/// Legacy `getSaturation` for one plan window: Codex reads its session or
+/// weekly window (the overall figure for a window it does not report),
+/// Claude its five-hour or seven-day window, Bailian its five-hour or weekly
+/// one, and any other provider its most consumed window. Unknown is 0, the
+/// legacy fail-open (generous mode).
+pub(crate) fn saturation_for(
+    provider: &str,
+    window: QuotaWindow,
+    account: AccountSaturation,
+) -> f64 {
+    let value = match provider {
+        "codex" => match window {
+            QuotaWindow::Weekly => account.weekly,
+            _ => account.session,
+        }
+        .or_else(|| account.worst()),
+        "claude" | "anthropic" => match window {
+            QuotaWindow::FiveHours => account.session,
+            QuotaWindow::Weekly | QuotaWindow::Monthly => account.weekly,
+            _ => None,
+        },
+        "bailian" => match window {
+            QuotaWindow::FiveHours => account.session,
+            QuotaWindow::Weekly => account.weekly,
+            QuotaWindow::Monthly => None,
+            _ => account.worst(),
+        },
+        _ => account.worst(),
+    };
+    value.filter(|used| used.is_finite()).unwrap_or(0.0)
+}
+
+/// Legacy per-(key, model) cap (`quota_allocation_model_caps`), counted
+/// over an hourly window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ModelCap {
+    pub(crate) value: f64,
+    pub(crate) unit: QuotaUnit,
+}
+
+pub(crate) async fn get_model_cap(
+    pool: &AnyPool,
+    pool_id: &str,
+    api_key_id: &str,
+    model: &str,
+) -> Result<Option<ModelCap>, &'static str> {
+    let Some(row) = sqlx::query("SELECT cap_value, cap_unit FROM redrouter_quota_model_caps WHERE pool_id = $1 AND api_key_id = $2 AND model = $3")
+        .bind(pool_id)
+        .bind(api_key_id)
+        .bind(model)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| STORAGE)?
+    else {
+        return Ok(None);
+    };
+    let unit: String = row.try_get("cap_unit").map_err(|_| STORAGE)?;
+    Ok(QuotaUnit::parse(&unit).map(|unit| ModelCap {
+        value: row.try_get("cap_value").unwrap_or(0.0),
+        unit,
+    }))
+}
+
+/// The counter of one key's use of one model in a pool (legacy
+/// `<poolId>:model:<model>`, hourly).
+fn model_bucket(pool_id: &str, model: &str, unit: QuotaUnit) -> String {
+    dimension_key(
+        &format!("{pool_id}:model:{model}"),
+        unit,
+        QuotaWindow::Hourly,
+    )
 }
 
 /// What one settled attempt consumed (legacy `buildConsumptionCost`).
@@ -1542,21 +1704,141 @@ async fn matching_pool(
     Ok(None)
 }
 
-/// Legacy `enforceQuotaShare` for one attempt; `Ok(None)` admits it.
+/// Legacy `enforceQuotaShare` for one attempt.
 pub(crate) async fn check(
     pool: &AnyPool,
-    api_key_id: &str,
-    connection_id: &str,
-    provider: &str,
+    attempt: Attempt<'_>,
+    account: AccountSaturation,
     now_ms: i64,
-) -> Result<Option<PoolBlock>, &'static str> {
+) -> Result<PoolDecision, &'static str> {
+    let Attempt {
+        api_key_id,
+        connection_id,
+        provider,
+        model,
+    } = attempt;
     let Some((view, allocation)) = matching_pool(pool, api_key_id, connection_id).await? else {
-        return Ok(None);
+        return Ok(PoolDecision::Unrestricted);
     };
     // The plan of the pool's primary connection, whichever member serves.
     let plan = resolve_plan(get_plan(pool, &view.connection_id).await?, provider);
+    // A closed window is the cheapest refusal (legacy `checkSchedules`): a
+    // pool without schedules is not affected.
+    let schedules = quota_schedules::list_enabled(pool, &view.id)
+        .await
+        .unwrap_or_default();
+    match quota_schedules::resolve(&schedules, now_ms) {
+        quota_schedules::Verdict::Unscheduled => {}
+        quota_schedules::Verdict::Closed {
+            reason,
+            schedule,
+            retry_after_seconds,
+        } => {
+            return Ok(PoolDecision::Block(PoolBlock {
+                message: if reason == "blackout" {
+                    format!("Provider {provider} is in a scheduled blackout window [schedule]")
+                } else {
+                    format!("Provider {provider} is outside its permitted quota window [schedule]")
+                },
+                reason,
+                retry_after_seconds,
+                model: None,
+                schedule_id: schedule.map(|schedule| schedule.id.clone()),
+            }));
+        }
+        quota_schedules::Verdict::Active(schedule) => {
+            // What must stay unspent, on the whole account's saturation, one
+            // value per plan window the reserves name.
+            if !schedule.reserves.is_empty() {
+                let wanted = quota_schedules::reserved_windows(schedule);
+                let every = wanted
+                    .iter()
+                    .any(|window| matches!(window, quota_schedules::ReserveWindow::Any(_)));
+                let mut saturation: Vec<(QuotaWindow, f64)> = Vec::new();
+                for dimension in &plan.dimensions {
+                    if dimension.limit.is_nan() || dimension.limit <= f64::EPSILON {
+                        continue;
+                    }
+                    if !every
+                        && !wanted
+                            .contains(&quota_schedules::ReserveWindow::Window(dimension.window))
+                    {
+                        continue;
+                    }
+                    let used = saturation_for(provider, dimension.window, account);
+                    match saturation
+                        .iter_mut()
+                        .find(|(window, _)| *window == dimension.window)
+                    {
+                        Some(entry) => entry.1 = entry.1.max(used),
+                        None => saturation.push((dimension.window, used)),
+                    }
+                }
+                if let Some(rule) = quota_schedules::failing_reserve(schedule, &saturation) {
+                    return Ok(PoolDecision::Block(PoolBlock {
+                        message: quota_schedules::reserve_message(provider, &rule),
+                        reason: "schedule-reserve",
+                        retry_after_seconds: None,
+                        model: None,
+                        schedule_id: Some(schedule.id.clone()),
+                    }));
+                }
+            }
+            // What the gateway itself may use, on its own consumption only.
+            if let Some((value, unit)) = schedule.budget() {
+                let key = dimension_key(
+                    &quota_schedules::bucket(&view.id, &schedule.id),
+                    unit,
+                    schedule.budget_window,
+                );
+                let consumed = pool_total(pool, &key, schedule.budget_window, now_ms)
+                    .await
+                    .unwrap_or(0.0);
+                if consumed >= value {
+                    return Ok(PoolDecision::Block(PoolBlock {
+                        message: format!(
+                            "Scheduled {} budget for {provider} is spent for this window [schedule-budget]",
+                            unit.as_str()
+                        ),
+                        reason: "schedule-budget",
+                        retry_after_seconds: None,
+                        model: None,
+                        schedule_id: Some(schedule.id.clone()),
+                    }));
+                }
+            }
+        }
+    }
+    // A cap on this key's use of one model blocks only that model.
+    if let Some(model) = model {
+        let cap = get_model_cap(pool, &view.id, api_key_id, model)
+            .await
+            .unwrap_or(None);
+        if let Some(cap) = cap.filter(|cap| cap.value > f64::EPSILON) {
+            let consumed = peek(
+                pool,
+                api_key_id,
+                &model_bucket(&view.id, model, cap.unit),
+                QuotaWindow::Hourly,
+                now_ms,
+            )
+            .await
+            .unwrap_or(0.0);
+            if consumed >= cap.value {
+                return Ok(PoolDecision::Block(PoolBlock {
+                    message: format!(
+                        "Model cap reached for your API key on {provider}/{model} [model-cap]"
+                    ),
+                    reason: "model-cap",
+                    retry_after_seconds: None,
+                    model: Some(model.to_owned()),
+                    schedule_id: None,
+                }));
+            }
+        }
+    }
     if plan.dimensions.is_empty() {
-        return Ok(None);
+        return Ok(PoolDecision::Unrestricted);
     }
     let accounts = view.connection_ids.len().max(1) as f64;
     let mut dimensions = Vec::with_capacity(plan.dimensions.len());
@@ -1569,8 +1851,7 @@ pub(crate) async fn check(
         let consumed = peek(pool, api_key_id, &key, dimension.window, now_ms)
             .await
             .unwrap_or(0.0);
-        // The upstream saturation signal is not ported yet: generous mode.
-        let global_used_percent = 0.0;
+        let global_used_percent = saturation_for(provider, dimension.window, account);
         let limit = dimension.limit * accounts;
         let consumed_total = if dimension.unit.countable() {
             pool_total(pool, &key, dimension.window, now_ms)
@@ -1598,23 +1879,35 @@ pub(crate) async fn check(
         },
         saturation_threshold(),
     );
-    Ok((!decision.allowed).then(|| PoolBlock {
-        message: block_message(decision.reason, provider),
-        reason: decision.reason.as_str(),
-        retry_after_seconds: None,
-    }))
+    Ok(if decision.allowed {
+        PoolDecision::Allow {
+            deprioritize: decision.penalized,
+        }
+    } else {
+        PoolDecision::Block(PoolBlock {
+            message: block_message(decision.reason, provider),
+            reason: decision.reason.as_str(),
+            retry_after_seconds: None,
+            model: None,
+            schedule_id: None,
+        })
+    })
 }
 
 /// Legacy `recordConsumption`: every plan dimension of the key's pool for
 /// this connection.
 pub(crate) async fn record(
     pool: &AnyPool,
-    api_key_id: &str,
-    connection_id: &str,
-    provider: &str,
+    attempt: Attempt<'_>,
     cost: PoolCost,
     now_ms: i64,
 ) -> Result<(), &'static str> {
+    let Attempt {
+        api_key_id,
+        connection_id,
+        provider,
+        model,
+    } = attempt;
     let Some((view, _)) = matching_pool(pool, api_key_id, connection_id).await? else {
         return Ok(());
     };
@@ -1624,6 +1917,44 @@ pub(crate) async fn record(
         if amount > 0.0 {
             let key = dimension_key(&view.id, dimension.unit, dimension.window);
             consume(pool, api_key_id, &key, dimension.window, amount, now_ms).await?;
+        }
+    }
+    // The per-model counter is kept only while a cap exists.
+    if let Some(model) = model {
+        if let Some(cap) = get_model_cap(pool, &view.id, api_key_id, model)
+            .await?
+            .filter(|cap| cap.value > f64::EPSILON)
+        {
+            let amount = cost.for_unit(cap.unit);
+            if amount > 0.0 {
+                let key = model_bucket(&view.id, model, cap.unit);
+                consume(pool, api_key_id, &key, QuotaWindow::Hourly, amount, now_ms).await?;
+            }
+        }
+    }
+    // The open window's own-consumption budget (legacy
+    // `activeBudgetSchedule`).
+    let schedules = quota_schedules::list_enabled(pool, &view.id).await?;
+    if let quota_schedules::Verdict::Active(schedule) = quota_schedules::resolve(&schedules, now_ms)
+    {
+        if let Some((_, unit)) = schedule.budget() {
+            let amount = cost.for_unit(unit);
+            if amount > 0.0 {
+                let key = dimension_key(
+                    &quota_schedules::bucket(&view.id, &schedule.id),
+                    unit,
+                    schedule.budget_window,
+                );
+                consume(
+                    pool,
+                    api_key_id,
+                    &key,
+                    schedule.budget_window,
+                    amount,
+                    now_ms,
+                )
+                .await?;
+            }
         }
     }
     Ok(())
@@ -1662,37 +1993,53 @@ impl ControlPlane {
             .unwrap_or_else(|| "unknown".to_owned()))
     }
 
+    /// The connection's provider quota as last observed (legacy saturation
+    /// signal; unknown windows read as none).
+    async fn quota_pool_saturation(&self, connection_id: &str, now_ms: i64) -> AccountSaturation {
+        self.quota_state(connection_id)
+            .await
+            .snapshot(now_ms)
+            .map_or_else(AccountSaturation::default, |snapshot| {
+                AccountSaturation::from_remaining_ppm(
+                    snapshot.session_remaining_ppm,
+                    snapshot.weekly_remaining_ppm,
+                )
+            })
+    }
+
+    async fn quota_pool_decision(
+        &self,
+        attempt: Attempt<'_>,
+    ) -> Result<PoolDecision, &'static str> {
+        let pool = self.quota_pool_store().await?;
+        let now_ms = unix_time_ms()?;
+        let account = self
+            .quota_pool_saturation(attempt.connection_id, now_ms)
+            .await;
+        check(pool, attempt, account, now_ms).await
+    }
+
     /// The quota pool gate of one chat attempt (legacy `enforceQuotaShare`,
     /// fail-open).
-    pub(crate) async fn quota_pool_check(
-        &self,
-        api_key_id: &str,
-        connection_id: &str,
-        provider: &str,
-    ) -> Option<PoolBlock> {
-        let pool = self.quota_pool_store().await.ok()?;
-        let now_ms = unix_time_ms().ok()?;
-        check(pool, api_key_id, connection_id, provider, now_ms)
-            .await
-            .ok()
-            .flatten()
+    pub(crate) async fn quota_pool_check(&self, attempt: Attempt<'_>) -> Option<PoolBlock> {
+        match self.quota_pool_decision(attempt).await {
+            Ok(PoolDecision::Block(block)) => {
+                self.notify_quota_exceeded(attempt, &block);
+                Some(block)
+            }
+            _ => None,
+        }
     }
 
     /// Legacy `recordConsumption` (a failure is dropped).
-    pub(crate) async fn quota_pool_record(
-        &self,
-        api_key_id: &str,
-        connection_id: &str,
-        provider: &str,
-        cost: PoolCost,
-    ) {
+    pub(crate) async fn quota_pool_record(&self, attempt: Attempt<'_>, cost: PoolCost) {
         let Ok(pool) = self.quota_pool_store().await else {
             return;
         };
         let Ok(now_ms) = unix_time_ms() else {
             return;
         };
-        let _ = record(pool, api_key_id, connection_id, provider, cost, now_ms).await;
+        let _ = record(pool, attempt, cost, now_ms).await;
     }
 }
 
@@ -1962,8 +2309,35 @@ pub async fn update_pool_route(
     let Ok(providers) = control.quota_pool_providers().await else {
         return storage_error();
     };
+    // Legacy: the keys allocated before the update, for the exclusivity.
+    let previous: Vec<String> = match (input.exclusive, get_pool(store, &id).await) {
+        (Some(_), Ok(Some(existing))) => existing
+            .allocations
+            .into_iter()
+            .map(|allocation| allocation.api_key_id)
+            .collect(),
+        (Some(_), Err(_)) => return storage_error(),
+        _ => Vec::new(),
+    };
     match update_pool(store, &id, &input, &providers).await {
         Ok(pool) => {
+            if let Some(exclusive) = input.exclusive {
+                // Legacy `reconcilePoolExclusivity` reads the submitted
+                // allocations (none when the update carries none).
+                let next: Vec<String> = input
+                    .allocations
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|allocation| allocation.api_key_id.clone())
+                    .collect();
+                if quota_share::reconcile_exclusivity(store, &id, &previous, &next, exclusive)
+                    .await
+                    .is_err()
+                {
+                    return storage_error();
+                }
+            }
             control
                 .quota_audit("quota.pool.updated", &actor, &id, Some(&pool))
                 .await;
@@ -2128,6 +2502,119 @@ pub async fn put_plan_route(
                 .await;
             Json(serde_json::json!({"plan": plan})).into_response()
         }
+        Err(_) => storage_error(),
+    }
+}
+
+/// `GET /api/quota/pools/{id}/schedules`.
+pub async fn list_schedules_route(
+    State(state): State<ProxyState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let (_, _, store) = quota_admin!(state, headers);
+    match get_pool(store, &id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "Pool not found"),
+        Err(_) => return storage_error(),
+    }
+    match quota_schedules::list(store, &id).await {
+        Ok(schedules) => Json(serde_json::json!({"schedules": schedules})).into_response(),
+        Err(_) => storage_error(),
+    }
+}
+
+/// `PUT /api/quota/pools/{id}/schedules`: the pool's schedules, replaced.
+pub async fn replace_schedules_route(
+    State(state): State<ProxyState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let (control, actor, store) = quota_admin!(state, headers);
+    match get_pool(store, &id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "Pool not found"),
+        Err(_) => return storage_error(),
+    }
+    let Some(schedules) = quota_schedules::parse_replace(&body, &id) else {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid quota schedules");
+    };
+    let Ok(now_ms) = unix_time_ms() else {
+        return storage_error();
+    };
+    match quota_schedules::replace(store, &id, schedules, now_ms).await {
+        Ok(schedules) => {
+            control
+                .quota_audit(
+                    "quota.schedules.updated",
+                    &actor,
+                    &id,
+                    Some(&serde_json::json!({"count": schedules.len()})),
+                )
+                .await;
+            Json(serde_json::json!({"schedules": schedules})).into_response()
+        }
+        Err("quota schedule already exists") => {
+            api_error(StatusCode::BAD_REQUEST, "Duplicate quota schedule id")
+        }
+        Err(_) => storage_error(),
+    }
+}
+
+/// Legacy `QuotaPreviewQuerySchema` estimates: non-negative numbers, the
+/// request count an integer. They are validated and, as in the legacy
+/// route, do not change the decision.
+fn valid_estimates(query: &HashMap<String, String>) -> bool {
+    ["estimatedTokens", "estimatedUsd", "estimatedRequests"]
+        .iter()
+        .all(|name| match query.get(*name) {
+            None => true,
+            Some(value) => {
+                let value = value.trim();
+                let number = if value.is_empty() {
+                    Some(0.0)
+                } else {
+                    value.parse::<f64>().ok()
+                };
+                number.is_some_and(|number| {
+                    number.is_finite()
+                        && number >= 0.0
+                        && (*name != "estimatedRequests" || number.fract() == 0.0)
+                })
+            }
+        })
+}
+
+/// `GET /api/quota/preview?apiKeyId=&poolId=`: the decision the gate would
+/// take for this key on the pool's primary connection, without consuming
+/// anything (legacy dry run, with an empty provider name).
+pub async fn preview_route(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let (control, _, store) = quota_admin!(state, headers);
+    let field = |name: &str| query.get(name).filter(|value| !value.is_empty());
+    let (Some(api_key_id), Some(pool_id)) = (field("apiKeyId"), field("poolId")) else {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid quota preview");
+    };
+    if !valid_estimates(&query) {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid quota preview");
+    }
+    let view = match get_pool(store, pool_id).await {
+        Ok(Some(view)) => view,
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "Pool not found"),
+        Err(_) => return storage_error(),
+    };
+    let attempt = Attempt {
+        api_key_id,
+        connection_id: &view.connection_id,
+        provider: "",
+        model: None,
+    };
+    match control.quota_pool_decision(attempt).await {
+        Ok(decision) => Json(serde_json::json!({"decision": decision.view()})).into_response(),
         Err(_) => storage_error(),
     }
 }
@@ -2383,10 +2870,302 @@ mod tests {
         assert_eq!(leading_integer("x"), None);
     }
 
+    #[test]
+    fn the_saturation_signal_follows_the_legacy_provider_windows() {
+        let account = AccountSaturation::from_remaining_ppm(250_000, 900_000);
+        assert_eq!(account.session, Some(0.75));
+        assert!((account.weekly.unwrap() - 0.1).abs() < 1e-9);
+        assert_eq!(
+            saturation_for("codex", QuotaWindow::FiveHours, account),
+            0.75
+        );
+        assert!((saturation_for("codex", QuotaWindow::Weekly, account) - 0.1).abs() < 1e-9);
+        assert_eq!(saturation_for("codex", QuotaWindow::Daily, account), 0.75);
+        assert_eq!(saturation_for("claude", QuotaWindow::Hourly, account), 0.0);
+        assert!((saturation_for("claude", QuotaWindow::Monthly, account) - 0.1).abs() < 1e-9);
+        assert_eq!(
+            saturation_for("bailian", QuotaWindow::Monthly, account),
+            0.0
+        );
+        assert_eq!(
+            saturation_for("openai", QuotaWindow::Monthly, account),
+            0.75
+        );
+        let unknown = AccountSaturation::from_remaining_ppm(-1, -1);
+        assert_eq!(saturation_for("codex", QuotaWindow::Weekly, unknown), 0.0);
+        let weekly_only = AccountSaturation::from_remaining_ppm(-1, 0);
+        assert_eq!(
+            saturation_for("codex", QuotaWindow::FiveHours, weekly_only),
+            1.0
+        );
+        assert_eq!(
+            PoolDecision::Block(PoolBlock {
+                message: "m".into(),
+                reason: "fair-share",
+                retry_after_seconds: Some(5),
+                model: None,
+                schedule_id: None,
+            })
+            .view(),
+            serde_json::json!({"kind":"block","reason":"m","httpStatus":429,"retryAfterSeconds":5})
+        );
+        assert_eq!(
+            PoolDecision::Unrestricted.view(),
+            serde_json::json!({"kind":"allow"})
+        );
+        let mut query = HashMap::from([("estimatedRequests".to_owned(), "1.5".to_owned())]);
+        assert!(!valid_estimates(&query));
+        query.insert("estimatedRequests".to_owned(), "2".to_owned());
+        assert!(valid_estimates(&query));
+    }
+
+    #[tokio::test]
+    async fn strict_mode_and_model_caps_gate_like_the_legacy() {
+        let folder = TempDir::new().unwrap();
+        let database = store(&folder).await;
+        let pool = database.sql_pool().unwrap();
+        let providers = HashMap::from([("acct".to_owned(), "codex".to_owned())]);
+        let input = parse_create(br#"{"connectionId":"acct","name":"Codex","allocations":[{"apiKeyId":"hard","weight":20,"policy":"hard"},{"apiKeyId":"soft","weight":20,"policy":"soft"},{"apiKeyId":"burst","weight":60,"policy":"burst"}]}"#).unwrap();
+        create_pool(pool, &input, &providers, "p1", "t")
+            .await
+            .unwrap();
+        let dims = [Dimension {
+            unit: QuotaUnit::Requests,
+            window: QuotaWindow::Hourly,
+            limit: 10.0,
+        }];
+        upsert_plan(pool, "acct", "codex", &dims, "t")
+            .await
+            .unwrap();
+        let now = 1_800_000_000_000_i64 - 1_800_000_000_000_i64 % QuotaWindow::Hourly.millis();
+        let cost = PoolCost {
+            tokens: 0.0,
+            usd: 0.0,
+            requests: 1.0,
+        };
+        for key in ["hard", "hard", "soft", "soft"] {
+            spend(pool, key, "acct", "codex", cost, now).await;
+        }
+        fn attempt(key: &'static str) -> Attempt<'static> {
+            Attempt {
+                api_key_id: key,
+                connection_id: "acct",
+                provider: "codex",
+                model: Some("gpt-5"),
+            }
+        }
+        let calm = AccountSaturation::from_remaining_ppm(900_000, 900_000);
+        let busy = AccountSaturation::from_remaining_ppm(400_000, 900_000);
+        // Generous mode: everybody borrows.
+        assert_eq!(
+            check(pool, attempt("hard"), calm, now).await.unwrap(),
+            PoolDecision::Allow {
+                deprioritize: false
+            }
+        );
+        assert_eq!(
+            check(pool, attempt("soft"), calm, now).await.unwrap(),
+            PoolDecision::Allow { deprioritize: true }
+        );
+        // Strict mode (60% of the session used): the hard key holds its 2.
+        let PoolDecision::Block(block) = check(pool, attempt("hard"), busy, now).await.unwrap()
+        else {
+            panic!("a hard key over its share is refused in strict mode");
+        };
+        assert_eq!(block.reason, "fair-share");
+        assert_eq!(
+            block.message,
+            "Quota share limit reached for your API key on codex"
+        );
+        assert_eq!(
+            check(pool, attempt("burst"), busy, now).await.unwrap(),
+            PoolDecision::Allow {
+                deprioritize: false
+            }
+        );
+        // A per-model cap blocks only that model, counted while it exists.
+        sqlx::query("INSERT INTO redrouter_quota_model_caps (pool_id, api_key_id, model, cap_value, cap_unit) VALUES ('p1', 'burst', 'gpt-5', 2, 'requests')")
+            .execute(pool)
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            record(pool, attempt("burst"), cost, now).await.unwrap();
+        }
+        let PoolDecision::Block(block) = check(pool, attempt("burst"), calm, now).await.unwrap()
+        else {
+            panic!("the model cap is reached");
+        };
+        assert_eq!(block.reason, "model-cap");
+        assert_eq!(
+            block.message,
+            "Model cap reached for your API key on codex/gpt-5 [model-cap]"
+        );
+        let other = Attempt {
+            model: Some("gpt-4"),
+            ..attempt("burst")
+        };
+        assert!(matches!(
+            check(pool, other, calm, now).await.unwrap(),
+            PoolDecision::Allow { .. }
+        ));
+        assert!(delete_pool(pool, "p1").await.unwrap());
+        assert_eq!(
+            get_model_cap(pool, "p1", "burst", "gpt-5").await.unwrap(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn schedules_close_the_pool_and_count_their_budget() {
+        let folder = TempDir::new().unwrap();
+        let database = store(&folder).await;
+        let pool = database.sql_pool().unwrap();
+        let providers = HashMap::from([("acct".to_owned(), "codex".to_owned())]);
+        let input = parse_create(br#"{"connectionId":"acct","name":"Codex","allocations":[{"apiKeyId":"k","weight":100,"policy":"burst"}]}"#).unwrap();
+        create_pool(pool, &input, &providers, "p1", "t")
+            .await
+            .unwrap();
+        let dims = [
+            Dimension {
+                unit: QuotaUnit::Requests,
+                window: QuotaWindow::Hourly,
+                limit: 100.0,
+            },
+            Dimension {
+                unit: QuotaUnit::Percent,
+                window: QuotaWindow::Weekly,
+                limit: 100.0,
+            },
+        ];
+        upsert_plan(pool, "acct", "codex", &dims, "t")
+            .await
+            .unwrap();
+        let now = 1_800_000_000_000_i64 - 1_800_000_000_000_i64 % QuotaWindow::Hourly.millis();
+        let attempt = Attempt {
+            api_key_id: "k",
+            connection_id: "acct",
+            provider: "codex",
+            model: None,
+        };
+        let calm = AccountSaturation::from_remaining_ppm(900_000, 900_000);
+        let drained = AccountSaturation::from_remaining_ppm(900_000, 200_000);
+        let set = |body: &str| quota_schedules::parse_replace(body.as_bytes(), "p1").unwrap();
+
+        let blackout = set(
+            r#"{"schedules":[{"id":"night","days":[0,1,2,3,4,5,6],"startMinute":0,"endMinute":1440,"mode":"block"}]}"#,
+        );
+        quota_schedules::replace(pool, "p1", blackout, now)
+            .await
+            .unwrap();
+        let PoolDecision::Block(block) = check(pool, attempt, calm, now).await.unwrap() else {
+            panic!("a blackout closes the pool");
+        };
+        assert_eq!(block.reason, "blackout");
+        assert_eq!(
+            block.message,
+            "Provider codex is in a scheduled blackout window [schedule]"
+        );
+
+        let (today, minute) = quota_schedules::local_day_and_minute(now, None);
+        let tomorrow = set(&format!(
+            r#"{{"schedules":[{{"id":"later","days":[{}],"startMinute":0,"endMinute":60}}]}}"#,
+            (today + 1) % 7
+        ));
+        quota_schedules::replace(pool, "p1", tomorrow, now)
+            .await
+            .unwrap();
+        let PoolDecision::Block(block) = check(pool, attempt, calm, now).await.unwrap() else {
+            panic!("outside every allow window the pool is closed");
+        };
+        assert_eq!(block.reason, "outside-window");
+        assert_eq!(
+            block.retry_after_seconds,
+            Some(u64::try_from((1440 - minute) * 60).unwrap())
+        );
+
+        let budget = set(
+            r#"{"schedules":[{"id":"day","days":[0,1,2,3,4,5,6],"startMinute":0,"endMinute":1440,"budgetValue":2,"budgetUnit":"requests","reserves":[{"window":"weekly","percent":30}]}]}"#,
+        );
+        quota_schedules::replace(pool, "p1", budget, now)
+            .await
+            .unwrap();
+        let PoolDecision::Block(block) = check(pool, attempt, drained, now).await.unwrap() else {
+            panic!("the weekly reserve is breached");
+        };
+        assert_eq!(block.reason, "schedule-reserve");
+        assert_eq!(
+            block.message,
+            "Provider codex is below the 30% weekly quota reserve this window protects [schedule-reserve]"
+        );
+        let cost = PoolCost {
+            tokens: 0.0,
+            usd: 0.0,
+            requests: 1.0,
+        };
+        for _ in 0..2 {
+            assert!(matches!(
+                check(pool, attempt, calm, now).await.unwrap(),
+                PoolDecision::Allow { .. }
+            ));
+            record(pool, attempt, cost, now).await.unwrap();
+        }
+        let PoolDecision::Block(block) = check(pool, attempt, calm, now).await.unwrap() else {
+            panic!("the window budget is spent");
+        };
+        assert_eq!(block.reason, "schedule-budget");
+        assert_eq!(
+            block.message,
+            "Scheduled requests budget for codex is spent for this window [schedule-budget]"
+        );
+        // New members drop the schedules, like the legacy update.
+        let grow = parse_update(br#"{"connectionIds":["acct"]}"#).unwrap();
+        update_pool(pool, "p1", &grow, &providers).await.unwrap();
+        assert!(quota_schedules::list(pool, "p1").await.unwrap().is_empty());
+    }
+
     async fn store(folder: &TempDir) -> Arc<Database> {
         let file = url::Url::from_file_path(folder.path().join("quota.sqlite")).unwrap();
         let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
         Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap())
+    }
+
+    async fn gate(
+        pool: &AnyPool,
+        api_key_id: &str,
+        connection_id: &str,
+        provider: &str,
+        now: i64,
+    ) -> Option<PoolBlock> {
+        let attempt = Attempt {
+            api_key_id,
+            connection_id,
+            provider,
+            model: None,
+        };
+        match check(pool, attempt, AccountSaturation::default(), now)
+            .await
+            .unwrap()
+        {
+            PoolDecision::Block(block) => Some(block),
+            _ => None,
+        }
+    }
+
+    async fn spend(
+        pool: &AnyPool,
+        api_key_id: &str,
+        connection_id: &str,
+        provider: &str,
+        cost: PoolCost,
+        now: i64,
+    ) {
+        let attempt = Attempt {
+            api_key_id,
+            connection_id,
+            provider,
+            model: None,
+        };
+        record(pool, attempt, cost, now).await.unwrap();
     }
 
     #[tokio::test]
@@ -2429,46 +3208,24 @@ mod tests {
         };
         // Generous mode: a hard key may borrow up to the global limit.
         for _ in 0..3 {
-            assert_eq!(
-                check(pool, "key-a", "conn-a", "kimi", now).await.unwrap(),
-                None
-            );
-            record(pool, "key-a", "conn-a", "kimi", cost, now)
-                .await
-                .unwrap();
+            assert_eq!(gate(pool, "key-a", "conn-a", "kimi", now).await, None);
+            spend(pool, "key-a", "conn-a", "kimi", cost, now).await;
         }
-        assert_eq!(
-            check(pool, "key-b", "conn-a", "kimi", now).await.unwrap(),
-            None
-        );
-        record(pool, "key-b", "conn-a", "kimi", cost, now)
-            .await
-            .unwrap();
-        let block = check(pool, "key-a", "conn-a", "kimi", now)
-            .await
-            .unwrap()
-            .unwrap();
+        assert_eq!(gate(pool, "key-b", "conn-a", "kimi", now).await, None);
+        spend(pool, "key-b", "conn-a", "kimi", cost, now).await;
+        let block = gate(pool, "key-a", "conn-a", "kimi", now).await.unwrap();
         assert_eq!(block.reason, "global-saturated");
         assert_eq!(
             block.message,
             "Provider kimi quota window is saturated; no shared capacity available"
         );
         // Another connection, or a key without an allocation, is not gated.
-        assert_eq!(
-            check(pool, "key-a", "conn-b", "kimi", now).await.unwrap(),
-            None
-        );
-        assert_eq!(
-            check(pool, "key-z", "conn-a", "kimi", now).await.unwrap(),
-            None
-        );
+        assert_eq!(gate(pool, "key-a", "conn-b", "kimi", now).await, None);
+        assert_eq!(gate(pool, "key-z", "conn-a", "kimi", now).await, None);
         // A second member doubles the budget.
         let grow = parse_update(br#"{"connectionIds":["conn-a","conn-b"]}"#).unwrap();
         update_pool(pool, "p1", &grow, &providers).await.unwrap();
-        assert_eq!(
-            check(pool, "key-a", "conn-b", "kimi", now).await.unwrap(),
-            None
-        );
+        assert_eq!(gate(pool, "key-a", "conn-b", "kimi", now).await, None);
         let usage = pool_usage(
             pool,
             &get_pool(pool, "p1").await.unwrap().unwrap(),
@@ -2490,10 +3247,7 @@ mod tests {
         // An absolute cap holds even for a burst key with room in the pool.
         let capped = parse_update(br#"{"allocations":[{"apiKeyId":"key-a","weight":100,"capValue":3,"capUnit":"requests","policy":"burst"}]}"#).unwrap();
         update_pool(pool, "p1", &capped, &providers).await.unwrap();
-        let block = check(pool, "key-a", "conn-a", "kimi", now)
-            .await
-            .unwrap()
-            .unwrap();
+        let block = gate(pool, "key-a", "conn-a", "kimi", now).await.unwrap();
         assert_eq!(block.reason, "cap-absolute");
         assert_eq!(
             block.message,
@@ -2501,10 +3255,7 @@ mod tests {
         );
         // A placeholder plan never gates.
         delete_plan(pool, "conn-a").await.unwrap();
-        assert_eq!(
-            check(pool, "key-a", "conn-a", "glm", now).await.unwrap(),
-            None
-        );
+        assert_eq!(gate(pool, "key-a", "conn-a", "glm", now).await, None);
         assert!(delete_pool(pool, "p1").await.unwrap());
         assert!(allocations_for_key(pool, "key-a").await.unwrap().is_empty());
     }

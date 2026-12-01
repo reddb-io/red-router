@@ -1,17 +1,33 @@
 // Legacy quota share (src/lib/quota/enforce.ts and the /api/quota routes):
 // an administrator pools a provider connection for a key under a manual
 // request plan; the pool admits the key until its window is spent, then
-// refuses it with the legacy 429 while a key outside the pool keeps going.
+// refuses it with the legacy 429, and quota.exceeded, while a key outside
+// the pool keeps going.
 #[tokio::test]
 async fn quota_pools_gate_pooled_keys_on_their_plan_window() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("quota-pools.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
     let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
-    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
+    // Private targets allowed: the webhook receiver listens on loopback.
+    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, true)
         .await
         .unwrap();
     let (upstream, requests, provider_task) = usage_provider("quota-pool-secret").await;
+    let received: Arc<std::sync::Mutex<Vec<(HeaderMap, String)>>> = Arc::default();
+    let hooks = Router::new().route(
+        "/hook",
+        post({
+            let received = received.clone();
+            move |headers: HeaderMap, body: String| async move {
+                received.lock().unwrap().push((headers, body));
+                StatusCode::OK
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hook_url = format!("http://{}/hook", listener.local_addr().unwrap());
+    let hook_task = tokio::spawn(async move { axum::serve(listener, hooks).await.unwrap() });
     let (base, gateway_task) = gateway(control).await;
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let send = |method: reqwest::Method, path: &str, body: Option<serde_json::Value>| {
@@ -67,6 +83,17 @@ async fn quota_pools_gate_pooled_keys_on_their_plan_window() {
             .unwrap()
             .status(),
         StatusCode::UNAUTHORIZED
+    );
+
+    assert_eq!(
+        send(
+            reqwest::Method::POST,
+            "/api/admin/webhooks",
+            Some(serde_json::json!({"url": hook_url, "events": ["quota.exceeded"]})),
+        )
+        .await
+        .status(),
+        StatusCode::CREATED
     );
 
     // Groups: the seed group, a new one, and a refused empty name.
@@ -147,6 +174,31 @@ async fn quota_pools_gate_pooled_keys_on_their_plan_window() {
     assert_eq!(plan["plan"]["source"], "manual");
     assert_eq!(plan["plan"]["dimensions"][0]["limit"], 2.0);
 
+    // The dry run admits the key on the pool's primary connection.
+    assert_eq!(
+        send(
+            reqwest::Method::GET,
+            "/api/quota/preview?apiKeyId=pooled-key",
+            None
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let preview: serde_json::Value = send(
+        reqwest::Method::GET,
+        &format!("/api/quota/preview?apiKeyId=pooled-key&poolId={pool_id}&estimatedTokens=10"),
+        None,
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(
+        preview["decision"],
+        serde_json::json!({"kind":"allow","deprioritize":false})
+    );
+
     // Two requests fit the window; the third is refused before dispatch.
     for _ in 0..2 {
         assert_eq!(
@@ -175,7 +227,28 @@ async fn quota_pools_gate_pooled_keys_on_their_plan_window() {
         "Provider openai quota window is saturated; no shared capacity available"
     );
     assert_eq!(body["error"]["type"], "rate_limit_error");
+    let exceeded = delivered(&received, "quota.exceeded").await;
+    assert_eq!(
+        exceeded["data"],
+        serde_json::json!({
+            "apiKeyId": "pooled-key",
+            "provider": "openai",
+            "connectionId": "pooled",
+            "reason": "global-saturated"
+        })
+    );
     assert_eq!(requests.load(Ordering::SeqCst), 2);
+    let preview: serde_json::Value = send(
+        reqwest::Method::GET,
+        &format!("/api/quota/preview?apiKeyId=pooled-key&poolId={pool_id}"),
+        None,
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(preview["decision"]["kind"], "block");
+    assert_eq!(preview["decision"]["httpStatus"], 429);
     assert_eq!(
         chat_model(&client, &base, "free-key-1234567890abcdef", "gpt-3.5-turbo")
             .await
@@ -239,6 +312,96 @@ async fn quota_pools_gate_pooled_keys_on_their_plan_window() {
     .await
     .unwrap();
     assert_eq!(renamed["pool"]["name"], "Renamed");
+
+    // An exclusive pool confines its keys to the pool's qtSd/ models, which
+    // resolve to the pool's connections; other keys cannot use them.
+    assert_eq!(
+        send(reqwest::Method::DELETE, "/api/quota/plans/pooled", None)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let exclusive = send(
+        reqwest::Method::PATCH,
+        &format!("/api/quota/pools/{pool_id}"),
+        Some(serde_json::json!({
+            "exclusive": true,
+            "allocations": [{"apiKeyId":"pooled-key","weight":100,"policy":"hard"}]
+        })),
+    )
+    .await;
+    assert_eq!(exclusive.status(), StatusCode::OK);
+    let scopes: serde_json::Value = send(reqwest::Method::GET, "/api/quota/key-scopes", None)
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        scopes["scopes"],
+        serde_json::json!([{"apiKeyId":"pooled-key","allowedQuotas":[pool_id.as_str()]}])
+    );
+    let confined = chat_model(
+        &client,
+        &base,
+        "pooled-key-1234567890abcdef",
+        "gpt-3.5-turbo",
+    )
+    .await;
+    assert_eq!(confined.status(), StatusCode::FORBIDDEN);
+    let body: serde_json::Value = confined.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "QUOTA_ONLY");
+    assert_eq!(
+        body["error"]["message"],
+        "This quota-exclusive API key may only use quotaShared-* models"
+    );
+    let unallocated = chat_model(
+        &client,
+        &base,
+        "free-key-1234567890abcdef",
+        "qtSd/team/openai/gpt-3.5-turbo",
+    )
+    .await;
+    assert_eq!(unallocated.status(), StatusCode::FORBIDDEN);
+    let body: serde_json::Value = unallocated.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "QUOTA_NOT_ALLOCATED");
+    let other_group = chat_model(
+        &client,
+        &base,
+        "pooled-key-1234567890abcdef",
+        "qtSd/elsewhere/openai/gpt-3.5-turbo",
+    )
+    .await;
+    assert_eq!(other_group.status(), StatusCode::FORBIDDEN);
+    let served_before = requests.load(Ordering::SeqCst);
+    assert_eq!(
+        chat_model(
+            &client,
+            &base,
+            "pooled-key-1234567890abcdef",
+            "qtSd/team/openai/gpt-3.5-turbo"
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    assert_eq!(requests.load(Ordering::SeqCst), served_before + 1);
+    let listed: serde_json::Value = client
+        .get(format!("{base}/v1/models"))
+        .bearer_auth("pooled-key-1234567890abcdef")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|model| model["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("qtSd/team/openai/")));
     assert_eq!(
         send(
             reqwest::Method::DELETE,
@@ -278,4 +441,5 @@ async fn quota_pools_gate_pooled_keys_on_their_plan_window() {
     assert_eq!(pools["total"], 0);
     gateway_task.abort();
     provider_task.abort();
+    hook_task.abort();
 }
