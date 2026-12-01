@@ -157,10 +157,7 @@ pub(crate) fn is_active(schedule: &Schedule, now_ms: i64) -> bool {
 
 /// Legacy `secondsUntilNextWindow`: until the earliest `allow` window opens,
 /// scanning the next eight local days.
-pub(crate) fn seconds_until_next_window<'a>(
-    schedules: impl IntoIterator<Item = &'a Schedule>,
-    now_ms: i64,
-) -> Option<u64> {
+pub(crate) fn seconds_until_next_window(schedules: &[&Schedule], now_ms: i64) -> Option<u64> {
     let mut best: Option<i64> = None;
     for schedule in schedules {
         if !schedule.enabled || schedule.mode != ScheduleMode::Allow || schedule.days.is_empty() {
@@ -219,7 +216,7 @@ pub(crate) fn resolve(schedules: &[Schedule], now_ms: i64) -> Verdict<'_> {
     Verdict::Closed {
         reason: "outside-window",
         schedule: None,
-        retry_after_seconds: seconds_until_next_window(enabled, now_ms),
+        retry_after_seconds: seconds_until_next_window(&enabled, now_ms),
     }
 }
 
