@@ -4,13 +4,15 @@
 //! (`compression_plan::CompressionSettings`).
 //!
 //! The rows the native plan honors are imported: `enabled`, `defaultMode`
-//! (`off`, `lite`, `standard`, `rtk`, `aggressive`, `ultra` or `stacked`), a
+//! (`off`, `lite`, `standard`, `rtk`, `aggressive`, `ultra`, `codex-responses`
+//! or `stacked`), a
 //! stored `engines` map of the ported engines (`session-dedup`, `lite`, `rtk`,
-//! `headroom`, `relevance`, `caveman`, `aggressive`, `llmlingua` and `ultra`,
+//! `codex-responses`, `headroom`, `relevance`, `caveman`, `aggressive`,
+//! `llmlingua` and `ultra`,
 //! with the rtk and caveman levels),
 //! `preserveSystemPrompt` with its mode, `lite`, `sessionDedup`,
 //! `cavemanConfig`, `rtkConfig`, `aggressive`, `ultra`, `headroom`,
-//! `languageConfig` and
+//! `codexResponsesConfig`, `languageConfig` and
 //! `exclusions`, and the pipeline of the seeded default combo (lossless, or
 //! RTK + Caveman on older installs). Settings of engines that are not ported
 //! (`ccr`, …) only act when such an engine runs, which the
@@ -26,8 +28,8 @@
 use crate::compression_aggressive::{Fraction, Thresholds, ToolStrategies};
 use crate::compression_caveman::{Intensity, LANGUAGES};
 use crate::compression_plan::{
-    AggressiveSettings, CavemanSettings, CompressionSettings, DefaultCombo, DefaultMode,
-    EngineToggle, HeadroomSettings, LanguageSettings, LiteSettings, RtkSettings,
+    AggressiveSettings, CavemanSettings, CodexResponsesSettings, CompressionSettings, DefaultCombo,
+    DefaultMode, EngineToggle, HeadroomSettings, LanguageSettings, LiteSettings, RtkSettings,
     SessionDedupSettings, UltraSettings,
 };
 use crate::compression_rtk::RtkIntensity;
@@ -79,8 +81,7 @@ const PIPELINE_ENGINES: [&str; 12] = [
     "omniglyph",
 ];
 /// Settings of engines and features the import never runs.
-const INERT: [&str; 7] = [
-    "codexResponsesConfig",
+const INERT: [&str; 6] = [
     "ccr",
     "omniglyph",
     "ultraEngine",
@@ -289,6 +290,50 @@ fn ultra(value: &Value) -> UltraSettings {
     }
 }
 
+/// Legacy `normalizeCodexResponsesConfig`.
+fn codex_responses(value: &Value) -> CodexResponsesSettings {
+    let defaults = CodexResponsesSettings::default();
+    let bounded =
+        |key: &str, default: u32, min: f64, max: f64| bounded(value.get(key), default, min, max);
+    CodexResponsesSettings {
+        enabled: value
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(defaults.enabled),
+        min_bytes: bounded("minBytes", defaults.min_bytes, 0.0, 2_000_000.0),
+        max_output_bytes: bounded(
+            "maxOutputBytes",
+            defaults.max_output_bytes,
+            1.0,
+            10_000_000.0,
+        ),
+        max_candidate_bytes: bounded(
+            "maxCandidateBytes",
+            defaults.max_candidate_bytes,
+            1.0,
+            2_000_000.0,
+        ),
+        max_lines: bounded("maxLines", defaults.max_lines, 1.0, 10_000.0),
+        min_search_matches: bounded(
+            "minSearchMatches",
+            defaults.min_search_matches,
+            2.0,
+            10_000.0,
+        ),
+        min_log_lines: bounded("minLogLines", defaults.min_log_lines, 2.0, 10_000.0),
+        preserve_tool_names: match value.get("preserveToolNames") {
+            Some(Value::Array(names)) => names
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|name| !name.trim().is_empty())
+                .take(200)
+                .map(|name| name.chars().take(200).collect())
+                .collect(),
+            _ => defaults.preserve_tool_names,
+        },
+    }
+}
+
 /// Legacy `normalizeHeadroomConfig`.
 fn headroom(value: &Value) -> HeadroomSettings {
     HeadroomSettings {
@@ -420,6 +465,7 @@ fn convert(
                 Some("rtk") => settings.default_mode = DefaultMode::Rtk,
                 Some("aggressive") => settings.default_mode = DefaultMode::Aggressive,
                 Some("ultra") => settings.default_mode = DefaultMode::Ultra,
+                Some("codex-responses") => settings.default_mode = DefaultMode::CodexResponses,
                 Some("stacked") => settings.default_mode = DefaultMode::Stacked,
                 Some(mode) => return refused(&format!("compression mode {mode}")),
                 None => {}
@@ -462,6 +508,7 @@ fn convert(
             "aggressive" | "aggressiveConfig" => settings.aggressive = aggressive(&value),
             "ultra" | "ultraConfig" => settings.ultra = ultra(&value),
             "headroom" | "headroomConfig" => settings.headroom = headroom(&value),
+            "codexResponsesConfig" => settings.codex_responses = codex_responses(&value),
             "rtkConfig" => match rtk(&value) {
                 Ok(rtk) => settings.rtk = rtk,
                 Err(what) => return refused(what),
@@ -552,7 +599,7 @@ fn convert(
                         .and_then(Value::as_str);
                     match id {
                         "session-dedup" | "lite" | "aggressive" | "ultra" | "headroom"
-                        | "relevance" | "llmlingua" => {
+                        | "relevance" | "llmlingua" | "codex-responses" => {
                             map.insert(
                                 id.to_owned(),
                                 EngineToggle {

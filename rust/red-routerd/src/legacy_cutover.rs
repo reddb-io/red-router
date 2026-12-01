@@ -7,8 +7,8 @@ use crate::{
     legacy_aliases, legacy_archive, legacy_batches, legacy_capability_overrides,
     legacy_fallback_chains, legacy_keys, legacy_log_exports, legacy_models, legacy_oidc,
     legacy_payload_rules, legacy_preflight, legacy_prometheus, legacy_provider_nodes,
-    legacy_providers, legacy_routing, legacy_settings, legacy_tables, legacy_tenant_users,
-    legacy_usage_sinks, legacy_webhooks,
+    legacy_providers, legacy_quota_pools, legacy_routing, legacy_settings, legacy_tables,
+    legacy_tenant_users, legacy_usage_sinks, legacy_webhooks,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -30,6 +30,7 @@ pub struct CutoverReport {
     pub capability_overrides: legacy_capability_overrides::CapabilityOverrideImport,
     pub webhooks: legacy_webhooks::WebhookImport,
     pub log_exports: legacy_log_exports::LogExportImport,
+    pub quota_pools: legacy_quota_pools::QuotaPoolImport,
     pub routing: legacy_routing::RoutingImport,
     pub tenant_users: legacy_tenant_users::TenantUserImport,
     pub batches: legacy_batches::BatchImport,
@@ -217,6 +218,10 @@ pub async fn migrate(
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "log exports", error)),
     };
+    let quota_pools = match legacy_quota_pools::import(&source, &destination).await {
+        Ok(report) => report,
+        Err(error) => return Err(restore(&destination, &rollback, "quota pools", error)),
+    };
     let routing = match legacy_routing::import(&source, &destination).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "routing policy", error)),
@@ -284,6 +289,7 @@ pub async fn migrate(
         capability_overrides,
         webhooks,
         log_exports,
+        quota_pools,
         routing,
         tenant_users,
         batches,

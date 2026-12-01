@@ -23,12 +23,14 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The engines ported so far, in the legacy catalog order (which is also
-/// their stack order: session-dedup 3, lite 5, rtk 10, headroom 15,
-/// relevance 18, caveman 20, aggressive 30, llmlingua 35, ultra 40).
-const ENGINES: [&str; 9] = [
+/// their stack order: session-dedup 3, lite 5, rtk 10, codex-responses 12,
+/// headroom 15, relevance 18, caveman 20, aggressive 30, llmlingua 35,
+/// ultra 40).
+const ENGINES: [&str; 10] = [
     "session-dedup",
     "lite",
     "rtk",
+    "codex-responses",
     "headroom",
     "relevance",
     "caveman",
@@ -56,6 +58,9 @@ pub(crate) enum DefaultMode {
     Aggressive,
     /// Ultra alone.
     Ultra,
+    /// The Responses tool output engine alone.
+    #[serde(rename = "codex-responses")]
+    CodexResponses,
     /// The legacy default combo.
     Stacked,
 }
@@ -233,6 +238,93 @@ fn default_min_rows() -> u32 {
     crate::compression_headroom::DEFAULT_MIN_ROWS
 }
 
+/// Legacy `codexResponsesConfig` (`DEFAULT_CODEX_RESPONSES_CONFIG` when
+/// unset). Selecting the engine enables it; `enabled` is kept for the
+/// legacy round trip.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct CodexResponsesSettings {
+    #[serde(default)]
+    pub(crate) enabled: bool,
+    #[serde(default = "default_min_bytes")]
+    pub(crate) min_bytes: u32,
+    #[serde(default = "default_max_output_bytes")]
+    pub(crate) max_output_bytes: u32,
+    #[serde(default = "default_max_candidate_bytes")]
+    pub(crate) max_candidate_bytes: u32,
+    #[serde(default = "default_codex_max_lines")]
+    pub(crate) max_lines: u32,
+    #[serde(default = "default_min_search_matches")]
+    pub(crate) min_search_matches: u32,
+    #[serde(default = "default_min_log_lines")]
+    pub(crate) min_log_lines: u32,
+    /// Tools whose outputs are never rewritten (beside the built-in read,
+    /// glob, grep, write, edit and web tools).
+    #[serde(default = "default_preserve_tool_names")]
+    pub(crate) preserve_tool_names: Vec<String>,
+}
+
+impl Default for CodexResponsesSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            min_bytes: default_min_bytes(),
+            max_output_bytes: default_max_output_bytes(),
+            max_candidate_bytes: default_max_candidate_bytes(),
+            max_lines: default_codex_max_lines(),
+            min_search_matches: default_min_search_matches(),
+            min_log_lines: default_min_log_lines(),
+            preserve_tool_names: default_preserve_tool_names(),
+        }
+    }
+}
+
+fn default_min_bytes() -> u32 {
+    512
+}
+
+fn default_max_output_bytes() -> u32 {
+    2 * 1024 * 1024
+}
+
+fn default_max_candidate_bytes() -> u32 {
+    512 * 1024
+}
+
+fn default_codex_max_lines() -> u32 {
+    160
+}
+
+fn default_min_search_matches() -> u32 {
+    8
+}
+
+fn default_min_log_lines() -> u32 {
+    24
+}
+
+/// Legacy `DEFAULT_CODEX_RESPONSES_CONFIG.preserveToolNames`.
+pub(crate) fn default_preserve_tool_names() -> Vec<String> {
+    [
+        "Read",
+        "Glob",
+        "Grep",
+        "Write",
+        "Edit",
+        "WebSearch",
+        "WebFetch",
+        "read",
+        "glob",
+        "grep",
+        "write",
+        "edit",
+        "web_search",
+        "web_fetch",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
 /// Legacy `languageConfig`: which caveman rule pack runs.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -388,6 +480,8 @@ pub(crate) struct CompressionSettings {
     #[serde(default)]
     pub(crate) ultra: UltraSettings,
     #[serde(default)]
+    pub(crate) codex_responses: CodexResponsesSettings,
+    #[serde(default)]
     pub(crate) headroom: HeadroomSettings,
     #[serde(default)]
     pub(crate) language: LanguageSettings,
@@ -411,6 +505,7 @@ impl Default for CompressionSettings {
             rtk: RtkSettings::default(),
             aggressive: AggressiveSettings::default(),
             ultra: UltraSettings::default(),
+            codex_responses: CodexResponsesSettings::default(),
             headroom: HeadroomSettings::default(),
             language: LanguageSettings::default(),
             default_combo: DefaultCombo::Lossless,
@@ -456,6 +551,18 @@ impl CompressionSettings {
             || !(256..=32_768).contains(&self.aggressive.max_tokens_per_message)
             || !(0.0..=1.0).contains(&self.aggressive.min_savings_threshold.0)
             || !(2..=10_000).contains(&self.headroom.min_rows)
+            || self.codex_responses.min_bytes > 2_000_000
+            || !(1..=10_000_000).contains(&self.codex_responses.max_output_bytes)
+            || !(1..=2_000_000).contains(&self.codex_responses.max_candidate_bytes)
+            || !(1..=10_000).contains(&self.codex_responses.max_lines)
+            || !(2..=10_000).contains(&self.codex_responses.min_search_matches)
+            || !(2..=10_000).contains(&self.codex_responses.min_log_lines)
+            || self.codex_responses.preserve_tool_names.len() > 200
+            || self
+                .codex_responses
+                .preserve_tool_names
+                .iter()
+                .any(|name| name.trim().is_empty() || name.len() > 200)
             || !(0.0..=1.0).contains(&self.ultra.compression_rate.0)
             || !(0.0..=1.0).contains(&self.ultra.min_score_threshold.0)
             || self.ultra.max_tokens_per_message > 32_768
@@ -534,6 +641,7 @@ impl CompressionSettings {
             None if id == "ultra" => self.ultra.enabled || self.default_mode == DefaultMode::Ultra,
             // Structural: on when in the default combo, which never holds it.
             None if id == "headroom" || id == "relevance" || id == "llmlingua" => false,
+            None if id == "codex-responses" => self.default_mode == DefaultMode::CodexResponses,
             None => ENGINES.contains(&id),
         }
     }
@@ -579,6 +687,19 @@ impl CompressionSettings {
             min_score_threshold: self.ultra.min_score_threshold.0,
             max_tokens_per_message: self.ultra.max_tokens_per_message as usize,
             preserve_system_prompt: self.preserve_system_prompt,
+        }
+    }
+
+    /// The bounds of a codex-responses run.
+    fn codex_responses_options(&self) -> crate::compression_codex_responses::CodexResponsesOptions {
+        let settings = &self.codex_responses;
+        crate::compression_codex_responses::CodexResponsesOptions {
+            min_bytes: settings.min_bytes as usize,
+            max_output_bytes: settings.max_output_bytes as usize,
+            max_candidate_bytes: settings.max_candidate_bytes as usize,
+            max_lines: settings.max_lines as usize,
+            min_search_matches: settings.min_search_matches as usize,
+            min_log_lines: settings.min_log_lines as usize,
         }
     }
 
@@ -635,6 +756,7 @@ pub(crate) enum Engine {
     Headroom,
     Relevance,
     Llmlingua,
+    CodexResponses,
 }
 
 /// A resolved plan (legacy `DerivedPlan` with its source).
@@ -689,6 +811,7 @@ fn engine_of(settings: &CompressionSettings, id: &str) -> Option<Engine> {
         "headroom" => Some(Engine::Headroom),
         "relevance" => Some(Engine::Relevance),
         "llmlingua" => Some(Engine::Llmlingua),
+        "codex-responses" => Some(Engine::CodexResponses),
         _ => None,
     }
 }
@@ -713,6 +836,7 @@ fn derive(settings: &CompressionSettings, on: &[&str], source: &'static str) -> 
         ["rtk"] => single("rtk", source),
         ["aggressive"] => single("aggressive", source),
         ["ultra"] => single("ultra", source),
+        ["codex-responses"] => single("codex-responses", source),
         _ => Plan::stacked(
             on.iter().filter_map(|id| engine_of(settings, id)).collect(),
             source,
@@ -738,6 +862,7 @@ fn default_plan(settings: &CompressionSettings, source: &'static str) -> Plan {
             DefaultMode::Rtk => single("rtk", source),
             DefaultMode::Aggressive => single("aggressive", source),
             DefaultMode::Ultra => single("ultra", source),
+            DefaultMode::CodexResponses => single("codex-responses", source),
             DefaultMode::Stacked => Plan::stacked(vec![Engine::SessionDedup, Engine::Lite], source),
         },
     }
@@ -999,7 +1124,7 @@ pub(crate) fn apply_body(settings: &CompressionSettings, plan: &Plan, body: &mut
             stats: None,
         };
     }
-    match crate::compression_body::adapt(body) {
+    match crate::compression_body::adapt_with(body, &settings.codex_responses.preserve_tool_names) {
         Some(adapted) => {
             let mut messages = adapted.body.clone();
             let outcome = apply(settings, plan, &mut messages);
@@ -1078,6 +1203,36 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                             compressed_tokens: result.compressed_tokens,
                             rules: result.rules,
                             duration_ms: Some((millis * 100.0 + 0.5).floor() / 100.0),
+                            breakdown: Vec::new(),
+                            fallback_applied: false,
+                        }),
+                    }
+                }
+                None => Outcome {
+                    compressed: false,
+                    stats: None,
+                },
+            }
+        }
+        // Legacy `applyCompression` codex-responses mode: the engine on the
+        // adapted body, its stats from exact o200k body counts.
+        "codex-responses" => {
+            match crate::compression_codex_responses::apply(
+                body,
+                &settings.codex_responses_options(),
+            ) {
+                Some(result) => {
+                    if result.compressed {
+                        *body = result.body;
+                    }
+                    Outcome {
+                        compressed: result.compressed,
+                        stats: Some(Stats {
+                            engine: "codex-responses",
+                            original_tokens: result.original_tokens,
+                            compressed_tokens: result.compressed_tokens,
+                            rules: Vec::new(),
+                            duration_ms: None,
                             breakdown: Vec::new(),
                             fallback_applied: false,
                         }),
@@ -1242,6 +1397,34 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                             }
                             None => breakdown.push(Step {
                                 engine: "ultra",
+                                original_tokens: 0,
+                                compressed_tokens: 0,
+                                duration_ms: None,
+                            }),
+                        }
+                        continue;
+                    }
+                    Engine::CodexResponses => {
+                        // Legacy `codexResponsesEngine.apply` as a selected
+                        // stacked step (which enables it).
+                        match crate::compression_codex_responses::apply(
+                            &current,
+                            &settings.codex_responses_options(),
+                        ) {
+                            Some(result) => {
+                                breakdown.push(Step {
+                                    engine: "codex-responses",
+                                    original_tokens: result.original_tokens,
+                                    compressed_tokens: result.compressed_tokens,
+                                    duration_ms: None,
+                                });
+                                if result.compressed {
+                                    current = result.body;
+                                    compressed = true;
+                                }
+                            }
+                            None => breakdown.push(Step {
+                                engine: "codex-responses",
                                 original_tokens: 0,
                                 compressed_tokens: 0,
                                 duration_ms: None,

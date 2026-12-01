@@ -12582,3 +12582,4 @@ include!("cases/stream_and_native_failures.rs");
 include!("cases/codex_compact_and_capacity.rs");
 include!("cases/output_token_budget.rs");
 include!("cases/model_capability_overrides.rs");
+include!("cases/quota_pools.rs");
