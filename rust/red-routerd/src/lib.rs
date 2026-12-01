@@ -20,6 +20,7 @@ pub mod claude_classifier_compat;
 pub mod client_key_catalog;
 pub mod client_key_limits;
 mod codex_request;
+mod codex_stream_peek;
 mod compression_lossless;
 mod compression_plan;
 mod compression_stats;
@@ -3353,6 +3354,7 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/key", get(key_discovery))
         .route("/v1/chat/completions", post(chat))
         .route("/v1/responses", post(responses))
+        .route("/v1/responses/compact", post(responses_compact))
         .route("/v1/embeddings", post(embeddings))
         .route("/v1/images/generations", post(images_generations))
         .route("/v1/images/edits", post(images_edits))
@@ -4834,6 +4836,16 @@ async fn responses(State(state): State<ProxyState>, request: Request) -> Respons
         proxy_request(state, request, ProviderProtocol::OpenAiResponses, None)
     })
     .await
+}
+
+/// Legacy `/v1/responses/compact` (`handleResponsesPost(request, true)`): a
+/// Responses request answered as one JSON object, which a Codex account sends
+/// to its `/responses/compact` endpoint.
+async fn responses_compact(State(state): State<ProxyState>, mut request: Request) -> Response {
+    request
+        .extensions_mut()
+        .insert(codex_request::CompactResponses);
+    responses(State(state), request).await
 }
 
 async fn embeddings(State(state): State<ProxyState>, request: Request) -> Response {
@@ -7489,6 +7501,10 @@ async fn proxy_attempts(
 ) -> Response {
     let request_started = std::time::Instant::now();
     let original_headers = request.headers().clone();
+    let responses_compact = request
+        .extensions()
+        .get::<codex_request::CompactResponses>()
+        .is_some();
     let claude_code_client = openai_content::is_claude_code_client(
         original_headers
             .get(header::USER_AGENT)
@@ -7664,6 +7680,12 @@ async fn proxy_attempts(
         Ok(value) => value,
         Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid JSON request"),
     };
+    // Legacy handleResponsesPost(request, true): compaction never streams.
+    if responses_compact {
+        if let Some(object) = parsed.as_object_mut() {
+            object.insert("stream".to_owned(), serde_json::Value::Bool(false));
+        }
+    }
     // Legacy internalUsageCommand: `@@om-usage` as the last user text is
     // answered locally with the key's provider quota, never upstream.
     if matches!(
@@ -9460,19 +9482,21 @@ async fn proxy_attempts(
         let codex_account_id = codex_account.and_then(|account| account.account_id.as_deref());
         // Legacy CodexExecutor: the backend only streams, so a client that
         // asked for one object gets the stream folded back.
+        // A compaction answer is already one JSON object.
         let codex_folded = codex_attempt
+            && !responses_compact
             && parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true);
         if codex_attempt {
             let shaped = serde_json::from_slice::<serde_json::Value>(&payload)
                 .map_err(|_| ())
                 .and_then(|mut value| {
                     let routed = target.map_or(model.as_str(), |target| target.model.as_str());
-                    codex_request::shape_passthrough(
-                        &mut value,
-                        routed,
-                        codex_account,
-                        &codex_service_tier,
-                    )?;
+                    let shape = if responses_compact {
+                        codex_request::shape_compact_passthrough
+                    } else {
+                        codex_request::shape_passthrough
+                    };
+                    shape(&mut value, routed, codex_account, &codex_service_tier)?;
                     serde_json::to_vec(&value).map_err(|_| ())
                 });
             payload = match shaped {
@@ -9594,6 +9618,16 @@ async fn proxy_attempts(
             None
         };
         let mut target_url = url.clone();
+        // Legacy CodexExecutor.buildUrl: compaction goes to /responses/compact.
+        if codex_attempt && responses_compact {
+            let base = target_url.path().trim_end_matches('/').to_owned();
+            let path = if base.ends_with("/responses") {
+                format!("{base}/compact")
+            } else {
+                format!("{base}/responses/compact")
+            };
+            target_url.set_path(&path);
+        }
         if direct_product_model && protocol == ProviderProtocol::OpenAiEmbeddings {
             let Some(prefix) = target_url.path().strip_suffix("/chat/completions") else {
                 return error(
@@ -9733,6 +9767,11 @@ async fn proxy_attempts(
                 for (name, value) in
                     codex_request::headers(codex_client_version.as_deref(), codex_account_id)
                 {
+                    // Legacy buildHeaders(stream = false) for compaction.
+                    if responses_compact && name == "accept" {
+                        upstream = upstream.header(header::ACCEPT, "application/json");
+                        continue;
+                    }
                     upstream = upstream.header(name, value);
                 }
             }
@@ -9980,6 +10019,14 @@ async fn proxy_attempts(
             }
         };
         let mut response = inspect_provider_response(response).await;
+        // Legacy peekCodexSseTransientError: a capacity or overload rejection
+        // inside a 200 Codex stream becomes a 503 the fallback can act on.
+        if codex_attempt && !responses_compact {
+            response = match response {
+                ProviderResponse::Streaming(streaming) => codex_stream_peek::peek(streaming).await,
+                other => other,
+            };
+        }
         let credits_retry = attempt_antigravity
             && state.antigravity_credits_mode == AntigravityCreditsMode::Retry
             && response.status() == StatusCode::TOO_MANY_REQUESTS
