@@ -109,6 +109,7 @@ pub mod proxy_family;
 pub mod public_error;
 pub mod quota_reset_parsing;
 pub mod quota_text_cooldowns;
+mod reasoning_input_policy;
 mod reasoning_placeholder;
 mod reasoning_replay;
 pub mod reconcile;
@@ -9569,15 +9570,19 @@ async fn proxy_attempts(
                 }
             }
         }
-        let codex_attempt = attempt_protocol == ProviderProtocol::OpenAiResponses
-            && target
-                .and_then(|target| target.provider_name.as_deref())
-                .or_else(|| {
-                    live_provider
-                        .as_ref()
-                        .and_then(|provider| provider.provider_name.as_deref())
-                })
-                == Some("codex");
+        // A Codex account serves Responses requests natively and Chat Completions
+        // requests translated to Responses.
+        let codex_attempt = matches!(
+            attempt_protocol,
+            ProviderProtocol::OpenAiResponses | ProviderProtocol::OpenAiToResponses
+        ) && target
+            .and_then(|target| target.provider_name.as_deref())
+            .or_else(|| {
+                live_provider
+                    .as_ref()
+                    .and_then(|provider| provider.provider_name.as_deref())
+            })
+            == Some("codex");
         let codex_account = target
             .and_then(|target| target.codex_account.as_deref())
             .or_else(|| {
@@ -9589,7 +9594,11 @@ async fn proxy_attempts(
         // Legacy CodexExecutor: the backend only streams, so a client that
         // asked for one object gets the stream folded back.
         // A compaction answer is already one JSON object.
+        let codex_translated =
+            codex_attempt && attempt_protocol == ProviderProtocol::OpenAiToResponses;
+        // A translated answer goes back through the Responses adapter instead.
         let codex_folded = codex_attempt
+            && !codex_translated
             && !responses_compact
             && parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true);
         if codex_attempt {
@@ -9599,6 +9608,8 @@ async fn proxy_attempts(
                     let routed = target.map_or(model.as_str(), |target| target.model.as_str());
                     let shape = if responses_compact {
                         codex_request::shape_compact_passthrough
+                    } else if codex_translated {
+                        codex_request::shape_translated
                     } else {
                         codex_request::shape_passthrough
                     };
@@ -10132,6 +10143,11 @@ async fn proxy_attempts(
                 ProviderResponse::Streaming(streaming) => codex_stream_peek::peek(streaming).await,
                 other => other,
             };
+        }
+        // Legacy readCodexReasoningReplayRejection: Codex refusing a replayed
+        // reasoning item gets the stable invalid_encrypted_content code.
+        if codex_attempt {
+            response = codex_stream_peek::rewrite_reasoning_replay_rejection(response);
         }
         let credits_retry = attempt_antigravity
             && state.antigravity_credits_mode == AntigravityCreditsMode::Retry
