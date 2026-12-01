@@ -10,7 +10,8 @@
 //! Each mapped message carries its input index under [`INDEX`], a key the
 //! token estimate skips like the legacy symbol key. Divergences: the Kiro
 //! envelope (`conversationState`) is not adapted, and an object tool output
-//! is serialized with sorted keys where the legacy kept its key order.
+//! is serialized with sorted keys where the legacy kept its key order (the
+//! request body is parsed without key order; a JSON string output keeps it).
 
 use serde_json::Value;
 
@@ -213,13 +214,51 @@ fn from_chat_content(next: &Value, original: Option<&Value>) -> Value {
     next.clone()
 }
 
+/// A JSON object with its keys in their written order (`serde_json` sorts
+/// them).
+struct Ordered(Vec<(String, Value)>);
+
+struct OrderedEntries;
+
+impl<'de> serde::de::Visitor<'de> for OrderedEntries {
+    type Value = Ordered;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("a JSON object")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Ordered, A::Error> {
+        let mut entries = Vec::new();
+        while let Some(entry) = map.next_entry::<String, Value>()? {
+            entries.push(entry);
+        }
+        Ok(Ordered(entries))
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Ordered {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(OrderedEntries)
+    }
+}
+
 /// Legacy `restoreCustomToolOutput`.
 fn restore_custom_output(next: &Value, original: Option<&Value>) -> Value {
     if let Some(Value::String(text)) = original {
-        if let Ok(Value::Object(mut parsed)) = serde_json::from_str::<Value>(text) {
-            if parsed.get("output").is_some_and(Value::is_string) {
-                parsed.insert("output".to_owned(), next.clone());
-                return Value::from(Value::Object(parsed).to_string());
+        if let Ok(Ordered(entries)) = serde_json::from_str::<Ordered>(text) {
+            if entries
+                .iter()
+                .any(|(key, value)| key == "output" && value.is_string())
+            {
+                // `JSON.stringify({ ...parsed, output })`, keys in their order.
+                let fields: Vec<String> = entries
+                    .iter()
+                    .map(|(key, value)| {
+                        let value = if key == "output" { next } else { value };
+                        format!("{}:{value}", Value::from(key.as_str()))
+                    })
+                    .collect();
+                return Value::from(format!("{{{}}}", fields.join(",")));
             }
         }
     }
