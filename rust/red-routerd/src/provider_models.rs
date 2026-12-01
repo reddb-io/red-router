@@ -15,6 +15,8 @@ pub(crate) struct ModelOverrides {
     headers: HashMap<String, ModelHeaderMaps>,
     /// Per-model request compatibility flags keyed by record ID.
     compat: HashMap<String, crate::storage::ModelCompat>,
+    /// The operator capability overrides (legacy `model_capability_overrides`).
+    capabilities: super::model_capability_overrides::CapabilityOverrides,
 }
 
 /// Associated data that binds a model's encrypted headers to its record ID
@@ -335,7 +337,12 @@ impl ModelOverrides {
             return Err("Provider model snapshot exceeds its limit");
         }
         let mut bytes = 0usize;
-        let mut snapshot = Self::default();
+        let mut snapshot = Self {
+            capabilities: super::model_capability_overrides::CapabilityOverrides::from_stored(
+                database.model_capability_overrides().await?.as_ref(),
+            )?,
+            ..Self::default()
+        };
         let defaults = database.model_activation_defaults().await?;
         if defaults.len() > MAX_MODELS {
             return Err("Provider activation snapshot exceeds its limit");
@@ -439,6 +446,11 @@ impl ModelOverrides {
                 target.custom_headers.insert(name.clone(), value.clone());
             }
         }
+    }
+
+    /// The operator capability overrides.
+    pub(crate) fn capabilities(&self) -> &super::model_capability_overrides::CapabilityOverrides {
+        &self.capabilities
     }
 
     pub(crate) fn is_hidden(&self, tenant: &str, provider: &str, model: &str) -> bool {

@@ -33,6 +33,7 @@ mod compression_lossless;
 mod compression_plan;
 mod compression_rtk;
 mod compression_stats;
+mod context_compaction;
 pub mod control_plane;
 mod cooldown_retry;
 mod credential_health;
@@ -58,8 +59,10 @@ mod kafka_export;
 pub mod legacy_aliases;
 pub mod legacy_archive;
 pub mod legacy_batches;
+pub mod legacy_capability_overrides;
 mod legacy_compression;
 pub mod legacy_cutover;
+pub mod legacy_fallback_chains;
 pub mod legacy_keys;
 pub mod legacy_log_exports;
 mod legacy_model_index;
@@ -95,6 +98,7 @@ mod tenant_password;
 // The preset helpers are only called by the tests; the dashboard fills presets.
 #[cfg_attr(not(test), allow(dead_code))]
 mod otlp_logs;
+mod output_token_budget;
 // Non-transparent routing (bare model names, provider priority, the tenant
 // routing policy); the profile and tenant-row parts are not wired yet.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -149,12 +153,14 @@ pub mod shared_budget;
 pub mod shared_usage;
 mod shared_wallet_credits;
 pub mod spa;
+mod spend_windows;
 pub mod storage;
 pub mod stream_error_format;
 mod stream_failure_projection;
 mod stream_recovery;
 pub mod stream_terminal;
 mod strict_system_hoist;
+mod strip_model_prefix;
 mod tool_call_ids;
 mod tool_schemas;
 mod translation;
@@ -2933,6 +2939,13 @@ pub fn router(state: ProxyState) -> Router {
     control_plane::prometheus_metrics::mark_process_start();
     Router::new()
         .route("/healthz", get(|| async { StatusCode::OK }))
+        // Legacy per-model fallback chains (dashboard API, no routing effect).
+        .route(
+            "/api/fallback/chains",
+            get(control_plane::fallback_chains::list)
+                .post(control_plane::fallback_chains::register)
+                .delete(control_plane::fallback_chains::remove),
+        )
         // Legacy opt-in Prometheus scrape endpoint and its token.
         .route(
             "/api/metrics",
@@ -3001,6 +3014,14 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/admin/providers/{id}",
             put(control_plane::put_provider).delete(control_plane::delete_provider),
+        )
+        .route(
+            "/api/admin/providers/{id}/group",
+            put(control_plane::provider_groups::put),
+        )
+        .route(
+            "/api/admin/provider-groups",
+            get(control_plane::provider_groups::list),
         )
         .route(
             "/api/admin/providers/{id}/purge",
@@ -3291,6 +3312,18 @@ pub fn router(state: ProxyState) -> Router {
             put(control_plane::provider_models::put)
                 .get(control_plane::provider_models::get_one)
                 .delete(control_plane::provider_models::remove),
+        )
+        .route(
+            "/api/admin/model-capability-overrides",
+            get(control_plane::model_capability_overrides::list)
+                .patch(control_plane::model_capability_overrides::upsert)
+                .delete(control_plane::model_capability_overrides::remove),
+        )
+        .route(
+            "/api/model-capability-overrides",
+            get(control_plane::model_capability_overrides::list)
+                .patch(control_plane::model_capability_overrides::upsert)
+                .delete(control_plane::model_capability_overrides::remove),
         )
         .route(
             "/api/admin/payload-rules",
@@ -4010,7 +4043,7 @@ fn listed_models(
         let mut input_modalities = Vec::new();
         let mut output_modalities = Vec::new();
         for target in eligible {
-            let discovered = match target.provider_name.as_deref() {
+            let mut discovered = match target.provider_name.as_deref() {
                 Some(provider) => match overrides {
                     Some(overrides) => {
                         overrides.model(catalog, &route.tenant_id, provider, &target.model)?
@@ -4019,26 +4052,54 @@ fn listed_models(
                 },
                 None => None,
             };
+            // Operator capability overrides (legacy model_capability_overrides).
+            let capabilities =
+                overrides
+                    .zip(target.provider_name.as_deref())
+                    .and_then(|(overrides, provider)| {
+                        overrides.capabilities().get(provider, &target.model)
+                    });
+            if let (Some(entry), Some(overrides), Some(provider)) = (
+                discovered.as_mut(),
+                overrides,
+                target.provider_name.as_deref(),
+            ) {
+                overrides
+                    .capabilities()
+                    .advertise(provider, &target.model, entry);
+            }
             let catalog_context = discovered
                 .as_ref()
                 .and_then(|entry| entry.limit.as_ref())
                 .and_then(|limit| limit.context);
-            let context = target.context_window_tokens.or(catalog_context);
+            let context = capabilities
+                .and_then(|capabilities| capabilities.context_length)
+                .or(target.context_window_tokens)
+                .or(catalog_context);
             if let Some(value) = context {
                 context_lengths.push(value);
             }
-            if let Some(value) = discovered
-                .as_ref()
-                .and_then(|entry| entry.limit.as_ref())
-                .and_then(|limit| limit.input)
+            if let Some(value) = capabilities
+                .and_then(|capabilities| capabilities.max_input_tokens)
+                .map(|input| context.map_or(input, |context| input.min(context)))
+                .or_else(|| {
+                    discovered
+                        .as_ref()
+                        .and_then(|entry| entry.limit.as_ref())
+                        .and_then(|limit| limit.input)
+                })
                 .or(context)
             {
                 max_input_tokens.push(value);
             }
-            if let Some(value) = discovered
-                .as_ref()
-                .and_then(|entry| entry.limit.as_ref())
-                .and_then(|limit| limit.output)
+            if let Some(value) = capabilities
+                .and_then(|capabilities| capabilities.max_output_tokens)
+                .or_else(|| {
+                    discovered
+                        .as_ref()
+                        .and_then(|entry| entry.limit.as_ref())
+                        .and_then(|limit| limit.output)
+                })
             {
                 max_output_tokens.push(value);
             }
@@ -7407,6 +7468,168 @@ fn new_request_log_id() -> Option<String> {
     Some(format!("rq_{}", hex::encode(id)))
 }
 
+/// The catalog the output-token budget reads model limits from.
+struct BudgetCatalog {
+    catalog: Arc<catalog::ModelCatalog>,
+    models: Option<Arc<control_plane::provider_models::ModelOverrides>>,
+}
+
+/// One destination the output-token budget checks: a routed target, or the
+/// active provider of an unrouted request.
+struct BudgetSubject<'a> {
+    provider: Option<&'a str>,
+    model: &'a str,
+    context_window_tokens: Option<u64>,
+    protocol: ProviderProtocol,
+}
+
+/// What the output-token budget knows about the request.
+struct BudgetScope<'a> {
+    tenant: &'a str,
+    catalog: Option<&'a BudgetCatalog>,
+    combo_target: bool,
+    checks_disabled: bool,
+    /// With context compaction on, the client key the compaction anchors of
+    /// its conversations are kept under.
+    compaction: Option<&'a str>,
+}
+
+/// What the budget accepted for one destination.
+struct BudgetOutcome {
+    adjustments: Vec<output_token_budget::Adjustment>,
+    output_cap: Option<u64>,
+    /// The body the context compaction rewrote, when it did.
+    compacted: Option<serde_json::Value>,
+}
+
+/// What the destination and the catalog know about its model limits.
+fn budget_model_limits(
+    subject: &BudgetSubject<'_>,
+    scope: &BudgetScope<'_>,
+) -> output_token_budget::ModelLimits {
+    let model = subject.model;
+    let (catalog, provider) = match (scope.catalog, subject.provider) {
+        (Some(catalog), Some(provider)) => (Some(catalog), provider),
+        _ => (None, ""),
+    };
+    let metadata = catalog.and_then(|catalog| match &catalog.models {
+        Some(models) => models
+            .model(&catalog.catalog, scope.tenant, provider, model)
+            .ok()
+            .flatten(),
+        None => catalog.catalog.model(provider, model).ok().flatten(),
+    });
+    let limit = metadata
+        .as_ref()
+        .and_then(|metadata| metadata.limit.as_ref());
+    // Legacy getModelCapabilityOverride: the exact provider/model target.
+    let capabilities = catalog
+        .and_then(|catalog| catalog.models.as_ref())
+        .and_then(|models| models.capabilities().get(provider, model));
+    output_token_budget::ModelLimits {
+        catalog_context: subject
+            .context_window_tokens
+            .or_else(|| limit.and_then(|limit| limit.context)),
+        catalog_input: limit.and_then(|limit| limit.input),
+        catalog_output: limit.and_then(|limit| limit.output),
+        input_override: capabilities.and_then(|capabilities| capabilities.max_input_tokens),
+        output_override: capabilities.and_then(|capabilities| capabilities.max_output_tokens),
+        context_override: capabilities.and_then(|capabilities| capabilities.context_length),
+        combo_target: scope.combo_target,
+    }
+}
+
+/// Legacy `enforceOutputTokenBudget` for one destination, after the
+/// proactive and last-resort context compaction passes against its window:
+/// the output field adjustments, the model's output cap and the compacted
+/// body, or the refusal message.
+fn budget_for(
+    subject: &BudgetSubject<'_>,
+    scope: &BudgetScope<'_>,
+    body: &serde_json::Value,
+    estimated_input_tokens: u64,
+) -> Result<BudgetOutcome, String> {
+    let provider = subject.provider.unwrap_or("unknown");
+    let limits = budget_model_limits(subject, scope);
+    let figures = output_token_budget::target_budget(
+        provider,
+        subject.model,
+        &limits,
+        scope.checks_disabled,
+        &output_token_budget::process_env,
+    );
+    // The compaction passes use the real window even with the checks off,
+    // and never touch a native Codex Responses passthrough.
+    let codex_passthrough =
+        subject.protocol == ProviderProtocol::OpenAiResponses && subject.provider == Some("codex");
+    let compacted = scope
+        .compaction
+        .filter(|_| !codex_passthrough)
+        .and_then(|key| {
+            let window = if scope.checks_disabled {
+                output_token_budget::target_budget(
+                    provider,
+                    subject.model,
+                    &limits,
+                    false,
+                    &output_token_budget::process_env,
+                )
+                .context_limit
+            } else {
+                figures.context_limit
+            };
+            let anchor = context_compaction::conversation_key(key, provider, subject.model, body);
+            context_compaction::compact_for_target(body, window, Some(&anchor))
+        });
+    let (checked, estimated_input_tokens) = match &compacted {
+        Some(compacted) => (
+            compacted,
+            output_token_budget::estimate_final_input_tokens(compacted),
+        ),
+        None => (body, estimated_input_tokens),
+    };
+    // Legacy DEFAULT_MAX_TOKENS rule: an OpenAI request translated for a
+    // Claude target gets the translator's default output.
+    let default_output = if subject.protocol == ProviderProtocol::OpenAiToAnthropic {
+        translation::DEFAULT_MAX_TOKENS
+    } else {
+        0
+    };
+    match output_token_budget::enforce(
+        checked.as_object(),
+        estimated_input_tokens,
+        figures.context_limit,
+        default_output,
+        figures.output_cap,
+        figures.input_cap,
+    ) {
+        output_token_budget::Budget::Accepted { adjustments, .. } => Ok(BudgetOutcome {
+            adjustments,
+            output_cap: figures.output_cap,
+            compacted,
+        }),
+        output_token_budget::Budget::Rejected(rejection) => {
+            Err(rejection.message(provider, subject.model))
+        }
+    }
+}
+
+/// The legacy local refusal of a prompt no target can hold (400
+/// `context_length_exceeded`, `invalid_request_error`).
+fn context_length_exceeded(message: &str) -> Response {
+    let body = public_error::build_error_body(
+        StatusCode::BAD_REQUEST.as_u16(),
+        message,
+        None,
+        &public_error::Classification {
+            error_type: Some("invalid_request_error"),
+            code: Some("context_length_exceeded"),
+            ..public_error::Classification::default()
+        },
+    );
+    (StatusCode::BAD_REQUEST, Json(body)).into_response()
+}
+
 async fn proxy_request(
     state: ProxyState,
     request: Request,
@@ -7745,6 +7968,41 @@ async fn proxy_attempts(
         ProviderProtocol::CohereRerank => "rerank",
         _ => "chat",
     };
+    // Legacy validateKeyScheduleAndUsage: a key's daily or weekly spend
+    // limit is checked right after its status and schedule.
+    let spend_limits = policy.spend_limits();
+    if spend_limits.enabled() {
+        let now_ms = unix_time_ms();
+        let exceeded = match (policy.identity(), &state.control_plane) {
+            (Some(identity), Some(control)) => {
+                control
+                    .key_spend_exceeded(identity, spend_limits, now_ms)
+                    .await
+            }
+            _ => Err("client key spend windows unavailable"),
+        };
+        match exceeded {
+            Ok(None) => {}
+            Ok(Some(exceeded)) => {
+                return spend_windows::rejection(
+                    &exceeded,
+                    spend_windows::anthropic_messages_request(
+                        request.headers(),
+                        request.uri().path(),
+                    ),
+                    now_ms,
+                )
+            }
+            Err(reason) => {
+                // Legacy blocks the request when the check fails.
+                eprintln!("client key spend window check failed: {reason}");
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "API key usage limit unavailable",
+                );
+            }
+        }
+    }
     if !policy.endpoint_allowed(category) {
         return error(StatusCode::FORBIDDEN, "Endpoint category is not allowed");
     }
@@ -7928,7 +8186,12 @@ async fn proxy_attempts(
         .is_some_and(|c| c.usage_accounting_enabled());
     let native_usage_identity = policy
         .identity()
-        .filter(|identity| identity.usage_quota.is_some() || state.native_usage_reporting)
+        .filter(|identity| {
+            identity.usage_quota.is_some()
+                || state.native_usage_reporting
+                // Spend windows read the ledger, so their keys always record it.
+                || policy.spend_limits().enabled()
+        })
         .cloned();
     let native_usage_attribution = if native_usage_identity.is_some() {
         match usage_attribution(&original_headers, &parsed) {
@@ -8079,6 +8342,48 @@ async fn proxy_attempts(
             .get(name)
             .is_some_and(|route| policy.tenant_allowed(&route.tenant_id))
     };
+    // Legacy stripModelPrefix: a `provider/model` request no combo claims
+    // drops its prefix (unless it names a custom compatible connection) and
+    // the rest resolves as a bare name below, through the aliases and the
+    // provider inference. The legacy key gate checks the name as sent; the
+    // native gates below then also check the bare name and its target.
+    let stripped = match &state.control_plane {
+        Some(control)
+            if state.product_combo.is_none()
+                && !state.product_client_keys
+                && !has_route(&model)
+                && !matches!(model.strip_prefix("combo/"), Some(name) if has_route(name)) =>
+        {
+            match control
+                .strip_model_prefix(
+                    policy
+                        .identity()
+                        .map_or("red", |identity| identity.tenant_id.as_ref()),
+                    &model,
+                )
+                .await
+            {
+                Ok(stripped) => stripped,
+                Err(_) => {
+                    return error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Model prefix stripping unavailable",
+                    )
+                }
+            }
+        }
+        _ => None,
+    };
+    let prefix_stripped = stripped.is_some();
+    let (model, requested_model) = match stripped {
+        Some(bare) => {
+            if !policy.target_allowed(&model) {
+                return error(StatusCode::FORBIDDEN, "Model is not allowed");
+            }
+            (bare.clone(), bare)
+        }
+        None => (model, requested_model),
+    };
     let alias_route =
         if !has_route(&model) && state.product_combo.is_none() && !state.product_client_keys {
             match &state.control_plane {
@@ -8156,6 +8461,7 @@ async fn proxy_attempts(
                     &requested_model,
                     protocol,
                     policy,
+                    prefix_stripped,
                 )
                 .await
             {
@@ -8896,6 +9202,50 @@ async fn proxy_attempts(
             pending: pending_log.clone(),
         })
     });
+    // Legacy enforceOutputTokenBudget: a chat-like request is checked against
+    // each target's context window right before translation; a target that
+    // cannot hold it is skipped, and the refusal answers when none can.
+    let budget_input_tokens = (!responses_compact
+        && matches!(
+            protocol,
+            ProviderProtocol::OpenAi
+                | ProviderProtocol::OpenAiResponses
+                | ProviderProtocol::Anthropic
+                | ProviderProtocol::Gemini
+                | ProviderProtocol::Antigravity
+        ))
+    .then(|| output_token_budget::estimate_final_input_tokens(&parsed));
+    let budget_checks_disabled = output_token_budget::checks_disabled(
+        match &state.control_plane {
+            Some(control) => control.context_window_checks_disabled().await,
+            None => None,
+        },
+        &output_token_budget::process_env,
+    );
+    let budget_catalog = match (&state.control_plane, budget_input_tokens) {
+        (Some(control), Some(_)) => Some(BudgetCatalog {
+            catalog: control.model_catalog().await,
+            models: control.provider_model_overrides().await.ok(),
+        }),
+        _ => None,
+    };
+    let budget_tenant = route.map_or("red", |route| &*route.tenant_id);
+    // Legacy reactive context compaction: on with prompt compression, unless
+    // the model is excluded (the key's own opt-out does not turn it off).
+    let budget_compaction_key = match (&state.control_plane, budget_input_tokens) {
+        (Some(control), Some(_)) => {
+            let settings = control.compression_settings().await;
+            (settings.enabled && !compression_plan::excluded(&settings, &requested_model)).then(
+                || {
+                    policy
+                        .identity()
+                        .map_or_else(String::new, |identity| identity.id.to_string())
+                },
+            )
+        }
+        _ => None,
+    };
+    let mut budget_rejection: Option<String> = None;
     let target_at = |offset: usize| {
         if direct_alias {
             eligible.get(offset).copied()
@@ -9056,6 +9406,45 @@ async fn proxy_attempts(
                 }
             }
         }
+        // An unrouted request is checked against the active provider and the
+        // model it names, as the legacy handler checks every request.
+        let budget_subject = match target {
+            Some(target) => Some(BudgetSubject {
+                provider: target.provider_name.as_deref(),
+                model: &target.model,
+                context_window_tokens: target.context_window_tokens,
+                protocol: target.protocol,
+            }),
+            None => live_provider
+                .as_ref()
+                .and_then(|provider| provider.provider_name.as_deref())
+                .map(|provider| BudgetSubject {
+                    provider: Some(provider),
+                    model: model.as_str(),
+                    context_window_tokens: None,
+                    protocol,
+                }),
+        };
+        let (budget_adjustments, budget_output_cap, budget_body) =
+            match (budget_input_tokens, budget_subject) {
+                (Some(estimated), Some(subject)) => {
+                    let scope = BudgetScope {
+                        tenant: budget_tenant,
+                        catalog: budget_catalog.as_ref(),
+                        combo_target: combo_route,
+                        checks_disabled: budget_checks_disabled,
+                        compaction: budget_compaction_key.as_deref(),
+                    };
+                    match budget_for(&subject, &scope, &parsed, estimated) {
+                        Ok(outcome) => (outcome.adjustments, outcome.output_cap, outcome.compacted),
+                        Err(message) => {
+                            budget_rejection.get_or_insert(message);
+                            continue;
+                        }
+                    }
+                }
+                _ => (Vec::new(), None, None),
+            };
         let target_model = target.map_or(model.as_str(), |target| target.model.as_str());
         let availability = target
             .and_then(|target| target.availability.as_ref())
@@ -9375,7 +9764,8 @@ async fn proxy_attempts(
         };
         let (client, url, provider_key, mut payload) = match target {
             Some(target) => {
-                let mut attempt_parsed = parsed.clone();
+                let mut attempt_parsed = budget_body.unwrap_or_else(|| parsed.clone());
+                output_token_budget::apply(&mut attempt_parsed, &budget_adjustments);
                 if let Some((_, previous_model)) = context_relay_previous
                     .as_ref()
                     .filter(|previous| context_relay_target_changed(previous, target))
@@ -9444,20 +9834,21 @@ async fn proxy_attempts(
                     );
                     serde_json::to_vec(&value).map_err(|_| ())
                 } else if translate_anthropic {
-                    translation::request(&attempt_parsed, &target.model).and_then(|mut value| {
-                        claude_adaptive_thinking::normalize_attempt_body(
-                            &mut value,
-                            &target.model,
-                            target.provider_name.as_deref(),
-                        );
-                        apply_target_payload_rules(
-                            &mut value,
-                            payload_rules.as_deref(),
-                            target,
-                            Some("claude"),
-                        );
-                        serde_json::to_vec(&value).map_err(|_| ())
-                    })
+                    translation::request_capped(&attempt_parsed, &target.model, budget_output_cap)
+                        .and_then(|mut value| {
+                            claude_adaptive_thinking::normalize_attempt_body(
+                                &mut value,
+                                &target.model,
+                                target.provider_name.as_deref(),
+                            );
+                            apply_target_payload_rules(
+                                &mut value,
+                                payload_rules.as_deref(),
+                                target,
+                                Some("claude"),
+                            );
+                            serde_json::to_vec(&value).map_err(|_| ())
+                        })
                 } else {
                     if protocol != ProviderProtocol::Gemini {
                         attempt_parsed["model"] = serde_json::Value::String(target.model.clone());
@@ -9502,6 +9893,12 @@ async fn proxy_attempts(
                 )
             }
             None => {
+                // The budget's adjustments of an unrouted request.
+                let budget_rewrote = !budget_adjustments.is_empty() || budget_body.is_some();
+                if let Some(compacted) = budget_body {
+                    parsed = compacted;
+                }
+                output_token_budget::apply(&mut parsed, &budget_adjustments);
                 if protocol == ProviderProtocol::Antigravity {
                     if let Some(project) = live_provider
                         .as_ref()
@@ -9541,7 +9938,7 @@ async fn proxy_attempts(
                         Ok(payload) => payload,
                         Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid JSON request"),
                     }
-                } else if state.product_client_keys || body_redacted {
+                } else if state.product_client_keys || body_redacted || budget_rewrote {
                     match serde_json::to_vec(&parsed) {
                         Ok(payload) => payload,
                         Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid JSON request"),
@@ -10985,6 +11382,9 @@ async fn proxy_attempts(
         }
         if saw_open_circuit {
             return circuit_open_error(closest_circuit_retry_ms.unwrap_or(1_000));
+        }
+        if let Some(message) = budget_rejection {
+            return context_length_exceeded(&message);
         }
         return error(StatusCode::BAD_GATEWAY, "Upstream unavailable");
     };

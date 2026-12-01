@@ -1415,3 +1415,62 @@ async fn usage_sinks_are_staged_with_their_credentials_encrypted() {
     assert_eq!(record["api_key_ids"], serde_json::json!(["key-a"]));
     assert_eq!(record["enabled"], true);
 }
+
+/// A legacy connection's group (a label no routing reads) imports as the
+/// account's group instead of refusing the account.
+#[tokio::test]
+async fn an_api_key_account_imports_with_its_group() {
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("legacy.sqlite");
+    let dest = dir.path().join("rust.sqlite");
+    let mut input = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql("CREATE TABLE provider_connections (id TEXT PRIMARY KEY,provider TEXT,auth_type TEXT,name TEXT,display_name TEXT,email TEXT,is_active INTEGER,api_key TEXT,tenant_id TEXT,access_token TEXT,refresh_token TEXT,id_token TEXT,expires_at TEXT,token_expires_at TEXT,scope TEXT,project_id TEXT,provider_specific_data TEXT,rate_limited_until TEXT,per_key_proxy_enabled INTEGER,proxy_enabled INTEGER,max_concurrent INTEGER,quota_window_thresholds_json TEXT,rate_limit_overrides_json TEXT,default_model TEXT,\"group\" TEXT,test_status TEXT);")
+        .execute(&mut input).await.unwrap();
+    sqlx::query("INSERT INTO provider_connections (id,provider,auth_type,name,is_active,api_key,tenant_id,\"group\") VALUES ('go-grouped','opencode-go','apikey','Grouped',1,?,'red','team-a'),('go-long','opencode-go','apikey','Long',1,?,'red',?)")
+        .bind(legacy_ciphertext())
+        .bind(legacy_ciphertext())
+        .bind("x".repeat(101))
+        .execute(&mut input).await.unwrap();
+    input.close().await.unwrap();
+    let file = Url::from_file_path(&dest).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    assert_eq!(
+        legacy_providers::import(&source, &dest, "go-long", STORAGE_KEY)
+            .await
+            .err(),
+        Some("invalid legacy provider group")
+    );
+    let report = legacy_providers::import(&source, &dest, "go-grouped", STORAGE_KEY)
+        .await
+        .unwrap();
+    assert_eq!(report.imported, 1);
+    let mut native = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&dest))
+        .await
+        .unwrap();
+    let groups: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT provider_id, tenant_id, group_name FROM redrouter_provider_groups")
+            .fetch_all(&mut native)
+            .await
+            .unwrap();
+    native.close().await.unwrap();
+    assert_eq!(
+        groups,
+        [(
+            "go-grouped".to_owned(),
+            "red".to_owned(),
+            "team-a".to_owned()
+        )]
+    );
+}

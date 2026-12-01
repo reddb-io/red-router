@@ -9,8 +9,12 @@ mod combo_pools;
 mod credential_crypto;
 #[path = "model_aliases.rs"]
 pub mod model_aliases;
+#[path = "model_capability_overrides.rs"]
+pub mod model_capability_overrides;
 #[path = "provider_discovery.rs"]
 pub mod provider_discovery;
+#[path = "provider_groups.rs"]
+pub mod provider_groups;
 #[path = "provider_models.rs"]
 pub mod provider_models;
 #[path = "provider_nodes.rs"]
@@ -31,6 +35,8 @@ pub mod webhooks;
 pub mod batches_api;
 #[path = "compression_analytics.rs"]
 pub mod compression_analytics;
+#[path = "fallback_chains.rs"]
+pub mod fallback_chains;
 #[path = "files_api.rs"]
 pub mod files_api;
 #[path = "github_token_renewal.rs"]
@@ -985,6 +991,12 @@ pub struct ClientKeyInput {
     /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
     /// beyond the minute and the day).
     pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
+    /// Omitted keeps the daily spend limit in USD (03:00 UTC days); 0
+    /// removes it.
+    pub daily_spend_limit_usd: Option<f64>,
+    /// Omitted keeps the weekly spend limit in USD (weekly quota windows);
+    /// 0 removes it.
+    pub weekly_spend_limit_usd: Option<f64>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -1035,6 +1047,12 @@ pub struct ClientKeyIssueInput {
     /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
     /// beyond the minute and the day).
     pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
+    /// Omitted keeps the daily spend limit in USD (03:00 UTC days); 0
+    /// removes it.
+    pub daily_spend_limit_usd: Option<f64>,
+    /// Omitted keeps the weekly spend limit in USD (weekly quota windows);
+    /// 0 removes it.
+    pub weekly_spend_limit_usd: Option<f64>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -1194,6 +1212,8 @@ impl ClientKeyIssueInput {
             response_cache_bypass: self.response_cache_bypass,
             compression_disabled: self.compression_disabled,
             rate_windows: self.rate_windows,
+            daily_spend_limit_usd: self.daily_spend_limit_usd,
+            weekly_spend_limit_usd: self.weekly_spend_limit_usd,
             enabled: self.enabled,
             expires_at_unix: self.expires_at_unix,
             access_schedule: self.access_schedule,
@@ -1233,6 +1253,10 @@ pub struct ClientKeyView {
     pub compression_disabled: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rate_windows: Vec<crate::client_key_limits::RateWindow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub daily_spend_limit_usd: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weekly_spend_limit_usd: Option<f64>,
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
     pub access_schedule: Option<AccessScheduleConfig>,
@@ -4395,6 +4419,61 @@ impl ControlPlane {
             .map(Some)
     }
 
+    /// The key's first exceeded spend window, daily before weekly, or none
+    /// (legacy `getApiKeyUsageLimitStatus`; see `spend_windows`). The week
+    /// is anchored on the weekly quota resets of the key tenant's enabled
+    /// provider connections. Only windows with a limit are read.
+    pub(crate) async fn key_spend_exceeded(
+        &self,
+        identity: &crate::policy::ClientIdentity,
+        limits: crate::spend_windows::SpendLimits,
+        now_ms: i64,
+    ) -> Result<Option<crate::spend_windows::Exceeded>, &'static str> {
+        let usage = self
+            .0
+            .native_usage
+            .read()
+            .await
+            .clone()
+            .ok_or("native usage storage unavailable")?;
+        let (daily_start, daily_reset) = crate::spend_windows::daily_window(now_ms);
+        let daily = match limits.daily_microusd {
+            Some(_) => usage.key_spend_since(&identity.id, daily_start).await?,
+            None => crate::spend_windows::WindowSpend::default(),
+        };
+        let weekly = match limits.weekly_microusd {
+            Some(_) => {
+                let active: HashSet<String> = self
+                    .0
+                    .database
+                    .providers()
+                    .await?
+                    .into_iter()
+                    .filter(|provider| {
+                        provider.enabled && *provider.tenant_id == *identity.tenant_id
+                    })
+                    .map(|provider| provider.id)
+                    .collect();
+                let resets = self
+                    .0
+                    .database
+                    .provider_quotas()
+                    .await?
+                    .into_iter()
+                    .filter(|quota| active.contains(&quota.provider_id))
+                    .map(|quota| quota.weekly_reset_unix_ms);
+                let (start, reset) = crate::spend_windows::weekly_window(now_ms, resets);
+                (usage.key_spend_since(&identity.id, start).await?, reset)
+            }
+            None => (crate::spend_windows::WindowSpend::default(), None),
+        };
+        Ok(crate::spend_windows::exceeded(
+            limits,
+            (daily, daily_reset),
+            weekly,
+        ))
+    }
+
     pub(crate) async fn maintain_native_usage(
         &self,
         actor: Option<&str>,
@@ -5183,6 +5262,9 @@ impl ControlPlane {
                 if models.len() >= 10_000 {
                     return Err("provider model inventory exceeds its limit");
                 }
+                overrides
+                    .capabilities()
+                    .advertise(provider, id, &mut metadata);
                 models.push((public, metadata));
             }
         }
@@ -5336,14 +5418,16 @@ impl ControlPlane {
     /// bare model name, when that provider has accounts for the tenant. An
     /// operator-selected active provider keeps receiving bare names, and any
     /// other outcome (ambiguous, unknown or inactive) leaves the request to
-    /// the existing path.
+    /// the existing path. A name left by `stripModelPrefix` is always
+    /// inferred, as the legacy `getModelInfoCore` does for every bare name.
     async fn infer_bare_model_provider(
         &self,
         tenant: &str,
         requested: &str,
         policy: &ClientPolicy,
+        stripped: bool,
     ) -> Result<Option<(String, String)>, &'static str> {
-        if self.0.current.read().await.is_some() {
+        if !stripped && self.0.current.read().await.is_some() {
             return Ok(None);
         }
         if !crate::valid_model_identifier(requested)
@@ -5397,16 +5481,18 @@ impl ControlPlane {
 
     /// Compile a provider/model request against the current tenant's account
     /// pool. Provider clients are cached per snapshot, not recreated per call.
-    /// A bare model name takes the provider the legacy inference picks.
+    /// A bare model name takes the provider the legacy inference picks;
+    /// `stripped` marks a name `stripModelPrefix` left.
     pub(crate) async fn direct_provider_route(
         &self,
         tenant: &str,
         requested: &str,
         request_protocol: ProviderProtocol,
         policy: &ClientPolicy,
+        stripped: bool,
     ) -> Result<Option<Arc<ModelRoute>>, &'static str> {
         Ok(self
-            .direct_provider_targets(tenant, requested, request_protocol, policy)
+            .direct_provider_targets_for(tenant, requested, request_protocol, policy, stripped)
             .await?
             .map(|targets| {
                 Arc::new(direct_model_route(
@@ -5427,12 +5513,24 @@ impl ControlPlane {
         request_protocol: ProviderProtocol,
         policy: &ClientPolicy,
     ) -> Result<Option<Vec<crate::ModelTarget>>, &'static str> {
+        self.direct_provider_targets_for(tenant, requested, request_protocol, policy, false)
+            .await
+    }
+
+    async fn direct_provider_targets_for(
+        &self,
+        tenant: &str,
+        requested: &str,
+        request_protocol: ProviderProtocol,
+        policy: &ClientPolicy,
+        stripped: bool,
+    ) -> Result<Option<Vec<crate::ModelTarget>>, &'static str> {
         let inferred;
         let (prefix, model) = match requested.split_once('/') {
             Some(parts) => parts,
             None => {
                 let Some(found) = self
-                    .infer_bare_model_provider(tenant, requested, policy)
+                    .infer_bare_model_provider(tenant, requested, policy, stripped)
                     .await?
                 else {
                     return Ok(None);
@@ -9032,7 +9130,17 @@ impl ControlPlane {
                 if let Some(windows) = input.rate_windows.clone() {
                     limits.rate_windows = windows;
                 }
+                if let Some(usd) = input.daily_spend_limit_usd {
+                    limits.daily_spend_limit_microusd = crate::spend_windows::limit_micros(usd)?;
+                }
+                if let Some(usd) = input.weekly_spend_limit_usd {
+                    limits.weekly_spend_limit_microusd = crate::spend_windows::limit_micros(usd)?;
+                }
                 limits.validate()?;
+                // Spend windows read the native usage ledger.
+                if limits.spend_limits().enabled() && self.0.native_usage.read().await.is_none() {
+                    return Err("client key spend limits require SQLite storage");
+                }
                 limits.encode()
             },
             model_access_mode: effective_model_access_mode(
@@ -12623,6 +12731,16 @@ impl ControlPlane {
         self.0.global_settings.read().await.credential_redaction()
     }
 
+    /// The stored switch of the output-token budget's context window checks
+    /// (legacy `DISABLE_CONTEXT_WINDOW_CHECKS`), when set.
+    pub(crate) async fn context_window_checks_disabled(&self) -> Option<bool> {
+        self.0
+            .global_settings
+            .read()
+            .await
+            .context_window_checks_disabled()
+    }
+
     /// Legacy modelSyncScheduler: refresh the model list of every enabled
     /// provider marked for auto-sync. Errors stay per provider, as there.
     pub(crate) async fn run_model_auto_sync(&self) -> usize {
@@ -12695,6 +12813,29 @@ impl ControlPlane {
     /// `comboAutoPromoteEnabled`).
     pub(crate) async fn combo_auto_promote(&self) -> bool {
         self.0.global_settings.read().await.combo_auto_promote()
+    }
+
+    /// The bare model a `provider/model` request re-resolves as under the
+    /// legacy `stripModelPrefix` setting, or none when the setting is off or
+    /// the prefix is one of the tenant's custom compatible connections (a
+    /// provider node, by prefix or id).
+    pub(crate) async fn strip_model_prefix(
+        &self,
+        tenant: &str,
+        requested: &str,
+    ) -> Result<Option<String>, &'static str> {
+        if !requested.contains('/') || !self.0.global_settings.read().await.strip_model_prefix() {
+            return Ok(None);
+        }
+        let nodes = self.0.database.provider_nodes().await?;
+        Ok(
+            crate::strip_model_prefix::stripped_model(requested, |prefix| {
+                nodes.iter().any(|node| {
+                    node.tenant_id == tenant && (node.prefix == prefix || node.id == prefix)
+                })
+            })
+            .map(str::to_owned),
+        )
     }
 
     /// Legacy `promoteSuccessfulComboModel`: the stored combo's first target
@@ -13552,6 +13693,12 @@ fn client_view(record: &StoredClientKey) -> Result<ClientKeyView, &'static str> 
         response_cache_bypass: limits.response_cache_bypass,
         compression_disabled: limits.compression_disabled,
         rate_windows: limits.rate_windows.clone(),
+        daily_spend_limit_usd: limits
+            .daily_spend_limit_microusd
+            .map(|micros| micros as f64 / 1_000_000.0),
+        weekly_spend_limit_usd: limits
+            .weekly_spend_limit_microusd
+            .map(|micros| micros as f64 / 1_000_000.0),
         blocked_models: parse_list(&record.blocked_models_json)?,
         allowed_provider_ids: parse_list(&record.allowed_provider_ids_json)?,
         max_concurrent_requests: positive_u64(record.max_concurrent)?,
@@ -14507,13 +14654,7 @@ fn stored_policy(record: &StoredClientKey) -> Result<StoredPolicy, &'static str>
             list_auto_combos: view.list_auto_combos,
             public_models_only: view.public_models_only,
         },
-        limits: crate::client_key_limits::KeyRuntimeLimits {
-            max_sessions: view.max_sessions,
-            throttle_delay_ms: view.throttle_delay_ms,
-            response_cache_bypass: view.response_cache_bypass,
-            compression_disabled: view.compression_disabled,
-            rate_windows: view.rate_windows.clone(),
-        },
+        limits: crate::client_key_limits::KeyRuntimeLimits::decode(&record.limits_json)?,
         key_hash,
         enabled: record.enabled,
         expires_at_unix: view.expires_at_unix,
