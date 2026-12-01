@@ -441,6 +441,16 @@ pub async fn adopt_openference(
     adopt_oauth(destination, id, storage_key, legacy_key, "openference").await
 }
 
+/// Preserve a staged Cline (cline.bot) OAuth session without contacting the provider.
+pub async fn adopt_cline(
+    destination: &Path,
+    id: &str,
+    storage_key: &str,
+    legacy_key: &str,
+) -> Result<ProviderImport, &'static str> {
+    adopt_oauth(destination, id, storage_key, legacy_key, "cline").await
+}
+
 /// Adopt GitHub sessions only when the GitHub token can refresh Copilot directly.
 pub async fn adopt_github(
     destination: &Path,
@@ -557,8 +567,18 @@ async fn adopt_oauth(
             crate::product::decrypt(stored, Some(legacy_key))
         };
         let access = token("access_token")?;
+        // A GitHub account renews its Copilot token with the GitHub token; an
+        // expiring GitHub user token also carries its own refresh token (legacy
+        // refreshGitHubToken), kept in the session.
+        let github_refresh = if provider == "github" {
+            match text("refresh_token")?.filter(|value| !value.is_empty()) {
+                Some(stored) => Some(crate::product::decrypt(stored, Some(legacy_key))?),
+                None => None,
+            }
+        } else {
+            None
+        };
         let refresh = if provider == "github" {
-            if text("refresh_token")?.is_some_and(|value| !value.is_empty()) { return Err("legacy GitHub token renewal requires migration"); }
             Zeroizing::new(access.to_string())
         } else {
             token("refresh_token")?
@@ -574,11 +594,10 @@ async fn adopt_oauth(
             let id_token = token("id_token")?;
             let parsed = crate::control_plane::parse_codex_auth(serde_json::json!({"auth_mode":"chatgpt", "tokens": {"access_token":access.as_str(),"refresh_token":refresh.as_str(),"id_token":id_token.as_str()}}))?;
             if specific.keys().any(|key| !matches!(key.as_str(), "workspaceId" | "workspacePlanType" | "chatgptUserId" | "organizations" | "autoSync" | "requestDefaults" | "chatgptPlanType" | "codexQuotaState" | "codexQuotaStateByScope" | "codexExhaustedWindow" | "codexExhaustedWindowByScope" | "codexScopeRateLimitedUntil" | "codexScopeRateLimitSource" | "openaiStoreEnabled" | "codexFingerprintMode" | "codex_fingerprint_mode" | "codexFingerprintSeed" | "codexInstallationId" | "codexTransport")) { return Err("legacy Codex configuration requires migration"); }
-            // The fingerprint convergence inputs are read by codex_identity from the
-            // imported record; any other transport than HTTP has no native equivalent.
-            if let Some(transport) = specific.get("codexTransport").and_then(serde_json::Value::as_str) {
-                if matches!(transport, "websocket" | "app-server") { return Err("legacy Codex WebSocket transport has no native equivalent yet"); }
-            }
+            // The fingerprint convergence inputs are read by codex_identity and the
+            // WebSocket transport by codex_websocket from the imported record; the
+            // app-server transport has no native equivalent.
+            if specific.get("codexTransport").and_then(serde_json::Value::as_str) == Some("app-server") { return Err("legacy Codex app-server transport has no native equivalent yet"); }
             // Legacy Codex account-pool runtime state: quota snapshots and exhausted
             // windows are re-read by the native quota collector, and an expired scope
             // cooldown is inert (legacy parseFutureTimestamp). Only a scope cooldown
@@ -678,9 +697,33 @@ async fn adopt_oauth(
             };
             let scope = text("scope")?.filter(|value| !value.is_empty());
             if scope.is_some_and(|value| value.len() > 4096 || value.chars().any(char::is_control)) { return Err("invalid legacy GitHub scope"); }
-            let session = Zeroizing::new(serde_json::json!({"scope":scope,"github":specific}).to_string());
+            let mut session = serde_json::json!({"scope":scope,"github":specific});
+            if let Some(github_refresh) = github_refresh.as_ref() {
+                if !(1..=8192).contains(&github_refresh.len()) || reqwest::header::HeaderValue::from_str(github_refresh.as_str()).is_err() { return Err("invalid legacy GitHub refresh token"); }
+                session["githubRefreshToken"] = serde_json::json!(github_refresh.as_str());
+                // The GitHub token's own expiry, when the legacy row records one.
+                if let Some(value) = text("token_expires_at")?.filter(|value| !value.is_empty()).or(text("expires_at")?.filter(|value| !value.is_empty())) {
+                    let expiry = time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).map_err(|_| "invalid legacy GitHub token expiry")?.unix_timestamp();
+                    session["githubTokenExpiresAt"] = serde_json::json!(expiry);
+                }
+            }
+            let session = Zeroizing::new(session.to_string());
             if session.len() > 65_536 { return Err("legacy GitHub identity is too large"); }
             (copilot, github_token, session, expiry, None, "https://api.githubcopilot.com/chat/completions")
+        } else if provider == "cline" {
+            // Legacy Cline mapTokens keeps the account's name parts beside the WorkOS session;
+            // the access token is stored with the workos: prefix every request sends.
+            if !(1..=8192).contains(&refresh.len()) { return Err("invalid legacy OAuth credentials"); }
+            if specific.keys().any(|key| !matches!(key.as_str(), "firstName" | "lastName")) { return Err("legacy Cline configuration requires migration"); }
+            if text("project_id")?.is_some_and(|value| !value.trim().is_empty()) || text("id_token")?.is_some_and(|value| !value.is_empty()) { return Err("legacy Cline identity requires migration"); }
+            let access = Zeroizing::new(crate::cline::access_token(access.as_str()));
+            if !(1..=8192).contains(&access.len()) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
+            let expiry = text("token_expires_at")?.filter(|value| !value.is_empty()).or(text("expires_at")?.filter(|value| !value.is_empty())).ok_or("legacy OAuth expiry is missing")?;
+            let expiry = time::OffsetDateTime::parse(expiry, &time::format_description::well_known::Rfc3339).map_err(|_| "invalid legacy OAuth expiry")?.unix_timestamp();
+            let expiry = u64::try_from(expiry).map_err(|_| "invalid legacy OAuth expiry")?;
+            let session = Zeroizing::new(serde_json::json!({"cline":specific}).to_string());
+            if session.len() > 65_536 { return Err("legacy Cline identity is too large"); }
+            (access, refresh, session, expiry, None, crate::cline::PROVIDER_URL)
         } else if matches!(provider, "xai-oauth" | "openference") {
             if !(1..=8192).contains(&access.len()) || !(1..=8192).contains(&refresh.len()) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
             if specific.keys().any(|key| !matches!(key.as_str(), "scope" | "tokenType")) { return Err("legacy OAuth configuration requires migration"); }
@@ -790,7 +833,7 @@ async fn adopt_oauth(
         sqlx::query("INSERT INTO redrouter_control_provider_auth VALUES (?,?,'bearer',?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(label).bind(email).bind(expires).execute(&mut db).await.map_err(|_| "cannot write provider identity")?;
         sqlx::query("INSERT INTO redrouter_control_provider_oauth VALUES (?,?,?,0,1)").bind(id).bind(provider).bind(refresh_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth refresh token")?;
         sqlx::query("INSERT INTO redrouter_control_provider_sessions VALUES (?,?,?,1)").bind(id).bind(provider).bind(session_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth session")?;
-        let scope = if matches!(provider, "github" | "xai-oauth" | "openference") { "model" } else { "connection" };
+        let scope = if matches!(provider, "github" | "xai-oauth" | "openference" | "cline") { "model" } else { "connection" };
         sqlx::query("INSERT INTO redrouter_provider_resilience VALUES (?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(scope).execute(&mut db).await.map_err(|_| "cannot write provider resilience")?;
         Ok(ProviderImport { imported: 1, enabled: false, source_enabled: active })
     }.await;

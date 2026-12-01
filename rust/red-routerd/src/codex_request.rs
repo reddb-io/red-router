@@ -99,6 +99,9 @@ pub(crate) struct CodexAccount {
     /// `providerSpecificData`): the imported legacy record as it was, else
     /// the native account's workspace.
     pub(crate) fingerprint: Value,
+    /// Legacy `codexTransport = "websocket"`: the account answers over the
+    /// Codex Responses WebSocket (`codex_websocket`).
+    pub(crate) websocket_transport: bool,
 }
 
 impl CodexAccount {
@@ -123,9 +126,14 @@ impl CodexAccount {
                 None => json!({}),
             },
         };
+        let websocket_transport = legacy
+            .and_then(|data| data.get("codexTransport"))
+            .and_then(Value::as_str)
+            == Some("websocket");
         Self {
             account_id,
             fingerprint,
+            websocket_transport,
             free_plan: plan.is_some_and(|plan| plan.trim().eq_ignore_ascii_case("free")),
             store_enabled: legacy.and_then(|data| data.get("openaiStoreEnabled"))
                 == Some(&Value::Bool(true)),
@@ -2029,6 +2037,18 @@ mod tests {
                 fingerprint: legacy["legacyCodex"].clone(),
                 ..CodexAccount::default()
             }
+        );
+        // Only an imported websocket transport selects the WebSocket.
+        assert!(
+            CodexAccount::new(
+                None,
+                &json!({"legacyCodex": {"codexTransport": "websocket"}})
+            )
+            .websocket_transport
+        );
+        assert!(
+            !CodexAccount::new(None, &json!({"legacyCodex": {"codexTransport": "http"}}))
+                .websocket_transport
         );
         // A native account fingerprints from its workspace.
         assert_eq!(

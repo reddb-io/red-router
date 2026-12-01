@@ -20,10 +20,12 @@ pub mod claude_adaptive_thinking;
 pub mod claude_classifier_compat;
 pub mod client_key_catalog;
 pub mod client_key_limits;
+mod cline;
 mod codex_identity;
 mod codex_request;
 mod codex_stream_peek;
 mod codex_turn_state;
+mod codex_websocket;
 mod compression_aggressive;
 mod compression_body;
 mod compression_caveman;
@@ -9112,7 +9114,8 @@ async fn proxy_attempts(
     // A Codex answer streamed for a client that asked for one object.
     let mut final_codex_folded = false;
     // The answering attempt's own upstream request, kept for stream recovery.
-    let mut final_replay: Option<reqwest::RequestBuilder> = None;
+    let mut final_replay: Option<(reqwest::RequestBuilder, Vec<u8>)> = None;
+    let mut final_cline_folded = false;
     // The connection and model that answered, for combo auto-promotion.
     let mut final_target_identity: Option<(Arc<str>, String)> = None;
     let mut final_accounting = None;
@@ -10066,6 +10069,31 @@ async fn proxy_attempts(
                 Err(()) => return error(StatusCode::BAD_REQUEST, "Invalid Codex request body"),
             };
         }
+        // Legacy registry forceStream: the Cline API only streams, so a client
+        // that asked for one object is sent streaming and folded back.
+        let cline_attempt = attempt_protocol == ProviderProtocol::OpenAi
+            && target
+                .and_then(|target| target.provider_name.as_deref())
+                .or_else(|| {
+                    live_provider
+                        .as_ref()
+                        .and_then(|provider| provider.provider_name.as_deref())
+                })
+                == Some("cline");
+        let mut cline_folded = false;
+        if cline_attempt {
+            if let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&payload) {
+                if cline::force_stream(&mut value) {
+                    match serde_json::to_vec(&value) {
+                        Ok(forced) => {
+                            payload = forced;
+                            cline_folded = true;
+                        }
+                        Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
+                    }
+                }
+            }
+        }
         if attempt_protocol == ProviderProtocol::AntigravityImages {
             let routed = target.map_or(model.as_str(), |target| target.model.as_str());
             let project = target.and_then(|target| target.antigravity_project.as_deref());
@@ -10266,6 +10294,12 @@ async fn proxy_attempts(
                 ProviderAuthScheme::Auto => unreachable!("authentication was resolved"),
             };
             upstream = github_copilot_headers(upstream, attempt_provider_name, attempt_provider_id);
+            // Legacy applyClineAuthHeaders: the Cline client identification.
+            if attempt_provider_name == Some("cline") {
+                for (name, value) in cline::protocol_headers(&original_headers) {
+                    upstream = upstream.header(name, value);
+                }
+            }
             if claude_identity.is_none() {
                 match &anthropic_headers {
                     Some((version, beta)) => {
@@ -10474,41 +10508,54 @@ async fn proxy_attempts(
             .map(ProviderLoadGuard::new);
         let mut include_antigravity_project = true;
         let attempt_started = std::time::Instant::now();
-        let response = match request_dedup::key(
-            policy.identity().map(|identity| identity.id.as_ref()),
-            target_url.as_str(),
-            wants_stream,
-            &payload,
-        ) {
-            // Legacy request dedup: an identical in-flight upstream call of
-            // this key is joined, and each request continues with its copy.
-            Some(key) => {
-                let send = build_upstream(include_antigravity_project, &payload).send();
-                let call = futures_util::FutureExt::boxed(async move {
-                    match tokio::time::timeout(HEADER_TIMEOUT, send).await {
-                        Ok(Ok(response)) => request_dedup::Snapshot::read(response)
-                            .await
-                            .map(std::sync::Arc::new)
-                            .map_err(|()| false),
-                        Ok(Err(_)) => Err(false),
-                        Err(_) => Err(true),
-                    }
-                });
-                request_dedup::deduplicate(key, call)
-                    .await
-                    .0
-                    .map(|snapshot| snapshot.response())
-            }
-            None => match tokio::time::timeout(
+        // Legacy codexTransport = "websocket": the shaped request goes over the
+        // Codex Responses WebSocket (not for compaction).
+        let codex_websocket_attempt = codex_attempt
+            && !responses_compact
+            && codex_account.is_some_and(|account| account.websocket_transport);
+        let response = if codex_websocket_attempt {
+            Ok(codex_websocket::open(
+                build_upstream(include_antigravity_project, &payload),
                 HEADER_TIMEOUT,
-                build_upstream(include_antigravity_project, &payload).send(),
             )
-            .await
-            {
-                Ok(Ok(response)) => Ok(response),
-                Ok(Err(_)) => Err(false),
-                Err(_) => Err(true),
-            },
+            .await)
+        } else {
+            match request_dedup::key(
+                policy.identity().map(|identity| identity.id.as_ref()),
+                target_url.as_str(),
+                wants_stream,
+                &payload,
+            ) {
+                // Legacy request dedup: an identical in-flight upstream call of
+                // this key is joined, and each request continues with its copy.
+                Some(key) => {
+                    let send = build_upstream(include_antigravity_project, &payload).send();
+                    let call = futures_util::FutureExt::boxed(async move {
+                        match tokio::time::timeout(HEADER_TIMEOUT, send).await {
+                            Ok(Ok(response)) => request_dedup::Snapshot::read(response)
+                                .await
+                                .map(std::sync::Arc::new)
+                                .map_err(|()| false),
+                            Ok(Err(_)) => Err(false),
+                            Err(_) => Err(true),
+                        }
+                    });
+                    request_dedup::deduplicate(key, call)
+                        .await
+                        .0
+                        .map(|snapshot| snapshot.response())
+                }
+                None => match tokio::time::timeout(
+                    HEADER_TIMEOUT,
+                    build_upstream(include_antigravity_project, &payload).send(),
+                )
+                .await
+                {
+                    Ok(Ok(response)) => Ok(response),
+                    Ok(Err(_)) => Err(false),
+                    Err(_) => Err(true),
+                },
+            }
         };
         let response = match response {
             Ok(response)
@@ -10638,9 +10685,13 @@ async fn proxy_attempts(
             }
         }
         // The attempt's own upstream request, kept for stream recovery.
-        let attempt_replay = stream_recovery
-            .enabled
-            .then(|| build_upstream(include_antigravity_project, &payload));
+        // A WebSocket answer is not replayed over HTTP.
+        let attempt_replay = (stream_recovery.active() && !codex_websocket_attempt).then(|| {
+            (
+                build_upstream(include_antigravity_project, &payload),
+                payload.clone(),
+            )
+        });
         // Legacy updateFromHeaders: the upstream's rate headers tune the queue.
         if let Some((settings, rpm_overridden)) = admission.as_ref().and_then(|admission| {
             admission
@@ -11248,6 +11299,7 @@ async fn proxy_attempts(
         final_antigravity_image = attempt_protocol == ProviderProtocol::AntigravityImages;
         final_codex_folded = codex_folded;
         final_replay = attempt_replay;
+        final_cline_folded = cline_folded;
         final_target_identity = target.and_then(|target| {
             target
                 .provider_id
@@ -11340,6 +11392,36 @@ async fn proxy_attempts(
     if response.status().is_redirection() {
         return error(StatusCode::BAD_GATEWAY, "Upstream redirect refused");
     }
+    // Legacy createRecoverableStream (opt-in), on the upstream stream before it
+    // is relayed, translated or settled: chat, Messages and Responses upstreams,
+    // whose streams end with a terminal marker.
+    let response = match (response, final_replay) {
+        (ProviderResponse::Streaming(streaming), Some((replay, payload)))
+            if stream_recovery.active()
+                && streaming.status().is_success()
+                && !final_antigravity_translated
+                && matches!(
+                    protocol,
+                    ProviderProtocol::OpenAi
+                        | ProviderProtocol::Anthropic
+                        | ProviderProtocol::OpenAiResponses
+                )
+                && streaming
+                    .headers()
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok())
+                    .is_some_and(|value| value.starts_with("text/event-stream")) =>
+        {
+            ProviderResponse::Streaming(stream_recovery::recover_response(
+                streaming,
+                stream_recovery,
+                replay,
+                payload,
+                HEADER_TIMEOUT,
+            ))
+        }
+        (response, _) => response,
+    };
     // Legacy request.completed: a combo target answered.
     if response.status().is_success() && combo_route {
         if let Some(logger) = request_logger.as_ref() {
@@ -11382,7 +11464,7 @@ async fn proxy_attempts(
             }
         }
     }
-    let response = if final_codex_folded && response.status().is_success() {
+    let response = if (final_codex_folded || final_cline_folded) && response.status().is_success() {
         let status = response.status();
         let Some(stream) = response.into_body_stream() else {
             return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
@@ -11397,11 +11479,18 @@ async fn proxy_attempts(
                 }
                 bytes.extend_from_slice(&chunk);
             }
-            let value = codex_request::responses_from_sse(&bytes, &model).ok_or(())?;
-            serde_json::to_vec(&value).map_err(|_| ())
+            let value = if final_cline_folded {
+                response_cache::fold_chat_sse(&bytes)
+            } else {
+                codex_request::responses_from_sse(&bytes, &model)
+            };
+            serde_json::to_vec(&value.ok_or(())?).map_err(|_| ())
         };
         let body = match tokio::time::timeout(HEADER_TIMEOUT, read).await {
             Ok(Ok(body)) => body,
+            _ if final_cline_folded => {
+                return error(StatusCode::BAD_GATEWAY, "Invalid provider response stream")
+            }
             _ => return error(StatusCode::BAD_GATEWAY, "Invalid Codex response stream"),
         };
         let mut headers = HeaderMap::new();
@@ -12109,12 +12198,6 @@ async fn proxy_attempts(
                 | ProviderProtocol::Anthropic
                 | ProviderProtocol::OpenAiResponses
         );
-    // Legacy createRecoverableStream (opt-in): a cut inside the opening window
-    // re-sends the same upstream request before any byte reaches the client.
-    let stream = match final_replay.filter(|_| passthrough_event_stream) {
-        Some(replay) => stream_recovery::recoverable(stream, replay, HEADER_TIMEOUT),
-        None => stream,
-    };
     let stream = if passthrough_event_stream {
         stream_failure_projection::project(stream)
     } else {
