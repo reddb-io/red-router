@@ -58,8 +58,6 @@ const MAX_ERROR_BODY_BYTES: usize = 1024 * 1024;
 const SESSION_IDLE: Duration = Duration::from_secs(5 * 60);
 /// Legacy `CursorSessionManager` `maxSessions`.
 const SESSION_LIMIT: usize = 100;
-/// Legacy `DEFAULT_BUFFER_TOKENS` of `addBufferToUsage`.
-const USAGE_BUFFER_TOKENS: u64 = 2_000;
 const EMPTY_TURN_MESSAGE: &str = "Cursor returned an empty turn (often usage/quota exhausted). Try model \"auto\", or check Usage \u{2192} Provider Limits / raise Cursor limits.";
 
 // ─── Account ────────────────────────────────────────────────────────────────
@@ -1270,13 +1268,6 @@ impl Ctx {
                 ",\"completion_tokens_details\":{{\"reasoning_tokens\":{reasoning}}}"
             ));
         }
-        if !estimated {
-            usage.push_str(&format!(
-                ",\"context_budget_prompt_tokens\":{},\"context_budget_total_tokens\":{}",
-                prompt + USAGE_BUFFER_TOKENS,
-                total + USAGE_BUFFER_TOKENS
-            ));
-        }
         usage.push('}');
         usage
     }
@@ -2427,7 +2418,7 @@ mod tests {
         assert_eq!(events[3]["choices"][0]["finish_reason"], "stop");
         assert_eq!(
             events[4]["usage"],
-            serde_json::json!({"prompt_tokens":14,"completion_tokens":3,"total_tokens":17,"prompt_tokens_details":{"cached_tokens":4},"completion_tokens_details":{"reasoning_tokens":2},"context_budget_prompt_tokens":2014,"context_budget_total_tokens":2017})
+            serde_json::json!({"prompt_tokens":14,"completion_tokens":3,"total_tokens":17,"prompt_tokens_details":{"cached_tokens":4},"completion_tokens_details":{"reasoning_tokens":2}})
         );
         assert!(ctx.out.ends_with("data: [DONE]\n\n"));
         let (status, body) = ctx.completion(99);

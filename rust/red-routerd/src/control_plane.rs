@@ -61,8 +61,12 @@ pub mod log_export;
 pub mod managed_model_aliases;
 #[path = "memories.rs"]
 pub mod memories;
+#[path = "proxy_health.rs"]
+pub mod proxy_health;
 #[path = "proxy_registry.rs"]
 pub mod proxy_registry;
+#[path = "proxy_subscriptions.rs"]
+pub mod proxy_subscriptions;
 #[path = "quota_pools.rs"]
 pub mod quota_pools;
 #[path = "quota_schedules.rs"]

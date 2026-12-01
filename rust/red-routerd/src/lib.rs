@@ -191,6 +191,7 @@ mod tool_schemas;
 mod translation;
 mod upstream_error_payload;
 pub mod url_sanitize;
+mod usage_client_filter;
 pub mod usage_command;
 mod usage_outbox;
 mod usage_stream;
@@ -3161,6 +3162,29 @@ pub fn router(state: ProxyState) -> Router {
             put(control_plane::proxy_registry::bulk_assign),
         )
         .route(
+            "/api/v1/management/proxies/health",
+            get(control_plane::proxy_registry::health),
+        )
+        .route(
+            "/api/v1/management/proxy-subscriptions",
+            get(control_plane::proxy_subscriptions::list)
+                .post(control_plane::proxy_subscriptions::create),
+        )
+        .route(
+            "/api/v1/management/proxy-subscriptions/{id}",
+            get(control_plane::proxy_subscriptions::get_one)
+                .patch(control_plane::proxy_subscriptions::update)
+                .delete(control_plane::proxy_subscriptions::remove),
+        )
+        .route(
+            "/api/v1/management/proxy-subscriptions/{id}/refresh",
+            post(control_plane::proxy_subscriptions::refresh),
+        )
+        .route(
+            "/api/v1/management/proxy-subscriptions/{id}/nodes",
+            get(control_plane::proxy_subscriptions::nodes),
+        )
+        .route(
             "/api/settings/proxies",
             get(control_plane::proxy_registry::list)
                 .post(control_plane::proxy_registry::create)
@@ -3175,6 +3199,10 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/settings/proxies/bulk-assign",
             put(control_plane::proxy_registry::bulk_assign),
+        )
+        .route(
+            "/api/settings/proxies/health",
+            get(control_plane::proxy_registry::health),
         )
         .route(
             "/api/settings/proxies/pool",
@@ -5530,12 +5558,57 @@ async fn audio_transcriptions(State(state): State<ProxyState>, request: Request)
 }
 
 async fn images_generations(State(state): State<ProxyState>, request: Request) -> Response {
-    // The body checks run inside the proxy path after authentication, like the
-    // legacy authz pipeline then the route.
-    // PROMPT INJECTION GUARD HOOK (Track L): the legacy route is wrapped in
-    // withInjectionGuard, which runs here, after authentication and before the
-    // body checks. Wire the native guardrail entry point at this line.
+    if let Some(refusal) =
+        authenticate_before_body(&state, &request, ProviderProtocol::OpenAiImages).await
+    {
+        return refusal;
+    }
+    let Some((parts, bytes)) = read_route_body(&state, request).await else {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
+    };
+    // A body that is not JSON passes the guard and meets the route's checks
+    // on the proxy path, like the legacy guard's `json().catch(() => null)`.
+    if let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+        if let Some(blocked) = media_injection_guard(&state, &body).await {
+            return blocked;
+        }
+    }
+    let request = Request::from_parts(parts, Body::from(bytes));
     proxy_request(state, request, ProviderProtocol::OpenAiImages, None).await
+}
+
+/// Legacy `withInjectionGuard` on the speech, moderation and image generation
+/// routes: after authentication and before the route's own body checks, the
+/// parsed body goes through `evaluatePromptInjection` with the configured
+/// mode, and a blocked one is the SECURITY_001 400. The routes run no other
+/// guardrail before their handler, so the registry is not applied here.
+async fn media_injection_guard(state: &ProxyState, body: &serde_json::Value) -> Option<Response> {
+    let settings = match &state.control_plane {
+        Some(control) => control.guardrail_settings().await,
+        None => guardrails::GuardrailSettings::default(),
+    };
+    let decision = guardrail_filters::evaluate_injection(
+        body,
+        settings.injection_guard_mode(),
+        guardrail_filters::block_threshold(),
+    );
+    decision
+        .blocked
+        .then(|| injection_blocked_response(decision.detections.len()))
+}
+
+/// The legacy SECURITY_001 answer of a request the injection guard blocked.
+fn injection_blocked_response(detections: usize) -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(serde_json::json!({"error": {
+            "message": "Request blocked: potential prompt injection detected",
+            "type": "injection_detected",
+            "code": "SECURITY_001",
+            "detections": detections,
+        }})),
+    )
+        .into_response()
 }
 
 /// Legacy `/v1/images/edits`: a multipart form or a JSON body with data URL
@@ -5679,15 +5752,15 @@ async fn audio_speech_handler(State(state): State<ProxyState>, request: Request)
     {
         return refusal;
     }
-    // PROMPT INJECTION GUARD HOOK (Track L): the legacy route is wrapped in
-    // withInjectionGuard, which runs here, after authentication and before the
-    // body checks. Wire the native guardrail entry point at this line.
     let Some((parts, bytes)) = read_route_body(&state, request).await else {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
     };
     let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
         return error(StatusCode::BAD_REQUEST, "Invalid JSON body");
     };
+    if let Some(blocked) = media_injection_guard(&state, &body).await {
+        return blocked;
+    }
     let json = match audio_speech::request_body(&body) {
         Ok(json) => json,
         Err(message) => return error(StatusCode::BAD_REQUEST, message),
@@ -5731,23 +5804,35 @@ async fn moderations_handler(State(state): State<ProxyState>, request: Request) 
     {
         return refusal;
     }
-    // PROMPT INJECTION GUARD HOOK (Track L): the legacy route is wrapped in
-    // withInjectionGuard, which runs here, after authentication and before the
-    // body checks. Wire the native guardrail entry point at this line.
-    let Some((parts, bytes)) = read_route_body(&state, request).await else {
+    let Some((mut parts, bytes)) = read_route_body(&state, request).await else {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
     };
     let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
         return error(StatusCode::BAD_REQUEST, "Invalid JSON body");
     };
+    if let Some(blocked) = media_injection_guard(&state, &body).await {
+        return blocked;
+    }
     let json = match moderations::request_body(&body) {
         Ok(json) => json,
+        // Legacy handleModeration: `input is required` and the registry
+        // refusal come after enforceApiKeyPolicy, so the proxy path answers
+        // them once the key policy passed.
+        Err(moderations::Refusal(message)) if message != audio_speech::INVALID_REQUEST => {
+            parts.extensions.insert(DeferredRouteRefusal(message));
+            bytes.to_vec()
+        }
         Err(moderations::Refusal(message)) => {
             return legacy_error_response(StatusCode::BAD_REQUEST, &message)
         }
     };
     proxy_json_body(state, parts, json, ProviderProtocol::OpenAiModerations).await
 }
+
+/// A media route refusal the legacy handler makes only after the key policy
+/// (`enforceApiKeyPolicy`), answered by the proxy path once the policy passed.
+#[derive(Clone)]
+struct DeferredRouteRefusal(String);
 
 async fn rerank(State(state): State<ProxyState>, request: Request) -> Response {
     proxy_request(state, request, ProviderProtocol::CohereRerank, None).await
@@ -8790,6 +8875,11 @@ async fn proxy_attempts(
         Ok(permit) => permit,
         Err(()) => return error(StatusCode::TOO_MANY_REQUESTS, "Client is at capacity"),
     };
+    // A route refusal the legacy handler makes after the key policy.
+    if let Some(DeferredRouteRefusal(message)) = request.extensions().get::<DeferredRouteRefusal>()
+    {
+        return legacy_error_response(StatusCode::BAD_REQUEST, message);
+    }
     let accept = request.headers().get(header::ACCEPT).cloned();
     let codex_client_version = codex_request::client_version_from_headers(request.headers());
     let configured_body_limit = match &state.control_plane {
@@ -8898,16 +8988,7 @@ async fn proxy_attempts(
             guardrail_filters::block_threshold(),
         );
         if decision.blocked {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({"error": {
-                    "message": "Request blocked: potential prompt injection detected",
-                    "type": "injection_detected",
-                    "code": "SECURITY_001",
-                    "detections": decision.detections.len(),
-                }})),
-            )
-                .into_response();
+            return injection_blocked_response(decision.detections.len());
         }
     }
     let pre_guardrails = guardrails::check_request(&mut parsed, &guardrail_context);
@@ -9327,7 +9408,21 @@ async fn proxy_attempts(
                     .direct_provider_targets(tenant, &requested, protocol, policy)
                     .await
                 {
-                    targets.extend(found);
+                    // A target pinned to a connection keeps to it, and each
+                    // account keeps its combo target's weight for the weighted
+                    // strategies.
+                    targets.extend(
+                        found
+                            .into_iter()
+                            .filter(|account| {
+                                target.provider_id.is_none()
+                                    || account.provider_id == target.provider_id
+                            })
+                            .map(|mut account| {
+                                account.weight = target.weight;
+                                account
+                            }),
+                    );
                 }
             }
             if targets.is_empty() {
@@ -9336,10 +9431,24 @@ async fn proxy_attempts(
                     &format!("Combo \"{model}\" has no usable targets"),
                 );
             }
-            // Still the combo for the key policy (`combo_allowed`) and its
-            // priority order, not a provider-direct route.
+            // Still the combo for the key policy (`combo_allowed`), ordered by
+            // the combo's own strategy like any combo (the conversational
+            // strategies keep the priority order). The combo's counter advances
+            // once per media request, so round robin and the sampled
+            // strategies move on across requests.
             let mut route = control_plane::direct_model_route(tenant, &model, targets, protocol);
             route.provider_direct = false;
+            if !matches!(
+                combo.strategy,
+                RouteStrategy::ContextRelay | RouteStrategy::Fusion | RouteStrategy::Pipeline
+            ) {
+                route.strategy = combo.strategy;
+                route.auto_weights = combo.auto_weights;
+                route.retry = combo.retry;
+                route.fallback = combo.fallback;
+                route.seed = combo.seed;
+                route.cursor = AtomicUsize::new(combo.cursor.fetch_add(1, Ordering::Relaxed));
+            }
             Some(Arc::new(route))
         }
         _ => None,
@@ -10265,6 +10374,9 @@ async fn proxy_attempts(
         // proxy its account, provider or global pool resolves to, and is
         // skipped when an assigned pool is entirely dead.
         let proxied_target;
+        // The registry proxy this attempt goes through, for its health and
+        // set-aside feedback.
+        let mut attempt_egress: Option<control_plane::proxy_health::ProxyEgress> = None;
         let target = match (target, state.control_plane.as_ref()) {
             (Some(candidate), Some(control)) if candidate.provider_id.is_some() => {
                 match control
@@ -10275,7 +10387,8 @@ async fn proxy_attempts(
                     .await
                 {
                     control_plane::proxy_registry::AccountProxy::Direct => Some(candidate),
-                    control_plane::proxy_registry::AccountProxy::Via(client) => {
+                    control_plane::proxy_registry::AccountProxy::Via(client, egress) => {
+                        attempt_egress = Some(egress);
                         proxied_target = ModelTarget {
                             client,
                             ..candidate.clone()
@@ -10300,7 +10413,10 @@ async fn proxy_attempts(
                     .await
                 {
                     control_plane::proxy_registry::AccountProxy::Direct => None,
-                    control_plane::proxy_registry::AccountProxy::Via(client) => Some(client),
+                    control_plane::proxy_registry::AccountProxy::Via(client, egress) => {
+                        attempt_egress = Some(egress);
+                        Some(client)
+                    }
                     control_plane::proxy_registry::AccountProxy::Blocked => continue,
                 }
             }
@@ -11883,6 +11999,27 @@ async fn proxy_attempts(
             }
             (response, _) => response,
         };
+        // Legacy noteProxyOutcome and the proxy dispatcher's transport
+        // hooks: what the upstream answered through a registry proxy feeds
+        // its health counters and set-aside memory.
+        if let (Some(control), Some(egress)) =
+            (state.control_plane.as_ref(), attempt_egress.as_ref())
+        {
+            let outcome = match &response {
+                Ok(response) => {
+                    control_plane::proxy_health::Outcome::Status(response.status().as_u16())
+                }
+                Err(false) => control_plane::proxy_health::Outcome::TransportFailure,
+                Err(true) => control_plane::proxy_health::Outcome::Timeout,
+            };
+            control.note_proxy_outcome(
+                egress,
+                attempt_provider_name,
+                target_url.host_str(),
+                outcome,
+                attempt_started.elapsed().as_secs_f64() * 1000.0,
+            );
+        }
         let response = match response {
             Ok(response) if kiro_attempt && response.status().is_success() => {
                 Ok(kiro_stream::translate_response(
@@ -13487,6 +13624,8 @@ async fn proxy_attempts(
                     "Usage accounting unavailable",
                 );
             }
+            // Legacy filterUsageForFormat: internal usage fields never reach the client.
+            let bytes = usage_client_filter::json_body(&bytes).unwrap_or(bytes);
             let mut result = Response::new(Body::from(bytes));
             *result.status_mut() = status;
             if let Some(content_type) = content_type {
@@ -13642,6 +13781,18 @@ async fn proxy_attempts(
         );
     let stream = if passthrough_event_stream {
         stream_failure_projection::project(stream)
+    } else if status.is_success()
+        && passthrough_json_answer(&headers)
+        && matches!(
+            protocol,
+            ProviderProtocol::OpenAi
+                | ProviderProtocol::Anthropic
+                | ProviderProtocol::OpenAiResponses
+                | ProviderProtocol::Gemini
+        )
+    {
+        // Legacy filterUsageForFormat: internal usage fields never reach the client.
+        usage_client_filter::json_stream(stream, MAX_BODY_BYTES)
     } else {
         stream
     };
@@ -13658,6 +13809,16 @@ async fn proxy_attempts(
         response_alias,
     )
     .await
+}
+
+/// Whether a passthrough answer is JSON (`application/json` or `+json`).
+fn passthrough_json_answer(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .map(|media| media.trim().to_ascii_lowercase())
+        .is_some_and(|media| media == "application/json" || media.ends_with("+json"))
 }
 
 /// The upstream Retry-After header in milliseconds (legacy

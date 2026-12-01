@@ -16,9 +16,13 @@
 //! `settings.proxyEnabled`) and the accounts that opted out (legacy
 //! `provider_connections.proxy_enabled = 0`) go direct.
 //!
+//! A pool pick skips and ranks members the refusal memory set aside or
+//! whose probe failed, and the `latency` strategy reads the sends each
+//! member served (`proxy_health`).
+//!
 //! Not ported here: edge relays (`vercel`, `deno`, `cloudflare`), combo pools
-//! on the request path, per-key proxies, the `latency` strategy's
-//! measurements (it serves the first member), refusal memory and health.
+//! on the request path and per-key proxies.
+use super::proxy_health::{self, MemberSignals, Outcome, ProxyEgress, RefusalKind};
 use super::routing_api::Refusal;
 use super::*;
 use axum::body::Bytes;
@@ -104,33 +108,79 @@ fn sticky_expired(state: &RotationState, now_ms: i64) -> bool {
         .is_none_or(|at| now_ms - at >= state.sticky_window_minutes * 60_000)
 }
 
-/// Legacy `pickFromCandidates` without refusal memory: the member index and
-/// the rotation write. `random` draws from `random`.
+/// Legacy `pickFromCandidates`: the member index and the rotation write.
+/// With `skip` (legacy `PROXY_SKIP_RECENTLY_FAILED`) a held sticky member
+/// set aside is replaced for this pick only; otherwise the members are
+/// ranked (set aside last, then failed probes), a set-aside member is
+/// skipped while another is eligible, and the round-robin cursor advances
+/// past the member served. `random` draws from `random`.
 pub(crate) fn pick(
     state: &RotationState,
-    size: usize,
+    members: &[MemberSignals],
+    skip: bool,
     now_ms: i64,
     random: u64,
 ) -> (usize, RotationWrite) {
+    let size = members.len();
     if size <= 1 {
         return (0, RotationWrite::None);
     }
     let n = size as i64;
     let at = |cursor: i64| cursor.rem_euclid(n) as usize;
+    let identity: Vec<usize> = (0..size).collect();
+    if state.strategy == "sticky" && !sticky_expired(state, now_ms) {
+        let index = at(state.cursor);
+        let served = proxy_health::eligible_positions(&identity, members, skip)
+            .map_or(index, |eligible| {
+                proxy_health::first_eligible_from(index, &eligible, size)
+            });
+        return (served, RotationWrite::None);
+    }
+    let order = if skip {
+        proxy_health::rank(members)
+    } else {
+        identity
+    };
+    let eligible = proxy_health::eligible_positions(&order, members, skip);
+    let from = |index: usize| {
+        eligible.as_deref().map_or(index, |eligible| {
+            proxy_health::first_eligible_from(index, eligible, size)
+        })
+    };
     match state.strategy.as_str() {
-        "sticky" if !sticky_expired(state, now_ms) => (at(state.cursor), RotationWrite::None),
         "sticky" => {
             let cursor = state.cursor + 1;
-            (at(cursor), RotationWrite::CursorAndRotated(cursor))
+            (
+                order[from(at(cursor))],
+                RotationWrite::CursorAndRotated(cursor),
+            )
         }
-        "random" => ((random % size as u64) as usize, RotationWrite::None),
-        // Without latency measurements every member is unmeasured and the
-        // legacy `pickByLatency` keeps the first.
-        "latency" => (0, RotationWrite::None),
-        _ => (
-            at(state.cursor),
-            RotationWrite::Cursor(state.cursor.saturating_add(1)),
-        ),
+        "random" => {
+            let position = match &eligible {
+                Some(eligible) => eligible[(random % eligible.len() as u64) as usize],
+                None => (random % size as u64) as usize,
+            };
+            (order[position], RotationWrite::None)
+        }
+        "latency" => {
+            let candidates: Vec<usize> = match &eligible {
+                Some(eligible) => eligible.iter().map(|position| order[*position]).collect(),
+                None => order.clone(),
+            };
+            (
+                proxy_health::lowest_latency(&candidates, members),
+                RotationWrite::None,
+            )
+        }
+        _ => {
+            let index = at(state.cursor);
+            let served = from(index);
+            let skipped = (served + size - index) % size;
+            (
+                order[served],
+                RotationWrite::Cursor(state.cursor.saturating_add(skipped as i64 + 1)),
+            )
+        }
     }
 }
 
@@ -235,7 +285,7 @@ impl Fail {
         Self(status, Cow::Borrowed(message), None)
     }
 
-    fn response(&self) -> Response {
+    pub(crate) fn response(&self) -> Response {
         let kind = match self.0 {
             StatusCode::NOT_FOUND => "not_found",
             StatusCode::CONFLICT => "conflict",
@@ -256,7 +306,7 @@ impl From<Refusal> for Fail {
     }
 }
 
-fn unavailable() -> Fail {
+pub(crate) fn unavailable() -> Fail {
     Fail::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "Proxy registry storage unavailable",
@@ -271,7 +321,7 @@ fn proxy_not_found(id: &str) -> Fail {
     )
 }
 
-fn iso(unix_ms: i64) -> String {
+pub(crate) fn iso(unix_ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(unix_ms)
         .unwrap_or_default()
         .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
@@ -505,7 +555,8 @@ enum Resolution {
 /// How an account's upstream attempt leaves the daemon.
 pub(crate) enum AccountProxy {
     Direct,
-    Via(reqwest::Client),
+    /// Through a registry proxy, whose outcome the attempt reports.
+    Via(reqwest::Client, ProxyEgress),
     /// An assigned pool is entirely dead: the account is skipped.
     Blocked,
 }
@@ -624,6 +675,34 @@ fn cache_client(key: String, client: &reqwest::Client) {
     }
 }
 
+/// Egress keys by client cache key, so a username is decrypted once.
+type EgressKeyCache = StdMutex<HashMap<String, Option<String>>>;
+
+fn egress_key_cache() -> &'static EgressKeyCache {
+    static CACHE: OnceLock<EgressKeyCache> = OnceLock::new();
+    CACHE.get_or_init(|| StdMutex::new(HashMap::new()))
+}
+
+/// A JSON number the way `JSON.stringify` writes it (integers without a
+/// fraction); non-finite numbers are null.
+fn js_number(value: f64) -> Value {
+    if !value.is_finite() {
+        Value::Null
+    } else if value.fract() == 0.0 && value.abs() < 9e15 {
+        Value::from(value as i64)
+    } else {
+        Value::from(value)
+    }
+}
+
+/// Legacy `Math.round(part / whole * 10000) / 100`.
+fn percent(part: u64, whole: u64) -> Value {
+    if whole == 0 {
+        return Value::Null;
+    }
+    js_number((part as f64 / whole as f64 * 10_000.0).round() / 100.0)
+}
+
 fn random_u64() -> u64 {
     let mut bytes = [0_u8; 8];
     if getrandom::fill(&mut bytes).is_err() {
@@ -633,7 +712,7 @@ fn random_u64() -> u64 {
 }
 
 impl ControlPlane {
-    fn proxy_pool(&self) -> Result<&sqlx::AnyPool, Fail> {
+    pub(crate) fn proxy_pool(&self) -> Result<&sqlx::AnyPool, Fail> {
         self.0.database.sql_pool().ok_or(Fail::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "The proxy registry requires SQL storage",
@@ -674,7 +753,7 @@ impl ControlPlane {
         Ok((rows.into_iter().map(StoredProxy::from_row).collect(), total))
     }
 
-    async fn encrypt_credential(&self, value: &str, aad: &str) -> Result<String, Fail> {
+    pub(crate) async fn encrypt_credential(&self, value: &str, aad: &str) -> Result<String, Fail> {
         if value.is_empty() {
             return Ok(String::new());
         }
@@ -683,7 +762,11 @@ impl ControlPlane {
             .map_err(|_| unavailable())
     }
 
-    async fn decrypt_credential(&self, stored: &str, aad: &str) -> Result<Zeroizing<String>, ()> {
+    pub(crate) async fn decrypt_credential(
+        &self,
+        stored: &str,
+        aad: &str,
+    ) -> Result<Zeroizing<String>, ()> {
         if stored.is_empty() {
             return Ok(Zeroizing::new(String::new()));
         }
@@ -692,7 +775,13 @@ impl ControlPlane {
             .map_err(|_| ())
     }
 
-    async fn audit_proxy(&self, action: &str, actor: &str, target: &str, after: Option<&Value>) {
+    pub(crate) async fn audit_proxy(
+        &self,
+        action: &str,
+        actor: &str,
+        target: &str,
+        after: Option<&Value>,
+    ) {
         self.record_audit_event(
             AuditContext {
                 action,
@@ -1113,30 +1202,62 @@ impl ControlPlane {
         Ok(())
     }
 
-    async fn proxy_settings(&self) -> Result<(bool, Vec<String>), Fail> {
+    /// The settings view: the switch, the direct accounts and the stored
+    /// `PROXY_SKIP_RECENTLY_FAILED` override (null: the environment).
+    async fn proxy_settings(&self) -> Result<Value, Fail> {
         let pool = self.proxy_pool()?;
         let enabled: Option<String> =
             sqlx::query_scalar("SELECT value FROM redrouter_proxy_settings WHERE key = 'enabled'")
                 .fetch_optional(pool)
                 .await
                 .map_err(|_| unavailable())?;
+        let skip: Option<String> = sqlx::query_scalar(
+            "SELECT value FROM redrouter_proxy_settings WHERE key = 'skip_recently_failed'",
+        )
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| unavailable())?;
+        let skip = skip.map(|value| value == "true");
         let accounts: Vec<String> = sqlx::query_scalar(
             "SELECT account_id FROM redrouter_proxy_direct_accounts ORDER BY account_id",
         )
         .fetch_all(pool)
         .await
         .map_err(|_| unavailable())?;
-        Ok((enabled.as_deref() != Some("false"), accounts))
+        Ok(json!({
+            "enabled": enabled.as_deref() != Some("false"),
+            "directAccounts": accounts,
+            "skipRecentlyFailed": skip,
+        }))
     }
 
     async fn save_proxy_settings(
         &self,
         enabled: Option<bool>,
         accounts: Option<Vec<String>>,
+        skip: Option<Option<bool>>,
         actor: &str,
     ) -> Result<(), Fail> {
         let pool = self.proxy_pool()?;
         let _mutation = self.0.mutation.lock().await;
+        match skip {
+            None => {}
+            Some(None) => {
+                sqlx::query(
+                    "DELETE FROM redrouter_proxy_settings WHERE key = 'skip_recently_failed'",
+                )
+                .execute(pool)
+                .await
+                .map_err(|_| unavailable())?;
+            }
+            Some(Some(skip)) => {
+                sqlx::query("INSERT INTO redrouter_proxy_settings (key, value) VALUES ('skip_recently_failed', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+                    .bind(if skip { "true" } else { "false" })
+                    .execute(pool)
+                    .await
+                    .map_err(|_| unavailable())?;
+            }
+        }
         if let Some(enabled) = enabled {
             sqlx::query("INSERT INTO redrouter_proxy_settings (key, value) VALUES ('enabled', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
                 .bind(if enabled { "true" } else { "false" })
@@ -1162,7 +1283,7 @@ impl ControlPlane {
             "proxy.settings",
             actor,
             "proxy-settings",
-            Some(&json!({"enabled": enabled, "directAccounts": accounts})),
+            Some(&json!({"enabled": enabled, "directAccounts": accounts, "skipRecentlyFailed": skip})),
         )
         .await;
         Ok(())
@@ -1202,15 +1323,186 @@ impl ControlPlane {
         ))
     }
 
+    /// Legacy `proxyEgressKey` of a registry entry, cached by its client
+    /// key; none when its username cannot be decrypted.
+    async fn egress_key(&self, proxy: &StoredProxy) -> Option<String> {
+        let cache_key = client_key(proxy);
+        let cached = egress_key_cache()
+            .lock()
+            .ok()
+            .and_then(|cache| cache.get(&cache_key).cloned());
+        if let Some(found) = cached {
+            return found;
+        }
+        let username = self
+            .decrypt_credential(&proxy.username_ciphertext, &username_aad(&proxy.id))
+            .await
+            .ok()?;
+        let key = proxy_health::egress_key(&proxy.kind, username.as_str(), &proxy.host, proxy.port);
+        if let Ok(mut cache) = egress_key_cache().lock() {
+            if cache.len() >= CLIENT_CACHE_LIMIT {
+                cache.clear();
+            }
+            cache.insert(cache_key, key.clone());
+        }
+        key
+    }
+
+    /// Deliver a proxy webhook event without holding the request.
+    fn emit_proxy_event(&self, event: &'static str, data: String) {
+        let control = self.clone();
+        tokio::spawn(async move {
+            control.dispatch_webhook_event(event, data).await;
+        });
+    }
+
+    /// Legacy `emitSetAside`: one `proxy.set_aside` per egress key per
+    /// rebound window.
+    fn note_set_aside(&self, key: &str, kind: RefusalKind, period: i64, now: i64) {
+        let admitted = proxy_health::throttles()
+            .0
+            .admit(key, now, proxy_health::rebound_ms());
+        if !admitted {
+            return;
+        }
+        let data = super::webhooks::ordered_object(&[
+            ("reason", Value::from(kind.name())),
+            (
+                "setAsideUntil",
+                Value::from(iso(now.saturating_add(period))),
+            ),
+            ("durationMs", Value::from(period)),
+            (
+                "egressKeyMasked",
+                Value::from(proxy_health::mask_egress_key(key)),
+            ),
+            ("timestamp", Value::from(now)),
+        ]);
+        self.emit_proxy_event("proxy.set_aside", data);
+    }
+
+    /// Legacy `noteProxyOutcome` with the proxy dispatcher's transport
+    /// hooks: the attempt counts in the proxy's health, a 429 from an
+    /// egress-bucketed provider sets it aside, a success clears it, and
+    /// repeated transport failures set it aside once another egress reached
+    /// the same destination.
+    pub(crate) fn note_proxy_outcome(
+        &self,
+        egress: &ProxyEgress,
+        provider: Option<&str>,
+        destination_host: Option<&str>,
+        outcome: Outcome,
+        latency_ms: f64,
+    ) {
+        let now = unix_time_ms().unwrap_or_default();
+        let latency = matches!(outcome, Outcome::Status(_)).then_some(latency_ms);
+        proxy_health::stats().record(&egress.endpoint, outcome, latency, now);
+        let Some(key) = egress.key.as_deref() else {
+            return;
+        };
+        let destination = proxy_health::destination_key(destination_host);
+        let started = proxy_health::apply_outcome(
+            &mut proxy_health::memory(),
+            key,
+            destination.as_deref(),
+            crate::provider_error_rules::is_egress_bucketed_lock_scope(provider),
+            outcome,
+            proxy_health::skip_recently_failed(),
+            now,
+        );
+        if let Some((kind, period)) = started {
+            self.note_set_aside(key, kind, period, now);
+        }
+    }
+
+    /// Legacy fast-fail probe: a TCP connect to an HTTP or HTTPS proxy,
+    /// fired without holding the attempt; a refused connect sets the proxy
+    /// aside, an answered one ends its unreachable period.
+    fn probe_proxy(&self, proxy: &StoredProxy, egress: &ProxyEgress) {
+        if proxy.kind == "socks5" {
+            return;
+        }
+        let Ok(port) = u16::try_from(proxy.port) else {
+            return;
+        };
+        let started =
+            proxy_health::probes().begin(&egress.endpoint, unix_time_ms().unwrap_or_default());
+        if !started {
+            return;
+        }
+        let control = self.clone();
+        let host = crate::proxy_family::strip_ipv6_brackets(&proxy.host).to_owned();
+        let egress = egress.clone();
+        tokio::spawn(async move {
+            let timeout = Duration::from_millis(proxy_health::probe_timeout_ms());
+            let healthy = matches!(
+                tokio::time::timeout(
+                    timeout,
+                    tokio::net::TcpStream::connect((host.as_str(), port))
+                )
+                .await,
+                Ok(Ok(_))
+            );
+            let now = unix_time_ms().unwrap_or_default();
+            proxy_health::probes().finish(&egress.endpoint, healthy, now);
+            let Some(key) = egress.key.as_deref() else {
+                return;
+            };
+            let period = proxy_health::apply_probe(
+                &mut proxy_health::memory(),
+                key,
+                healthy,
+                proxy_health::skip_recently_failed(),
+                now,
+            );
+            if let Some(period) = period {
+                control.note_set_aside(key, RefusalKind::ProxyUnreachable, period, now);
+            }
+        });
+    }
+
     /// Legacy `pickFromCandidates`: one member of the pool, with the
-    /// rotation stored like the legacy cursor writes.
+    /// rotation stored like the legacy cursor writes, after the
+    /// `proxy.pool.exhausted` check.
     async fn pick_pool_member(
         &self,
         pool: &sqlx::AnyPool,
-        scope: &str,
+        scope: &'static str,
         scope_id: &str,
         members: &[StoredProxy],
     ) -> Result<usize, sqlx::Error> {
+        let now_ms = unix_time_ms().unwrap_or_default();
+        let skip = proxy_health::skip_recently_failed();
+        let mut signals = vec![MemberSignals::default(); members.len()];
+        let has_refusals = !proxy_health::memory().is_empty();
+        if skip && has_refusals {
+            let mut keys = Vec::with_capacity(members.len());
+            for member in members {
+                keys.push(self.egress_key(member).await);
+            }
+            let mut memory = proxy_health::memory();
+            for (signal, key) in signals.iter_mut().zip(&keys) {
+                signal.avoided = key
+                    .as_deref()
+                    .is_some_and(|key| memory.is_avoided(key, now_ms));
+            }
+        }
+        if proxy_health::pool_exhausted(&signals, skip) {
+            let admitted =
+                proxy_health::throttles()
+                    .1
+                    .admit(scope, now_ms, proxy_health::rebound_ms());
+            if admitted {
+                let data = super::webhooks::ordered_object(&[
+                    ("scope", Value::from(scope)),
+                    ("poolSize", Value::from(members.len())),
+                    ("setAsideCount", Value::from(members.len())),
+                    ("fallback", Value::from("fail-closed-serve")),
+                    ("timestamp", Value::from(now_ms)),
+                ]);
+                self.emit_proxy_event("proxy.pool.exhausted", data);
+            }
+        }
         if members.len() <= 1 {
             return Ok(0);
         }
@@ -1232,8 +1524,29 @@ impl ControlPlane {
                 }
             }
         };
-        let now_ms = unix_time_ms().unwrap_or_default();
-        let (index, write) = pick(&state, members.len(), now_ms, random_u64());
+        {
+            let probes = proxy_health::probes();
+            for (signal, member) in signals.iter_mut().zip(members) {
+                signal.unhealthy = probes.cached(
+                    &proxy_health::endpoint_key(&member.host, member.port),
+                    now_ms,
+                ) == Some(false);
+            }
+        }
+        if state.strategy == "latency" {
+            let stats = proxy_health::stats();
+            let window_ms = proxy_health::latency_window_hours() * 3_600_000;
+            for (signal, member) in signals.iter_mut().zip(members) {
+                signal.latency_ms = stats
+                    .window(
+                        &proxy_health::endpoint_key(&member.host, member.port),
+                        now_ms,
+                        window_ms,
+                    )
+                    .average_latency();
+            }
+        }
+        let (index, write) = pick(&state, &signals, skip, now_ms, random_u64());
         let stamp = iso(now_ms);
         match write {
             RotationWrite::None => {}
@@ -1271,11 +1584,21 @@ impl ControlPlane {
         let Some(pool) = self.0.database.sql_pool() else {
             return Ok(Resolution::Direct);
         };
-        let enabled: Option<String> =
-            sqlx::query_scalar("SELECT value FROM redrouter_proxy_settings WHERE key = 'enabled'")
-                .fetch_optional(pool)
-                .await?;
-        if enabled.as_deref() == Some("false") {
+        let settings: Vec<(String, String)> = sqlx::query_as(
+            "SELECT key, value FROM redrouter_proxy_settings WHERE key IN ('enabled', 'skip_recently_failed')",
+        )
+        .fetch_all(pool)
+        .await?;
+        let setting = |name: &str| {
+            settings
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        proxy_health::set_skip_override(
+            setting("skip_recently_failed").map(|value| value == "true"),
+        );
+        if setting("enabled") == Some("false") {
             return Ok(Resolution::Direct);
         }
         let direct: Option<String> = sqlx::query_scalar(
@@ -1333,9 +1656,14 @@ impl ControlPlane {
             }
             Ok(Resolution::Blocked) => return AccountProxy::Blocked,
         };
+        let egress = ProxyEgress {
+            key: self.egress_key(&proxy).await,
+            endpoint: proxy_health::endpoint_key(&proxy.host, proxy.port),
+        };
+        self.probe_proxy(&proxy, &egress);
         let key = client_key(&proxy);
         if let Some(client) = cached_client(&key) {
-            return AccountProxy::Via(client);
+            return AccountProxy::Via(client, egress);
         }
         let (Ok(username), Ok(password)) = (
             self.decrypt_credential(&proxy.username_ciphertext, &username_aad(&proxy.id))
@@ -1360,14 +1688,17 @@ impl ControlPlane {
         {
             Ok(client) => {
                 cache_client(key, &client);
-                AccountProxy::Via(client)
+                AccountProxy::Via(client, egress)
             }
             Err(()) => AccountProxy::Blocked,
         }
     }
 }
 
-async fn admin(state: &ProxyState, headers: &HeaderMap) -> Result<(ControlPlane, String), Fail> {
+pub(crate) async fn admin(
+    state: &ProxyState,
+    headers: &HeaderMap,
+) -> Result<(ControlPlane, String), Fail> {
     let Some(control) = &state.control_plane else {
         return Err(Fail::new(
             StatusCode::NOT_FOUND,
@@ -1378,6 +1709,127 @@ async fn admin(state: &ProxyState, headers: &HeaderMap) -> Result<(ControlPlane,
         Some(actor) => Ok((control.clone(), actor)),
         None => Err(Fail::new(StatusCode::UNAUTHORIZED, "Invalid admin key")),
     }
+}
+
+/// Legacy `GET /api/v1/management/proxies/health` and
+/// `/api/settings/proxies/health` (`getProxyHealthStats`): every registry
+/// entry by name with the counters of the attempts it carried in the last
+/// `hours` (default 24, 1 to 720), from this process's memory instead of
+/// `proxy_logs`; the daemon adds the set-aside in force, if any. Connection
+/// tests, sweep verdicts and the blocked history are not ported.
+pub async fn health(
+    State(state): State<ProxyState>,
+    Query(params): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
+    let (control, _) = match admin(&state, &headers).await {
+        Ok(found) => found,
+        Err(fail) => return fail.response(),
+    };
+    let requested = params
+        .get("hours")
+        .filter(|hours| !hours.is_empty())
+        .map_or(24.0, |hours| {
+            hours.trim().parse::<f64>().unwrap_or(f64::NAN)
+        });
+    let hours = if requested.is_nan() || requested == 0.0 {
+        24.0
+    } else {
+        requested.clamp(1.0, proxy_health::MAX_WINDOW_HOURS as f64)
+    };
+    let pool = match control.proxy_pool() {
+        Ok(pool) => pool,
+        Err(fail) => return fail.response(),
+    };
+    let proxies = match sqlx::query_as::<_, Row>(&format!(
+        "SELECT {COLUMNS} FROM redrouter_proxy_registry ORDER BY name ASC, id ASC"
+    ))
+    .fetch_all(pool)
+    .await
+    {
+        Ok(rows) => rows
+            .into_iter()
+            .map(StoredProxy::from_row)
+            .collect::<Vec<_>>(),
+        Err(_) => return unavailable().response(),
+    };
+    let mut keys = Vec::with_capacity(proxies.len());
+    for proxy in &proxies {
+        keys.push(control.egress_key(proxy).await);
+    }
+    let now = unix_time_ms().unwrap_or_default();
+    let window_ms = (hours * 3_600_000.0) as i64;
+    let items: Vec<Value> = {
+        let stats = proxy_health::stats();
+        let mut memory = proxy_health::memory();
+        proxies
+            .iter()
+            .zip(&keys)
+            .map(|(proxy, key)| {
+                let counters = stats.window(
+                    &proxy_health::endpoint_key(&proxy.host, proxy.port),
+                    now,
+                    window_ms,
+                );
+                let transport_rate = if counters.measured == 0 {
+                    Value::Null
+                } else {
+                    percent(
+                        counters.transport_ok,
+                        counters.transport_ok + counters.transport_failures,
+                    )
+                };
+                let status = if proxy.status.is_empty() {
+                    "active"
+                } else {
+                    proxy.status.as_str()
+                };
+                let set_aside = key
+                    .as_deref()
+                    .and_then(|key| memory.snapshot(key, now))
+                    .map(|snapshot| {
+                        json!({
+                            "kind": snapshot.kind.name(),
+                            "setAsideAt": snapshot.set_aside_at,
+                            "endsAt": snapshot.ends_at,
+                            "streak": snapshot.streak,
+                        })
+                    });
+                json!({
+                    "proxyId": proxy.id,
+                    "name": proxy.name,
+                    "type": proxy.kind,
+                    "host": proxy.host,
+                    "port": proxy.port,
+                    "status": status,
+                    "totalRequests": counters.total,
+                    "successCount": counters.success,
+                    "errorCount": counters.error,
+                    "timeoutCount": counters.timeout,
+                    "successRate": percent(counters.success, counters.total),
+                    "connectionTests": 0,
+                    "connectionTestSuccess": 0,
+                    "realRequests": counters.total,
+                    "measuredRequests": counters.measured,
+                    "measured": counters.measured > 0,
+                    "transportOk": counters.transport_ok,
+                    "transportFailures": counters.transport_failures,
+                    "transportRate": transport_rate,
+                    "upstream4xx": counters.upstream_4xx,
+                    "upstream5xx": counters.upstream_5xx,
+                    "avgLatencyMs": counters.average_latency().map(|latency| latency.round() as i64),
+                    "lastSeenAt": counters.last_seen_ms.map(iso),
+                    "setAside": set_aside,
+                })
+            })
+            .collect()
+    };
+    Json(json!({
+        "items": items,
+        "total": items.len(),
+        "windowHours": js_number(requested),
+    }))
+    .into_response()
 }
 
 fn pagination(params: &HashMap<String, String>, default: i64) -> (i64, i64) {
@@ -1905,9 +2357,7 @@ pub async fn get_settings(State(state): State<ProxyState>, headers: HeaderMap) -
         Err(fail) => return fail.response(),
     };
     match control.proxy_settings().await {
-        Ok((enabled, accounts)) => {
-            Json(json!({"enabled": enabled, "directAccounts": accounts})).into_response()
-        }
+        Ok(view) => Json(view).into_response(),
         Err(fail) => fail.response(),
     }
 }
@@ -1923,7 +2373,7 @@ pub async fn put_settings(
         Err(fail) => return fail.response(),
     };
     let parsed = object(&body).and_then(|body| {
-        strict_keys(&body, &["enabled", "directAccounts"])?;
+        strict_keys(&body, &["enabled", "directAccounts", "skipRecentlyFailed"])?;
         let enabled = match body.get("enabled") {
             None => None,
             Some(Value::Bool(enabled)) => Some(*enabled),
@@ -1943,20 +2393,29 @@ pub async fn put_settings(
             ),
             Some(_) => return Err(field_error("directAccounts must list account ids")),
         };
-        if enabled.is_none() && accounts.is_none() {
+        // Legacy PROXY_SKIP_RECENTLY_FAILED override: a boolean, or null to
+        // fall back to the environment.
+        let skip = match body.get("skipRecentlyFailed") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(Value::Bool(skip)) => Some(Some(*skip)),
+            Some(_) => return Err(field_error("skipRecentlyFailed must be a boolean or null")),
+        };
+        if enabled.is_none() && accounts.is_none() && skip.is_none() {
             return Err(field_error("No valid fields to update"));
         }
-        Ok((enabled, accounts))
+        Ok((enabled, accounts, skip))
     });
-    let (enabled, accounts) = match parsed {
+    let (enabled, accounts, skip) = match parsed {
         Ok(parsed) => parsed,
         Err(fail) => return fail.response(),
     };
-    match control.save_proxy_settings(enabled, accounts, &actor).await {
+    match control
+        .save_proxy_settings(enabled, accounts, skip, &actor)
+        .await
+    {
         Ok(()) => match control.proxy_settings().await {
-            Ok((enabled, accounts)) => {
-                Json(json!({"enabled": enabled, "directAccounts": accounts})).into_response()
-            }
+            Ok(view) => Json(view).into_response(),
             Err(fail) => fail.response(),
         },
         Err(fail) => fail.response(),
@@ -1976,46 +2435,121 @@ mod tests {
         }
     }
 
+    fn plain(size: usize) -> Vec<MemberSignals> {
+        vec![MemberSignals::default(); size]
+    }
+
     #[test]
     fn picks_follow_the_legacy_rotation() {
         // A single member is served without touching the rotation.
         assert_eq!(
-            pick(&state("round-robin", 7, None), 1, 0, 0),
+            pick(&state("round-robin", 7, None), &plain(1), true, 0, 0),
             (0, RotationWrite::None)
         );
         // Round-robin serves the cursor and advances it.
         assert_eq!(
-            pick(&state("round-robin", 4, None), 3, 0, 0),
+            pick(&state("round-robin", 4, None), &plain(3), true, 0, 0),
             (1, RotationWrite::Cursor(5))
         );
         assert_eq!(
-            pick(&state("round-robin", -1, None), 3, 0, 0),
+            pick(&state("round-robin", -1, None), &plain(3), true, 0, 0),
             (2, RotationWrite::Cursor(0))
         );
         // Sticky holds the member inside the window and advances after it;
         // a never-rotated sticky pool advances on its first pick.
         let now = 10 * 60_000 * 60;
         assert_eq!(
-            pick(&state("sticky", 2, Some(now - 60_000)), 3, now, 0),
+            pick(
+                &state("sticky", 2, Some(now - 60_000)),
+                &plain(3),
+                true,
+                now,
+                0
+            ),
             (2, RotationWrite::None)
         );
         assert_eq!(
-            pick(&state("sticky", 2, Some(now - 30 * 60_000)), 3, now, 0),
+            pick(
+                &state("sticky", 2, Some(now - 30 * 60_000)),
+                &plain(3),
+                true,
+                now,
+                0
+            ),
             (0, RotationWrite::CursorAndRotated(3))
         );
         assert_eq!(
-            pick(&state("sticky", 0, None), 3, now, 0),
+            pick(&state("sticky", 0, None), &plain(3), true, now, 0),
             (1, RotationWrite::CursorAndRotated(1))
         );
         // Random draws a member; latency without measurements keeps the first.
         assert_eq!(
-            pick(&state("random", 0, None), 3, 0, 11),
+            pick(&state("random", 0, None), &plain(3), true, 0, 11),
             (2, RotationWrite::None)
         );
         assert_eq!(
-            pick(&state("latency", 5, None), 3, 0, 0),
+            pick(&state("latency", 5, None), &plain(3), true, 0, 0),
             (0, RotationWrite::None)
         );
+        // Without skipping, a set-aside member is served like any other.
+        let mut members = plain(3);
+        members[1].avoided = true;
+        assert_eq!(
+            pick(&state("round-robin", 1, None), &members, false, 0, 0),
+            (1, RotationWrite::Cursor(2))
+        );
+        assert_eq!(
+            pick(&state("round-robin", 1, None), &members, true, 0, 0),
+            (2, RotationWrite::Cursor(2))
+        );
+    }
+
+    // Generated from the legacy pickFromCandidates over a fake db
+    // (scripts/legacy-oracle/oracles/proxy-refusal-oracle.mjs).
+    #[test]
+    fn picks_replay_the_legacy_ranked_rotation() {
+        let oracle: Value =
+            serde_json::from_str(include_str!("proxy_refusal_oracle.json")).unwrap();
+        let now = 1_700_000_000_000_i64;
+        let indexes = |value: &Value| -> Vec<usize> {
+            value
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|index| index.as_u64().unwrap() as usize)
+                .collect()
+        };
+        for case in oracle["picks"].as_array().unwrap() {
+            let mut members = plain(case[1].as_u64().unwrap() as usize);
+            for index in indexes(&case[4]) {
+                members[index].avoided = true;
+            }
+            for index in indexes(&case[5]) {
+                members[index].unhealthy = true;
+            }
+            for pair in case[6].as_array().unwrap() {
+                members[pair[0].as_u64().unwrap() as usize].latency_ms = pair[1].as_f64();
+            }
+            let rotation = RotationState {
+                strategy: case[0].as_str().unwrap().to_owned(),
+                cursor: case[2].as_i64().unwrap(),
+                sticky_window_minutes: 30,
+                rotated_at_ms: case[3].as_i64().map(|ago| now - ago),
+            };
+            let (index, write) = pick(&rotation, &members, true, now, case[7].as_u64().unwrap());
+            assert_eq!(index as u64, case[8].as_u64().unwrap(), "{case}");
+            let writes = match write {
+                RotationWrite::None => json!([]),
+                RotationWrite::Cursor(cursor) => json!([["cursor", cursor]]),
+                RotationWrite::CursorAndRotated(cursor) => json!([["rotated", cursor]]),
+            };
+            assert_eq!(writes, case[9], "{case}");
+            assert_eq!(
+                u64::from(proxy_health::pool_exhausted(&members, true)),
+                case[10].as_u64().unwrap(),
+                "{case}"
+            );
+        }
     }
 
     #[test]

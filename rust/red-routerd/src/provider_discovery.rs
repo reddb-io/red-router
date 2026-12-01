@@ -1086,8 +1086,21 @@ impl ControlPlane {
             provider.node_id.is_some(),
         )
         .await?;
-        let mut request = live
-            .client
+        // Legacy /api/providers/[id]/models runs inside the connection's
+        // proxy context: the listing goes through the registry proxy the
+        // account resolves to, and an account whose pools are all dead fails.
+        let proxied = match self
+            .account_proxy(&provider.id, Some(provider.provider.as_str()))
+            .await
+        {
+            crate::control_plane::proxy_registry::AccountProxy::Direct => None,
+            crate::control_plane::proxy_registry::AccountProxy::Via(client, _) => Some(client),
+            crate::control_plane::proxy_registry::AccountProxy::Blocked => {
+                return Err("upstream_unavailable")
+            }
+        };
+        let client = proxied.as_ref().unwrap_or(&live.client);
+        let mut request = client
             .get(target)
             .timeout(Duration::from_secs(15))
             .header(header::ACCEPT, "application/json");
@@ -1122,7 +1135,7 @@ impl ControlPlane {
         for _ in 0..20 {
             let mut request = template.try_clone().ok_or("upstream_unavailable")?;
             *request.url_mut() = page_url;
-            let response = live.client.execute(request).await.map_err(|error| {
+            let response = client.execute(request).await.map_err(|error| {
                 if error.is_timeout() {
                     "timeout"
                 } else {
