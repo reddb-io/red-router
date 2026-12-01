@@ -8806,7 +8806,7 @@ async fn proxy_attempts(
     // A Codex answer streamed for a client that asked for one object.
     let mut final_codex_folded = false;
     // The answering attempt's own upstream request, kept for stream recovery.
-    let mut final_replay: Option<reqwest::RequestBuilder> = None;
+    let mut final_replay: Option<(reqwest::RequestBuilder, Vec<u8>)> = None;
     // The connection and model that answered, for combo auto-promotion.
     let mut final_target_identity: Option<(Arc<str>, String)> = None;
     let mut final_accounting = None;
@@ -10241,9 +10241,12 @@ async fn proxy_attempts(
             }
         }
         // The attempt's own upstream request, kept for stream recovery.
-        let attempt_replay = stream_recovery
-            .enabled
-            .then(|| build_upstream(include_antigravity_project, &payload));
+        let attempt_replay = stream_recovery.active().then(|| {
+            (
+                build_upstream(include_antigravity_project, &payload),
+                payload.clone(),
+            )
+        });
         // Legacy updateFromHeaders: the upstream's rate headers tune the queue.
         if let Some((settings, rpm_overridden)) = admission.as_ref().and_then(|admission| {
             admission
@@ -10940,6 +10943,36 @@ async fn proxy_attempts(
     if response.status().is_redirection() {
         return error(StatusCode::BAD_GATEWAY, "Upstream redirect refused");
     }
+    // Legacy createRecoverableStream (opt-in), on the upstream stream before it
+    // is relayed, translated or settled: chat, Messages and Responses upstreams,
+    // whose streams end with a terminal marker.
+    let response = match (response, final_replay) {
+        (ProviderResponse::Streaming(streaming), Some((replay, payload)))
+            if stream_recovery.active()
+                && streaming.status().is_success()
+                && !final_antigravity_translated
+                && matches!(
+                    protocol,
+                    ProviderProtocol::OpenAi
+                        | ProviderProtocol::Anthropic
+                        | ProviderProtocol::OpenAiResponses
+                )
+                && streaming
+                    .headers()
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok())
+                    .is_some_and(|value| value.starts_with("text/event-stream")) =>
+        {
+            ProviderResponse::Streaming(stream_recovery::recover_response(
+                streaming,
+                stream_recovery,
+                replay,
+                payload,
+                HEADER_TIMEOUT,
+            ))
+        }
+        (response, _) => response,
+    };
     // Legacy request.completed: a combo target answered.
     if response.status().is_success() && combo_route {
         if let Some(logger) = request_logger.as_ref() {
@@ -11709,12 +11742,6 @@ async fn proxy_attempts(
                 | ProviderProtocol::Anthropic
                 | ProviderProtocol::OpenAiResponses
         );
-    // Legacy createRecoverableStream (opt-in): a cut inside the opening window
-    // re-sends the same upstream request before any byte reaches the client.
-    let stream = match final_replay.filter(|_| passthrough_event_stream) {
-        Some(replay) => stream_recovery::recoverable(stream, replay, HEADER_TIMEOUT),
-        None => stream,
-    };
     let stream = if passthrough_event_stream {
         stream_failure_projection::project(stream)
     } else {

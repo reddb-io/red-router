@@ -504,6 +504,7 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
         }
         STREAM_RECOVERY => serde_json::from_value::<crate::stream_recovery::StreamRecovery>(value)
             .ok()
+            .filter(crate::stream_recovery::StreamRecovery::valid)
             .and_then(|recovery| serde_json::to_value(recovery).ok())
             .ok_or("invalid stream recovery"),
         COMBO_STICKY_ROUND_ROBIN_LIMIT => value
