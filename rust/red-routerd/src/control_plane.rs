@@ -81,6 +81,8 @@ pub mod tenant_portal;
 pub mod tenant_profiles;
 #[path = "tenant_users.rs"]
 pub mod tenant_users;
+#[path = "translator_api.rs"]
+pub mod translator_api;
 
 use crate::{
     availability::{AvailabilityStatus, ConnectionCooldownProfile, ProviderAvailability},
