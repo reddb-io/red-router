@@ -150,6 +150,7 @@ mod stream_failure_projection;
 mod stream_recovery;
 pub mod stream_terminal;
 mod strict_system_hoist;
+mod strip_model_prefix;
 mod tool_call_ids;
 mod tool_schemas;
 mod translation;
@@ -8075,6 +8076,47 @@ async fn proxy_attempts(
             .routes
             .get(name)
             .is_some_and(|route| policy.tenant_allowed(&route.tenant_id))
+    };
+    // Legacy stripModelPrefix: a `provider/model` request no combo claims
+    // drops its prefix (unless it names a custom compatible connection) and
+    // the rest resolves as a bare name below, through the aliases and the
+    // provider inference. The legacy key gate checks the name as sent; the
+    // native gates below then also check the bare name and its target.
+    let stripped = match &state.control_plane {
+        Some(control)
+            if state.product_combo.is_none()
+                && !state.product_client_keys
+                && !has_route(&model)
+                && !matches!(model.strip_prefix("combo/"), Some(name) if has_route(name)) =>
+        {
+            match control
+                .strip_model_prefix(
+                    policy
+                        .identity()
+                        .map_or("red", |identity| identity.tenant_id.as_ref()),
+                    &model,
+                )
+                .await
+            {
+                Ok(stripped) => stripped,
+                Err(_) => {
+                    return error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Model prefix stripping unavailable",
+                    )
+                }
+            }
+        }
+        _ => None,
+    };
+    let (model, requested_model) = match stripped {
+        Some(bare) => {
+            if !policy.target_allowed(&model) {
+                return error(StatusCode::FORBIDDEN, "Model is not allowed");
+            }
+            (bare.clone(), bare)
+        }
+        None => (model, requested_model),
     };
     let alias_route =
         if !has_route(&model) && state.product_combo.is_none() && !state.product_client_keys {

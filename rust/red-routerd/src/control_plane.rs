@@ -12586,6 +12586,29 @@ impl ControlPlane {
         self.0.global_settings.read().await.combo_auto_promote()
     }
 
+    /// The bare model a `provider/model` request re-resolves as under the
+    /// legacy `stripModelPrefix` setting, or none when the setting is off or
+    /// the prefix is one of the tenant's custom compatible connections (a
+    /// provider node, by prefix or id).
+    pub(crate) async fn strip_model_prefix(
+        &self,
+        tenant: &str,
+        requested: &str,
+    ) -> Result<Option<String>, &'static str> {
+        if !requested.contains('/') || !self.0.global_settings.read().await.strip_model_prefix() {
+            return Ok(None);
+        }
+        let nodes = self.0.database.provider_nodes().await?;
+        Ok(
+            crate::strip_model_prefix::stripped_model(requested, |prefix| {
+                nodes.iter().any(|node| {
+                    node.tenant_id == tenant && (node.prefix == prefix || node.id == prefix)
+                })
+            })
+            .map(str::to_owned),
+        )
+    }
+
     /// Legacy `promoteSuccessfulComboModel`: the stored combo's first target
     /// naming this connection and model moves to the front, and routes
     /// recompile. Already first, or absent, changes nothing.
