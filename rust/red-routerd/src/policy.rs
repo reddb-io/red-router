@@ -727,6 +727,16 @@ impl ClientPolicy {
     }
 
     /// Whether the key holds this scope.
+    /// Legacy `validateEndpointAccess` for a non-inference category (`files`,
+    /// `batches`): only the endpoint allowlist applies.
+    pub(crate) fn endpoint_category_allowed(&self, category: &str) -> bool {
+        self.allowed_endpoints.is_empty()
+            || self
+                .allowed_endpoints
+                .iter()
+                .any(|allowed| allowed == category)
+    }
+
     pub(crate) fn has_scope(&self, scope: &str) -> bool {
         self.scopes.iter().any(|held| held == scope)
     }

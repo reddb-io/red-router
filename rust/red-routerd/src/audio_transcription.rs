@@ -53,6 +53,15 @@ impl Form {
         }
     }
 
+    /// `FormData.get(name)` as a file: the first entry of that name, absent
+    /// when it is text.
+    pub(crate) fn first_file(&self, name: &str) -> Option<&UploadedFile> {
+        match self.order.iter().find(|(key, _)| key == name) {
+            Some((_, true)) => self.file(name),
+            _ => None,
+        }
+    }
+
     /// The entries, text or file, under any of these names.
     pub(crate) fn count_named(&self, names: &[&str]) -> usize {
         self.order
@@ -79,6 +88,10 @@ impl UploadedFile {
 
     pub(crate) fn content_type(&self) -> Option<&str> {
         self.content_type.as_deref()
+    }
+
+    pub(crate) fn file_name(&self) -> Option<&str> {
+        self.file_name.as_deref()
     }
 }
 
