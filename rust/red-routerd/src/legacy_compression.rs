@@ -4,10 +4,11 @@
 //! (`compression_plan::CompressionSettings`).
 //!
 //! The rows the native plan honors are imported: `enabled`, `defaultMode`
-//! (`off`, `lite`, `standard`, `rtk` or `stacked`), a stored `engines` map
-//! of the ported engines (`session-dedup`, `lite`, `rtk` and `caveman` with
-//! their levels), `preserveSystemPrompt` with its mode, `lite`,
-//! `sessionDedup`, `cavemanConfig`, `rtkConfig`, `languageConfig` and
+//! (`off`, `lite`, `standard`, `rtk`, `aggressive` or `stacked`), a stored
+//! `engines` map of the ported engines (`session-dedup`, `lite`, `rtk`,
+//! `caveman` and `aggressive`, with the rtk and caveman levels),
+//! `preserveSystemPrompt` with its mode, `lite`, `sessionDedup`,
+//! `cavemanConfig`, `rtkConfig`, `aggressive`, `languageConfig` and
 //! `exclusions`, and the pipeline of the seeded default combo (lossless, or
 //! RTK + Caveman on older installs). Settings of engines that are not ported
 //! (`ultra`, `headroom`, …) only act when such an engine runs, which the
@@ -20,10 +21,11 @@
 //! cutover.
 //! Rows the legacy loader skips (a NULL or unparseable value) are skipped.
 
+use crate::compression_aggressive::{Fraction, Thresholds, ToolStrategies};
 use crate::compression_caveman::{Intensity, LANGUAGES};
 use crate::compression_plan::{
-    CavemanSettings, CompressionSettings, DefaultCombo, DefaultMode, EngineToggle,
-    LanguageSettings, LiteSettings, RtkSettings, SessionDedupSettings,
+    AggressiveSettings, CavemanSettings, CompressionSettings, DefaultCombo, DefaultMode,
+    EngineToggle, LanguageSettings, LiteSettings, RtkSettings, SessionDedupSettings,
 };
 use crate::compression_rtk::RtkIntensity;
 use serde_json::Value;
@@ -74,10 +76,8 @@ const PIPELINE_ENGINES: [&str; 12] = [
     "omniglyph",
 ];
 /// Settings of engines and features the import never runs.
-const INERT: [&str; 13] = [
+const INERT: [&str; 11] = [
     "codexResponsesConfig",
-    "aggressive",
-    "aggressiveConfig",
     "ultra",
     "ultraConfig",
     "headroom",
@@ -253,6 +253,62 @@ fn language(value: &Value) -> Result<LanguageSettings, &'static str> {
     })
 }
 
+/// Legacy `normalizeAggressiveConfig` (which drops any `enabled` flag).
+fn aggressive(value: &Value) -> AggressiveSettings {
+    let defaults = AggressiveSettings::default();
+    let thresholds = value.get("thresholds");
+    let threshold = |key: &str, default: u32| {
+        bounded(
+            thresholds.and_then(|thresholds| thresholds.get(key)),
+            default,
+            1.0,
+            100.0,
+        )
+    };
+    let strategies = value.get("toolStrategies");
+    let strategy = |key: &str| {
+        strategies
+            .and_then(|strategies| strategies.get(key))
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    };
+    AggressiveSettings {
+        enabled: false,
+        thresholds: Thresholds {
+            full_summary: threshold("fullSummary", defaults.thresholds.full_summary),
+            moderate: threshold("moderate", defaults.thresholds.moderate),
+            light: threshold("light", defaults.thresholds.light),
+            verbatim: threshold("verbatim", defaults.thresholds.verbatim),
+        },
+        tool_strategies: ToolStrategies {
+            file_content: strategy("fileContent"),
+            grep_search: strategy("grepSearch"),
+            shell_output: strategy("shellOutput"),
+            json: strategy("json"),
+            error_message: strategy("errorMessage"),
+        },
+        summarizer_enabled: value
+            .get("summarizerEnabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        max_tokens_per_message: bounded(
+            value.get("maxTokensPerMessage"),
+            defaults.max_tokens_per_message,
+            256.0,
+            32_768.0,
+        ),
+        min_savings_threshold: Fraction(
+            value
+                .get("minSavingsThreshold")
+                .and_then(Value::as_f64)
+                .filter(|number| number.is_finite())
+                .map_or(defaults.min_savings_threshold.0, |number| {
+                    number.clamp(0.0, 1.0)
+                }),
+        ),
+    }
+}
+
 fn floor_number(value: &Value) -> Option<f64> {
     value
         .as_f64()
@@ -314,6 +370,7 @@ fn convert(
                 Some("lite") => settings.default_mode = DefaultMode::Lite,
                 Some("standard") => settings.default_mode = DefaultMode::Standard,
                 Some("rtk") => settings.default_mode = DefaultMode::Rtk,
+                Some("aggressive") => settings.default_mode = DefaultMode::Aggressive,
                 Some("stacked") => settings.default_mode = DefaultMode::Stacked,
                 Some(mode) => return refused(&format!("compression mode {mode}")),
                 None => {}
@@ -353,6 +410,7 @@ fn convert(
                 }
             }
             "cavemanConfig" => settings.caveman = caveman(&value),
+            "aggressive" | "aggressiveConfig" => settings.aggressive = aggressive(&value),
             "rtkConfig" => match rtk(&value) {
                 Ok(rtk) => settings.rtk = rtk,
                 Err(what) => return refused(what),
@@ -442,7 +500,7 @@ fn convert(
                         .and_then(|toggle| toggle.get("level"))
                         .and_then(Value::as_str);
                     match id {
-                        "session-dedup" | "lite" => {
+                        "session-dedup" | "lite" | "aggressive" => {
                             map.insert(
                                 id.to_owned(),
                                 EngineToggle {
@@ -713,7 +771,7 @@ mod tests {
     #[test]
     fn behavior_without_a_native_counterpart_refuses() {
         for (key, value) in [
-            ("defaultMode", "\"aggressive\""),
+            ("defaultMode", "\"ultra\""),
             (
                 "languageConfig",
                 r#"{"enabled":true,"defaultLanguage":"xx"}"#,

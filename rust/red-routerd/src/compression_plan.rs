@@ -1,7 +1,7 @@
 //! The prompt compression plan of a request, ported from the legacy
 //! `planFromHeader`, `deriveDefaultPlanFromConfig`, `deriveDefaultPlan`,
 //! `isCompressionExcluded` and `resolveCompressionHeader`, for the engines
-//! ported so far (`lite`, `session-dedup`, `rtk` and `caveman`).
+//! ported so far (`lite`, `session-dedup`, `rtk`, `caveman` and `aggressive`).
 //!
 //! Compression is the `compression` global setting, off unless enabled; on,
 //! a plan still has to come from a per-request header
@@ -11,6 +11,7 @@
 //! and reports the legacy stats (`compression_stats`) that the response
 //! header annotation and `compression_analytics` read.
 
+use crate::compression_aggressive::{AggressiveOptions, Fraction, Thresholds, ToolStrategies};
 use crate::compression_caveman::{CavemanOptions, Intensity, LanguageOptions};
 use crate::compression_rtk::{RtkIntensity, RtkOptions};
 use axum::http::HeaderMap;
@@ -19,8 +20,9 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The engines ported so far, in the legacy catalog order (which is also
-/// their stack order: session-dedup 3, lite 5, rtk 10, caveman 20).
-const ENGINES: [&str; 4] = ["session-dedup", "lite", "rtk", "caveman"];
+/// their stack order: session-dedup 3, lite 5, rtk 10, caveman 20,
+/// aggressive 30).
+const ENGINES: [&str; 5] = ["session-dedup", "lite", "rtk", "caveman", "aggressive"];
 /// The seeded legacy default combo, `[session-dedup, lite]`.
 const DEFAULT_COMBO_ID: &str = "default-caveman";
 const DEFAULT_COMBO_NAME: &str = "standard savings";
@@ -37,6 +39,8 @@ pub(crate) enum DefaultMode {
     Standard,
     /// RTK alone.
     Rtk,
+    /// Aggressive alone.
+    Aggressive,
     /// The legacy default combo.
     Stacked,
 }
@@ -104,6 +108,47 @@ fn default_max_chars() -> u32 {
 
 fn default_dedup_threshold() -> u32 {
     3
+}
+
+/// Legacy `aggressive` (`DEFAULT_AGGRESSIVE_CONFIG` when unset).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct AggressiveSettings {
+    /// Whether `engine:aggressive` is offered without an explicit engines
+    /// map (legacy `aggressive.enabled`).
+    #[serde(default)]
+    pub(crate) enabled: bool,
+    #[serde(default)]
+    pub(crate) thresholds: Thresholds,
+    #[serde(default)]
+    pub(crate) tool_strategies: ToolStrategies,
+    #[serde(default = "enabled")]
+    pub(crate) summarizer_enabled: bool,
+    #[serde(default = "default_max_tokens_per_message")]
+    pub(crate) max_tokens_per_message: u32,
+    #[serde(default = "default_min_savings")]
+    pub(crate) min_savings_threshold: Fraction,
+}
+
+impl Default for AggressiveSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            thresholds: Thresholds::default(),
+            tool_strategies: ToolStrategies::default(),
+            summarizer_enabled: true,
+            max_tokens_per_message: default_max_tokens_per_message(),
+            min_savings_threshold: default_min_savings(),
+        }
+    }
+}
+
+fn default_max_tokens_per_message() -> u32 {
+    2048
+}
+
+fn default_min_savings() -> Fraction {
+    Fraction(0.05)
 }
 
 /// Legacy `languageConfig`: which caveman rule pack runs.
@@ -257,6 +302,8 @@ pub(crate) struct CompressionSettings {
     #[serde(default)]
     pub(crate) rtk: RtkSettings,
     #[serde(default)]
+    pub(crate) aggressive: AggressiveSettings,
+    #[serde(default)]
     pub(crate) language: LanguageSettings,
     #[serde(default)]
     pub(crate) default_combo: DefaultCombo,
@@ -276,6 +323,7 @@ impl Default for CompressionSettings {
             session_dedup: SessionDedupSettings::default(),
             caveman: CavemanSettings::default(),
             rtk: RtkSettings::default(),
+            aggressive: AggressiveSettings::default(),
             language: LanguageSettings::default(),
             default_combo: DefaultCombo::Lossless,
             exclusions: Vec::new(),
@@ -309,6 +357,16 @@ impl CompressionSettings {
                     .is_some_and(|level| !valid_level(id, level))
             })
         }) || !(2..=100).contains(&self.rtk.deduplicate_threshold)
+            || [
+                self.aggressive.thresholds.full_summary,
+                self.aggressive.thresholds.moderate,
+                self.aggressive.thresholds.light,
+                self.aggressive.thresholds.verbatim,
+            ]
+            .iter()
+            .any(|threshold| !(1..=100).contains(threshold))
+            || !(256..=32_768).contains(&self.aggressive.max_tokens_per_message)
+            || !(0.0..=1.0).contains(&self.aggressive.min_savings_threshold.0)
             || self.rtk.max_lines_per_result > 100_000
             || self.rtk.max_chars_per_result > 1_000_000
             || self.rtk.enabled_filters.len() > 200
@@ -367,6 +425,9 @@ impl CompressionSettings {
                 self.caveman.enabled || self.default_mode == DefaultMode::Standard
             }
             None if id == "rtk" => self.rtk.enabled || self.default_mode == DefaultMode::Rtk,
+            None if id == "aggressive" => {
+                self.aggressive.enabled || self.default_mode == DefaultMode::Aggressive
+            }
             None => ENGINES.contains(&id),
         }
     }
@@ -390,6 +451,18 @@ impl CompressionSettings {
             max_lines_per_result: self.rtk.max_lines_per_result as usize,
             max_chars_per_result: self.rtk.max_chars_per_result as usize,
             deduplicate_threshold: self.rtk.deduplicate_threshold as usize,
+        }
+    }
+
+    /// The options of an aggressive run (legacy `compressAggressive`).
+    fn aggressive_options(&self) -> AggressiveOptions {
+        AggressiveOptions {
+            thresholds: self.aggressive.thresholds,
+            tool_strategies: self.aggressive.tool_strategies,
+            summarizer_enabled: self.aggressive.summarizer_enabled,
+            max_tokens_per_message: self.aggressive.max_tokens_per_message as usize,
+            min_savings_threshold: self.aggressive.min_savings_threshold.0,
+            preserve_system_prompt: self.preserve_system_prompt,
         }
     }
 
@@ -441,6 +514,7 @@ pub(crate) enum Engine {
     Rtk(Option<RtkIntensity>),
     /// Caveman with its step level.
     Caveman(Option<Intensity>),
+    Aggressive,
 }
 
 /// A resolved plan (legacy `DerivedPlan` with its source).
@@ -490,6 +564,7 @@ fn engine_of(settings: &CompressionSettings, id: &str) -> Option<Engine> {
         "caveman" => Some(Engine::Caveman(
             settings.level(id).and_then(Intensity::parse),
         )),
+        "aggressive" => Some(Engine::Aggressive),
         _ => None,
     }
 }
@@ -512,6 +587,7 @@ fn derive(settings: &CompressionSettings, on: &[&str], source: &'static str) -> 
         ["lite"] => single("lite", source),
         ["caveman"] => single("standard", source),
         ["rtk"] => single("rtk", source),
+        ["aggressive"] => single("aggressive", source),
         _ => Plan::stacked(
             on.iter().filter_map(|id| engine_of(settings, id)).collect(),
             source,
@@ -535,6 +611,7 @@ fn default_plan(settings: &CompressionSettings, source: &'static str) -> Plan {
             DefaultMode::Lite => single("lite", source),
             DefaultMode::Standard => single("standard", source),
             DefaultMode::Rtk => single("rtk", source),
+            DefaultMode::Aggressive => single("aggressive", source),
             DefaultMode::Stacked => Plan::stacked(vec![Engine::SessionDedup, Engine::Lite], source),
         },
     }
@@ -720,6 +797,20 @@ fn run_lite(settings: &CompressionSettings, body: &Value) -> Option<Value> {
     (!techniques.is_empty()).then_some(next)
 }
 
+/// An aggressive run on a `messages[]` body: the compressed body and
+/// whether it saved anything (legacy `savingsPercent > 0`); `None` without
+/// messages.
+fn run_aggressive(settings: &CompressionSettings, body: &Value) -> Option<(Value, bool)> {
+    let messages = body.get("messages").and_then(Value::as_array)?;
+    if messages.is_empty() {
+        return None;
+    }
+    let result = crate::compression_aggressive::compress(messages, &settings.aggressive_options());
+    let mut next = body.clone();
+    next["messages"] = Value::Array(result.messages);
+    Some((next, result.savings_percent > 0.0))
+}
+
 fn run_session_dedup(settings: &CompressionSettings, body: &Value) -> Option<(Value, usize)> {
     let (next, count) = crate::compression_lossless::apply_session_dedup(
         body,
@@ -831,6 +922,30 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                 },
             }
         }
+        "aggressive" => match run_aggressive(settings, body) {
+            Some((next, compressed)) => {
+                let stats = Stats {
+                    engine: "aggressive",
+                    original_tokens: estimate(body),
+                    compressed_tokens: estimate(&next),
+                    rules: Vec::new(),
+                    duration_ms: None,
+                    breakdown: Vec::new(),
+                    fallback_applied: false,
+                };
+                if compressed {
+                    *body = next;
+                }
+                Outcome {
+                    compressed,
+                    stats: Some(stats),
+                }
+            }
+            None => Outcome {
+                compressed: false,
+                stats: None,
+            },
+        },
         "lite" => match run_lite(settings, body) {
             Some(next) => {
                 let stats = Stats {
@@ -903,6 +1018,31 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                             }
                             None => breakdown.push(Step {
                                 engine: "rtk",
+                                original_tokens: 0,
+                                compressed_tokens: 0,
+                                duration_ms: None,
+                            }),
+                        }
+                        continue;
+                    }
+                    Engine::Aggressive => {
+                        // Legacy `aggressiveEngine.apply`: stats whenever
+                        // there are messages; it advances when it saved any.
+                        match run_aggressive(settings, &current) {
+                            Some((next, advanced)) => {
+                                breakdown.push(Step {
+                                    engine: "aggressive",
+                                    original_tokens: estimate(&current),
+                                    compressed_tokens: estimate(&next),
+                                    duration_ms: None,
+                                });
+                                if advanced {
+                                    current = next;
+                                    compressed = true;
+                                }
+                            }
+                            None => breakdown.push(Step {
+                                engine: "aggressive",
                                 original_tokens: 0,
                                 compressed_tokens: 0,
                                 duration_ms: None,
@@ -1327,6 +1467,56 @@ b"
         assert_ne!(stacked["messages"][1]["content"], log.as_str());
         assert!(serde_json::from_value::<CompressionSettings>(
             serde_json::json!({"rtk": {"deduplicateThreshold": 1}})
+        )
+        .unwrap()
+        .normalized()
+        .is_err());
+    }
+
+    #[test]
+    fn aggressive_runs_alone_and_as_a_stacked_step() {
+        let grep: String = (0..45)
+            .map(|index| {
+                format!(
+                    "src/mod{}.ts:{}:  const x = {};
+",
+                    index % 7,
+                    index + 1,
+                    index
+                )
+            })
+            .collect();
+        let body = || {
+            serde_json::json!({"model": "m", "messages": [
+                {"role": "user", "content": "fix: the build"},
+                {"role": "assistant", "content": "Working on it."},
+                {"role": "tool", "content": grep},
+                {"role": "user", "content": "thanks"}
+            ]})
+        };
+        let aggressive =
+            settings(serde_json::json!({"enabled": true, "defaultMode": "aggressive"}));
+        let plan = resolve(&aggressive, None);
+        assert_eq!(plan.meta(), "aggressive; source=default");
+        let mut alone = body();
+        let outcome = apply(&aggressive, &plan, &mut alone);
+        assert!(outcome.compressed);
+        assert_eq!(outcome.stats.as_ref().unwrap().engine, "aggressive");
+        assert!(alone["messages"][2]["content"].as_str().unwrap().contains(
+            "
+Files: "
+        ));
+        assert_eq!(alone["messages"][3]["content"], "thanks");
+        let panel = settings(serde_json::json!({
+            "enabled": true,
+            "engines": {"lite": {"enabled": true}, "aggressive": {"enabled": true}}
+        }));
+        let plan = resolve(&panel, None);
+        assert_eq!(plan.pipeline, vec![Engine::Lite, Engine::Aggressive]);
+        let mut stacked = body();
+        assert!(apply(&panel, &plan, &mut stacked).compressed);
+        assert!(serde_json::from_value::<CompressionSettings>(
+            serde_json::json!({"aggressive": {"maxTokensPerMessage": 10}})
         )
         .unwrap()
         .normalized()
