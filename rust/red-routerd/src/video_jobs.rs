@@ -736,6 +736,34 @@ async fn read_json(response: reqwest::Response) -> Value {
         .unwrap_or_else(|| json!({}))
 }
 
+/// Legacy `withInjectionGuard` around the video routes: a body that parses
+/// as JSON is checked by the prompt injection guard (`SECURITY_001`); any
+/// other body passes to the route's own checks.
+async fn injection_guard(state: &ProxyState, body: &[u8]) -> Option<Response> {
+    let parsed = serde_json::from_slice::<Value>(body).ok()?;
+    let mode = match &state.control_plane {
+        Some(control) => control.guardrail_settings().await.injection_guard_mode(),
+        None => crate::guardrails::GuardrailSettings::default().injection_guard_mode(),
+    };
+    let decision = crate::guardrail_filters::evaluate_injection(
+        &parsed,
+        mode,
+        crate::guardrail_filters::block_threshold(),
+    );
+    decision.blocked.then(|| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": {
+                "message": "Request blocked: potential prompt injection detected",
+                "type": "injection_detected",
+                "code": "SECURITY_001",
+                "detections": decision.detections.len(),
+            }})),
+        )
+            .into_response()
+    })
+}
+
 /// The key policies and the control plane behind a video route.
 async fn client_policies(
     state: &ProxyState,
@@ -906,7 +934,7 @@ async fn create_job(state: ProxyState, request: Request, action: Action) -> Resp
         };
     };
     // Legacy withInjectionGuard, around the route.
-    if let Some(blocked) = crate::route_injection_guard(&state, &bytes).await {
+    if let Some(blocked) = injection_guard(&state, &bytes).await {
         return blocked;
     }
     if !json_body && !multipart {
@@ -1530,7 +1558,7 @@ async fn generate(state: ProxyState, request: Request) -> Response {
     let Ok(bytes) = to_bytes(body, limit).await else {
         return crate::error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
     };
-    if let Some(blocked) = crate::route_injection_guard(&state, &bytes).await {
+    if let Some(blocked) = injection_guard(&state, &bytes).await {
         return blocked;
     }
     let Ok(parsed) = serde_json::from_slice::<Value>(&bytes) else {
