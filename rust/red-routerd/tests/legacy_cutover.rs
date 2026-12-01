@@ -716,9 +716,9 @@ async fn key_value_namespaces_have_explicit_cutover_decisions() {
 }
 
 /// The legacy `compression` namespace is imported onto the native
-/// `compression` setting at cutover; what the native plan cannot honor (an
-/// unported mode, or a stacked default whose default combo is RTK + Caveman)
-/// refuses the cutover.
+/// `compression` setting at cutover (the seeded caveman settings included);
+/// what the native plan cannot honor (an unported mode, or a stacked default
+/// whose default combo is RTK + Caveman) refuses the cutover.
 #[tokio::test]
 async fn legacy_compression_settings_import_onto_the_native_setting() {
     let directory = tempdir().unwrap();
@@ -740,8 +740,8 @@ async fn legacy_compression_settings_import_onto_the_native_setting() {
 
     for (setup, expected) in [
         (
-            "UPDATE key_value SET value = '\"standard\"' WHERE namespace = 'compression' AND key = 'defaultMode'",
-            "compression mode standard (defaultMode) is not ported",
+            "UPDATE key_value SET value = '\"aggressive\"' WHERE namespace = 'compression' AND key = 'defaultMode'",
+            "compression mode aggressive (defaultMode) is not ported",
         ),
         (
             "UPDATE key_value SET value = 'true' WHERE namespace = 'compression' AND key = 'enabled'; UPDATE key_value SET value = '\"stacked\"' WHERE namespace = 'compression' AND key = 'defaultMode'",
@@ -816,6 +816,10 @@ async fn legacy_compression_settings_import_onto_the_native_setting() {
             "preserveSystemPrompt": true,
             "lite": {"compressToolResults": true, "maxToolLength": 3000},
             "sessionDedup": {"minBlockChars": 100},
+            "caveman": {
+                "enabled": true, "compressRoles": ["user"], "skipRules": [],
+                "minMessageLength": 50, "preservePatterns": [], "intensity": "lite"
+            },
             "exclusions": ["claude-*"]
         })
     );
