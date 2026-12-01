@@ -1,8 +1,3 @@
-// `request_user_agent` is wired into the model request path. The remaining helpers (OAuth and
-// loadCodeAssist identity, IDE-Node headers) port the legacy surface for the native token refresh
-// and project bootstrap, which do not exist yet; remove this allow when they do.
-#![allow(dead_code)]
-
 //! Antigravity client identity headers (legacy `open-sse/services/antigravityHeaders.ts`).
 //!
 //! The upstream backend expects the native macOS client fingerprint, so the OS
@@ -103,7 +98,8 @@ pub fn content_headers(profile: ClientProfile, token: Option<&str>) -> Vec<(&'st
     )
 }
 
-/// Legacy `getAntigravityIdeNodeHeaders` at the fallback version.
+/// Legacy `getAntigravityIdeNodeHeaders` at the fallback version: the legacy IDE OAuth
+/// post-exchange headers. Native OAuth creates CLI sessions only, so nothing sends them yet.
 pub fn ide_node_headers(token: Option<&str>) -> Vec<(&'static str, String)> {
     with_bearer(
         vec![
