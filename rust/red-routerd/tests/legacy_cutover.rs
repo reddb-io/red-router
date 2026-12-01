@@ -1,5 +1,5 @@
 use red_routerd::{
-    legacy_cutover,
+    legacy_cutover, legacy_tenant_users,
     storage::{Backend, Database},
 };
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
@@ -7,6 +7,56 @@ use tempfile::{tempdir, TempDir};
 use url::Url;
 
 const STORAGE_KEY: &str = "0123456789abcdef0123456789abcdef";
+
+// A legacy profile whose owner is no longer an enabled admin of the tenant
+// is imported without an owner and reported as a warning, not refused.
+#[tokio::test]
+async fn a_profile_owner_that_is_no_longer_an_admin_is_dropped_with_a_warning() {
+    let directory = tempdir().unwrap();
+    let source = directory.path().join("legacy.sqlite");
+    let destination = directory.path().join("rust.sqlite");
+    let url = format!(
+        "{}?mode=rwc",
+        Url::from_file_path(&destination)
+            .unwrap()
+            .as_str()
+            .replacen("file:", "sqlite:", 1)
+    );
+    drop(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let mut db = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(r#"
+        CREATE TABLE tenant_users (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, email TEXT NOT NULL UNIQUE, display_name TEXT, role TEXT NOT NULL, password_hash TEXT, disabled INTEGER NOT NULL DEFAULT 0, last_login_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, session_version INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO tenant_users VALUES ('former-admin', 'red', 'bruno@red.example', NULL, 'admin', NULL, 1, NULL, '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 0);
+        CREATE TABLE tenant_profiles (tenant_id TEXT PRIMARY KEY, owner_user_id TEXT, owner_email TEXT NOT NULL DEFAULT '', technical_email TEXT NOT NULL DEFAULT '', billing_email TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', metadata TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL);
+        INSERT INTO tenant_profiles VALUES ('red', 'former-admin', '', '', '', 'Main', '{}', '2026-01-02T03:04:05.678Z');
+    "#).execute(&mut db).await.unwrap();
+    db.close().await.unwrap();
+    let report = legacy_tenant_users::import(&source, &destination)
+        .await
+        .unwrap();
+    assert_eq!((report.users, report.profiles), (1, 1));
+    assert_eq!(report.warnings.len(), 1);
+    assert!(report.warnings[0].starts_with("tenant red:"));
+    let mut saved =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
+            .await
+            .unwrap();
+    let profile = sqlx::query(
+        "SELECT owner_user_id, description FROM redrouter_tenant_profiles WHERE tenant_id = 'red'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(profile.get::<Option<String>, _>("owner_user_id"), None);
+    assert_eq!(profile.get::<String, _>("description"), "Main");
+    saved.close().await.unwrap();
+}
 
 async fn model_fixture(model: &str) -> (TempDir, std::path::PathBuf, std::path::PathBuf, String) {
     let directory = tempdir().unwrap();
