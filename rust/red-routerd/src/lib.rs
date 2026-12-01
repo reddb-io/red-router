@@ -56,6 +56,7 @@ pub mod fastllm_control;
 pub mod fastllm_plan;
 pub mod fastllm_supervisor;
 mod global_settings;
+mod guardrails;
 mod icon_url;
 mod idempotency;
 mod image_edit;
@@ -3521,6 +3522,23 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/analytics/compression",
             get(control_plane::compression_analytics::get_compression_analytics),
+        )
+        .route(
+            "/api/guardrails",
+            get(control_plane::guardrail_events::get_guardrails),
+        )
+        .route(
+            "/api/guardrails/events",
+            get(control_plane::guardrail_events::get_guardrail_events),
+        )
+        // The same views under the admin prefix the dashboard calls.
+        .route(
+            "/api/admin/guardrails",
+            get(control_plane::guardrail_events::get_guardrails),
+        )
+        .route(
+            "/api/admin/guardrails/events",
+            get(control_plane::guardrail_events::get_guardrail_events),
         )
         .route(
             "/api/context/analytics/engine",
@@ -8059,6 +8077,17 @@ async fn store_cached_response(
     Response::from_parts(parts, Body::from(bytes))
 }
 
+/// Store a request's guardrail events off the request path.
+fn record_guardrail_events(
+    control: Option<&control_plane::ControlPlane>,
+    events: Vec<guardrails::Event>,
+    key_id: Option<&str>,
+) {
+    if let Some(control) = control {
+        control.record_guardrail_events(events, key_id.map(str::to_owned), None);
+    }
+}
+
 async fn proxy_attempts(
     state: ProxyState,
     request: Request,
@@ -8349,13 +8378,33 @@ async fn proxy_attempts(
         Some(control) => control.previous_response_id_mode().await,
         None => responses_state::PreviousResponseIdMode::default(),
     };
-    // Legacy CredentialMaskerGuardrail.preCall: credentials in the request
-    // never reach the upstream.
+    // Legacy guardrail registry pre-call (runPreCallHooks): the guardrails
+    // the plan and the caller leave on run in order; a credential masked by
+    // CredentialMaskerGuardrail never reaches the upstream.
     let credential_redaction = credential_masker::enabled(match &state.control_plane {
         Some(control) => control.credential_redaction().await,
         None => false,
     });
-    let body_redacted = credential_redaction && credential_masker::redact_value(&mut parsed) > 0;
+    let guardrail_settings = match &state.control_plane {
+        Some(control) => control.guardrail_settings().await,
+        None => guardrails::GuardrailSettings::default(),
+    };
+    let guardrail_key_id = policy.identity().map(|identity| identity.id.to_string());
+    let guardrail_recorder = state.control_plane.clone();
+    let guardrail_context = guardrails::Context::new(
+        &guardrail_settings,
+        guardrail_key_id.as_deref(),
+        &parsed,
+        &original_headers,
+        credential_redaction,
+    );
+    let pre_guardrails = guardrails::check_request(&mut parsed, &guardrail_context);
+    let body_redacted = pre_guardrails.modified;
+    record_guardrail_events(
+        guardrail_recorder.as_ref(),
+        pre_guardrails.events,
+        guardrail_key_id.as_deref(),
+    );
     if previous_response_id_mode
         .rejects_continuation(protocol == ProviderProtocol::OpenAiResponses, &parsed)
     {
@@ -12044,8 +12093,8 @@ async fn proxy_attempts(
     } else {
         response
     };
-    // Legacy CredentialMaskerGuardrail.postCall on a passthrough JSON answer.
-    let response = if credential_redaction
+    // Legacy runPostCallHooks on a passthrough JSON answer.
+    let response = if guardrail_context.response_guardrails_active()
         && response.status().is_success()
         && !final_translated
         && !final_antigravity_translated
@@ -12079,7 +12128,13 @@ async fn proxy_attempts(
         };
         let bytes = match serde_json::from_slice::<serde_json::Value>(&bytes) {
             Ok(mut value) => {
-                if credential_masker::redact_value(&mut value) > 0 {
+                let post_guardrails = guardrails::check_response(&mut value, &guardrail_context);
+                record_guardrail_events(
+                    guardrail_recorder.as_ref(),
+                    post_guardrails.events,
+                    guardrail_key_id.as_deref(),
+                );
+                if post_guardrails.modified {
                     serde_json::to_vec(&value).unwrap_or(bytes)
                 } else {
                     bytes
@@ -12193,9 +12248,12 @@ async fn proxy_attempts(
             Ok(Ok(value)) => value,
             _ => return error(StatusCode::BAD_GATEWAY, "Invalid Antigravity response"),
         };
-        if credential_redaction {
-            credential_masker::redact_value(&mut value);
-        }
+        let post_guardrails = guardrails::check_response(&mut value, &guardrail_context);
+        record_guardrail_events(
+            guardrail_recorder.as_ref(),
+            post_guardrails.events,
+            guardrail_key_id.as_deref(),
+        );
         if let Some(accounting) = final_accounting {
             let usage = match accounting::ChatUsage::from_response(&value) {
                 Ok(usage) => usage,
@@ -12278,9 +12336,12 @@ async fn proxy_attempts(
         };
         return match tokio::time::timeout(HEADER_TIMEOUT, read).await {
             Ok(Ok(mut value)) => {
-                if credential_redaction {
-                    credential_masker::redact_value(&mut value);
-                }
+                let post_guardrails = guardrails::check_response(&mut value, &guardrail_context);
+                record_guardrail_events(
+                    guardrail_recorder.as_ref(),
+                    post_guardrails.events,
+                    guardrail_key_id.as_deref(),
+                );
                 if let Some(accounting) = final_accounting {
                     let Ok(usage) = accounting::ChatUsage::from_response(&value) else {
                         return error(
@@ -12386,9 +12447,12 @@ async fn proxy_attempts(
         };
         return match tokio::time::timeout(HEADER_TIMEOUT, read).await {
             Ok(Ok(mut value)) => {
-                if credential_redaction {
-                    credential_masker::redact_value(&mut value);
-                }
+                let post_guardrails = guardrails::check_response(&mut value, &guardrail_context);
+                record_guardrail_events(
+                    guardrail_recorder.as_ref(),
+                    post_guardrails.events,
+                    guardrail_key_id.as_deref(),
+                );
                 if let Some(accounting) = final_accounting {
                     let Ok(usage) = accounting::ChatUsage::from_response(&value) else {
                         return error(

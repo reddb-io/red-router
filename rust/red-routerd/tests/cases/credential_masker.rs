@@ -121,6 +121,69 @@ async fn the_credential_masker_redacts_requests_and_answers() {
         "my key is [REDACTED:openai]"
     );
 
+    // Legacy guardrail registry: the caller's opt-out header skips the masker.
+    let opted_out: serde_json::Value = client
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth(RUST_CLIENT_KEY)
+        .header("x-omniroute-disabled-guardrails", "Credential_Masker")
+        .json(&serde_json::json!({
+            "model":"masked-combo",
+            "messages":[{"role":"user","content":format!("my key is {leaked}")}]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(opted_out["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap()
+        .contains(&leaked));
+    // A key override in the guardrail assignments switches it off too.
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/global-settings/guardrails"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"assignments": {
+                "global": [{"id": "credential-masker", "enabled": true, "priority": 95}],
+                "by_key": {"masked-client": {"disabled": ["credential-masker"], "enabled": []}}
+            }}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let unassigned: serde_json::Value = ask().await.unwrap().json().await.unwrap();
+    assert!(unassigned["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap()
+        .contains(&leaked));
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/global-settings/guardrails"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"assignments": {"global": [{"id": "nope", "enabled": true, "priority": 1}]}}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let listing: serde_json::Value = client
+        .get(format!("{base}/api/guardrails"))
+        .bearer_auth(ADMIN_KEY)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listing["guardrails"][1]["name"], "credential-masker");
+    assert_eq!(listing["guardrails"][1]["priority"], 95);
+    assert_eq!(listing["catalog"].as_array().unwrap().len(), 7);
+
     gateway_task.abort();
     upstream_task.abort();
 }

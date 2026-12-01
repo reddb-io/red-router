@@ -1245,6 +1245,8 @@ impl Database {
                         crate::control_plane::compression_analytics::CREATE_TIME_INDEX,
                         crate::control_plane::compression_analytics::CREATE_BREAKDOWN,
                         crate::control_plane::compression_analytics::CREATE_BREAKDOWN_INDEX,
+                        crate::control_plane::guardrail_events::CREATE,
+                        crate::control_plane::guardrail_events::CREATE_TIME_INDEX,
                         crate::control_plane::routing_api::CREATE_BINDINGS,
                         crate::control_plane::routing_api::CREATE_TENANT_POLICIES,
                         crate::control_plane::webhooks::CREATE,

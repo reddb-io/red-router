@@ -17,6 +17,7 @@ export type SpaPageId =
   | "legacy-usage"
   | "organizations"
   | "audit"
+  | "guardrails"
   | "oidc";
 
 export interface SpaPageRoute {
@@ -183,6 +184,12 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     label: "Audit log",
     aliases: ["/observe/audit"],
     prefixes: ["/dashboard/audit/", "/observe/audit/"],
+  },
+  {
+    id: "guardrails",
+    path: "/dashboard/guardrails",
+    label: "Guardrails",
+    aliases: ["/dashboard/settings/guardrails"],
   },
   {
     id: "oidc",

@@ -378,9 +378,14 @@ const NAMESPACES: &[(&str, NamespaceClass)] = &[
         "dbBackup",
         NamespaceClass::Refused("database backup settings"),
     ),
+    // The guardrail flags import onto the `guardrails` global setting
+    // (legacy_settings); every other flag override is refused.
     (
         "feature_flags",
-        NamespaceClass::Refused("feature flag overrides"),
+        NamespaceClass::SeededKeys {
+            feature: "feature flag overrides",
+            keys: crate::guardrails::LEGACY_FLAGS,
+        },
     ),
     (
         "proxyConfig",

@@ -41,6 +41,8 @@ pub mod fallback_chains;
 pub mod files_api;
 #[path = "github_token_renewal.rs"]
 mod github_token_renewal;
+#[path = "guardrail_events.rs"]
+pub mod guardrail_events;
 #[path = "kiro_refresh.rs"]
 mod kiro_refresh;
 #[path = "learned_queue_limits.rs"]
