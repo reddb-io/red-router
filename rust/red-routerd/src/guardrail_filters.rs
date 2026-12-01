@@ -139,6 +139,7 @@ fn detect_with(
 }
 
 /// Legacy `detectInjection` over the capped scan text.
+#[cfg(test)]
 pub(crate) fn detect_injection(text: &str) -> Vec<Detection> {
     detect_with(&scan_text(text), INJECTION_PATTERNS, injection_patterns())
 }
