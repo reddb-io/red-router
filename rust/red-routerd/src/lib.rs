@@ -76,6 +76,7 @@ pub mod legacy_keys;
 pub mod legacy_log_exports;
 mod legacy_model_index;
 pub mod legacy_models;
+pub mod legacy_oidc;
 pub mod legacy_payload_rules;
 pub mod legacy_preflight;
 pub mod legacy_prometheus;
@@ -3480,6 +3481,14 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/admin/legacy-combos/{id}/adopt",
             post(control_plane::legacy_combo_adoption::adopt),
+        )
+        .route(
+            "/api/admin/legacy-oidc",
+            get(control_plane::legacy_oidc_adoption::get),
+        )
+        .route(
+            "/api/admin/legacy-oidc/adopt",
+            post(control_plane::legacy_oidc_adoption::adopt),
         )
         .route(
             "/api/admin/provider-health",

@@ -47,6 +47,8 @@ mod kiro_refresh;
 pub mod learned_queue_limits;
 #[path = "legacy_combo_adoption.rs"]
 pub mod legacy_combo_adoption;
+#[path = "legacy_oidc_adoption.rs"]
+pub mod legacy_oidc_adoption;
 #[path = "legacy_usage_sink_adoption.rs"]
 pub mod legacy_usage_sink_adoption;
 #[path = "log_export.rs"]
