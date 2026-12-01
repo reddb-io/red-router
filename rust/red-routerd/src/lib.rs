@@ -9938,11 +9938,15 @@ async fn proxy_attempts(
                 if let Some(echo) = codex_turn_state::echo(&original_headers, codex_connection) {
                     identity_headers.push((codex_turn_state::HEADER, echo));
                 }
+                // Assigned like the legacy header record: an identity value
+                // replaces the one set above (session_id).
+                let mut assigned = HeaderMap::new();
                 for (name, value) in identity_headers {
                     if let Ok(value) = HeaderValue::from_str(&value) {
-                        upstream = upstream.header(name, value);
+                        assigned.insert(name, value);
                     }
                 }
+                upstream = upstream.headers(assigned);
             }
             if let Some(headers) = target
                 .map(|t| &t.custom_headers)
