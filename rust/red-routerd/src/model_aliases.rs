@@ -200,6 +200,7 @@ pub(super) fn route_view(record: &StoredCombo) -> Result<ComboView, &'static str
         context_relay: None,
         fusion: None,
         pipeline: None,
+        retry: None,
         enabled: record.enabled,
         revision: record.revision.to_string(),
         last_known_good: None,
