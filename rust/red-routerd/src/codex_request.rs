@@ -920,6 +920,11 @@ pub(crate) fn system_to_developer(body: &mut Map<String, Value>) {
     }
 }
 
+/// Marks a `/v1/responses/compact` request (legacy `handleResponsesPost(request,
+/// true)`): a Codex account sends it to `/responses/compact` as JSON.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CompactResponses;
+
 /// Legacy `CodexExecutor.transformRequest` for a native Responses passthrough
 /// to `/responses`. `model` is the routed upstream model.
 pub(crate) fn shape_passthrough(
@@ -928,10 +933,40 @@ pub(crate) fn shape_passthrough(
     account: Option<&CodexAccount>,
     service_tier: &CodexServiceTier,
 ) -> Result<(), ()> {
+    shape(payload, model, account, service_tier, false)
+}
+
+/// Legacy `CodexExecutor.transformRequest` for `/responses/compact`: the same
+/// passthrough body without the fields compaction rejects (`stream`,
+/// `stream_options`, `client_metadata`, `include` and `store`).
+pub(crate) fn shape_compact_passthrough(
+    payload: &mut Value,
+    model: &str,
+    account: Option<&CodexAccount>,
+    service_tier: &CodexServiceTier,
+) -> Result<(), ()> {
+    shape(payload, model, account, service_tier, true)
+}
+
+fn shape(
+    payload: &mut Value,
+    model: &str,
+    account: Option<&CodexAccount>,
+    service_tier: &CodexServiceTier,
+    compact: bool,
+) -> Result<(), ()> {
     let body = payload.as_object_mut().ok_or(())?;
     let account_id = account.and_then(|account| account.account_id.as_deref());
     body.remove("_omnirouteResponsesStore");
-    body.insert("stream".to_owned(), Value::Bool(true));
+    // Codex /responses rejects stream=false; /responses/compact rejects the
+    // stream field entirely.
+    if compact {
+        for key in ["stream", "stream_options", "client_metadata", "include"] {
+            body.remove(key);
+        }
+    } else {
+        body.insert("stream".to_owned(), Value::Bool(true));
+    }
     body.remove("_nativeCodexPassthrough");
 
     let connection_tier = service_tier.apply(
@@ -972,11 +1007,15 @@ pub(crate) fn shape_passthrough(
         body.insert("instructions".to_owned(), json!(PASSTHROUGH_INSTRUCTIONS));
     }
     // Codex rejects store=true unless the account opts in (legacy
-    // openaiStoreEnabled).
-    body.insert(
-        "store".to_owned(),
-        Value::Bool(account.is_some_and(|account| account.store_enabled)),
-    );
+    // openaiStoreEnabled); compaction rejects the field.
+    if compact {
+        body.remove("store");
+    } else {
+        body.insert(
+            "store".to_owned(),
+            Value::Bool(account.is_some_and(|account| account.store_enabled)),
+        );
+    }
     normalize_tools(
         body,
         account.is_some_and(|account| account.free_plan) || spark_scope(model),
@@ -1039,6 +1078,9 @@ pub(crate) fn shape_passthrough(
         }
     }
     body.insert("reasoning".to_owned(), Value::Object(wire));
+    if compact {
+        body.remove("include");
+    }
 
     // Fields the Codex Responses backend rejects (legacy transformRequest and
     // stripCodexPassthroughRejectedParams).
@@ -2014,6 +2056,66 @@ mod tests {
         assert!(
             CodexAccount::new(None, &json!({"id_token": format!("e30.{claims}.sig")})).free_plan
         );
+    }
+
+    // Ported from tests/unit/codex-compact-strip-include-6805.test.ts and the
+    // compact branches of transformRequest: compaction drops the streaming,
+    // store and include fields and keeps the rest of the passthrough shaping.
+    #[test]
+    fn compact_requests_drop_the_fields_compaction_rejects() {
+        let account = CodexAccount {
+            store_enabled: true,
+            ..CodexAccount::default()
+        };
+        let mut body = json!({
+            "model": "gpt-5.5",
+            "stream": false,
+            "stream_options": {"include_usage": true},
+            "client_metadata": {"x": 1},
+            "include": ["reasoning.encrypted_content"],
+            "store": true,
+            "max_output_tokens": 10,
+            "messages": [{"role": "user", "content": "compact this"}]
+        });
+        shape_compact_passthrough(
+            &mut body,
+            "gpt-5.5",
+            Some(&account),
+            &CodexServiceTier::default(),
+        )
+        .unwrap();
+        for key in [
+            "stream",
+            "stream_options",
+            "client_metadata",
+            "include",
+            "store",
+            "max_output_tokens",
+            "messages",
+        ] {
+            assert!(body.get(key).is_none(), "{key}: {body}");
+        }
+        assert_eq!(
+            body["reasoning"],
+            json!({"effort": "medium", "summary": "auto"})
+        );
+        assert_eq!(
+            body["input"][0]["content"][0]["text"],
+            json!("compact this")
+        );
+        assert_eq!(body["instructions"], json!(PASSTHROUGH_INSTRUCTIONS));
+        // The regular passthrough keeps streaming and the store setting.
+        let mut body = json!({"model": "gpt-5.5", "input": "x"});
+        shape_passthrough(
+            &mut body,
+            "gpt-5.5",
+            Some(&account),
+            &CodexServiceTier::default(),
+        )
+        .unwrap();
+        assert_eq!(body["stream"], json!(true));
+        assert_eq!(body["store"], json!(true));
+        assert_eq!(body["include"], json!(["reasoning.encrypted_content"]));
     }
 
     // Legacy CodexExecutor.transformRequest runs sanitizeCodexResponsesInput on
