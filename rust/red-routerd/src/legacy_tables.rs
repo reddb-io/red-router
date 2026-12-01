@@ -129,7 +129,7 @@ const INVENTORY: &[(&str, TableClass)] = &[
     ("memory_fts", Dropped("full-text index over memories")),
     ("memory_vec_meta", Dropped("vector index bookkeeping")),
     // Configuration and features without a native importer yet.
-    ("redrouter_usage_sinks", Refused("usage sinks")),
+    ("redrouter_usage_sinks", Handled),
     ("files", Handled),
     ("domain_fallback_chains", Refused("per-model fallback chains")),
     ("batches", Handled),

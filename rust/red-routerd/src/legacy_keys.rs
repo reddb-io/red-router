@@ -216,8 +216,8 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                 // Legacy compression_enabled=0 opts the key out of prompt
                 // compression.
                 compression_disabled: number("compression_enabled")? == Some(0),
-            }
-            .encode();
+                rate_windows: Vec::new(),
+            };
             for field in ["usage_limit_enabled", "chaos_mode_enabled"] {
                 if number(field)?.unwrap_or(0) != 0 { return Err("legacy key policy is unsupported; no keys imported"); }
             }
@@ -234,7 +234,9 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
             let max_rpm = request_limit("max_requests_per_minute", 10_000)?;
             let max_rpd = request_limit("max_requests_per_day", 10_000_000)?;
             // Custom rate rules replace those columns (legacy buildRateLimitRules).
-            let (max_rpm, max_rpd) = import_rate_rules(get("rate_limits")?.as_deref())?.unwrap_or((max_rpm, max_rpd));
+            let (max_rpm, max_rpd, rate_windows) = import_rate_rules(get("rate_limits")?.as_deref())?
+                .unwrap_or((max_rpm, max_rpd, Vec::new()));
+            let limits = crate::client_key_limits::KeyRuntimeLimits { rate_windows, ..limits }.encode();
             for field in ["daily_usage_limit_usd", "weekly_usage_limit_usd"] {
                 if row.try_get::<Option<f64>, _>(field).map_err(|_| "invalid legacy key")?.is_some() {
                     return Err("legacy spending limits require migration; no keys imported");
@@ -467,10 +469,14 @@ fn import_endpoint_grants(value: Option<&str>) -> Result<String, &'static str> {
 }
 
 /// A legacy key's custom rate rules (`{limit, window}` in seconds, fixed
-/// windows) as native per-minute and per-day limits, or `None` when it has
-/// none. Several rules on one window keep the strictest; the native sliding
-/// windows never admit more requests. Other windows have no native limit.
-fn import_rate_rules(value: Option<&str>) -> Result<Option<(i64, i64)>, &'static str> {
+/// windows) as native per-minute and per-day limits and the other windows as
+/// custom rate windows, or `None` when it has none. Several rules on one
+/// window keep the strictest; the native sliding windows never admit more
+/// requests.
+#[allow(clippy::type_complexity)]
+fn import_rate_rules(
+    value: Option<&str>,
+) -> Result<Option<(i64, i64, Vec<crate::client_key_limits::RateWindow>)>, &'static str> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Rule {
@@ -486,11 +492,39 @@ fn import_rate_rules(value: Option<&str>) -> Result<Option<(i64, i64)>, &'static
         return Ok(None);
     }
     let (mut rpm, mut rpd) = (0_i64, 0_i64);
+    let mut windows: Vec<crate::client_key_limits::RateWindow> = Vec::new();
     for rule in rules {
         let (slot, max) = match rule.window {
             60 => (&mut rpm, 10_000),
             86_400 => (&mut rpd, 10_000_000),
-            _ => return Err("legacy key rate window requires migration; no keys imported"),
+            window => {
+                let window = u64::try_from(window)
+                    .ok()
+                    .filter(|window| {
+                        (1..=crate::client_key_limits::MAX_RATE_WINDOW_SECS).contains(window)
+                    })
+                    .ok_or("legacy key rate window requires migration; no keys imported")?;
+                let limit = u32::try_from(rule.limit)
+                    .ok()
+                    .filter(|limit| {
+                        (1..=crate::client_key_limits::MAX_RATE_WINDOW_LIMIT).contains(limit)
+                    })
+                    .ok_or("unsupported legacy request limit; no keys imported")?;
+                match windows
+                    .iter_mut()
+                    .find(|existing| existing.window_secs == window)
+                {
+                    Some(existing) => existing.limit = existing.limit.min(limit),
+                    None => windows.push(crate::client_key_limits::RateWindow {
+                        window_secs: window,
+                        limit,
+                    }),
+                }
+                if windows.len() > crate::client_key_limits::MAX_RATE_WINDOWS {
+                    return Err("legacy key rate window requires migration; no keys imported");
+                }
+                continue;
+            }
         };
         if !(1..=max).contains(&rule.limit) {
             return Err("unsupported legacy request limit; no keys imported");
@@ -501,7 +535,8 @@ fn import_rate_rules(value: Option<&str>) -> Result<Option<(i64, i64)>, &'static
             (*slot).min(rule.limit)
         };
     }
-    Ok(Some((rpm, rpd)))
+    windows.sort_by_key(|window| window.window_secs);
+    Ok(Some((rpm, rpd, windows)))
 }
 
 /// The legacy key scopes as native scopes JSON: the self-service scopes
@@ -556,14 +591,23 @@ mod tests {
         assert_eq!(import_rate_rules(Some("[]")), Ok(None));
         assert_eq!(
             import_rate_rules(Some(r#"[{"limit":9,"window":60},{"limit":4,"window":60}]"#)),
-            Ok(Some((4, 0)))
+            Ok(Some((4, 0, Vec::new())))
         );
         assert_eq!(
             import_rate_rules(Some(r#"[{"limit":700,"window":86400}]"#)),
-            Ok(Some((0, 700)))
+            Ok(Some((0, 700, Vec::new())))
+        );
+        // Other windows become custom rate windows, the strictest per window.
+        let window =
+            |window_secs, limit| crate::client_key_limits::RateWindow { window_secs, limit };
+        assert_eq!(
+            import_rate_rules(Some(
+                r#"[{"limit":10,"window":3600},{"limit":50,"window":10},{"limit":8,"window":3600}]"#
+            )),
+            Ok(Some((0, 0, vec![window(10, 50), window(3600, 8)])))
         );
         assert_eq!(
-            import_rate_rules(Some(r#"[{"limit":10,"window":3600}]"#)),
+            import_rate_rules(Some(r#"[{"limit":10,"window":0}]"#)),
             Err("legacy key rate window requires migration; no keys imported")
         );
         assert_eq!(

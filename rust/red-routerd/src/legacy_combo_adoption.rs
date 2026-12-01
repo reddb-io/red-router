@@ -113,6 +113,8 @@ pub(crate) struct LegacyComboPlan {
     pub steps: usize,
     pub enabled: bool,
     pub targets: Vec<ComboTarget>,
+    /// The combo's own connection-aware expansion switch, when it sets one.
+    pub expansion: Option<ComboExpansionConfig>,
 }
 
 impl LegacyComboPlan {
@@ -134,6 +136,7 @@ impl LegacyComboPlan {
                 max_retries: 1,
                 retry_delay_ms: 2000,
             }),
+            connection_aware_expansion: self.expansion,
             enabled,
         }
     }
@@ -337,8 +340,6 @@ fn config_default(key: &str) -> Option<serde_json::Value> {
         "skip_pipeline_for_tokens_under" => serde_json::json!(50),
         "pipeline_fallback" => serde_json::json!("single-provider"),
         "comboTimeoutMs" => serde_json::json!(0),
-        "connectionAwareExpansion" => serde_json::json!(false),
-        "connectionAwareExpansionMaxPerTarget" => serde_json::json!(8),
         // Unset falls back to the global setting, whose imported value is
         // the legacy default (the settings cutover refuses any other).
         "disableSessionStickiness" => serde_json::json!(false),
@@ -409,10 +410,63 @@ fn same_value(left: &serde_json::Value, right: &serde_json::Value) -> bool {
     }
 }
 
+/// Legacy `clampMaxPerTarget`: `Number(value)`, the default below 1 or when
+/// not finite, at most 64.
+fn clamp_max_per_target(value: Option<&serde_json::Value>) -> u32 {
+    let number = match value {
+        Some(serde_json::Value::Number(number)) => number.as_f64(),
+        Some(serde_json::Value::String(text)) => text.trim().parse::<f64>().ok(),
+        Some(serde_json::Value::Bool(flag)) => Some(f64::from(u8::from(*flag))),
+        _ => None,
+    };
+    match number {
+        Some(number) if number.is_finite() && number >= 1.0 => number.floor().min(64.0) as u32,
+        _ => crate::control_plane::DEFAULT_EXPANSION_MAX_PER_TARGET,
+    }
+}
+
+/// The combo's connection-aware expansion keys as the native switch: an
+/// explicit `connectionAwareExpansion` overrides the global setting, and the
+/// per-target cap carries over.
+fn legacy_expansion(
+    config: &serde_json::Map<String, serde_json::Value>,
+) -> Result<Option<ComboExpansionConfig>, Refusal> {
+    let flag = config
+        .get("connectionAwareExpansion")
+        .filter(|value| !value.is_null());
+    let cap = config
+        .get("connectionAwareExpansionMaxPerTarget")
+        .filter(|value| !value.is_null());
+    if flag.is_none() && cap.is_none() {
+        return Ok(None);
+    }
+    let enabled = match flag {
+        None => None,
+        Some(serde_json::Value::Bool(enabled)) => Some(*enabled),
+        Some(_) => {
+            return Err(refuse(
+                "legacy combo configuration requires migration",
+                "config.connectionAwareExpansion".to_owned(),
+            ))
+        }
+    };
+    Ok(Some(ComboExpansionConfig {
+        enabled,
+        max_per_target: clamp_max_per_target(cap),
+    }))
+}
+
 fn config_refusal(config: &serde_json::Map<String, serde_json::Value>) -> Option<Refusal> {
     for (key, value) in config {
-        // The legacy cascade drops undefined and null values.
-        if value.is_null() || INERT_FOR_PRIORITY.contains(&key.as_str()) {
+        // The legacy cascade drops undefined and null values; the expansion
+        // keys map onto the native combo (`legacy_expansion`).
+        if value.is_null()
+            || INERT_FOR_PRIORITY.contains(&key.as_str())
+            || matches!(
+                key.as_str(),
+                "connectionAwareExpansion" | "connectionAwareExpansionMaxPerTarget"
+            )
+        {
             continue;
         }
         let accepted = match key.as_str() {
@@ -508,12 +562,14 @@ pub(crate) fn translate(
             "strategy".to_owned(),
         ));
     }
+    let mut expansion = None;
     match record.get("config") {
         None | Some(serde_json::Value::Null) => {}
         Some(serde_json::Value::Object(config)) => {
             if let Some(refusal) = config_refusal(config) {
                 return Err(refusal);
             }
+            expansion = legacy_expansion(config)?;
         }
         Some(_) => {
             return Err(refuse(
@@ -646,6 +702,7 @@ pub(crate) fn translate(
         steps: steps.len(),
         enabled: record.get("isActive") != Some(&serde_json::Value::Bool(false)),
         targets,
+        expansion,
     })
 }
 
@@ -1327,6 +1384,54 @@ mod tests {
         )
         .unwrap();
         assert!(!plan.enabled);
+    }
+
+    #[test]
+    fn connection_aware_expansion_keys_map_onto_the_combo() {
+        let providers = [provider("or-1", "openrouter")];
+        let native = NativeContext {
+            providers: &providers,
+            nodes: &[],
+        };
+        let known = names(&["c"]);
+        let adopt = |config: serde_json::Value| {
+            translate(
+                &staged(
+                    "c",
+                    serde_json::json!({"name":"c","models":["openrouter/gpt-5"],"config":config}),
+                ),
+                &known,
+                &native,
+            )
+        };
+        assert_eq!(adopt(serde_json::json!({})).unwrap().expansion, None);
+        assert_eq!(
+            adopt(serde_json::json!({"connectionAwareExpansion":true,"connectionAwareExpansionMaxPerTarget":"3.7"}))
+                .unwrap()
+                .expansion,
+            Some(ComboExpansionConfig {
+                enabled: Some(true),
+                max_per_target: 3
+            })
+        );
+        // Only the cap: the global setting decides; a bad cap is the default.
+        assert_eq!(
+            adopt(serde_json::json!({"connectionAwareExpansionMaxPerTarget":0}))
+                .unwrap()
+                .expansion,
+            Some(ComboExpansionConfig {
+                enabled: None,
+                max_per_target: 8
+            })
+        );
+        assert_eq!(clamp_max_per_target(Some(&serde_json::json!(500))), 64);
+        assert_eq!(
+            adopt(serde_json::json!({"connectionAwareExpansion":"yes"})).unwrap_err(),
+            refuse(
+                "legacy combo configuration requires migration",
+                "config.connectionAwareExpansion".to_owned()
+            )
+        );
     }
 
     #[test]
