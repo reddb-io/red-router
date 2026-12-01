@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
 import ActivityHeatmap from "./ActivityHeatmap";
+import UsageAnalytics from "./UsageAnalytics";
 
 type Entry = {
   event_id: string;
@@ -240,6 +241,7 @@ export default function UsageReport() {
             <p>Rerank search units: {report.search_units.toLocaleString()}</p>
           </div>
           <UsageBreakdown keyId={selection.keyId} until={until} />
+          <UsageAnalytics keyId={selection.keyId} until={until} />
           <ActivityHeatmap keyId={selection.keyId} until={until} />
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">

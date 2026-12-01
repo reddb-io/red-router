@@ -12504,13 +12504,20 @@ include!("cases/provider_models.rs");
 
 include!("cases/model_aliases.rs");
 
+include!("cases/strip_model_prefix.rs");
+
 include!("cases/provider_rules.rs");
 
 include!("cases/legacy_xai.rs");
 
 include!("cases/legacy_openference.rs");
 
+include!("cases/legacy_cline.rs");
+
+include!("cases/legacy_kiro.rs");
+
 include!("cases/legacy_github.rs");
+include!("cases/github_token_renewal.rs");
 
 include!("cases/provider_concurrency.rs");
 
@@ -12521,6 +12528,8 @@ include!("cases/client_key_catalog.rs");
 include!("cases/client_key_public_models.rs");
 
 include!("cases/client_key_limits.rs");
+
+include!("cases/client_key_spend_windows.rs");
 
 include!("cases/banned_signals.rs");
 

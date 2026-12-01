@@ -32,6 +32,19 @@ pub(crate) enum UsageContext {
 }
 
 impl UsageContext {
+    /// The context with the tier the answer reported, for native accounting.
+    pub(crate) fn with_reported_tier(mut self, reported: Option<&'static str>) -> Self {
+        if let Self::Native {
+            attribution,
+            provider,
+            ..
+        } = &mut self
+        {
+            crate::native_usage::apply_reported_tier(attribution, provider, reported);
+        }
+        self
+    }
+
     pub(crate) async fn record(self, usage: &ChatUsage) -> Result<(), &'static str> {
         match self {
             Self::Product {
@@ -105,6 +118,11 @@ struct UsageParser {
     protocol: ProviderProtocol,
     anthropic: AnthropicUsageState,
     gemini_complete: bool,
+    /// Whether a non-default service tier settles (native accounting, as
+    /// the legacy router does) or refuses (product accounting).
+    accept_tiers: bool,
+    /// The tier the answer reported (legacy `resolveReportedServiceTier`).
+    reported_tier: Option<&'static str>,
 }
 
 impl UsageParser {
@@ -113,6 +131,8 @@ impl UsageParser {
             protocol,
             anthropic: AnthropicUsageState::default(),
             gemini_complete: false,
+            accept_tiers: false,
+            reported_tier: None,
         }
     }
 
@@ -145,8 +165,12 @@ fn classify(frame: &[u8], parser: &mut UsageParser) -> Result<Event, ()> {
             if value
                 .get("service_tier")
                 .is_some_and(|tier| !tier.is_null() && tier.as_str() != Some("default"))
+                && !parser.accept_tiers
             {
                 return Err(());
+            }
+            if let Some(tier) = crate::codex_request::reported_service_tier(&value) {
+                parser.reported_tier = Some(tier);
             }
             if value.get("usage").is_some_and(|v| !v.is_null()) {
                 Ok(Event::Usage(
@@ -162,8 +186,12 @@ fn classify(frame: &[u8], parser: &mut UsageParser) -> Result<Event, ()> {
                 if response
                     .get("service_tier")
                     .is_some_and(|tier| !tier.is_null() && tier.as_str() != Some("default"))
+                    && !parser.accept_tiers
                 {
                     return Err(());
+                }
+                if let Some(tier) = crate::codex_request::reported_service_tier(&value) {
+                    parser.reported_tier = Some(tier);
                 }
                 Ok(Event::Complete(
                     ChatUsage::from_responses_response(response).map_err(|_| ())?,
@@ -336,6 +364,7 @@ where
 {
     let (sender, receiver) = mpsc::channel::<Result<Bytes, io::Error>>(8);
     tokio::spawn(async move {
+        let accept_tiers = matches!(usage, UsageContext::Native { .. });
         let mut usage_context = Some(usage);
         let _permits = permits;
         let _provider_load = provider_load;
@@ -347,6 +376,7 @@ where
         let mut done_seen = false;
         let mut clean_eof = false;
         let mut parser = UsageParser::new(protocol);
+        parser.accept_tiers = accept_tiers;
         loop {
             let chunk = match tokio::time::timeout(crate::HEADER_TIMEOUT, source.next()).await {
                 Ok(Some(Ok(chunk))) => chunk,
@@ -376,6 +406,7 @@ where
                         let Some(context) = usage_context.take() else {
                             break;
                         };
+                        let context = context.with_reported_tier(parser.reported_tier);
                         if context.record(&found).await.is_ok() {
                             complete = true;
                             if connected {
@@ -398,6 +429,7 @@ where
                             let Some(context) = usage_context.take() else {
                                 break;
                             };
+                            let context = context.with_reported_tier(parser.reported_tier);
                             if context.record(&usage).await.is_ok() {
                                 complete = true;
                                 if connected {
@@ -477,6 +509,22 @@ mod tests {
                 b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"usage\":null}}\n\n"
             )
             .is_err());
+        // A non-default tier refuses product accounting and settles native
+        // accounting with the tier it reports.
+        let priority = b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"service_tier\":\"priority\",\"usage\":{\"input_tokens\":2,\"output_tokens\":3,\"total_tokens\":5}}}\n\n";
+        let mut product = UsageParser::new(ProviderProtocol::OpenAiResponses);
+        assert!(product.classify(priority).is_err());
+        let mut native = UsageParser::new(ProviderProtocol::OpenAiResponses);
+        native.accept_tiers = true;
+        assert!(matches!(native.classify(priority), Ok(Event::Complete(_))));
+        assert_eq!(native.reported_tier, Some("priority"));
+        let mut chat = UsageParser::new(ProviderProtocol::OpenAi);
+        chat.accept_tiers = true;
+        assert!(matches!(
+            chat.classify(b"data: {\"service_tier\":\"flex\",\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":3}}\n\n"),
+            Ok(Event::Usage(_))
+        ));
+        assert_eq!(chat.reported_tier, Some("flex"));
     }
 
     #[test]

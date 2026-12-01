@@ -56,6 +56,15 @@ pub struct KeyRuntimeLimits {
     /// Custom rate windows beyond the minute and the day.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rate_windows: Vec<RateWindow>,
+    /// Legacy `daily_usage_limit_usd` (while `usage_limit_enabled`): spend
+    /// in micro-USD allowed per 03:00 UTC day; none is no limit. See
+    /// `spend_windows`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daily_spend_limit_microusd: Option<u64>,
+    /// Legacy `weekly_usage_limit_usd`: spend in micro-USD allowed per
+    /// weekly quota window; none is no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekly_spend_limit_microusd: Option<u64>,
 }
 
 impl KeyRuntimeLimits {
@@ -77,10 +86,25 @@ impl KeyRuntimeLimits {
                 !(1..=MAX_RATE_WINDOW_SECS).contains(&window.window_secs)
                     || !(1..=MAX_RATE_WINDOW_LIMIT).contains(&window.limit)
             })
+            || [
+                self.daily_spend_limit_microusd,
+                self.weekly_spend_limit_microusd,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|limit| !(1..=crate::spend_windows::MAX_SPEND_LIMIT_MICROUSD).contains(&limit))
         {
             return Err("invalid client key runtime limits");
         }
         Ok(())
+    }
+
+    /// The daily and weekly spend limits.
+    pub(crate) fn spend_limits(&self) -> crate::spend_windows::SpendLimits {
+        crate::spend_windows::SpendLimits {
+            daily_microusd: self.daily_spend_limit_microusd,
+            weekly_microusd: self.weekly_spend_limit_microusd,
+        }
     }
 
     pub(crate) fn encode(&self) -> String {
@@ -241,12 +265,27 @@ mod tests {
                 window_secs: 3_600,
                 limit: 100,
             }],
+            daily_spend_limit_microusd: Some(5_000_000),
+            weekly_spend_limit_microusd: Some(20_000_000),
         };
         assert_eq!(KeyRuntimeLimits::decode(&limits.encode()).unwrap(), limits);
         assert!(
             KeyRuntimeLimits::decode(r#"{"rate_windows":[{"window_secs":0,"limit":1}]}"#).is_err()
         );
         assert!(KeyRuntimeLimits::decode(r#"{"throttle_delay_ms":300001}"#).is_err());
+        assert!(KeyRuntimeLimits::decode(r#"{"daily_spend_limit_microusd":0}"#).is_err());
+        assert!(
+            KeyRuntimeLimits::decode(r#"{"weekly_spend_limit_microusd":1000000000001}"#).is_err()
+        );
+        assert_eq!(
+            KeyRuntimeLimits::decode(r#"{"weekly_spend_limit_microusd":7}"#)
+                .unwrap()
+                .spend_limits(),
+            crate::spend_windows::SpendLimits {
+                daily_microusd: None,
+                weekly_microusd: Some(7),
+            }
+        );
         assert!(KeyRuntimeLimits::decode(r#"{"max_sessions":10001}"#).is_err());
         assert!(KeyRuntimeLimits::decode(r#"{"other":1}"#).is_err());
     }
