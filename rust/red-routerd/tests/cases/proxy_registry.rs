@@ -517,6 +517,253 @@ async fn a_refusing_pool_member_is_set_aside_and_reported() {
     direct_task.abort();
 }
 
+// Legacy proxy subscriptions (/api/v1/management/proxy-subscriptions): a
+// subscription's HTTP, HTTPS and SOCKS5 nodes become registry entries it
+// owns and join the global pool while it is enabled, a refresh replaces the
+// nodes the feed dropped, unusable content and blocked targets leave the
+// pool untouched, and disabling or deleting it unbinds its entries.
+#[tokio::test]
+async fn proxy_subscriptions_sync_their_nodes_into_the_registry() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("subscriptions.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, true)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let feed = Arc::new(Mutex::new(String::new()));
+    let app = Router::new()
+        .route(
+            "/v1/chat/completions",
+            post(|| async {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({"error":{"message":"direct"}})),
+                )
+            }),
+        )
+        .route(
+            "/v1/models",
+            get(|| async { Json(serde_json::json!({"data":[{"id":"local-model"}]})) }),
+        )
+        .route(
+            "/sub",
+            get({
+                let feed = feed.clone();
+                move || {
+                    let feed = feed.clone();
+                    async move { feed.lock().unwrap().clone() }
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let send = |method: reqwest::Method, path: &str, body: Option<serde_json::Value>| {
+        let mut request = client
+            .request(method, format!("{base}{path}"))
+            .bearer_auth(ADMIN_KEY);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        async move {
+            let response = request.send().await.unwrap();
+            let status = response.status();
+            let text = response.text().await.unwrap();
+            (
+                status,
+                serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default(),
+            )
+        }
+    };
+    let (status, _) = send(
+        reqwest::Method::PUT,
+        "/api/admin/providers/local-fixture",
+        Some(serde_json::json!({"provider":"local-compatible","upstream_url":format!("http://{address}/v1/chat/completions"),"auth_scheme":"none","label":"Local API"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let hits_b = Arc::new(Mutex::new(Vec::new()));
+    let hits_c = Arc::new(Mutex::new(Vec::new()));
+    let (port_b, task_b) = fake_proxy(hits_b.clone()).await;
+    let (port_c, task_c) = fake_proxy(hits_c.clone()).await;
+
+    // Creation validates like the legacy schema; cores and selectors refuse.
+    for (body, message) in [
+        (serde_json::json!({"name":"x"}), "url is required"),
+        (serde_json::json!({"url":"http://a"}), "name is required"),
+        (
+            serde_json::json!({"name":"x","url":"http://a","mode":"rule"}),
+            "ruleProviders is required when mode is 'rule'",
+        ),
+    ] {
+        let (status, refused) = send(
+            reqwest::Method::POST,
+            "/api/v1/management/proxy-subscriptions",
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(refused["error"], message);
+    }
+    let (status, refused) = send(
+        reqwest::Method::POST,
+        "/api/v1/management/proxy-subscriptions",
+        Some(serde_json::json!({"name":"x","url":"http://a","localCoreEndpoint":"socks5://127.0.0.1:7890"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(refused["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("localCoreEndpoint is not supported"));
+
+    // An enabled subscription syncs at creation: its HTTP node joins the
+    // global pool, its Trojan node is reported as needing a core.
+    *feed.lock().unwrap() =
+        format!("http://127.0.0.1:{port_b}#Sub%20B\ntrojan://pw@t.example:443#T\n");
+    let (status, created) = send(
+        reqwest::Method::POST,
+        "/api/v1/management/proxy-subscriptions",
+        Some(serde_json::json!({"name":"Feed","url":format!("http://user:token@{address}/sub"),"enabled":true,"updateIntervalMinutes":"30"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(created["url"], format!("http://{address}/sub"));
+    assert_eq!(created["status"], "ok");
+    assert_eq!(created["updateIntervalMinutes"], 30);
+    assert_eq!(created["consecutiveFailures"], 0);
+    assert!(created["error"]
+        .as_str()
+        .unwrap()
+        .contains("NEEDS_CORE_NOT_CONFIGURED"));
+    assert_eq!(created["lastNodes"][0]["name"], "Sub B");
+    assert_eq!(created["lastNodes"][1]["detail"], "trojan://t.example:443");
+    let id = created["id"].as_str().unwrap().to_owned();
+    let (_, listed) = send(reqwest::Method::GET, "/api/v1/management/proxies", None).await;
+    assert_eq!(listed["items"][0]["name"], "Sub B");
+    assert_eq!(listed["items"][0]["source"], "subscription");
+    let (_, pool) = send(
+        reqwest::Method::GET,
+        "/api/settings/proxies/pool?scope=global",
+        None,
+    )
+    .await;
+    assert_eq!(pool["total"], 1);
+    assert_eq!(
+        chat_model(&client, &base, CLIENT_KEY, "local-model")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(hits_b.lock().unwrap().len(), 1);
+
+    // A refresh replaces the dropped node.
+    *feed.lock().unwrap() = format!("http://127.0.0.1:{port_c}#Sub%20C");
+    let (status, synced) = send(
+        reqwest::Method::POST,
+        &format!("/api/v1/management/proxy-subscriptions/{id}/refresh"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        synced,
+        serde_json::json!({"subscriptionId": id, "nodes": 1, "needsCore": 0, "boundProxies": 1, "status": "ok", "error": null, "applied": true})
+    );
+    let (_, listed) = send(reqwest::Method::GET, "/api/v1/management/proxies", None).await;
+    assert_eq!(listed["page"]["total"], 1, "{listed}");
+    assert_eq!(listed["items"][0]["name"], "Sub C");
+    assert_eq!(
+        chat_model(&client, &base, CLIENT_KEY, "local-model")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(hits_c.lock().unwrap().len(), 1);
+
+    // Unusable content keeps the pool and counts a failure.
+    *feed.lock().unwrap() = "just some words".to_owned();
+    let (_, synced) = send(
+        reqwest::Method::POST,
+        &format!("/api/v1/management/proxy-subscriptions/{id}/refresh"),
+        None,
+    )
+    .await;
+    assert_eq!(synced["status"], "error");
+    assert_eq!(synced["error"], r#"{"code":"NO_USABLE_NODES"}"#);
+    let (_, nodes) = send(
+        reqwest::Method::GET,
+        &format!("/api/v1/management/proxy-subscriptions/{id}/nodes"),
+        None,
+    )
+    .await;
+    assert_eq!(nodes["status"], "error");
+    assert_eq!(nodes["nodes"][0]["name"], "Sub C");
+    let (_, pool) = send(
+        reqwest::Method::GET,
+        "/api/settings/proxies/pool?scope=global",
+        None,
+    )
+    .await;
+    assert_eq!(pool["total"], 1);
+
+    // A metadata address is never fetched.
+    let (status, updated) = send(
+        reqwest::Method::PATCH,
+        &format!("/api/v1/management/proxy-subscriptions/{id}"),
+        Some(serde_json::json!({"url":"http://169.254.169.254/latest"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["status"], "error");
+    assert!(updated["error"].as_str().unwrap().contains("not allowed"));
+    assert_eq!(updated["consecutiveFailures"], 2);
+
+    // Disabled, its entries leave the pools and proxying switches off.
+    let (status, updated) = send(
+        reqwest::Method::PATCH,
+        &format!("/api/v1/management/proxy-subscriptions/{id}"),
+        Some(serde_json::json!({"enabled":false})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["enabled"], false);
+    let (_, pool) = send(
+        reqwest::Method::GET,
+        "/api/settings/proxies/pool?scope=global",
+        None,
+    )
+    .await;
+    assert_eq!(pool["total"], 0);
+    let (_, settings) = send(reqwest::Method::GET, "/api/admin/proxy-settings", None).await;
+    assert_eq!(settings["enabled"], false);
+
+    let (status, deleted) = send(
+        reqwest::Method::DELETE,
+        &format!("/api/v1/management/proxy-subscriptions/{id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(deleted["deleted"], true);
+    let (_, listed) = send(reqwest::Method::GET, "/api/v1/management/proxies", None).await;
+    assert_eq!(listed["page"]["total"], 0);
+    let (status, _) = send(
+        reqwest::Method::GET,
+        &format!("/api/v1/management/proxy-subscriptions/{id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    gateway_task.abort();
+    app_task.abort();
+    task_b.abort();
+    task_c.abort();
+}
+
 // The cutover imports the legacy registry: credentials re-encrypted, scopes
 // normalized, global rows joined into one pool, rotation kept, the instance
 // switch and opted-out connections carried over; relays refuse.
@@ -540,6 +787,9 @@ async fn the_legacy_proxy_registry_imports_at_cutover() {
         CREATE TABLE proxy_registry (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'http', host TEXT NOT NULL, port INTEGER NOT NULL, username TEXT, password TEXT, region TEXT, notes TEXT, status TEXT DEFAULT 'active', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, source TEXT DEFAULT 'manual', family TEXT DEFAULT 'auto', subscription_id TEXT);
         INSERT INTO proxy_registry VALUES ('p1', 'Office', 'http', 'proxy.example', 3128, 'alice', 'hunter2', 'eu', NULL, 'active', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 'manual', 'ipv4', NULL);
         INSERT INTO proxy_registry VALUES ('p2', 'Backup', 'socks5', 'socks.example', 1080, '', '', NULL, NULL, 'dead', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 'manual', 'auto', NULL);
+        INSERT INTO proxy_registry VALUES ('p3', 'Feed node', 'socks5', 'feed.example', 1080, '', '', NULL, NULL, 'active', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 'subscription', 'auto', 's1');
+        CREATE TABLE proxy_subscriptions (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'global', rule_providers TEXT, local_core_endpoint TEXT, update_interval_minutes INTEGER NOT NULL DEFAULT 60, last_fetched_at TEXT, status TEXT NOT NULL DEFAULT 'empty', error TEXT, last_nodes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        INSERT INTO proxy_subscriptions VALUES ('s1', 'Feed', 'https://user:token@feed.example/sub', 1, 'rule', '["openai"]', NULL, 30, '2026-01-02T00:00:00.000Z', 'ok', NULL, '[{"name":"Feed node"}]', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z');
         CREATE TABLE proxy_assignments (id INTEGER PRIMARY KEY AUTOINCREMENT, proxy_id TEXT NOT NULL, scope TEXT NOT NULL, scope_id TEXT, position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
         INSERT INTO proxy_assignments (proxy_id, scope, scope_id, position, created_at, updated_at) VALUES ('p1', 'key', 'acct-1', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
         INSERT INTO proxy_assignments (proxy_id, scope, scope_id, position, created_at, updated_at) VALUES ('p1', 'global', '__global__', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
@@ -563,9 +813,10 @@ async fn the_legacy_proxy_registry_imports_at_cutover() {
             report.rotations,
             report.combo_assignments,
             report.direct_accounts,
-            report.disabled
+            report.disabled,
+            report.subscriptions
         ),
-        (2, 4, 1, 1, 1, true)
+        (3, 4, 1, 1, 1, true, 1)
     );
     assert_eq!(
         red_routerd::legacy_proxy_registry::import(&source, &destination, STORAGE_KEY)
@@ -604,6 +855,15 @@ async fn the_legacy_proxy_registry_imports_at_cutover() {
     let settings = get("/api/admin/proxy-settings").await;
     assert_eq!(settings["enabled"], false);
     assert_eq!(settings["directAccounts"], serde_json::json!(["acct-2"]));
+    let subscriptions = get("/api/v1/management/proxy-subscriptions").await;
+    let feed = &subscriptions["items"][0];
+    assert_eq!(feed["url"], "https://feed.example/sub");
+    assert_eq!(feed["mode"], "rule");
+    assert_eq!(feed["ruleProviders"], serde_json::json!(["openai"]));
+    assert_eq!(feed["updateIntervalMinutes"], 30);
+    assert_eq!(feed["lastNodes"][0]["name"], "Feed node");
+    let feed_node = get("/api/v1/management/proxies?id=p3").await;
+    assert_eq!(feed_node["source"], "subscription");
     gateway_task.abort();
     drop(database);
     let mut saved = sqlx::SqliteConnection::connect_with(
@@ -659,5 +919,26 @@ async fn the_legacy_proxy_registry_imports_at_cutover() {
             .await
             .unwrap_err(),
         "legacy edge relay proxies are not supported"
+    );
+
+    // A subscription bound to a local proxy core refuses the cutover.
+    let core = directory.path().join("core.sqlite");
+    let mut legacy = sqlx::SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&core)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(r#"
+        CREATE TABLE proxy_subscriptions (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL DEFAULT 'global', rule_providers TEXT, local_core_endpoint TEXT, update_interval_minutes INTEGER NOT NULL DEFAULT 60, last_fetched_at TEXT, status TEXT NOT NULL DEFAULT 'empty', error TEXT, last_nodes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        INSERT INTO proxy_subscriptions VALUES ('s2', 'Core', 'https://feed.example/sub', 1, 'global', NULL, 'socks5://127.0.0.1:7890', 60, NULL, 'empty', NULL, NULL, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+    "#).execute(&mut legacy).await.unwrap();
+    legacy.close().await.unwrap();
+    assert_eq!(
+        red_routerd::legacy_proxy_registry::import(&core, &fresh, STORAGE_KEY)
+            .await
+            .unwrap_err(),
+        "legacy proxy subscription local core endpoints are not supported"
     );
 }

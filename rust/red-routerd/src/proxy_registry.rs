@@ -285,7 +285,7 @@ impl Fail {
         Self(status, Cow::Borrowed(message), None)
     }
 
-    fn response(&self) -> Response {
+    pub(crate) fn response(&self) -> Response {
         let kind = match self.0 {
             StatusCode::NOT_FOUND => "not_found",
             StatusCode::CONFLICT => "conflict",
@@ -306,7 +306,7 @@ impl From<Refusal> for Fail {
     }
 }
 
-fn unavailable() -> Fail {
+pub(crate) fn unavailable() -> Fail {
     Fail::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "Proxy registry storage unavailable",
@@ -321,7 +321,7 @@ fn proxy_not_found(id: &str) -> Fail {
     )
 }
 
-fn iso(unix_ms: i64) -> String {
+pub(crate) fn iso(unix_ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(unix_ms)
         .unwrap_or_default()
         .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
@@ -712,7 +712,7 @@ fn random_u64() -> u64 {
 }
 
 impl ControlPlane {
-    fn proxy_pool(&self) -> Result<&sqlx::AnyPool, Fail> {
+    pub(crate) fn proxy_pool(&self) -> Result<&sqlx::AnyPool, Fail> {
         self.0.database.sql_pool().ok_or(Fail::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "The proxy registry requires SQL storage",
@@ -753,7 +753,7 @@ impl ControlPlane {
         Ok((rows.into_iter().map(StoredProxy::from_row).collect(), total))
     }
 
-    async fn encrypt_credential(&self, value: &str, aad: &str) -> Result<String, Fail> {
+    pub(crate) async fn encrypt_credential(&self, value: &str, aad: &str) -> Result<String, Fail> {
         if value.is_empty() {
             return Ok(String::new());
         }
@@ -762,7 +762,11 @@ impl ControlPlane {
             .map_err(|_| unavailable())
     }
 
-    async fn decrypt_credential(&self, stored: &str, aad: &str) -> Result<Zeroizing<String>, ()> {
+    pub(crate) async fn decrypt_credential(
+        &self,
+        stored: &str,
+        aad: &str,
+    ) -> Result<Zeroizing<String>, ()> {
         if stored.is_empty() {
             return Ok(Zeroizing::new(String::new()));
         }
@@ -771,7 +775,13 @@ impl ControlPlane {
             .map_err(|_| ())
     }
 
-    async fn audit_proxy(&self, action: &str, actor: &str, target: &str, after: Option<&Value>) {
+    pub(crate) async fn audit_proxy(
+        &self,
+        action: &str,
+        actor: &str,
+        target: &str,
+        after: Option<&Value>,
+    ) {
         self.record_audit_event(
             AuditContext {
                 action,
@@ -1643,7 +1653,10 @@ impl ControlPlane {
     }
 }
 
-async fn admin(state: &ProxyState, headers: &HeaderMap) -> Result<(ControlPlane, String), Fail> {
+pub(crate) async fn admin(
+    state: &ProxyState,
+    headers: &HeaderMap,
+) -> Result<(ControlPlane, String), Fail> {
     let Some(control) = &state.control_plane else {
         return Err(Fail::new(
             StatusCode::NOT_FOUND,

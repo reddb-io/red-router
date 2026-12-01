@@ -3058,6 +3058,25 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::proxy_registry::health),
         )
         .route(
+            "/api/v1/management/proxy-subscriptions",
+            get(control_plane::proxy_subscriptions::list)
+                .post(control_plane::proxy_subscriptions::create),
+        )
+        .route(
+            "/api/v1/management/proxy-subscriptions/{id}",
+            get(control_plane::proxy_subscriptions::get_one)
+                .patch(control_plane::proxy_subscriptions::update)
+                .delete(control_plane::proxy_subscriptions::remove),
+        )
+        .route(
+            "/api/v1/management/proxy-subscriptions/{id}/refresh",
+            post(control_plane::proxy_subscriptions::refresh),
+        )
+        .route(
+            "/api/v1/management/proxy-subscriptions/{id}/nodes",
+            get(control_plane::proxy_subscriptions::nodes),
+        )
+        .route(
             "/api/settings/proxies",
             get(control_plane::proxy_registry::list)
                 .post(control_plane::proxy_registry::create)

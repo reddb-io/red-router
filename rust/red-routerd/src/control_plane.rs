@@ -61,6 +61,8 @@ pub mod managed_model_aliases;
 pub mod proxy_health;
 #[path = "proxy_registry.rs"]
 pub mod proxy_registry;
+#[path = "proxy_subscriptions.rs"]
+pub mod proxy_subscriptions;
 #[path = "quota_pools.rs"]
 pub mod quota_pools;
 #[path = "quota_schedules.rs"]
