@@ -174,6 +174,9 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         INSERT INTO batch_item_checkpoints VALUES ('batch_b1', 1, 'a', 'completed', '{"response":{"status_code":200}}', NULL, 1767323045, 1767323100);
         CREATE TABLE video_jobs (id TEXT PRIMARY KEY, owner_hash TEXT NOT NULL, idempotency_hash TEXT, request_hash TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('generations', 'edits', 'extensions')), provider TEXT NOT NULL, model TEXT NOT NULL, connection_id TEXT NOT NULL, upstream_request_id TEXT, state TEXT NOT NULL CHECK (state IN ('reserved', 'submitted', 'uncertain', 'failed')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (owner_hash, idempotency_hash));
         INSERT INTO video_jobs VALUES ('job-legacy-1', 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'generations', 'xai', 'grok-imagine-video', 'conn-b', 'xai-req-legacy', 'submitted', '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:06.678Z');
+        CREATE TABLE memories (id TEXT PRIMARY KEY, api_key_id TEXT NOT NULL, session_id TEXT, type TEXT NOT NULL CHECK(type IN ('factual', 'episodic', 'procedural', 'semantic')), key TEXT, content TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), expires_at TEXT, memory_id INTEGER, needs_reindex INTEGER NOT NULL DEFAULT 0, access_count INTEGER NOT NULL DEFAULT 0, last_accessed_at TEXT);
+        INSERT INTO memories VALUES ('mem-1', 'key-a', 's1', 'factual', 'preference:tea', 'green tea', '{"category":"preference"}', '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', NULL, 1, 0, 2, '2026-01-03T00:00:00.000Z');
+        INSERT INTO memories VALUES ('mem-2', 'key-a', '', 'episodic', 'decision:rust', 'Rust', 'not json', '2026-01-02 03:04:05', '2026-01-02 03:04:05', '2027-01-01T00:00:00.000Z', 2, 1, 0, NULL);
         CREATE TABLE tenant_invites (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, accepted_at TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
         INSERT INTO tenant_invites VALUES ('invite-1', 'red', 'invited-user', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '2099-01-01T00:00:00.000Z', NULL, 'owner', '2026-01-02T03:04:05.678Z');
         CREATE TABLE quota_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));
@@ -257,6 +260,7 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         (2, 1, 1, 1)
     );
     assert_eq!(report.routing.bindings, 1);
+    assert_eq!(report.memories.memories, 2);
     assert_eq!(
         (report.cli_tokens.imported, report.cli_tokens.revoked),
         (1, 0)
@@ -300,6 +304,26 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     .await
     .unwrap();
     assert_eq!(staged, original_inventory);
+    let memories: Vec<String> = sqlx::query_scalar(
+        "SELECT id || '|' || created_at || '|' || COALESCE(metadata, '-') || '|' || access_count || '|' || COALESCE(expires_at, '-') FROM redrouter_memories ORDER BY seq",
+    )
+    .fetch_all(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(
+        memories,
+        [
+            "mem-1|2026-01-02T03:04:05.678Z|{\"category\":\"preference\"}|2|-",
+            "mem-2|2026-01-02 03:04:05|-|0|2027-01-01T00:00:00.000Z",
+        ]
+    );
+    let indexed: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM redrouter_memory_fts WHERE redrouter_memory_fts MATCH '\"tea\"'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(indexed, 1);
     let members: Vec<String> = sqlx::query_scalar(
         "SELECT connection_id FROM redrouter_quota_pool_connections WHERE pool_id = 'pool-1' ORDER BY position",
     )

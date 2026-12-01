@@ -1084,6 +1084,8 @@ async fn run(
             )?;
             // Legacy logExportJob: the enabled log export destinations, hourly.
             control.spawn_log_export();
+            // Legacy startSubscriptionScheduler: due proxy subscriptions refresh.
+            control.spawn_proxy_subscriptions();
         }
         // Environment values seed an empty authority only. A deliberately disabled
         // account must remain disabled after restart, even if seed secrets remain.
