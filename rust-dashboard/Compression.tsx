@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { rustAdminFetch } from "./api/browserClient";
 
-type DefaultMode = "off" | "lite" | "standard" | "rtk" | "stacked";
-type EngineId = "session-dedup" | "lite" | "rtk" | "caveman";
+type DefaultMode = "off" | "lite" | "standard" | "rtk" | "aggressive" | "stacked";
+type EngineId = "session-dedup" | "lite" | "rtk" | "caveman" | "aggressive";
 type Intensity = "lite" | "full" | "ultra";
 type RtkIntensity = "minimal" | "standard" | "aggressive";
 type Rtk = {
@@ -45,6 +45,7 @@ type Settings = {
   exclusions: string[];
 };
 type Draft = {
+  aggressive: boolean;
   rtk: boolean;
   rtkLevel: RtkIntensity | "";
   rtkIntensity: RtkIntensity;
@@ -150,6 +151,7 @@ function draftOf(settings: Settings): Draft {
     lite: settings.engines?.lite?.enabled ?? true,
     caveman: settings.engines?.caveman?.enabled ?? false,
     cavemanLevel: (settings.engines?.caveman?.level as Intensity | undefined) ?? "",
+    aggressive: settings.engines?.aggressive?.enabled ?? false,
     rtk: settings.engines?.rtk?.enabled ?? false,
     rtkLevel: (settings.engines?.rtk?.level as RtkIntensity | undefined) ?? "",
     rtkIntensity: settings.rtk.intensity,
@@ -200,6 +202,7 @@ function settingsOf(draft: Draft, base: Settings): Settings {
           "session-dedup": { enabled: draft.sessionDedup },
           lite: { enabled: draft.lite },
           rtk: draft.rtkLevel ? { enabled: draft.rtk, level: draft.rtkLevel } : { enabled: draft.rtk },
+          aggressive: { enabled: draft.aggressive },
           caveman: draft.cavemanLevel
             ? { enabled: draft.caveman, level: draft.cavemanLevel }
             : { enabled: draft.caveman },
@@ -388,6 +391,7 @@ export default function Compression() {
                 <option value="lite">Lite</option>
                 <option value="standard">Caveman</option>
                 <option value="rtk">RTK</option>
+                <option value="aggressive">Aggressive</option>
                 <option value="stacked">Stacked (the default combo)</option>
               </select>
             </label>
@@ -463,6 +467,15 @@ export default function Compression() {
                   <option value="standard">Standard</option>
                   <option value="aggressive">Aggressive</option>
                 </select>
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.aggressive}
+                  disabled={!draft.explicitEngines}
+                  onChange={(event) => update({ aggressive: event.target.checked })}
+                />{" "}
+                Aggressive: tool-result summaries and aging of older turns (lossy)
               </label>
               <label className="block">
                 <span className="text-sm font-medium">Caveman level in the stack</span>
