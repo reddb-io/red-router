@@ -2021,12 +2021,19 @@ mod tests {
         );
         assert_eq!(account.reasoning_effort, Some("high"));
         assert_eq!(account.service_tier, Some("priority"));
+        let legacy = json!({"legacyCodex": {"requestDefaults": {"reasoningEffort": "ultra", "serviceTier": "turbo"}}});
         assert_eq!(
-            CodexAccount::new(
-                None,
-                &json!({"legacyCodex": {"requestDefaults": {"reasoningEffort": "ultra", "serviceTier": "turbo"}}})
-            ),
-            CodexAccount::default()
+            CodexAccount::new(None, &legacy),
+            CodexAccount {
+                // The imported legacy record is the fingerprint input as it was.
+                fingerprint: legacy["legacyCodex"].clone(),
+                ..CodexAccount::default()
+            }
+        );
+        // A native account fingerprints from its workspace.
+        assert_eq!(
+            CodexAccount::new(Some("ws".to_owned()), &json!({})).fingerprint,
+            json!({"workspaceId": "ws"})
         );
         let mut body = json!({"input": "x"});
         shape_passthrough(
