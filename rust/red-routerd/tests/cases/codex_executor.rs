@@ -151,7 +151,10 @@ async fn codex_accounts_get_cli_headers_shaped_bodies_and_folded_streams() {
         header_value("user-agent"),
         "codex-cli/0.160.2 (Windows 10.0.26200; x64)"
     );
-    assert_eq!(header_value("session_id"), "ws-codex");
+    // The default session fingerprint mode replaces the workspace session
+    // with the converged one (legacy applyCodexClientIdentityHeaders).
+    assert_ne!(header_value("session_id"), "ws-codex");
+    assert_eq!(header_value("session_id"), header_value("session-id"));
     assert_eq!(header_value("accept"), "text/event-stream");
     assert_eq!(body["model"], "gpt-5.5");
     assert_eq!(body["stream"], true);
