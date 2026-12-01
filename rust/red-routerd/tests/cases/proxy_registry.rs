@@ -1,8 +1,9 @@
 // A fake HTTP proxy: it answers the chat completion itself and records the
 // absolute-form request it was handed, with its proxy credentials.
-async fn fake_proxy(
-    hits: Arc<Mutex<Vec<(String, Option<String>)>>>,
-) -> (u16, tokio::task::JoinHandle<()>) {
+/// The requests a fake proxy saw: the absolute URI and its proxy credentials.
+type ProxyRegistryHits = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
+async fn fake_proxy(hits: ProxyRegistryHits) -> (u16, tokio::task::JoinHandle<()>) {
     let app = Router::new().route(
         "/v1/chat/completions",
         post(move |uri: axum::http::Uri, headers: HeaderMap| {
