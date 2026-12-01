@@ -8993,6 +8993,57 @@ async fn proxy_attempts(
         .and_then(|routes| routes.get(&model))
         .or_else(|| state.routes.get(&model))
         .filter(|route| policy.tenant_allowed(&route.tenant_id));
+    // Legacy media combos (`executeSpeechCombo`, `executeImageCombo`, the
+    // edit combo and the audio upload `handleComboChat` fan-out): a combo
+    // named by a media request serves it through its targets whatever the
+    // combo's own protocol, each target resolved like a `provider/model`
+    // request for the media protocol and tried in order, skipping the targets
+    // that cannot serve it; none left is the legacy `no usable targets` 400.
+    // Moderations have no combos in the legacy.
+    let media_combo_route = match (&state.control_plane, configured_route) {
+        (Some(control), Some(combo))
+            if combo.protocol != protocol
+                && !combo.provider_direct
+                && matches!(
+                    protocol,
+                    ProviderProtocol::OpenAiImages
+                        | ProviderProtocol::OpenAiImageEdits
+                        | ProviderProtocol::OpenAiSpeech
+                        | ProviderProtocol::OpenAiTranscriptions
+                        | ProviderProtocol::OpenAiTranslations
+                ) =>
+        {
+            let tenant = policy
+                .identity()
+                .map_or("red", |identity| identity.tenant_id.as_ref());
+            let mut targets = Vec::new();
+            for target in &combo.targets {
+                let Some(provider) = target.provider_name.as_deref() else {
+                    continue;
+                };
+                let requested = format!("{provider}/{}", target.model);
+                if let Ok(Some(found)) = control
+                    .direct_provider_targets(tenant, &requested, protocol, policy)
+                    .await
+                {
+                    targets.extend(found);
+                }
+            }
+            if targets.is_empty() {
+                return legacy_error_response(
+                    StatusCode::BAD_REQUEST,
+                    &format!("Combo \"{model}\" has no usable targets"),
+                );
+            }
+            // Still the combo for the key policy (`combo_allowed`) and its
+            // priority order, not a provider-direct route.
+            let mut route = control_plane::direct_model_route(tenant, &model, targets, protocol);
+            route.provider_direct = false;
+            Some(Arc::new(route))
+        }
+        _ => None,
+    };
+    let configured_route = media_combo_route.as_ref().or(configured_route);
     // Non-transparent model visibility (legacy `priorityRouting.ts`): only
     // when no combo or alias claimed the request and the policy hides
     // providers.
