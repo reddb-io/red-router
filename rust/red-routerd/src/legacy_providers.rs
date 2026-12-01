@@ -60,6 +60,42 @@ fn legacy_health_check_interval(minutes: i64) -> Result<Option<u32>, &'static st
         .ok_or("unsupported legacy provider health check interval")
 }
 
+/// A legacy connection's `group` (legacy `data.group || null`) as the
+/// account's group label.
+fn legacy_group(value: Option<&str>) -> Result<Option<String>, &'static str> {
+    match value.filter(|value| !value.is_empty()) {
+        None => Ok(None),
+        Some(group) => {
+            crate::control_plane::provider_groups::validate_group(group)
+                .map_err(|_| "invalid legacy provider group")?;
+            Ok(Some(group.to_owned()))
+        }
+    }
+}
+
+async fn record_imported_group(
+    db: &mut SqliteConnection,
+    id: &str,
+    tenant: &str,
+    group: Option<&str>,
+) -> Result<(), &'static str> {
+    let Some(group) = group else {
+        return Ok(());
+    };
+    sqlx::query(crate::control_plane::provider_groups::CREATE)
+        .execute(&mut *db)
+        .await
+        .map_err(|_| "cannot write provider group")?;
+    sqlx::query("INSERT INTO redrouter_provider_groups (provider_id, tenant_id, group_name) VALUES (?, ?, ?)")
+        .bind(id)
+        .bind(tenant)
+        .bind(group)
+        .execute(&mut *db)
+        .await
+        .map_err(|_| "cannot write provider group")?;
+    Ok(())
+}
+
 async fn record_imported_health_interval(
     db: &mut SqliteConnection,
     id: &str,
@@ -504,9 +540,9 @@ async fn adopt_oauth(
         // A transient cooldown (rate_limited_until) and the last error's
         // diagnostics are runtime health, not configuration: the adopted
         // connection starts with fresh availability state.
-        for field in ["group", "api_key"] {
-            if text(field)?.is_some_and(|value| !value.trim().is_empty()) { return Err("legacy provider configuration requires migration"); }
-        }
+        if text("api_key")?.is_some_and(|value| !value.trim().is_empty()) { return Err("legacy provider configuration requires migration"); }
+        // The account group is a label with no routing effect (provider_groups).
+        let group = legacy_group(text("group")?)?;
         let terminal = terminal_status_code(text("test_status")?)?;
         let tenant = text("tenant_id")?.ok_or("legacy provider tenant is missing")?;
         let tenant_exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_control_tenants WHERE id=? AND enabled=1").bind(tenant).fetch_one(&mut db).await.map_err(|_| "destination tenant unavailable")?;
@@ -734,6 +770,7 @@ async fn adopt_oauth(
         record_imported_availability(&mut db, id, terminal, cooldown_until, backoff_level).await?;
         record_imported_concurrency(&mut db, id, max_concurrent).await?;
         record_imported_health_interval(&mut db, id, health_check_interval).await?;
+        record_imported_group(&mut db, id, tenant, group.as_deref()).await?;
         if auto_sync {
             record_model_auto_sync(&mut db, id).await?;
         }
@@ -953,7 +990,8 @@ pub async fn import(
         let source_enabled = match number("is_active")? { Some(0) => false, Some(1) => true, _ => return Err("invalid legacy provider status") };
         // rate_limited_until is a transient cooldown; the imported (disabled)
         // connection starts with fresh availability state.
-        for field in ["access_token", "refresh_token", "id_token", "expires_at", "token_expires_at", "scope", "project_id", "group"] {
+        let group = legacy_group(text("group")?.as_deref())?;
+        for field in ["access_token", "refresh_token", "id_token", "expires_at", "token_expires_at", "scope", "project_id"] {
             if text(field)?.is_some_and(|value| !value.trim().is_empty()) { return Err("legacy provider metadata requires migration"); }
         }
         let default_model = text("default_model")?.filter(|value| !value.is_empty());
@@ -1069,6 +1107,7 @@ pub async fn import(
         record_imported_availability(&mut target, id, terminal, cooldown_until, backoff_level).await?;
         record_imported_concurrency(&mut target, id, max_concurrent).await?;
         record_imported_health_interval(&mut target, id, health_check_interval).await?;
+        record_imported_group(&mut target, id, &tenant, group.as_deref()).await?;
         if auto_sync {
             record_model_auto_sync(&mut target, id).await?;
         }

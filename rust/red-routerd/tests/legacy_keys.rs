@@ -647,3 +647,33 @@ async fn combo_grants_migrate_independently_of_direct_model_access() {
         db.close().await.unwrap();
     }
 }
+
+/// Legacy daily and weekly USD limits are enforced only while the key's
+/// usage limits are on and the amount is positive; dormant ones import as
+/// nothing, an enforced one still refuses every key.
+#[tokio::test]
+async fn dormant_spend_limits_import_and_enforced_ones_refuse() {
+    let (_dir, source, dest, url) = fixture().await;
+    let mut input = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "UPDATE api_keys SET usage_limit_enabled=1, daily_usage_limit_usd=2.5 WHERE id='first'",
+    )
+    .execute(&mut input)
+    .await
+    .unwrap();
+    assert_eq!(
+        legacy_keys::import(&source, &dest).await.err(),
+        Some("legacy spending limits require migration; no keys imported")
+    );
+    sqlx::raw_sql("UPDATE api_keys SET usage_limit_enabled=0, daily_usage_limit_usd=2.5, weekly_usage_limit_usd=10 WHERE id='first'; UPDATE api_keys SET usage_limit_enabled=1, weekly_usage_limit_usd=0 WHERE id='second';")
+        .execute(&mut input)
+        .await
+        .unwrap();
+    input.close().await.unwrap();
+    legacy_keys::import(&source, &dest).await.unwrap();
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    assert_eq!(db.client_keys().await.unwrap().len(), 2);
+    db.close().await.unwrap();
+}

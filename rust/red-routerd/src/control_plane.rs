@@ -11,6 +11,8 @@ mod credential_crypto;
 pub mod model_aliases;
 #[path = "provider_discovery.rs"]
 pub mod provider_discovery;
+#[path = "provider_groups.rs"]
+pub mod provider_groups;
 #[path = "provider_models.rs"]
 pub mod provider_models;
 #[path = "provider_nodes.rs"]
@@ -31,6 +33,8 @@ pub mod webhooks;
 pub mod batches_api;
 #[path = "compression_analytics.rs"]
 pub mod compression_analytics;
+#[path = "fallback_chains.rs"]
+pub mod fallback_chains;
 #[path = "files_api.rs"]
 pub mod files_api;
 #[path = "learned_queue_limits.rs"]

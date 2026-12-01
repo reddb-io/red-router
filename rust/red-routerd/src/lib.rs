@@ -58,6 +58,7 @@ pub mod legacy_archive;
 pub mod legacy_batches;
 mod legacy_compression;
 pub mod legacy_cutover;
+pub mod legacy_fallback_chains;
 pub mod legacy_keys;
 pub mod legacy_log_exports;
 mod legacy_model_index;
@@ -2931,6 +2932,13 @@ pub fn router(state: ProxyState) -> Router {
     control_plane::prometheus_metrics::mark_process_start();
     Router::new()
         .route("/healthz", get(|| async { StatusCode::OK }))
+        // Legacy per-model fallback chains (dashboard API, no routing effect).
+        .route(
+            "/api/fallback/chains",
+            get(control_plane::fallback_chains::list)
+                .post(control_plane::fallback_chains::register)
+                .delete(control_plane::fallback_chains::remove),
+        )
         // Legacy opt-in Prometheus scrape endpoint and its token.
         .route(
             "/api/metrics",
@@ -2999,6 +3007,14 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/admin/providers/{id}",
             put(control_plane::put_provider).delete(control_plane::delete_provider),
+        )
+        .route(
+            "/api/admin/providers/{id}/group",
+            put(control_plane::provider_groups::put),
+        )
+        .route(
+            "/api/admin/provider-groups",
+            get(control_plane::provider_groups::list),
         )
         .route(
             "/api/admin/providers/{id}/purge",

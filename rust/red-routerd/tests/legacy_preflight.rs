@@ -1013,3 +1013,146 @@ async fn custom_node_model_import_preserves_tenant_and_requires_matching_definit
         "a changed endpoint must not be mistaken for the imported definition"
     );
 }
+
+/// On a custom OpenAI-compatible Chat connection the legacy resolver skips
+/// apiFormat "responses", and targetFormat "openai" is the connection's own
+/// format, so both import; a format that changes the protocol stays refused.
+#[tokio::test]
+async fn custom_node_models_import_formats_that_dispatch_as_chat() {
+    use red_routerd::{
+        legacy_models, legacy_provider_nodes,
+        storage::{Backend, Database},
+    };
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("legacy-formats.sqlite");
+    let destination = dir.path().join("native-formats.sqlite");
+    let id = "openai-compatible-chat-12345678-1234-1234-1234-123456789abd";
+    let mut input = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql("CREATE TABLE key_value (namespace TEXT, key TEXT, value TEXT, PRIMARY KEY(namespace,key)); CREATE TABLE provider_nodes (id TEXT PRIMARY KEY, type TEXT, name TEXT, prefix TEXT, base_url TEXT, tenant_id TEXT);").execute(&mut input).await.unwrap();
+    sqlx::query("INSERT INTO provider_nodes VALUES (?,'openai-compatible','Gateway','acme-gateway','https://gateway.example/v1','acme')").bind(id).execute(&mut input).await.unwrap();
+    sqlx::query("INSERT INTO key_value VALUES ('customModels',?,?)").bind(id).bind(r#"[{"id":"responses-model","name":"Responses","source":"manual","apiFormat":"responses","supportedEndpoints":["chat"]},{"id":"openai-model","source":"manual","apiFormat":"chat-completions","targetFormat":"openai"},{"id":"auto-model","source":"manual","targetFormat":""}]"#).execute(&mut input).await.unwrap();
+    input.close().await.unwrap();
+    let file = Url::from_file_path(&destination).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    let mut target =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO redrouter_control_tenants VALUES ('acme','acme','Acme',1,1)")
+        .execute(&mut target)
+        .await
+        .unwrap();
+    target.close().await.unwrap();
+    legacy_provider_nodes::import(&source, &destination, "test-storage-key-at-least-16-bytes")
+        .await
+        .unwrap();
+    let report = legacy_models::import(&source, &destination).await.unwrap();
+    assert_eq!(report.imported, 3);
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    let mut ids: Vec<String> = db
+        .provider_models()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|model| model.metadata.id)
+        .collect();
+    ids.sort();
+    assert_eq!(ids, ["auto-model", "openai-model", "responses-model"]);
+    db.close().await.unwrap();
+    let mut input = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE key_value SET value=? WHERE namespace='customModels' AND key=?")
+        .bind(r#"[{"id":"claude-model","source":"manual","targetFormat":"claude"}]"#)
+        .bind(id)
+        .execute(&mut input)
+        .await
+        .unwrap();
+    input.close().await.unwrap();
+    assert_eq!(
+        legacy_models::import(&source, &destination).await.err(),
+        Some("legacy model routing or provenance requires migration")
+    );
+}
+
+/// The legacy per-model fallback chains import as stored; a malformed chain
+/// refuses the import.
+#[tokio::test]
+async fn legacy_fallback_chains_import_as_stored() {
+    use red_routerd::{
+        legacy_fallback_chains,
+        storage::{Backend, Database},
+    };
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("legacy-chains.sqlite");
+    let destination = dir.path().join("native-chains.sqlite");
+    let mut input = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(r#"CREATE TABLE domain_fallback_chains (model TEXT PRIMARY KEY, chain TEXT NOT NULL);
+        INSERT INTO domain_fallback_chains VALUES ('gpt-4o','[{"provider":"groq","priority":0,"enabled":true},{"provider":"openai","priority":2,"enabled":false}]');"#)
+        .execute(&mut input)
+        .await
+        .unwrap();
+    input.close().await.unwrap();
+    let file = Url::from_file_path(&destination).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    let report = legacy_fallback_chains::import(&source, &destination)
+        .await
+        .unwrap();
+    assert_eq!(report.chains, 1);
+    let mut output =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
+            .await
+            .unwrap();
+    let stored: (String, String) =
+        sqlx::query_as("SELECT model, chain_json FROM redrouter_fallback_chains")
+            .fetch_one(&mut output)
+            .await
+            .unwrap();
+    output.close().await.unwrap();
+    assert_eq!(stored.0, "gpt-4o");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&stored.1).unwrap(),
+        serde_json::json!([
+            {"provider": "groq", "priority": 0, "enabled": true},
+            {"provider": "openai", "priority": 2, "enabled": false}
+        ])
+    );
+    let mut input = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE domain_fallback_chains SET chain='not json'")
+        .execute(&mut input)
+        .await
+        .unwrap();
+    input.close().await.unwrap();
+    assert_eq!(
+        legacy_fallback_chains::import(&source, &destination)
+            .await
+            .err(),
+        Some("invalid legacy fallback chain")
+    );
+}
