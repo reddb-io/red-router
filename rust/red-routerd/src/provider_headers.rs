@@ -314,6 +314,7 @@ impl ControlPlane {
             return Err("shared headers require an API credential connection");
         }
         let own = self.account_request_headers(provider).await?;
+        let own = self.with_kimi_coding_identity(provider, own).await;
         let Some(node_id) = provider.node_id.as_deref() else {
             return Ok(own);
         };

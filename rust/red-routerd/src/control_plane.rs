@@ -43,6 +43,8 @@ pub mod fallback_chains;
 pub mod files_api;
 #[path = "github_token_renewal.rs"]
 mod github_token_renewal;
+#[path = "kimi_coding_refresh.rs"]
+mod kimi_coding_refresh;
 #[path = "kiro_refresh.rs"]
 mod kiro_refresh;
 #[path = "learned_queue_limits.rs"]
@@ -3702,6 +3704,13 @@ impl ControlPlane {
                 }
                 Err(failure) => (Err(failure), None),
             }
+        } else if oauth.oauth_provider == "kimi-coding" {
+            // The refresh names the session's Kimi Code device.
+            (
+                self.exchange_kimi_coding_token(&provider, refresh_token.as_str())
+                    .await,
+                None,
+            )
         } else {
             (
                 self.exchange_oauth_token(
@@ -7569,6 +7578,7 @@ impl ControlPlane {
                         | "cline"
                         | "kiro"
                         | "cursor"
+                        | "kimi-coding"
                 ) {
                     return Err("unsupported OAuth provider");
                 }
@@ -12140,6 +12150,7 @@ impl ControlPlane {
                         | "cline"
                         | "kiro"
                         | "cursor"
+                        | "kimi-coding"
                 ) || record.generation < 0
                     || record.refresh_token_ciphertext.is_empty()
                 {
@@ -15669,6 +15680,7 @@ fn oauth_rotation_group(provider: &str) -> Result<&'static str, &'static str> {
         "cline" => Ok("cline-workos"),
         "kiro" => Ok("kiro-aws"),
         "cursor" => Ok("cursor-session"),
+        "kimi-coding" => Ok("kimi-coding"),
         _ => Err("unsupported OAuth provider"),
     }
 }
@@ -16209,6 +16221,7 @@ fn oauth_terminal_error(provider: &str, status: u16, code: &str) -> bool {
         }
         "cline" => crate::cline::terminal_refresh_error(code),
         "cursor" => crate::cursor::terminal_refresh_status(status),
+        "kimi-coding" => crate::kimi_coding::terminal_refresh_error(code),
         "kiro" => matches!(
             code,
             "InvalidGrantException" | "ExpiredTokenException" | "invalid_grant" | "invalid_client"

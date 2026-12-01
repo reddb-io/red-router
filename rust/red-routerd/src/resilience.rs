@@ -667,6 +667,7 @@ fn api_key_provider(provider: &str) -> bool {
             | "cline"
             | "kiro"
             | "cursor"
+            | "kimi-coding"
     )
 }
 
