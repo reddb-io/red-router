@@ -5728,6 +5728,25 @@ impl ControlPlane {
                     {
                         ProviderProtocol::OpenAiTranscriptions
                     }
+                    // Legacy audio and moderation registries: the OpenAI-format
+                    // providers serve these beside chat.
+                    (ProviderProtocol::OpenAiSpeech, ProviderProtocol::OpenAi)
+                        if crate::audio_speech::serves_speech(&account.record.provider) =>
+                    {
+                        ProviderProtocol::OpenAiSpeech
+                    }
+                    (ProviderProtocol::OpenAiTranslations, ProviderProtocol::OpenAi)
+                        if crate::audio_translation::serves_translations(
+                            &account.record.provider,
+                        ) =>
+                    {
+                        ProviderProtocol::OpenAiTranslations
+                    }
+                    (ProviderProtocol::OpenAiModerations, ProviderProtocol::OpenAi)
+                        if crate::moderations::serves_moderations(&account.record.provider) =>
+                    {
+                        ProviderProtocol::OpenAiModerations
+                    }
                     (requested, actual) if requested == actual => requested,
                     _ => return None,
                 };
@@ -13630,6 +13649,18 @@ async fn probe_provider(
             "model":&model,
             "input_audio":{"data":"","format":"wav"}
         }),
+        ProviderProtocol::OpenAiSpeech => serde_json::json!({
+            "model":&model,
+            "input":"OK",
+            "voice":"alloy"
+        }),
+        // A multipart upload cannot be probed with a JSON body; the model
+        // alone reaches the endpoint and its credential check.
+        ProviderProtocol::OpenAiTranslations => serde_json::json!({"model":&model}),
+        ProviderProtocol::OpenAiModerations => serde_json::json!({
+            "model":&model,
+            "input":"RedRouter connection test"
+        }),
         ProviderProtocol::CohereRerank => serde_json::json!({
             "model":&model,
             "query":"RedRouter connection test",
@@ -15025,6 +15056,7 @@ fn validate_scope_list(values: &[String]) -> Result<(), &'static str> {
                     | "inference:embeddings"
                     | "inference:images"
                     | "inference:audio"
+                    | "inference:moderations"
                     | "inference:rerank"
                     | crate::self_service::SELF_USAGE_SCOPE
                     | crate::self_service::SELF_ACCOUNT_QUOTA_SCOPE
@@ -15044,7 +15076,14 @@ fn validate_endpoint_list(values: &[String]) -> Result<(), &'static str> {
         || values.iter().any(|value| {
             !matches!(
                 value.as_str(),
-                "chat" | "embeddings" | "images" | "audio" | "rerank" | "files" | "batches"
+                "chat"
+                    | "embeddings"
+                    | "images"
+                    | "audio"
+                    | "moderations"
+                    | "rerank"
+                    | "files"
+                    | "batches"
             )
         })
     {
@@ -15229,6 +15268,9 @@ fn validate_combo(input: &ComboInput) -> Result<(), &'static str> {
         ProviderProtocol::OpenAiEmbeddings
             | ProviderProtocol::OpenAiImages
             | ProviderProtocol::OpenAiTranscriptions
+            | ProviderProtocol::OpenAiSpeech
+            | ProviderProtocol::OpenAiTranslations
+            | ProviderProtocol::OpenAiModerations
             | ProviderProtocol::CohereRerank
     ) {
         return Err("strategy requires a conversational protocol");

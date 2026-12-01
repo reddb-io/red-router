@@ -1,0 +1,816 @@
+{
+ "bodies": [
+  {
+   "body": null,
+   "result": null,
+   "message": "Invalid request"
+  },
+  {
+   "body": [],
+   "result": null,
+   "message": "Invalid request"
+  },
+  {
+   "body": "text",
+   "result": null,
+   "message": "Invalid request"
+  },
+  {
+   "body": {},
+   "result": null,
+   "message": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "openai/tts-1"
+   },
+   "result": null,
+   "message": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": ""
+   },
+   "result": null,
+   "message": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "   "
+   },
+   "result": null,
+   "message": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": 5
+   },
+   "result": null,
+   "message": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "",
+    "input": "hi"
+   },
+   "result": null,
+   "message": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "  ",
+    "input": "hi"
+   },
+   "result": null,
+   "message": "Invalid request"
+  },
+  {
+   "body": {
+    "model": 7,
+    "input": "hi"
+   },
+   "result": null,
+   "message": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "input": "hi"
+   },
+   "result": {
+    "model": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "input": "hi"
+   },
+   "result": null,
+   "message": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "  openai/tts-1  ",
+    "input": "  Hello there \n"
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "Hello there",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "nova"
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "nova",
+    "response_format": "mp3",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": ""
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": null
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": 0
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": {
+     "id": "custom"
+    }
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": {
+     "id": "custom"
+    },
+    "response_format": "mp3",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "response_format": "WAV"
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "wav",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "response_format": "ogg"
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "opus",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "response_format": "OGG"
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "opus",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "response_format": ""
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "response_format": 3
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "speed": 0
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "speed": 1.5
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "speed": 1.5
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "speed": "2"
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "speed": "2"
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "speed": false
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "speed": 1
+   }
+  },
+  {
+   "body": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "speed": null,
+    "extra": true
+   },
+   "result": {
+    "model": "openai/tts-1",
+    "input": "hi",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "speed": 1
+   }
+  }
+ ],
+ "errors": [
+  {
+   "status": 400,
+   "text": "",
+   "message": "Upstream error (400)",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "plain failure",
+   "message": "plain failure",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "null",
+   "message": "null",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "{}",
+   "message": "{}",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "{\"err_msg\":\"minimax style\"}",
+   "message": "minimax style",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "{\"error\":{\"message\":\"openai style\"}}",
+   "message": "openai style",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "{\"error\":\"string error\"}",
+   "message": "string error",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "{\"error\":{\"message\":\"\"},\"message\":\"top\"}",
+   "message": "top",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "{\"detail\":\"fastapi detail\"}",
+   "message": "fastapi detail",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "{\"detail\":{\"message\":\"nested detail\"}}",
+   "message": "nested detail",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "{\"detail\":[{\"msg\":\"x\"}]}",
+   "message": "{\"detail\":[{\"msg\":\"x\"}]}",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "{\"message\":0,\"detail\":\"after zero\"}",
+   "message": "after zero",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "{\"message\":42}",
+   "message": "42",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "{\"message\":[\"a\",\"b\"]}",
+   "message": "a,b",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "{\"message\":{\"a\":1}}",
+   "message": "[object Object]",
+   "code": 400
+  },
+  {
+   "status": 400,
+   "text": "{\"error\":{\"code\":5}}",
+   "message": "{\"error\":{\"code\":5}}",
+   "code": 400
+  },
+  {
+   "status": 429,
+   "text": "",
+   "message": "Upstream error (429)",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "plain failure",
+   "message": "plain failure",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "null",
+   "message": "null",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "{}",
+   "message": "{}",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "{\"err_msg\":\"minimax style\"}",
+   "message": "minimax style",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "{\"error\":{\"message\":\"openai style\"}}",
+   "message": "openai style",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "{\"error\":\"string error\"}",
+   "message": "string error",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "{\"error\":{\"message\":\"\"},\"message\":\"top\"}",
+   "message": "top",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "{\"detail\":\"fastapi detail\"}",
+   "message": "fastapi detail",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "{\"detail\":{\"message\":\"nested detail\"}}",
+   "message": "nested detail",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "{\"detail\":[{\"msg\":\"x\"}]}",
+   "message": "{\"detail\":[{\"msg\":\"x\"}]}",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "{\"message\":0,\"detail\":\"after zero\"}",
+   "message": "after zero",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "{\"message\":42}",
+   "message": "42",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "{\"message\":[\"a\",\"b\"]}",
+   "message": "a,b",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "{\"message\":{\"a\":1}}",
+   "message": "[object Object]",
+   "code": 429
+  },
+  {
+   "status": 429,
+   "text": "{\"error\":{\"code\":5}}",
+   "message": "{\"error\":{\"code\":5}}",
+   "code": 429
+  }
+ ],
+ "translations": [
+  {
+   "entries": [
+    [
+     "model",
+     "openai/whisper-1"
+    ],
+    [
+     "file",
+     {
+      "name": "clip.mp3",
+      "type": "audio/mpeg"
+     }
+    ]
+   ],
+   "result": [
+    {
+     "head": "Content-Disposition: form-data; name=\"model\"",
+     "body": "d2hpc3Blci0x"
+    },
+    {
+     "head": "Content-Disposition: form-data; name=\"file\"; filename=\"clip.mp3\"|Content-Type: audio/mpeg",
+     "body": "AQID"
+    }
+   ]
+  },
+  {
+   "entries": [
+    [
+     "model",
+     "openai/whisper-1"
+    ],
+    [
+     "temperature",
+     "0.2"
+    ],
+    [
+     "prompt",
+     "names"
+    ],
+    [
+     "response_format",
+     "text"
+    ],
+    [
+     "file",
+     {
+      "name": "voice.OPUS",
+      "type": "audio/ogg"
+     }
+    ]
+   ],
+   "result": [
+    {
+     "head": "Content-Disposition: form-data; name=\"model\"",
+     "body": "d2hpc3Blci0x"
+    },
+    {
+     "head": "Content-Disposition: form-data; name=\"prompt\"",
+     "body": "bmFtZXM="
+    },
+    {
+     "head": "Content-Disposition: form-data; name=\"response_format\"",
+     "body": "dGV4dA=="
+    },
+    {
+     "head": "Content-Disposition: form-data; name=\"temperature\"",
+     "body": "MC4y"
+    },
+    {
+     "head": "Content-Disposition: form-data; name=\"file\"; filename=\"voice.ogg\"|Content-Type: audio/ogg",
+     "body": "BA=="
+    }
+   ]
+  },
+  {
+   "entries": [
+    [
+     "model",
+     "openai/whisper-1"
+    ],
+    [
+     "file",
+     {
+      "name": "",
+      "type": ""
+     }
+    ]
+   ],
+   "result": [
+    {
+     "head": "Content-Disposition: form-data; name=\"model\"",
+     "body": "d2hpc3Blci0x"
+    },
+    {
+     "head": "Content-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"|Content-Type: application/octet-stream",
+     "body": "BQ=="
+    }
+   ]
+  },
+  {
+   "entries": [
+    [
+     "model",
+     "openai/whisper-1"
+    ],
+    [
+     "file",
+     {
+      "name": "a\"b\r\nc.wav",
+      "type": "audio/wav"
+     }
+    ]
+   ],
+   "result": [
+    {
+     "head": "Content-Disposition: form-data; name=\"model\"",
+     "body": "d2hpc3Blci0x"
+    },
+    {
+     "head": "Content-Disposition: form-data; name=\"file\"; filename=\"a_b__c.wav\"|Content-Type: audio/wav",
+     "body": "Bg=="
+    }
+   ]
+  },
+  {
+   "entries": [
+    [
+     "model",
+     "openai/whisper-1"
+    ],
+    [
+     "file",
+     "not a file"
+    ]
+   ],
+   "result": null,
+   "status": 400,
+   "message": "file is required"
+  }
+ ],
+ "moderations": [
+  {
+   "body": null,
+   "error": "Invalid request"
+  },
+  {
+   "body": {},
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "input": null
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "input": ""
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "input": "  "
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "input": []
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "input": [
+     "x"
+    ]
+   },
+   "provider": "openai",
+   "model": "omni-moderation-latest"
+  },
+  {
+   "body": {
+    "input": "hello"
+   },
+   "provider": "openai",
+   "model": "omni-moderation-latest"
+  },
+  {
+   "body": {
+    "input": 0
+   },
+   "error": "input is required"
+  },
+  {
+   "body": {
+    "input": false
+   },
+   "error": "input is required"
+  },
+  {
+   "body": {
+    "input": {
+     "text": "obj"
+    }
+   },
+   "provider": "openai",
+   "model": "omni-moderation-latest"
+  },
+  {
+   "body": {
+    "model": null,
+    "input": "hi"
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "",
+    "input": "hi"
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "omni-moderation-latest",
+    "input": "hi"
+   },
+   "provider": "openai",
+   "model": "omni-moderation-latest"
+  },
+  {
+   "body": {
+    "model": " text-moderation-latest ",
+    "input": "hi"
+   },
+   "provider": "openai",
+   "model": "text-moderation-latest"
+  },
+  {
+   "body": {
+    "model": "mistral-moderation-latest",
+    "input": "hi"
+   },
+   "provider": "mistral",
+   "model": "mistral-moderation-latest"
+  },
+  {
+   "body": {
+    "model": "openai/omni-moderation-latest",
+    "input": "hi"
+   },
+   "provider": "openai",
+   "model": "omni-moderation-latest"
+  },
+  {
+   "body": {
+    "model": "mistral/mistral-moderation-2411",
+    "input": "hi"
+   },
+   "provider": "mistral",
+   "model": "mistral-moderation-2411"
+  },
+  {
+   "body": {
+    "model": "openrouter/omni-moderation-latest",
+    "input": "hi"
+   },
+   "error": "No moderation provider found for model \"openrouter/omni-moderation-latest\". Available: openai"
+  },
+  {
+   "body": {
+    "model": "unknown-model",
+    "input": "hi"
+   },
+   "error": "No moderation provider found for model \"unknown-model\". Available: openai"
+  },
+  {
+   "body": {
+    "model": "openai/../x",
+    "input": "hi"
+   },
+   "error": "No moderation provider found for model \"openai/../x\". Available: openai"
+  },
+  {
+   "body": {
+    "model": "openai/x?y",
+    "input": "hi"
+   },
+   "error": "No moderation provider found for model \"openai/x?y\". Available: openai"
+  }
+ ]
+}

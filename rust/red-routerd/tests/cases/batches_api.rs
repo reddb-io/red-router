@@ -119,7 +119,7 @@ async fn a_batch_runs_its_lines_as_its_key_and_writes_output_files() {
         .contains("Input file not found"));
     let unserved = create(
         owner,
-        serde_json::json!({"input_file_id":input_file,"endpoint":"/v1/moderations","completion_window":"24h"}),
+        serde_json::json!({"input_file_id":input_file,"endpoint":"/v1/completions","completion_window":"24h"}),
     )
     .await
     .unwrap();

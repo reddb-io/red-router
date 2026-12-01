@@ -5,7 +5,9 @@ pub mod accounting;
 mod anthropic_stream;
 pub mod antigravity_headers;
 mod antigravity_translation;
+mod audio_speech;
 mod audio_transcription;
+mod audio_translation;
 pub mod audit_export;
 mod availability;
 mod body_limits;
@@ -98,6 +100,7 @@ mod model_endpoint_policy;
 mod model_permissions;
 mod model_scope_providers;
 pub mod model_specs;
+mod moderations;
 mod native_usage;
 mod no_thinking_alias;
 pub mod non_retryable_upstream;
@@ -526,6 +529,9 @@ fn request_log_protocol(protocol: ProviderProtocol) -> &'static str {
         | ProviderProtocol::OpenAiImageEdits
         | ProviderProtocol::AntigravityImages => "images",
         ProviderProtocol::OpenAiTranscriptions => "transcriptions",
+        ProviderProtocol::OpenAiSpeech => "speech",
+        ProviderProtocol::OpenAiTranslations => "translations",
+        ProviderProtocol::OpenAiModerations => "moderations",
         ProviderProtocol::CohereRerank => "rerank",
         ProviderProtocol::OpenAiToAnthropic
         | ProviderProtocol::OpenAiToResponses
@@ -874,6 +880,12 @@ pub(crate) enum ProviderProtocol {
     OpenAiImageEdits,
     AntigravityImages,
     OpenAiTranscriptions,
+    /// OpenAI-compatible text to speech (`/v1/audio/speech`).
+    OpenAiSpeech,
+    /// Whisper translate-to-English, sent as a multipart upload.
+    OpenAiTranslations,
+    /// OpenAI-compatible content moderation (`/v1/moderations`).
+    OpenAiModerations,
     CohereRerank,
     Anthropic,
     OpenAiToAnthropic,
@@ -2050,6 +2062,9 @@ impl ProxyState {
                     ProviderProtocol::OpenAiImages => "/images/generations",
                     ProviderProtocol::OpenAiImageEdits => "/images",
                     ProviderProtocol::OpenAiTranscriptions => "/audio/transcriptions",
+                    ProviderProtocol::OpenAiSpeech => "/audio/speech",
+                    ProviderProtocol::OpenAiTranslations => "/audio/translations",
+                    ProviderProtocol::OpenAiModerations => "/moderations",
                     ProviderProtocol::CohereRerank => "/rerank",
                     ProviderProtocol::Anthropic | ProviderProtocol::OpenAiToAnthropic => {
                         "/messages"
@@ -2258,6 +2273,18 @@ impl ProxyState {
         } else if protocol == ProviderProtocol::OpenAiTranscriptions {
             if let Some(prefix) = upstream.path().strip_suffix("/chat/completions") {
                 let path = format!("{prefix}/audio/transcriptions");
+                upstream.set_path(&path);
+            }
+        } else if let Some(sibling) = match protocol {
+            // Legacy audio and moderation registries: these endpoints sit
+            // beside the provider's chat endpoint.
+            ProviderProtocol::OpenAiSpeech => Some("audio/speech"),
+            ProviderProtocol::OpenAiTranslations => Some("audio/translations"),
+            ProviderProtocol::OpenAiModerations => Some("moderations"),
+            _ => None,
+        } {
+            if let Some(prefix) = upstream.path().strip_suffix("/chat/completions") {
+                let path = format!("{prefix}/{sibling}");
                 upstream.set_path(&path);
             }
         }
@@ -2472,6 +2499,15 @@ impl ProxyState {
                 Some(value) if value.as_str() == Some("openai-transcriptions") => {
                     ProviderProtocol::OpenAiTranscriptions
                 }
+                Some(value) if value.as_str() == Some("openai-speech") => {
+                    ProviderProtocol::OpenAiSpeech
+                }
+                Some(value) if value.as_str() == Some("openai-translations") => {
+                    ProviderProtocol::OpenAiTranslations
+                }
+                Some(value) if value.as_str() == Some("openai-moderations") => {
+                    ProviderProtocol::OpenAiModerations
+                }
                 Some(value) if value.as_str() == Some("cohere-rerank") => {
                     ProviderProtocol::CohereRerank
                 }
@@ -2531,6 +2567,9 @@ impl ProxyState {
                 ProviderProtocol::OpenAiEmbeddings
                     | ProviderProtocol::OpenAiImages
                     | ProviderProtocol::OpenAiTranscriptions
+                    | ProviderProtocol::OpenAiSpeech
+                    | ProviderProtocol::OpenAiTranslations
+                    | ProviderProtocol::OpenAiModerations
                     | ProviderProtocol::CohereRerank
             ) {
                 return Err("strategy requires a conversational protocol");
@@ -2803,6 +2842,9 @@ impl ProviderProtocol {
             | Self::OpenAiEmbeddings
             | Self::OpenAiImages
             | Self::OpenAiTranscriptions
+            | Self::OpenAiSpeech
+            | Self::OpenAiTranslations
+            | Self::OpenAiModerations
             | Self::CohereRerank
             | Self::Anthropic
             | Self::Gemini => Ok(protocol),
@@ -2817,6 +2859,9 @@ impl ProviderProtocol {
             "openai-embeddings" => Ok(Self::OpenAiEmbeddings),
             "openai-images" => Ok(Self::OpenAiImages),
             "openai-transcriptions" => Ok(Self::OpenAiTranscriptions),
+            "openai-speech" => Ok(Self::OpenAiSpeech),
+            "openai-translations" => Ok(Self::OpenAiTranslations),
+            "openai-moderations" => Ok(Self::OpenAiModerations),
             "cohere-rerank" => Ok(Self::CohereRerank),
             "anthropic" => Ok(Self::Anthropic),
             "openai-to-anthropic" => Ok(Self::OpenAiToAnthropic),
@@ -2839,6 +2884,12 @@ impl ProviderProtocol {
             Ok(Self::OpenAiImages)
         } else if path.ends_with("/audio/transcriptions") {
             Ok(Self::OpenAiTranscriptions)
+        } else if path.ends_with("/audio/speech") {
+            Ok(Self::OpenAiSpeech)
+        } else if path.ends_with("/audio/translations") {
+            Ok(Self::OpenAiTranslations)
+        } else if path.ends_with("/moderations") {
+            Ok(Self::OpenAiModerations)
         } else if path.ends_with("/embeddings") {
             Ok(Self::OpenAiEmbeddings)
         } else if path.ends_with("/rerank") {
@@ -3664,7 +3715,10 @@ pub fn router(state: ProxyState) -> Router {
             "/v1/batches/{id}/cancel",
             post(control_plane::batches_api::cancel_batch),
         )
+        .route("/v1/audio/speech", post(audio_speech_handler))
         .route("/v1/audio/transcriptions", post(audio_transcriptions))
+        .route("/v1/audio/translations", post(audio_translations))
+        .route("/v1/moderations", post(moderations_handler))
         .route("/v1/rerank", post(rerank))
         .route("/v1/messages", post(messages))
         .route("/v1/me/status", get(self_service::me_status))
@@ -3788,6 +3842,9 @@ fn payload_rule_format(protocol: ProviderProtocol) -> Option<&'static str> {
         | ProviderProtocol::OpenAiImageEdits
         | ProviderProtocol::AntigravityImages
         | ProviderProtocol::OpenAiTranscriptions
+        | ProviderProtocol::OpenAiSpeech
+        | ProviderProtocol::OpenAiTranslations
+        | ProviderProtocol::OpenAiModerations
         | ProviderProtocol::CohereRerank => None,
     }
 }
@@ -4081,6 +4138,8 @@ fn route_category(protocol: ProviderProtocol) -> &'static str {
         ProviderProtocol::OpenAiEmbeddings => "embeddings",
         ProviderProtocol::OpenAiImages | ProviderProtocol::OpenAiImageEdits => "images",
         ProviderProtocol::OpenAiTranscriptions => "audio",
+        ProviderProtocol::OpenAiSpeech | ProviderProtocol::OpenAiTranslations => "audio",
+        ProviderProtocol::OpenAiModerations => "moderations",
         ProviderProtocol::CohereRerank => "rerank",
         _ => "chat",
     }
@@ -4091,6 +4150,9 @@ fn route_model_type(protocol: ProviderProtocol) -> &'static str {
         ProviderProtocol::OpenAiEmbeddings => "embedding",
         ProviderProtocol::OpenAiImages | ProviderProtocol::OpenAiImageEdits => "image",
         ProviderProtocol::OpenAiTranscriptions => "transcription",
+        ProviderProtocol::OpenAiTranslations => "transcription",
+        ProviderProtocol::OpenAiSpeech => "speech",
+        ProviderProtocol::OpenAiModerations => "moderation",
         ProviderProtocol::CohereRerank => "rerank",
         _ => "chat",
     }
@@ -5337,6 +5399,95 @@ async fn images_edits(State(state): State<ProxyState>, request: Request) -> Resp
     parts.headers.remove(header::CONTENT_LENGTH);
     let request = Request::from_parts(parts, Body::from(json));
     proxy_request(state, request, ProviderProtocol::OpenAiImageEdits, None).await
+}
+
+/// Reads a media route's body under the configured request limit; none when
+/// it is larger.
+async fn read_route_body(
+    state: &ProxyState,
+    request: Request,
+) -> Option<(axum::http::request::Parts, axum::body::Bytes)> {
+    let configured = match &state.control_plane {
+        Some(control) => control.max_body_size_bytes().await,
+        None => None,
+    };
+    let limit = body_limits::request_body_limit(request.uri().path(), configured);
+    let (parts, body) = request.into_parts();
+    let bytes = to_bytes(body, limit).await.ok()?;
+    Some((parts, bytes))
+}
+
+/// Sends a route's rewritten JSON body through the ordinary proxy path.
+async fn proxy_json_body(
+    state: ProxyState,
+    mut parts: axum::http::request::Parts,
+    json: Vec<u8>,
+    protocol: ProviderProtocol,
+) -> Response {
+    parts.headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    parts.headers.remove(header::CONTENT_LENGTH);
+    let request = Request::from_parts(parts, Body::from(json));
+    proxy_request(state, request, protocol, None).await
+}
+
+/// Legacy `/v1/audio/speech`: the OpenAI-compatible speech body; the
+/// provider's audio passes through.
+async fn audio_speech_handler(State(state): State<ProxyState>, request: Request) -> Response {
+    let Some((parts, bytes)) = read_route_body(&state, request).await else {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
+    };
+    let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return error(StatusCode::BAD_REQUEST, "Invalid JSON body");
+    };
+    let json = match audio_speech::request_body(&body) {
+        Ok(json) => json,
+        Err(message) => return error(StatusCode::BAD_REQUEST, message),
+    };
+    proxy_json_body(state, parts, json, ProviderProtocol::OpenAiSpeech).await
+}
+
+/// Legacy `/v1/audio/translations`: the Whisper upload is kept as JSON for
+/// routing, and each attempt sends it again as a multipart upload.
+async fn audio_translations(State(state): State<ProxyState>, request: Request) -> Response {
+    let Some(boundary) = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(audio_transcription::boundary)
+    else {
+        return error(StatusCode::BAD_REQUEST, "Invalid multipart form data");
+    };
+    let Some((parts, bytes)) = read_route_body(&state, request).await else {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
+    };
+    let json = match audio_transcription::parse_form(&bytes, &boundary)
+        .map_err(|_| "Invalid multipart form data")
+        .and_then(|form| audio_translation::json_body(&form))
+    {
+        Ok(json) => json,
+        Err(message) => return error(StatusCode::BAD_REQUEST, message),
+    };
+    proxy_json_body(state, parts, json, ProviderProtocol::OpenAiTranslations).await
+}
+
+/// Legacy `/v1/moderations`: the registry model and the input.
+async fn moderations_handler(State(state): State<ProxyState>, request: Request) -> Response {
+    let Some((parts, bytes)) = read_route_body(&state, request).await else {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
+    };
+    let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return error(StatusCode::BAD_REQUEST, "Invalid JSON body");
+    };
+    let json = match moderations::request_body(&body) {
+        Ok(json) => json,
+        Err(moderations::Refusal(message)) => {
+            return legacy_error_response(StatusCode::BAD_REQUEST, &message)
+        }
+    };
+    proxy_json_body(state, parts, json, ProviderProtocol::OpenAiModerations).await
 }
 
 async fn rerank(State(state): State<ProxyState>, request: Request) -> Response {
@@ -7585,6 +7736,9 @@ fn inject_context_relay_handoff(
         | ProviderProtocol::OpenAiImageEdits
         | ProviderProtocol::AntigravityImages
         | ProviderProtocol::OpenAiTranscriptions
+        | ProviderProtocol::OpenAiSpeech
+        | ProviderProtocol::OpenAiTranslations
+        | ProviderProtocol::OpenAiModerations
         | ProviderProtocol::CohereRerank => return Err(()),
     }
     Ok(())
@@ -8200,6 +8354,8 @@ async fn proxy_attempts(
         ProviderProtocol::OpenAiEmbeddings => "embeddings",
         ProviderProtocol::OpenAiImages | ProviderProtocol::OpenAiImageEdits => "images",
         ProviderProtocol::OpenAiTranscriptions => "audio",
+        ProviderProtocol::OpenAiSpeech | ProviderProtocol::OpenAiTranslations => "audio",
+        ProviderProtocol::OpenAiModerations => "moderations",
         ProviderProtocol::CohereRerank => "rerank",
         _ => "chat",
     };
@@ -10547,6 +10703,23 @@ async fn proxy_attempts(
                 Err(message) => return error(StatusCode::BAD_REQUEST, message),
             };
         }
+        // Legacy handleAudioTranslation: the upload goes upstream as a
+        // multipart form naming the routed model.
+        let mut upstream_content_type = HeaderValue::from_static("application/json");
+        if attempt_protocol == ProviderProtocol::OpenAiTranslations {
+            let routed = target.map_or(model.as_str(), |target| target.model.as_str());
+            let built = audio_translation::boundary()
+                .and_then(|boundary| audio_translation::attempt_body(&payload, routed, &boundary));
+            let (body, content_type) = match built {
+                Ok(built) => built,
+                Err(message) => return error(StatusCode::BAD_REQUEST, message),
+            };
+            let Ok(content_type) = HeaderValue::from_str(&content_type) else {
+                return error(StatusCode::BAD_REQUEST, "Invalid multipart form data");
+            };
+            payload = body;
+            upstream_content_type = content_type;
+        }
         let claude_identity = target
             .and_then(|target| target.claude_identity.as_deref())
             .or_else(|| {
@@ -10683,7 +10856,7 @@ async fn proxy_attempts(
         let build_upstream = |include_antigravity_project: bool, request_payload: &[u8]| {
             let mut upstream = client
                 .post(target_url.clone())
-                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::CONTENT_TYPE, upstream_content_type.clone())
                 .body(request_payload.to_vec());
             upstream = match auth_scheme {
                 ProviderAuthScheme::Bearer => {
@@ -12639,6 +12812,16 @@ async fn proxy_attempts(
     if !response.status().is_success() && protocol == ProviderProtocol::CohereRerank {
         return rerank_upstream_failure(response).await;
     }
+    if !response.status().is_success()
+        && matches!(
+            protocol,
+            ProviderProtocol::OpenAiSpeech
+                | ProviderProtocol::OpenAiTranslations
+                | ProviderProtocol::OpenAiModerations
+        )
+    {
+        return media_upstream_failure(response, protocol).await;
+    }
     // Legacy chatCore createErrorResult: a failed chat, messages or responses
     // request answers with the sanitized public envelope, never the raw
     // provider body; a Claude-format client keeps an eligible 4xx shape. The
@@ -12825,13 +13008,18 @@ async fn rerank_upstream_failure(response: ProviderResponse) -> Response {
     let message = non_empty(body.get("message"))
         .or_else(|| non_empty(body.get("error").and_then(|error| error.get("message"))))
         .unwrap_or_else(|| format!("Provider returned HTTP {}", status.as_u16()));
+    legacy_error_response(status, &message)
+}
+
+/// Legacy `errorResponse`: the sanitized message in the public error body,
+/// with the routing reason headers of that body.
+fn legacy_error_response(status: StatusCode, message: &str) -> Response {
     let payload = public_error::build_error_body(
         status.as_u16(),
-        &error_sanitization::sanitize_error_message(&message),
+        &error_sanitization::sanitize_error_message(message),
         None,
         &public_error::Classification::default(),
     );
-    // Legacy errorResponse: the routing reason headers of the error body.
     let routing = public_error::routing_error_headers(status.as_u16(), &payload);
     let mut result = (status, Json(payload)).into_response();
     for (name, value) in routing {
@@ -12840,6 +13028,43 @@ async fn rerank_upstream_failure(response: ProviderResponse) -> Response {
         }
     }
     result
+}
+
+/// The answer to a failed speech, translation or moderation request: the
+/// legacy `upstreamErrorResponse` body for speech (`{error: {message, code}}`),
+/// `errorResponse` with the handler's message for translations, and
+/// `buildSanitizedUpstreamErrorResponse` for moderations.
+async fn media_upstream_failure(
+    response: ProviderResponse,
+    protocol: ProviderProtocol,
+) -> Response {
+    let status = response.status();
+    let text = provider_error_text(response).await;
+    match protocol {
+        ProviderProtocol::OpenAiSpeech => {
+            let message = error_sanitization::sanitize_error_message(
+                &audio_speech::failure_message(&text, status.as_u16()),
+            );
+            (
+                status,
+                Json(serde_json::json!({"error": {"message": message, "code": status.as_u16()}})),
+            )
+                .into_response()
+        }
+        ProviderProtocol::OpenAiTranslations => legacy_error_response(
+            status,
+            &audio_translation::failure_message(&text, status.as_u16()),
+        ),
+        _ => (
+            status,
+            Json(public_error::sanitized_upstream_error_body(
+                status.as_u16(),
+                &text,
+                &format!("Moderation provider returned HTTP {}", status.as_u16()),
+            )),
+        )
+            .into_response(),
+    }
 }
 
 /// The answer to a failed embedding (legacy embeddings service): the upstream
