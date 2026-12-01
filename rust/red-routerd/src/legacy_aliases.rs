@@ -221,7 +221,7 @@ pub async fn import(source: &Path, destination: &Path) -> Result<AliasImport, &'
         let inner: Result<AliasImport, &'static str> = async {
             let mixed: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='provider_connections'").fetch_one(&mut *target).await.map_err(|_| "cannot inspect destination")?;
             if mixed != 0 { return Err("destination contains legacy tables; use a separate Rust database"); }
-            let mut rows = sqlx::query("SELECT namespace,key,value FROM key_value WHERE namespace IN ('modelAliases','managedModelAliasNames','providerAliases') OR (namespace='settings' AND key IN ('modelAliases','wildcardAliases','stripModelPrefix')) ORDER BY namespace,key").fetch(&mut *snapshot);
+            let mut rows = sqlx::query("SELECT namespace,key,value FROM key_value WHERE namespace IN ('modelAliases','managedModelAliasNames','providerAliases') OR (namespace='settings' AND key IN ('modelAliases','wildcardAliases')) ORDER BY namespace,key").fetch(&mut *snapshot);
             let mut row_count = 0_usize;
             let mut aliases = BTreeMap::new();
             let mut settings = None;
@@ -242,7 +242,6 @@ pub async fn import(source: &Path, destination: &Path) -> Result<AliasImport, &'
                     ("modelAliases", _) => { if aliases.insert(key, value).is_some() { return Err("duplicate legacy alias"); } }
                     ("settings", "modelAliases") => { if settings.replace(value).is_some() { return Err("duplicate settings aliases"); } }
                     ("settings", "wildcardAliases") => { if wildcards.replace(value).is_some() { return Err("duplicate wildcard aliases"); } }
-                    ("settings", "stripModelPrefix") => if value != serde_json::Value::Bool(false) && !value.is_null() { return Err("legacy prefix stripping requires migration"); },
                     ("providerAliases", _) => {
                         // The legacy server writes and reads this namespace only
                         // through its own setters; request routing never consults

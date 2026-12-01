@@ -5307,14 +5307,16 @@ impl ControlPlane {
     /// bare model name, when that provider has accounts for the tenant. An
     /// operator-selected active provider keeps receiving bare names, and any
     /// other outcome (ambiguous, unknown or inactive) leaves the request to
-    /// the existing path.
+    /// the existing path. A name left by `stripModelPrefix` is always
+    /// inferred, as the legacy `getModelInfoCore` does for every bare name.
     async fn infer_bare_model_provider(
         &self,
         tenant: &str,
         requested: &str,
         policy: &ClientPolicy,
+        stripped: bool,
     ) -> Result<Option<(String, String)>, &'static str> {
-        if self.0.current.read().await.is_some() {
+        if !stripped && self.0.current.read().await.is_some() {
             return Ok(None);
         }
         if !crate::valid_model_identifier(requested)
@@ -5368,16 +5370,18 @@ impl ControlPlane {
 
     /// Compile a provider/model request against the current tenant's account
     /// pool. Provider clients are cached per snapshot, not recreated per call.
-    /// A bare model name takes the provider the legacy inference picks.
+    /// A bare model name takes the provider the legacy inference picks;
+    /// `stripped` marks a name `stripModelPrefix` left.
     pub(crate) async fn direct_provider_route(
         &self,
         tenant: &str,
         requested: &str,
         request_protocol: ProviderProtocol,
         policy: &ClientPolicy,
+        stripped: bool,
     ) -> Result<Option<Arc<ModelRoute>>, &'static str> {
         Ok(self
-            .direct_provider_targets(tenant, requested, request_protocol, policy)
+            .direct_provider_targets_for(tenant, requested, request_protocol, policy, stripped)
             .await?
             .map(|targets| {
                 Arc::new(direct_model_route(
@@ -5398,12 +5402,24 @@ impl ControlPlane {
         request_protocol: ProviderProtocol,
         policy: &ClientPolicy,
     ) -> Result<Option<Vec<crate::ModelTarget>>, &'static str> {
+        self.direct_provider_targets_for(tenant, requested, request_protocol, policy, false)
+            .await
+    }
+
+    async fn direct_provider_targets_for(
+        &self,
+        tenant: &str,
+        requested: &str,
+        request_protocol: ProviderProtocol,
+        policy: &ClientPolicy,
+        stripped: bool,
+    ) -> Result<Option<Vec<crate::ModelTarget>>, &'static str> {
         let inferred;
         let (prefix, model) = match requested.split_once('/') {
             Some(parts) => parts,
             None => {
                 let Some(found) = self
-                    .infer_bare_model_provider(tenant, requested, policy)
+                    .infer_bare_model_provider(tenant, requested, policy, stripped)
                     .await?
                 else {
                     return Ok(None);
@@ -12686,6 +12702,29 @@ impl ControlPlane {
     /// `comboAutoPromoteEnabled`).
     pub(crate) async fn combo_auto_promote(&self) -> bool {
         self.0.global_settings.read().await.combo_auto_promote()
+    }
+
+    /// The bare model a `provider/model` request re-resolves as under the
+    /// legacy `stripModelPrefix` setting, or none when the setting is off or
+    /// the prefix is one of the tenant's custom compatible connections (a
+    /// provider node, by prefix or id).
+    pub(crate) async fn strip_model_prefix(
+        &self,
+        tenant: &str,
+        requested: &str,
+    ) -> Result<Option<String>, &'static str> {
+        if !requested.contains('/') || !self.0.global_settings.read().await.strip_model_prefix() {
+            return Ok(None);
+        }
+        let nodes = self.0.database.provider_nodes().await?;
+        Ok(
+            crate::strip_model_prefix::stripped_model(requested, |prefix| {
+                nodes.iter().any(|node| {
+                    node.tenant_id == tenant && (node.prefix == prefix || node.id == prefix)
+                })
+            })
+            .map(str::to_owned),
+        )
     }
 
     /// Legacy `promoteSuccessfulComboModel`: the stored combo's first target

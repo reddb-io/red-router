@@ -858,7 +858,6 @@ pub(crate) fn resilience_import_with(
 const CONSUMED: &[(&str, &str)] = &[
     ("modelAliases", "legacy_aliases"),
     ("wildcardAliases", "legacy_aliases"),
-    ("stripModelPrefix", "legacy_aliases"),
     ("payloadRules", "legacy_payload_rules"),
     ("preferClaudeCodeForUnprefixedClaudeModels", "legacy_keys"),
     ("hidePaidModels", "legacy_keys"),
@@ -1051,6 +1050,14 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
             };
         }
         "comboAutoPromoteEnabled" => {
+            return if parse_value(raw) == Value::Bool(true) {
+                SettingClass::Imported
+            } else {
+                SettingClass::AtDefault
+            };
+        }
+        // Legacy `getModelInfo` strips only on `=== true` (`strip_model_prefix`).
+        "stripModelPrefix" => {
             return if parse_value(raw) == Value::Bool(true) {
                 SettingClass::Imported
             } else {
@@ -1444,6 +1451,15 @@ pub async fn import(
     {
         global.push((
             crate::global_settings::COMBO_AUTO_PROMOTE,
+            Value::Bool(true),
+        ));
+    }
+    if rows
+        .iter()
+        .any(|(key, raw)| key == "stripModelPrefix" && parse_value(raw) == Value::Bool(true))
+    {
+        global.push((
+            crate::global_settings::STRIP_MODEL_PREFIX,
             Value::Bool(true),
         ));
     }
@@ -2035,6 +2051,14 @@ mod tests {
             classify("comboAutoPromoteEnabled", "false"),
             SettingClass::AtDefault
         );
+        assert_eq!(classify("stripModelPrefix", "true"), SettingClass::Imported);
+        for raw in ["false", "null", r#""true""#] {
+            assert_eq!(
+                classify("stripModelPrefix", raw),
+                SettingClass::AtDefault,
+                "{raw}"
+            );
+        }
         // Ported from tests/unit/responses-state-policy.test.ts.
         for (raw, class) in [
             (r#""auto""#, SettingClass::AtDefault),
