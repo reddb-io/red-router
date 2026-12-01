@@ -82,7 +82,7 @@ fn js_trim(value: &str) -> &str {
 }
 
 /// JavaScript `Number.prototype.toString()` for a finite number.
-fn js_number(value: f64) -> String {
+pub(crate) fn js_number(value: f64) -> String {
     if value == 0.0 {
         return "0".to_owned();
     }

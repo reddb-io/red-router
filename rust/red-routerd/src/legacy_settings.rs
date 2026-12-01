@@ -1488,6 +1488,11 @@ pub async fn import(
             serde_json::json!({"enabled": true}),
         ));
     }
+    // The legacy `compression` namespace (legacy_compression refuses what
+    // the native plan cannot honor before anything is written).
+    if let Some(compression) = crate::legacy_compression::import_value(source).await? {
+        global.push((crate::global_settings::COMPRESSION, compression));
+    }
     let routing = legacy_routing_settings(&rows);
     if routing != crate::routing_policy::InstanceSettings::default() {
         global.push((

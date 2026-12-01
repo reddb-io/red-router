@@ -1,0 +1,494 @@
+//! Cutover of the legacy prompt compression settings (`key_value` namespace
+//! `compression`, read by `getCompressionSettings` in
+//! `src/lib/db/compression.ts`) onto the native `compression` global setting
+//! (`compression_plan::CompressionSettings`).
+//!
+//! The rows the native plan honors are imported: `enabled`, `defaultMode`
+//! (`off`, `lite` or `stacked`), a stored `engines` map of the ported engines
+//! (`session-dedup`, `lite`), `preserveSystemPrompt` with its mode, `lite`,
+//! `sessionDedup` and `exclusions`. Settings of engines that are not ported
+//! (`cavemanConfig`, `rtkConfig`, `ultra`, …) only act when such an engine
+//! runs, which the import refuses, so any value passes. Everything else must
+//! be at its default: a mode or an enabled engine that is not ported, auto
+//! trigger, combo overrides or an active combo, output styles, the context
+//! budget, context editing, the live zone, fuzzy dedup and the cache-aware
+//! system prompt preservation (`whenNoCache`) refuse the cutover. A stacked
+//! default runs the default compression combo, so it must be the lossless
+//! `[session-dedup, lite]` one (older installs seeded RTK + Caveman).
+//! Rows the legacy loader skips (a NULL or unparseable value) are skipped.
+
+use crate::compression_plan::{
+    CompressionSettings, DefaultMode, EngineToggle, LiteSettings, SessionDedupSettings,
+};
+use serde_json::Value;
+use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// Legacy `COMPRESSION_MODES`.
+const MODES: [&str; 9] = [
+    "off",
+    "lite",
+    "standard",
+    "aggressive",
+    "ultra",
+    "rtk",
+    "codex-responses",
+    "stacked",
+    "omniglyph",
+];
+/// Legacy `ENGINE_IDS` (the engine catalog).
+const ENGINE_IDS: [&str; 12] = [
+    "session-dedup",
+    "ccr",
+    "lite",
+    "rtk",
+    "codex-responses",
+    "headroom",
+    "relevance",
+    "caveman",
+    "aggressive",
+    "llmlingua",
+    "ultra",
+    "omniglyph",
+];
+/// Legacy `STACKED_PIPELINE_ENGINE_IDS`.
+const PIPELINE_ENGINES: [&str; 12] = [
+    "lite",
+    "caveman",
+    "aggressive",
+    "ultra",
+    "rtk",
+    "codex-responses",
+    "headroom",
+    "session-dedup",
+    "ccr",
+    "llmlingua",
+    "relevance",
+    "omniglyph",
+];
+/// Settings of engines and features the import never runs.
+const INERT: [&str; 16] = [
+    "cavemanConfig",
+    "rtkConfig",
+    "codexResponsesConfig",
+    "languageConfig",
+    "aggressive",
+    "aggressiveConfig",
+    "ultra",
+    "ultraConfig",
+    "headroom",
+    "headroomConfig",
+    "ccr",
+    "omniglyph",
+    "ultraEngine",
+    "ultraSlmPrewarm",
+    "mcpAccessibility",
+    "mcpDescriptionCompressionEnabled",
+];
+const LOSSLESS_COMBO: &str = r#"[{"engine":"session-dedup"},{"engine":"lite"}]"#;
+
+fn floor_number(value: &Value) -> Option<f64> {
+    value
+        .as_f64()
+        .filter(|number| number.is_finite())
+        .map(f64::floor)
+}
+
+/// Legacy `normalizeStackedPipeline` is the built-in `[rtk standard, caveman
+/// full]` (what chatCore replaces with the default combo).
+fn builtin_pipeline(value: &Value) -> bool {
+    let steps: Vec<&Value> = value
+        .as_array()
+        .map(|steps| {
+            steps
+                .iter()
+                .filter(|step| {
+                    step.get("engine")
+                        .and_then(Value::as_str)
+                        .is_some_and(|engine| PIPELINE_ENGINES.contains(&engine))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if steps.is_empty() {
+        return true;
+    }
+    let step = |step: &Value, engine: &str, intensity: &str| {
+        step.get("engine").and_then(Value::as_str) == Some(engine)
+            && step
+                .get("intensity")
+                .is_none_or(|value| !value.is_string() || value == intensity)
+            && !step
+                .get("config")
+                .is_some_and(|config| config.is_object() || config.is_array())
+    };
+    steps.len() == 2 && step(steps[0], "rtk", "standard") && step(steps[1], "caveman", "full")
+}
+
+/// The native setting for the stored rows, `None` at the native default.
+fn convert(
+    rows: &[(String, Option<String>)],
+    combo: Option<&str>,
+) -> Result<Option<Value>, String> {
+    let mut settings = CompressionSettings::default();
+    let mut preserve_mode: Option<String> = None;
+    let mut engines: Option<BTreeMap<String, EngineToggle>> = None;
+    for (key, raw) in rows {
+        let Some(value) = raw
+            .as_deref()
+            .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+        else {
+            continue;
+        };
+        let refused = |what: &str| Err(format!("{what} ({key}) is not ported"));
+        match key.as_str() {
+            "enabled" => settings.enabled = value == Value::Bool(true),
+            "defaultMode" => match value.as_str().filter(|mode| MODES.contains(mode)) {
+                Some("off") => settings.default_mode = DefaultMode::Off,
+                Some("lite") => settings.default_mode = DefaultMode::Lite,
+                Some("stacked") => settings.default_mode = DefaultMode::Stacked,
+                Some(mode) => return refused(&format!("compression mode {mode}")),
+                None => {}
+            },
+            "autoTriggerMode" | "cacheMinutes" => {}
+            "autoTriggerTokens" => {
+                if floor_number(&value).is_some_and(|tokens| tokens > 0.0) {
+                    return refused("auto-trigger");
+                }
+            }
+            "preserveSystemPrompt" => settings.preserve_system_prompt = value != Value::Bool(false),
+            "preserveSystemPromptMode" => {
+                if let Some(mode) = value
+                    .as_str()
+                    .filter(|mode| ["always", "whenNoCache", "never"].contains(mode))
+                {
+                    preserve_mode = Some(mode.to_owned());
+                }
+            }
+            "comboOverrides" => {
+                if value.as_object().is_some_and(|overrides| {
+                    overrides
+                        .values()
+                        .any(|mode| mode.as_str().is_some_and(|mode| MODES.contains(&mode)))
+                }) {
+                    return refused("per-combo compression overrides");
+                }
+            }
+            "compressionComboId" | "activeComboId" => {
+                if value.as_str().is_some_and(|id| !id.trim().is_empty()) {
+                    return refused("a selected compression combo");
+                }
+            }
+            "stackedPipeline" => {
+                if !builtin_pipeline(&value) {
+                    return refused("a custom stacked pipeline");
+                }
+            }
+            "cavemanOutputMode" => {
+                if value.get("enabled") == Some(&Value::Bool(true)) {
+                    return refused("the caveman output mode");
+                }
+            }
+            "outputStyles" => {
+                let styles = value.as_array().is_some_and(|styles| {
+                    styles.iter().any(|style| {
+                        style
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .is_some_and(|id| !id.trim().is_empty())
+                            && style
+                                .get("level")
+                                .and_then(Value::as_str)
+                                .is_some_and(|level| ["lite", "full", "ultra"].contains(&level))
+                    })
+                });
+                if styles {
+                    return refused("output styles");
+                }
+            }
+            "contextBudget" => {
+                if value
+                    .get("mode")
+                    .and_then(Value::as_str)
+                    .is_some_and(|mode| ["floor", "replace-autotrigger"].contains(&mode))
+                {
+                    return refused("the adaptive context budget");
+                }
+            }
+            "contextEditing" => {
+                if value.get("enabled") == Some(&Value::Bool(true)) {
+                    return refused("context editing");
+                }
+            }
+            "liveZone" => {
+                if value.get("enabled") == Some(&Value::Bool(true)) {
+                    return refused("the live zone");
+                }
+            }
+            "lite" => {
+                settings.lite = LiteSettings {
+                    compress_tool_results: value.get("compressToolResults")
+                        != Some(&Value::Bool(false)),
+                    max_tool_length: value
+                        .get("maxToolLength")
+                        .and_then(floor_number)
+                        .filter(|length| (256.0..=1_000_000.0).contains(length))
+                        .map(|length| length as u32),
+                };
+            }
+            "sessionDedup" => {
+                if value.get("fuzzy") == Some(&Value::Bool(true)) {
+                    return refused("fuzzy session dedup");
+                }
+                settings.session_dedup = SessionDedupSettings {
+                    min_block_chars: value
+                        .get("minBlockChars")
+                        .and_then(floor_number)
+                        .map_or(80, |chars| chars.clamp(1.0, 100_000.0) as u32),
+                };
+            }
+            "engines" => {
+                // Legacy `parseStoredEnginesMap`: well-formed toggles of
+                // catalog engines; none at all is no stored map.
+                let mut map = BTreeMap::new();
+                let mut any = false;
+                for id in ENGINE_IDS {
+                    let Some(enabled) = value
+                        .get(id)
+                        .and_then(|toggle| toggle.get("enabled"))
+                        .and_then(Value::as_bool)
+                    else {
+                        continue;
+                    };
+                    any = true;
+                    if matches!(id, "session-dedup" | "lite") {
+                        map.insert(id.to_owned(), EngineToggle { enabled });
+                    } else if enabled {
+                        return refused(&format!("compression engine {id}"));
+                    }
+                }
+                engines = any.then_some(map);
+            }
+            "exclusions" => {
+                let mut exclusions: Vec<String> = Vec::new();
+                for pattern in value.as_array().into_iter().flatten() {
+                    let Some(pattern) = pattern.as_str() else {
+                        continue;
+                    };
+                    let pattern = pattern.trim().to_lowercase();
+                    if !pattern.is_empty() && !exclusions.contains(&pattern) {
+                        exclusions.push(pattern);
+                    }
+                    if exclusions.len() >= 200 {
+                        break;
+                    }
+                }
+                settings.exclusions = exclusions;
+            }
+            key if INERT.contains(&key) => {}
+            _ => return Err(format!("setting {key} has no native counterpart")),
+        }
+    }
+    settings.engines = engines;
+    // Legacy `normalizePreserveSystemPromptMode`.
+    let mode = preserve_mode.unwrap_or_else(|| {
+        if settings.preserve_system_prompt {
+            "always".to_owned()
+        } else {
+            "whenNoCache".to_owned()
+        }
+    });
+    match mode.as_str() {
+        "always" => settings.preserve_system_prompt = true,
+        "never" => settings.preserve_system_prompt = false,
+        _ => {
+            return Err(
+                "the cache-aware system prompt preservation (whenNoCache) is not ported".to_owned(),
+            )
+        }
+    }
+    let settings = settings
+        .normalized()
+        .map_err(|error| format!("{error} (exclusions or limits out of range)"))?;
+    let plan = crate::compression_plan::resolve(&settings, None);
+    if plan.combo.is_some() && combo != Some(LOSSLESS_COMBO) {
+        return Err(
+            "a stacked default runs the default compression combo, which is not the lossless [session-dedup, lite] pipeline"
+                .to_owned(),
+        );
+    }
+    if settings == CompressionSettings::default() {
+        return Ok(None);
+    }
+    serde_json::to_value(&settings)
+        .map(Some)
+        .map_err(|_| "invalid compression settings".to_owned())
+}
+
+async fn read(
+    db: &mut SqliteConnection,
+) -> Result<(Vec<(String, Option<String>)>, Option<String>), &'static str> {
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT key, value FROM key_value WHERE namespace = 'compression' ORDER BY key",
+    )
+    .fetch_all(&mut *db)
+    .await
+    .map_err(|_| "cannot read legacy compression settings")?;
+    let has_combos: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'compression_combos'",
+    )
+    .fetch_one(&mut *db)
+    .await
+    .map_err(|_| "cannot inspect legacy compression combos")?;
+    let combo = if has_combos == 1 {
+        sqlx::query_scalar(
+            "SELECT pipeline FROM compression_combos WHERE is_default = 1 ORDER BY id LIMIT 1",
+        )
+        .fetch_optional(&mut *db)
+        .await
+        .map_err(|_| "cannot read legacy compression combos")?
+    } else {
+        None
+    };
+    Ok((rows, combo))
+}
+
+/// Why the cutover cannot carry the stored compression settings, if any.
+pub(crate) async fn refusal(db: &mut SqliteConnection) -> Result<Option<String>, &'static str> {
+    let (rows, combo) = read(db).await?;
+    Ok(convert(&rows, combo.as_deref()).err().map(|reason| {
+        format!("legacy prompt compression settings (key_value namespace compression) cannot be imported: {reason}")
+    }))
+}
+
+/// The native `compression` setting for a legacy store, `None` when it is at
+/// the native default.
+pub(crate) async fn import_value(source: &Path) -> Result<Option<Value>, &'static str> {
+    let mut db = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new().filename(source).read_only(true),
+    )
+    .await
+    .map_err(|_| "cannot open legacy database")?;
+    let has_table: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'key_value'",
+    )
+    .fetch_one(&mut db)
+    .await
+    .map_err(|_| "cannot inspect legacy schema")?;
+    let result = if has_table == 1 {
+        read(&mut db).await.and_then(|(rows, combo)| {
+            convert(&rows, combo.as_deref())
+                .map_err(|_| "legacy compression settings require migration; nothing imported")
+        })
+    } else {
+        Ok(None)
+    };
+    let _ = db.close().await;
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(pairs: &[(&str, &str)]) -> Vec<(String, Option<String>)> {
+        pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), Some((*value).to_owned())))
+            .collect()
+    }
+
+    const SEED: &[(&str, &str)] = &[
+        ("enabled", "false"),
+        ("defaultMode", "\"off\""),
+        ("autoTriggerTokens", "0"),
+        ("cacheMinutes", "5"),
+        ("preserveSystemPrompt", "true"),
+        ("comboOverrides", "{}"),
+        ("cavemanConfig", "{\"enabled\":true,\"compressRoles\":[\"user\"],\"skipRules\":[],\"minMessageLength\":50,\"preservePatterns\":[]}"),
+        ("mcpAccessibility", "{\"enabled\":true,\"maxTextChars\":50000}"),
+        ("activeComboId", "null"),
+    ];
+    const RTK_COMBO: &str =
+        r#"[{"engine":"rtk","intensity":"standard"},{"engine":"caveman","intensity":"full"}]"#;
+
+    #[test]
+    fn the_seed_and_ported_settings_import() {
+        assert_eq!(convert(&rows(SEED), Some(RTK_COMBO)), Ok(None));
+        let mut configured = rows(SEED);
+        configured.extend(rows(&[
+            ("enabled", "true"),
+            ("defaultMode", "\"lite\""),
+            ("lite", r#"{"compressToolResults":false,"maxToolLength":4096.7}"#),
+            ("sessionDedup", r#"{"minBlockChars":120,"fuzzy":false}"#),
+            ("exclusions", r#"[" GPT-4* ","gpt-4*",7,"o4-mini"]"#),
+            ("engines", r#"{"session-dedup":{"enabled":true},"lite":{"enabled":false,"level":"x"},"caveman":{"enabled":false}}"#),
+            ("preserveSystemPromptMode", "\"never\""),
+            ("rtkConfig", r#"{"enabled":true}"#),
+        ]));
+        // A later row wins, as the legacy loader applies them in order.
+        let value = convert(&configured, Some(RTK_COMBO)).unwrap().unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "enabled": true, "defaultMode": "lite",
+                "engines": {"lite": {"enabled": false}, "session-dedup": {"enabled": true}},
+                "preserveSystemPrompt": false,
+                "lite": {"compressToolResults": false, "maxToolLength": 4096},
+                "sessionDedup": {"minBlockChars": 120},
+                "exclusions": ["gpt-4*", "o4-mini"]
+            })
+        );
+        // A stacked default needs the lossless default combo.
+        let stacked = rows(&[("enabled", "true"), ("defaultMode", "\"stacked\"")]);
+        assert!(convert(&stacked, Some(RTK_COMBO)).is_err());
+        assert!(convert(&stacked, None).is_err());
+        assert!(convert(&stacked, Some(LOSSLESS_COMBO)).unwrap().is_some());
+        // Skipped rows, as the legacy loader skips them.
+        let skipped = vec![
+            ("enabled".to_owned(), None),
+            ("defaultMode".to_owned(), Some("not json".to_owned())),
+        ];
+        assert_eq!(convert(&skipped, None), Ok(None));
+    }
+
+    #[test]
+    fn behavior_without_a_native_counterpart_refuses() {
+        for (key, value) in [
+            ("defaultMode", "\"standard\""),
+            ("autoTriggerTokens", "4000"),
+            ("comboOverrides", r#"{"my-combo":"lite"}"#),
+            ("activeComboId", "\"default-caveman\""),
+            ("stackedPipeline", r#"[{"engine":"session-dedup"}]"#),
+            ("cavemanOutputMode", r#"{"enabled":true}"#),
+            ("outputStyles", r#"[{"id":"terse","level":"full"}]"#),
+            ("contextBudget", r#"{"mode":"floor"}"#),
+            ("contextEditing", r#"{"enabled":true}"#),
+            ("liveZone", r#"{"enabled":true}"#),
+            ("sessionDedup", r#"{"fuzzy":true}"#),
+            ("engines", r#"{"rtk":{"enabled":true}}"#),
+            ("preserveSystemPrompt", "false"),
+            ("preserveSystemPromptMode", "\"whenNoCache\""),
+            ("futureKey", "1"),
+        ] {
+            let error = convert(&rows(&[(key, value)]), Some(LOSSLESS_COMBO)).unwrap_err();
+            assert!(
+                error.contains(key) || error.contains("whenNoCache"),
+                "{key}: {error}"
+            );
+        }
+        // Defaults of those keys pass.
+        for (key, value) in [
+            (
+                "stackedPipeline",
+                r#"[{"engine":"rtk","intensity":"standard"},{"engine":"caveman"}]"#,
+            ),
+            ("comboOverrides", r#"{"x":"bogus"}"#),
+            ("preserveSystemPromptMode", "\"always\""),
+            ("engines", "{}"),
+        ] {
+            assert_eq!(convert(&rows(&[(key, value)]), None), Ok(None), "{key}");
+        }
+    }
+}

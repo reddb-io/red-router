@@ -3,7 +3,7 @@ import { resolveSpaPage, spaPageRoutes } from "../../../rust-dashboard/routes";
 
 describe("Rust SPA route compatibility", () => {
   it("owns a unique canonical route for every Rust dashboard surface", () => {
-    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(17);
+    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(18);
     expect(new Set(spaPageRoutes.map((page) => page.id)).size).toBe(spaPageRoutes.length);
     expect(new Set(spaPageRoutes.map((page) => page.path)).size).toBe(spaPageRoutes.length);
   });
@@ -18,6 +18,8 @@ describe("Rust SPA route compatibility", () => {
     ["/dashboard/resilience/connections", "resilience"],
     ["/proxy/models", "models"],
     ["/proxy/combos/agent-route", "combos"],
+    ["/optimize/token-saver", "compression"],
+    ["/dashboard/context/session-dedup", "compression"],
     ["/proxy/keys/routing", "keys"],
     ["/observe/costs/quota-share", "budgets"],
     ["/observe/log-export", "usage-sinks"],
@@ -35,7 +37,7 @@ describe("Rust SPA route compatibility", () => {
   });
 
   it("does not pretend unsupported product areas have been ported", () => {
-    expect(resolveSpaPage("/optimize/token-saver")).toBeNull();
+    expect(resolveSpaPage("/optimize/token-saver/engines/caveman")).toBeNull();
     expect(resolveSpaPage("/agents/mcp")).toBeNull();
     expect(resolveSpaPage("/api/not-real")).toBeNull();
   });

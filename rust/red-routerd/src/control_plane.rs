@@ -20,6 +20,8 @@ pub mod provider_headers;
 #[path = "webhooks.rs"]
 pub mod webhooks;
 
+#[path = "compression_analytics.rs"]
+pub mod compression_analytics;
 #[path = "files_api.rs"]
 pub mod files_api;
 #[path = "log_export.rs"]

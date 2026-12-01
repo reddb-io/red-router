@@ -22,6 +22,7 @@ pub mod client_key_limits;
 mod codex_request;
 mod compression_lossless;
 mod compression_plan;
+mod compression_stats;
 pub mod control_plane;
 mod cooldown_retry;
 mod credential_health;
@@ -46,6 +47,7 @@ pub mod json_hash;
 mod kafka_export;
 pub mod legacy_aliases;
 pub mod legacy_archive;
+mod legacy_compression;
 pub mod legacy_cutover;
 pub mod legacy_keys;
 pub mod legacy_log_exports;
@@ -3232,6 +3234,23 @@ pub fn router(state: ProxyState) -> Router {
             "/api/cache/entries",
             get(control_plane::response_cache_store::list_response_cache_entries)
                 .delete(control_plane::response_cache_store::delete_response_cache_entries),
+        )
+        .route(
+            "/api/analytics/compression",
+            get(control_plane::compression_analytics::get_compression_analytics),
+        )
+        .route(
+            "/api/context/analytics/engine",
+            get(control_plane::compression_analytics::get_engine_analytics),
+        )
+        // The same summaries under the admin prefix the dashboard calls.
+        .route(
+            "/api/admin/analytics/compression",
+            get(control_plane::compression_analytics::get_compression_analytics),
+        )
+        .route(
+            "/api/admin/context/analytics/engine",
+            get(control_plane::compression_analytics::get_engine_analytics),
         )
         .route(
             "/api/routing",
@@ -7229,6 +7248,13 @@ fn usage_attribution(
     Ok(native_usage::UsageAttribution { end_user, tags })
 }
 
+/// A request log id (`rq_` and 24 hex digits).
+fn new_request_log_id() -> Option<String> {
+    let mut id = [0_u8; 12];
+    getrandom::fill(&mut id).ok()?;
+    Some(format!("rq_{}", hex::encode(id)))
+}
+
 async fn proxy_request(
     state: ProxyState,
     request: Request,
@@ -8224,7 +8250,9 @@ async fn proxy_attempts(
     // Legacy prompt compression (chatCore): with the setting on, a
     // `messages[]` body runs the plan's engines before translation, after the
     // response cache read (which keys the original body). The key opt-out
-    // and the model exclusions turn it off.
+    // and the model exclusions turn it off. A run is recorded in the
+    // compression analytics under the request log id of this request.
+    let mut compression_request_id = None;
     if let Some(control) = &state.control_plane {
         let settings = control.compression_settings().await;
         if settings.enabled
@@ -8242,9 +8270,30 @@ async fn proxy_attempts(
                     compression_plan::request_header(&original_headers).as_deref(),
                 )
             };
-            compression_plan::apply(&settings, &plan, &mut parsed);
+            let outcome = compression_plan::apply(&settings, &plan, &mut parsed);
             if let Ok(mut meta) = compression_meta.lock() {
-                *meta = Some(plan.meta());
+                *meta = Some(outcome.header(&plan));
+            }
+            if outcome.stats.is_some() {
+                let request_id = new_request_log_id();
+                compression_request_id = request_id.clone();
+                // Legacy comboName: the routing combo the request named.
+                let combo_id = route
+                    .is_some_and(|route| {
+                        !route.provider_direct && route.public_model_alias.is_none()
+                    })
+                    .then(|| requested_model.clone());
+                control.record_compression(control_plane::compression_analytics::Run {
+                    unix_ms: unix_time_ms(),
+                    combo_id,
+                    provider: eligible
+                        .first()
+                        .and_then(|target| target.provider_name.as_deref().map(str::to_owned)),
+                    mode: plan.mode,
+                    request_id: request_id.unwrap_or_default(),
+                    plan,
+                    outcome,
+                });
             }
         }
     }
@@ -8634,12 +8683,11 @@ async fn proxy_attempts(
     }
     let mut offsets = 0..attempts;
     let request_logger = state.control_plane.as_ref().and_then(|control| {
-        let mut id = [0_u8; 12];
-        getrandom::fill(&mut id).ok()?;
+        let request_id = compression_request_id.take().or_else(new_request_log_id)?;
         let identity = policy.identity();
         Some(RequestLogger {
             control: control.clone(),
-            request_id: format!("rq_{}", hex::encode(id)),
+            request_id,
             tenant_id: identity.map_or_else(
                 || "red".to_owned(),
                 |identity| identity.tenant_id.to_string(),

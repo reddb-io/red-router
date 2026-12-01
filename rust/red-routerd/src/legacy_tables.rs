@@ -288,18 +288,6 @@ pub enum NamespaceClass {
     },
 }
 
-const COMPRESSION_SEED: &[(&str, &str)] = &[
-    ("enabled", "false"),
-    ("defaultMode", "\"off\""),
-    ("autoTriggerTokens", "0"),
-    ("cacheMinutes", "5"),
-    ("preserveSystemPrompt", "true"),
-    ("comboOverrides", "{}"),
-    ("cavemanConfig", "{\"enabled\":true,\"compressRoles\":[\"user\"],\"skipRules\":[],\"minMessageLength\":50,\"preservePatterns\":[]}"),
-    ("mcpAccessibility", "{\"enabled\":true,\"maxTextChars\":50000,\"collapseThreshold\":30,\"collapseKeepHead\":10,\"collapseKeepTail\":5,\"minLengthToProcess\":2000}"),
-    ("activeComboId", "null"),
-];
-
 const DATABASESETTINGS_SEED: &[(&str, &str)] = &[
     ("detailedLogsEnabled", "true"),
     ("callLogPipelineEnabled", "true"),
@@ -436,13 +424,9 @@ const NAMESPACES: &[(&str, NamespaceClass)] = &[
         "obsidian",
         NamespaceClass::Refused("the Obsidian integration"),
     ),
-    (
-        "compression",
-        NamespaceClass::Seeded {
-            feature: "prompt compression settings",
-            rows: COMPRESSION_SEED,
-        },
-    ),
+    // Imported onto the native `compression` setting (legacy_compression),
+    // which refuses what the native plan cannot honor.
+    ("compression", NamespaceClass::Handled),
     (
         "databaseSettings",
         NamespaceClass::Seeded {
@@ -474,6 +458,12 @@ async fn namespace_refusal(db: &mut SqliteConnection) -> Result<Option<String>, 
             .await
             .map_err(|_| "cannot inspect legacy key_value namespaces")?;
     for namespace in namespaces {
+        if namespace == "compression" {
+            if let Some(refusal) = crate::legacy_compression::refusal(&mut *db).await? {
+                return Ok(Some(refusal));
+            }
+            continue;
+        }
         let rows: Vec<(String, Option<String>)> =
             sqlx::query_as("SELECT key, value FROM key_value WHERE namespace = ?")
                 .bind(&namespace)

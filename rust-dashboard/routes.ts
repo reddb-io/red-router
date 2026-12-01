@@ -6,6 +6,7 @@ export type SpaPageId =
   | "resilience"
   | "models"
   | "combos"
+  | "compression"
   | "keys"
   | "budgets"
   | "usage-sinks"
@@ -85,6 +86,21 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     label: "Combos",
     aliases: ["/dashboard/auto-combo", "/dashboard/radar/combos", "/proxy/combos"],
     prefixes: ["/dashboard/combos/", "/proxy/combos/"],
+  },
+  {
+    id: "compression",
+    path: "/dashboard/compression",
+    label: "Compression",
+    aliases: [
+      "/dashboard/context",
+      "/dashboard/context/settings",
+      "/dashboard/context/lite",
+      "/dashboard/context/session-dedup",
+      "/dashboard/compression/exclusions",
+      "/optimize/token-saver",
+      "/optimize/token-saver/engines/lite",
+      "/optimize/token-saver/engines/session-dedup",
+    ],
   },
   {
     id: "keys",
