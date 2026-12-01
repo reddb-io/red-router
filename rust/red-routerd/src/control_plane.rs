@@ -4333,6 +4333,12 @@ impl ControlPlane {
     /// path (legacy `saveCallLog` is fire-and-forget too). The log lives in
     /// SQLite with the usage ledger; other backends do not keep it.
     pub(crate) fn record_request_attempt(&self, attempt: crate::request_log::Attempt) {
+        // Every finished attempt feeds the account health the `health`
+        // strategy ranks by.
+        crate::account_health::observe_attempt(
+            &attempt,
+            u64::try_from(attempt.created_at_unix_ms).unwrap_or_default(),
+        );
         let control = self.clone();
         tokio::spawn(async move {
             // Native usage storage exists only on SQLite, like this log.
@@ -5362,48 +5368,9 @@ impl ControlPlane {
             .collect::<Vec<_>>()
             .await;
         initialized.sort_by_key(|(index, _, _, _)| *index);
-        // The provider's account selection strategy picks the first account;
-        // the rest stay as the fallback order (legacy getProviderCredentials).
-        let (strategy, sticky_limit) = self
-            .0
-            .global_settings
-            .read()
-            .await
-            .provider_strategy(provider);
-        let ids: Vec<String> = initialized
-            .iter()
-            .map(|(_, account, _, _)| account.record.id.clone())
-            .collect();
-        // Least-used reads each account's backoff level (legacy #12279).
-        let mut backoff = Vec::new();
-        if strategy == crate::account_rotation::AccountStrategy::LeastUsed {
-            for (_, _, live, _) in &initialized {
-                backoff.push(match live.availability.as_ref() {
-                    Some(availability) => availability
-                        .status()
-                        .await
-                        .map_or(0, |status| status.connection_backoff_level),
-                    None => 0,
-                });
-            }
-        }
-        let order = self.0.account_rotation.order(
-            (tenant, provider),
-            &ids,
-            strategy,
-            sticky_limit,
-            &backoff,
-            u64::try_from(now).unwrap_or_default(),
-        );
-        initialized.sort_by_key(|(_, account, _, _)| {
-            order
-                .iter()
-                .position(|id| *id == account.record.id)
-                .unwrap_or(usize::MAX)
-        });
         let model_overrides = self.provider_model_overrides().await?;
         let model_quotas = self.0.model_quotas.read().await;
-        let targets = initialized
+        let mut targets = initialized
             .into_iter()
             .map(|(_, account, live, protocol)| {
                 let model = account_model(bare_request, &account, model);
@@ -5432,6 +5399,7 @@ impl ControlPlane {
                     model_quota,
                 );
                 target.model_rules = account.model_rules.clone();
+                target.priority = account.record.priority;
                 model_overrides.apply_request_headers(
                     &mut target,
                     &account.record.tenant_id,
@@ -5440,9 +5408,43 @@ impl ControlPlane {
                 target
             })
             .collect::<Vec<_>>();
+        drop(model_quotas);
         if targets.is_empty() {
             return Err("provider route has no available accounts");
         }
+        // The provider's account selection strategy picks the first account;
+        // the rest stay as the fallback order (legacy getProviderCredentials).
+        let (strategy, sticky_limit) = self
+            .0
+            .global_settings
+            .read()
+            .await
+            .provider_strategy(provider);
+        let ids: Vec<String> = targets
+            .iter()
+            .map(|target| target.provider_id.as_deref().unwrap_or_default().to_owned())
+            .collect();
+        let signals = crate::account_signals(
+            &targets.iter().collect::<Vec<_>>(),
+            now,
+            self.quota_preflight_threshold_ppm().await,
+        )
+        .await;
+        let order = self.0.account_rotation.order_with_signals(
+            (tenant, provider),
+            &ids,
+            strategy,
+            sticky_limit,
+            &signals,
+            model,
+            u64::try_from(now).unwrap_or_default(),
+        );
+        targets.sort_by_key(|target| {
+            order
+                .iter()
+                .position(|id| Some(id.as_str()) == target.provider_id.as_deref())
+                .unwrap_or(usize::MAX)
+        });
         Ok(Some(targets))
     }
 
@@ -10917,6 +10919,7 @@ impl ControlPlane {
                     Some(model_quota),
                 );
                 compiled_target.model_rules = model_rules.get(&provider.id).cloned();
+                compiled_target.priority = provider.priority;
                 compiled_target.pool_group = pool_group;
                 self.provider_model_overrides()
                     .await?

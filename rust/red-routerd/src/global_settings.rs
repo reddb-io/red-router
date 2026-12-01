@@ -972,6 +972,11 @@ mod tests {
             Snapshot::default().provider_strategy("any"),
             (AccountStrategy::FillFirst, 3)
         );
-        assert!(validate(PROVIDER_STRATEGIES, json!({"default":{"strategy":"p2c"}})).is_err());
+        assert!(validate(PROVIDER_STRATEGIES, json!({"default":{"strategy":"p2c"}})).is_ok());
+        assert!(validate(
+            PROVIDER_STRATEGIES,
+            json!({"default":{"strategy":"quota-share"}})
+        )
+        .is_err());
     }
 }
