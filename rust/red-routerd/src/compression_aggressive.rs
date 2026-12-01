@@ -211,7 +211,7 @@ fn replace_text(message: &Value, text: &str) -> Value {
 /// A parsed JSON value with the property order of a JavaScript object (array
 /// indices first, ascending, then insertion order) and JavaScript numbers.
 #[derive(Clone, Debug)]
-enum Json {
+pub(crate) enum Json {
     Null,
     Bool(bool),
     Number(f64),

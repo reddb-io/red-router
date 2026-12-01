@@ -505,6 +505,201 @@ pub(crate) async fn summary(pool: &AnyPool, query: &Query) -> Result<Summary, &'
     })
 }
 
+/// One provider and model of the latency stats (legacy
+/// `ModelLatencyStatsEntry` of `getModelLatencyStats`).
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LatencyStats {
+    pub provider: String,
+    pub model: String,
+    /// `provider/model`.
+    pub key: String,
+    pub total_requests: i64,
+    pub successful_requests: i64,
+    /// 0 to 1.
+    pub success_rate: f64,
+    pub avg_latency_ms: i64,
+    pub p50_latency_ms: i64,
+    pub p95_latency_ms: i64,
+    pub p99_latency_ms: i64,
+    pub latency_std_dev: i64,
+    pub avg_ttft_ms: i64,
+    #[serde(rename = "avgE2ELatencyMs")]
+    pub avg_e2e_latency_ms: i64,
+    pub avg_tokens_per_second: f64,
+}
+
+/// The samples of one provider and model (legacy `LatencyBucket`).
+#[derive(Default)]
+struct LatencyBucket {
+    total: i64,
+    successful: i64,
+    latencies: [Vec<f64>; 2],
+    ttfts: [Vec<f64>; 2],
+    rates: [Vec<f64>; 2],
+}
+
+/// `Math.round`.
+fn js_round(value: f64) -> i64 {
+    (value + 0.5).floor() as i64
+}
+
+fn mean(values: &[f64]) -> f64 {
+    if values.is_empty() {
+        0.0
+    } else {
+        values.iter().sum::<f64>() / values.len() as f64
+    }
+}
+
+/// Legacy `percentile`: the nearest rank of a sorted sample.
+fn percentile(sorted: &[f64], rank: f64) -> f64 {
+    match sorted.len() {
+        0 => 0.0,
+        1 => sorted[0],
+        length => sorted[js_round((length - 1) as f64 * rank).clamp(0, length as i64 - 1) as usize],
+    }
+}
+
+/// Legacy `stdDev` (the population deviation).
+fn std_dev(values: &[f64], average: f64) -> f64 {
+    if values.len() <= 1 {
+        return 0.0;
+    }
+    let variance = values
+        .iter()
+        .map(|value| (value - average).powi(2))
+        .sum::<f64>()
+        / values.len() as f64;
+    variance.max(0.0).sqrt()
+}
+
+/// Most attempts the latency stats read, by default and at most.
+pub(crate) const DEFAULT_LATENCY_ROWS: i64 = 10_000;
+pub(crate) const MAX_LATENCY_ROWS: i64 = 50_000;
+
+/// Legacy `getModelLatencyStats` over the newest `max_rows` attempts of
+/// the window: per provider and model, the request and success counts, the
+/// latency average, percentiles and deviation, the time to first chunk and
+/// the generation rate (output tokens per second after the first chunk), from
+/// the successful attempts when there are `min_samples` of them, else from
+/// all; pairs under `min_samples` are left out.
+pub(crate) async fn latency_stats(
+    pool: &AnyPool,
+    query: &Query,
+    provider: Option<&str>,
+    model: Option<&str>,
+    min_samples: usize,
+    max_rows: i64,
+) -> Result<Vec<LatencyStats>, &'static str> {
+    validate(query)?;
+    if !(1..=MAX_LATENCY_ROWS).contains(&max_rows) || min_samples == 0 {
+        return Err("invalid request log query");
+    }
+    let mut rows = QueryBuilder::<Any>::new(
+        "SELECT r.provider, r.model, r.status, r.error, r.duration_ms, r.ttft_ms, l.tokens_output, l.tokens_reasoning FROM redrouter_request_log r LEFT JOIN redrouter_usage_ledger l ON r.usage_event_id <> '' AND l.event_id = r.usage_event_id",
+    );
+    push_scope(&mut rows, query);
+    for (column, value) in [("r.provider", provider), ("r.model", model)] {
+        if let Some(value) = value {
+            rows.push(format!(" AND {column} = "))
+                .push_bind(value.to_owned());
+        }
+    }
+    rows.push(" ORDER BY r.created_at_unix_ms DESC, r.id DESC LIMIT ")
+        .push_bind(max_rows);
+    let rows = rows
+        .build()
+        .fetch_all(pool)
+        .await
+        .map_err(|_| "request log unavailable")?;
+    let invalid = "invalid request log";
+    let mut buckets: Vec<((String, String), LatencyBucket)> = Vec::new();
+    for row in &rows {
+        let text = |name: &str| row.try_get::<String, _>(name).map_err(|_| invalid);
+        let number = |name: &str| {
+            row.try_get::<Option<i64>, _>(name)
+                .map(|value| value.unwrap_or(0).max(0) as f64)
+                .map_err(|_| invalid)
+        };
+        let (provider, model) = (text("provider")?, text("model")?);
+        if provider.is_empty() || model.is_empty() {
+            continue;
+        }
+        let status = row.try_get::<i64, _>("status").map_err(|_| invalid)?;
+        let success = (200..300).contains(&status) && text("error")?.is_empty();
+        let key = (provider, model);
+        let index = match buckets.iter().position(|(known, _)| *known == key) {
+            Some(index) => index,
+            None => {
+                buckets.push((key, LatencyBucket::default()));
+                buckets.len() - 1
+            }
+        };
+        let bucket = &mut buckets[index].1;
+        bucket.total += 1;
+        if success {
+            bucket.successful += 1;
+        }
+        let latency = number("duration_ms")?;
+        if latency <= 0.0 {
+            continue;
+        }
+        let ttft = number("ttft_ms")?;
+        let tokens = number("tokens_output")?.max(number("tokens_reasoning")?);
+        let generation = if ttft > 0.0 && ttft < latency {
+            latency - ttft
+        } else {
+            latency
+        };
+        let rate = (tokens > 0.0).then(|| tokens / (generation / 1000.0));
+        for (set, include) in [(0, true), (1, success)] {
+            if !include {
+                continue;
+            }
+            bucket.latencies[set].push(latency);
+            if ttft > 0.0 {
+                bucket.ttfts[set].push(ttft);
+            }
+            if let Some(rate) = rate {
+                bucket.rates[set].push(rate);
+            }
+        }
+    }
+    Ok(buckets
+        .into_iter()
+        .filter_map(|((provider, model), bucket)| {
+            let set = usize::from(bucket.latencies[1].len() >= min_samples);
+            let mut sorted = bucket.latencies[set].clone();
+            if sorted.len() < min_samples {
+                return None;
+            }
+            sorted.sort_by(f64::total_cmp);
+            let average = mean(&sorted);
+            Some(LatencyStats {
+                key: format!("{provider}/{model}"),
+                provider,
+                model,
+                total_requests: bucket.total,
+                successful_requests: bucket.successful,
+                success_rate: if bucket.total > 0 {
+                    bucket.successful as f64 / bucket.total as f64
+                } else {
+                    0.0
+                },
+                avg_latency_ms: js_round(average),
+                p50_latency_ms: js_round(percentile(&sorted, 0.5)),
+                p95_latency_ms: js_round(percentile(&sorted, 0.95)),
+                p99_latency_ms: js_round(percentile(&sorted, 0.99)),
+                latency_std_dev: js_round(std_dev(&sorted, average)),
+                avg_ttft_ms: js_round(mean(&bucket.ttfts[set])),
+                avg_e2e_latency_ms: js_round(average),
+                avg_tokens_per_second: js_round(mean(&bucket.rates[set]) * 100.0) as f64 / 100.0,
+            })
+        })
+        .collect())
+}
+
 pub(crate) async fn list(pool: &AnyPool, query: &Query) -> Result<Page, &'static str> {
     validate(query)?;
     let cursor = decode_cursor(query.cursor.as_deref())?;
@@ -830,5 +1025,72 @@ mod tests {
         ok.outcome = Some("error".to_owned());
         ok.request_id = Some("rq".to_owned());
         assert!(validate(&ok).is_ok());
+    }
+
+    #[tokio::test]
+    async fn latency_stats_follow_the_legacy_buckets() {
+        let database =
+            crate::storage::Database::connect(crate::storage::Backend::Sqlite, "sqlite::memory:")
+                .await
+                .unwrap();
+        let pool = database.sql_pool().unwrap();
+        let row = |id: &str, model: &str, status: u16, duration: i64, ttft: Option<i64>| Attempt {
+            model: model.to_owned(),
+            status,
+            duration_ms: duration,
+            ttft_ms: ttft,
+            ..attempt(id, 1_000)
+        };
+        for attempt in [
+            row("a", "m", 200, 100, Some(40)),
+            row("b", "m", 200, 300, None),
+            row("c", "m", 200, 200, Some(60)),
+            row("d", "m", 503, 1_000, None),
+            row("e", "other", 500, 50, None),
+            row("f", "other", 200, 0, None),
+        ] {
+            insert(pool, &attempt).await.unwrap();
+        }
+        let window = Query {
+            from_unix_ms: 0,
+            to_unix_ms: 10_000,
+            limit: 1,
+            ..Query::default()
+        };
+        let stats = latency_stats(pool, &window, None, None, 1, DEFAULT_LATENCY_ROWS)
+            .await
+            .unwrap();
+        assert_eq!(stats.len(), 2);
+        let m = stats.iter().find(|entry| entry.model == "m").unwrap();
+        assert_eq!(m.key, "p/m");
+        assert_eq!((m.total_requests, m.successful_requests), (4, 3));
+        assert_eq!(m.success_rate, 0.75);
+        // The successful samples: 100, 200 and 300 ms.
+        assert_eq!(m.avg_latency_ms, 200);
+        assert_eq!(m.p50_latency_ms, 200);
+        assert_eq!(m.p95_latency_ms, 300);
+        assert_eq!(m.latency_std_dev, 82);
+        assert_eq!(m.avg_ttft_ms, 50);
+        assert_eq!(m.avg_tokens_per_second, 0.0);
+        // "other" has no successful sample with a duration: all samples.
+        let other = stats.iter().find(|entry| entry.model == "other").unwrap();
+        assert_eq!((other.total_requests, other.avg_latency_ms), (2, 50));
+        assert!(
+            latency_stats(pool, &window, None, None, 2, DEFAULT_LATENCY_ROWS)
+                .await
+                .unwrap()
+                .iter()
+                .all(|entry| entry.model == "m")
+        );
+        assert!(
+            latency_stats(pool, &window, None, Some("other"), 1, DEFAULT_LATENCY_ROWS)
+                .await
+                .unwrap()
+                .iter()
+                .all(|entry| entry.model == "other")
+        );
+        assert!(latency_stats(pool, &window, None, None, 1, 0)
+            .await
+            .is_err());
     }
 }

@@ -12482,6 +12482,8 @@ include!("cases/audio_transcription.rs");
 include!("cases/client_key_rotation.rs");
 include!("cases/tenant_lifecycle.rs");
 include!("cases/tenant_portal.rs");
+include!("cases/tenant_profiles.rs");
+include!("cases/sign_in_policies.rs");
 include!("cases/tenant_users.rs");
 include!("cases/routing_policy.rs");
 include!("cases/response_cache.rs");
@@ -12510,7 +12512,12 @@ include!("cases/legacy_xai.rs");
 
 include!("cases/legacy_openference.rs");
 
+include!("cases/legacy_cline.rs");
+
+include!("cases/legacy_kiro.rs");
+
 include!("cases/legacy_github.rs");
+include!("cases/github_token_renewal.rs");
 
 include!("cases/provider_concurrency.rs");
 

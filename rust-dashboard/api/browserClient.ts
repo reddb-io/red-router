@@ -802,6 +802,27 @@ export async function rustProviderSessionFetch(
   });
 }
 
+/** Same authenticated browser session, limited to tenant users, profiles and access. */
+export async function rustTenantAccessFetch(
+  path: string,
+  init: RequestInit = {}
+): Promise<Response> {
+  if (!/^\/api\/(?:tenants\/[^/?#]+\/(?:users|profile)|access\/users)(?:[/?]|$)/.test(path)) {
+    throw new TypeError("tenant access requests must use a same-origin tenant access path");
+  }
+  const csrf = readRustAdminCsrfCookie();
+  if (!csrf) throw new Error("admin session is unavailable");
+  const headers = new Headers(init.headers);
+  headers.set(CSRF_HEADER, csrf);
+  headers.set("Accept", "application/json");
+  return fetch(path, {
+    ...init,
+    cache: init.cache ?? "no-store",
+    credentials: "same-origin",
+    headers,
+  });
+}
+
 /** Same authenticated browser session, limited to the Rust-owned usage-sink surface. */
 export async function rustUsageSinkFetch(path: string, init: RequestInit = {}): Promise<Response> {
   if (!path.startsWith("/api/usage-sinks")) {

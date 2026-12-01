@@ -364,8 +364,35 @@ pub(crate) fn legacy_stream_recovery(
         .find(|(key, _)| key == "resilienceSettings")
         .and_then(|(_, raw)| parse_value(raw).get("streamRecovery").cloned())
         .unwrap_or(Value::Null);
+    let watchdog = stored
+        .get("throughputWatchdog")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let defaults = crate::stream_recovery::ThroughputWatchdogSettings::default();
+    let integer = |key: &str, fallback: u64, min: i64, max: i64| {
+        u64::try_from(to_integer(
+            watchdog.get(key),
+            i64::try_from(fallback).unwrap_or(min),
+            min,
+            max,
+        ))
+        .unwrap_or(fallback)
+    };
     crate::stream_recovery::StreamRecovery {
         enabled: to_boolean(stored.get("enabled"), false),
+        continue_mid_stream: to_boolean(stored.get("continueMidStream"), false),
+        throughput_watchdog: crate::stream_recovery::ThroughputWatchdogSettings {
+            enabled: to_boolean(watchdog.get("enabled"), false),
+            warmup_ms: integer("warmupMs", defaults.warmup_ms, 0, 600_000),
+            window_ms: integer("windowMs", defaults.window_ms, 1_000, 600_000),
+            min_useful_bytes_per_second: integer(
+                "minUsefulBytesPerSecond",
+                defaults.min_useful_bytes_per_second,
+                1,
+                1_000_000,
+            ),
+            min_useful_bytes: integer("minUsefulBytes", defaults.min_useful_bytes, 1, 1_000_000),
+        },
     }
 }
 
@@ -719,18 +746,8 @@ pub(crate) fn resilience_import_with(
         if section == "quotaShareConcurrencyLimit" {
             continue;
         }
-        // The early retry is native (`stream_recovery`, imported below); the
-        // mid-stream continuation and the throughput watchdog are not.
+        // Stream recovery is imported as a global setting (`stream_recovery`).
         if section == "streamRecovery" {
-            let mut resolved = merged(default, value);
-            if let (Some(resolved), Some(enabled)) =
-                (resolved.as_object_mut(), default.get("enabled"))
-            {
-                resolved.insert("enabled".to_owned(), enabled.clone());
-            }
-            if resolved != *default {
-                return Err("legacy stream recovery continuation and watchdog have no native equivalent yet");
-            }
             continue;
         }
         if merged(default, value) != *default {
@@ -1266,6 +1283,15 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
         // The response cache (the `response_cache` global setting): on unless
         // explicitly false, as the legacy `semanticCacheEnabled !== false`.
         "semanticCacheEnabled" => return SettingClass::Imported,
+        // Only an explicit false (legacy `requireLogin === false`) turns
+        // tenant sign-in off; the native management API stays authenticated.
+        "requireLogin" => {
+            return if parse_value(raw) == Value::Bool(false) {
+                SettingClass::Imported
+            } else {
+                SettingClass::AtDefault
+            };
+        }
         "transparentModels" => {
             return if parse_value(raw) == Value::Bool(false) {
                 SettingClass::Imported
@@ -1444,6 +1470,12 @@ pub async fn import(
             crate::global_settings::COMBO_STICKY_ROUND_ROBIN_LIMIT,
             Value::from(limit),
         ));
+    }
+    if rows
+        .iter()
+        .any(|(key, raw)| key == "requireLogin" && parse_value(raw) == Value::Bool(false))
+    {
+        global.push((crate::global_settings::REQUIRE_LOGIN, Value::Bool(false)));
     }
     if rows
         .iter()
@@ -1816,6 +1848,8 @@ mod tests {
             classify("oidcRedirectPath", "/api/auth/oidc/callback"),
             SettingClass::AtDefault
         );
+        assert_eq!(classify("requireLogin", "false"), SettingClass::Imported);
+        assert_eq!(classify("requireLogin", "true"), SettingClass::AtDefault);
         assert_eq!(classify("requestRetry", "5"), SettingClass::Imported);
         assert_eq!(
             classify("comboStickyRoundRobinLimit", "null"),
@@ -2353,24 +2387,38 @@ mod tests {
         );
         assert_eq!(interval(r#"{"credentialHealthCheck":{}}"#), None);
         assert_eq!(interval(r#"{"connectionCooldown":{}}"#), None);
-        // The early retry imports; the continuation and the watchdog refuse.
-        assert!(resilience_import(r#"{"streamRecovery":{"enabled":true}}"#).is_ok());
-        assert_eq!(
-            resilience_import(r#"{"streamRecovery":{"enabled":true,"continueMidStream":true}}"#)
-                .err(),
-            Some("legacy stream recovery continuation and watchdog have no native equivalent yet")
-        );
-        assert_eq!(
-            resilience_import(r#"{"streamRecovery":{"throughputWatchdog":{"enabled":true}}}"#)
-                .err(),
-            Some("legacy stream recovery continuation and watchdog have no native equivalent yet")
-        );
+        // Stream recovery imports whole: the early retry, the continuation
+        // and the watchdog, the watchdog numbers clamped like the legacy normalizer.
+        assert!(resilience_import(
+            r#"{"streamRecovery":{"enabled":true,"continueMidStream":true,"throughputWatchdog":{"enabled":true}}}"#
+        )
+        .is_ok());
         assert_eq!(
             legacy_stream_recovery(&[(
                 "resilienceSettings".to_owned(),
                 r#"{"streamRecovery":{"enabled":true}}"#.to_owned()
             )]),
-            crate::stream_recovery::StreamRecovery { enabled: true }
+            crate::stream_recovery::StreamRecovery {
+                enabled: true,
+                ..crate::stream_recovery::StreamRecovery::default()
+            }
+        );
+        assert_eq!(
+            legacy_stream_recovery(&[(
+                "resilienceSettings".to_owned(),
+                r#"{"streamRecovery":{"continueMidStream":true,"throughputWatchdog":{"enabled":true,"warmupMs":"5000","windowMs":10,"minUsefulBytesPerSecond":2000000,"minUsefulBytes":null}}}"#.to_owned()
+            )]),
+            crate::stream_recovery::StreamRecovery {
+                enabled: false,
+                continue_mid_stream: true,
+                throughput_watchdog: crate::stream_recovery::ThroughputWatchdogSettings {
+                    enabled: true,
+                    warmup_ms: 5_000,
+                    window_ms: 1_000,
+                    min_useful_bytes_per_second: 1_000_000,
+                    min_useful_bytes: 1,
+                },
+            }
         );
         assert_eq!(
             legacy_stream_recovery(&[(

@@ -719,7 +719,7 @@ async fn adopts_codex_oauth_without_refresh_and_rejects_workspace_mismatch() {
         ("codex-wrong", "workspace-other"),
     ] {
         sqlx::query("INSERT INTO provider_connections (id,provider,auth_type,is_active,tenant_id,name,access_token,refresh_token,id_token,provider_specific_data) VALUES (?,'codex','oauth',1,'red','My Codex',?,?,?,?)")
-            .bind(id).bind(&access).bind("private-refresh-token").bind(&id_token).bind(serde_json::json!({"workspaceId":workspace,"chatgptUserId":"user-1","workspacePlanType":"team","organizations":[{"id":"org-1"}],"requestDefaults":{"reasoningEffort":"high","serviceTier":"fast"},"chatgptPlanType":"plus","openaiStoreEnabled":false,"codexFingerprintMode":"full","codexFingerprintSeed":"5b0c3e9a-7d1f-4c2b-9e8a-1f2d3c4b5a69","codexTransport":"http","codexQuotaStateByScope":{"codex":{"usedPercent":10}},"codexExhaustedWindowByScope":{"spark":"5h"},"codexScopeRateLimitedUntil":{"codex":"2000-01-01T00:00:00Z"},"codexScopeRateLimitSource":{"codex":"fallback"},"excludedModels":["private-*","**"]}).to_string()).execute(&mut input).await.unwrap();
+            .bind(id).bind(&access).bind("private-refresh-token").bind(&id_token).bind(serde_json::json!({"workspaceId":workspace,"chatgptUserId":"user-1","workspacePlanType":"team","organizations":[{"id":"org-1"}],"requestDefaults":{"reasoningEffort":"high","serviceTier":"fast"},"chatgptPlanType":"plus","openaiStoreEnabled":false,"codexFingerprintMode":"full","codexFingerprintSeed":"5b0c3e9a-7d1f-4c2b-9e8a-1f2d3c4b5a69","codexTransport":"websocket","codexQuotaStateByScope":{"codex":{"usedPercent":10}},"codexExhaustedWindowByScope":{"spark":"5h"},"codexScopeRateLimitedUntil":{"codex":"2000-01-01T00:00:00Z"},"codexScopeRateLimitSource":{"codex":"fallback"},"excludedModels":["private-*","**"]}).to_string()).execute(&mut input).await.unwrap();
     }
     sqlx::query("UPDATE provider_connections SET name=? WHERE id='codex-good'")
         .bind(&legacy_oauth_label)
@@ -856,12 +856,6 @@ async fn adopts_codex_oauth_without_refresh_and_rejects_workspace_mismatch() {
     )
     .await
     .is_err());
-    assert_eq!(
-        legacy_providers::adopt_github(&dest, "github-renewal", STORAGE_KEY, STORAGE_KEY)
-            .await
-            .err(),
-        Some("legacy GitHub token renewal requires migration")
-    );
     let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
     assert!(db.providers().await.unwrap().is_empty());
     db.close().await.unwrap();
@@ -1155,6 +1149,27 @@ async fn adopts_codex_oauth_without_refresh_and_rejects_workspace_mismatch() {
     .unwrap();
     assert_eq!(metadata["github"]["githubLogin"], "fixture");
     assert!(metadata["github"].get("copilotToken").is_none());
+    assert!(metadata.get("githubRefreshToken").is_none());
+    db.close().await.unwrap();
+    // An expiring GitHub user token keeps its own refresh token in the session.
+    legacy_providers::adopt_github(&dest, "github-renewal", STORAGE_KEY, STORAGE_KEY)
+        .await
+        .unwrap();
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    let session = db
+        .provider_sessions()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|p| p.provider_id == "github-renewal")
+        .unwrap();
+    let metadata: serde_json::Value = serde_json::from_str(&decrypt_rust_ciphertext(
+        &session.session_ciphertext,
+        "github-renewal:oauth-session",
+    ))
+    .unwrap();
+    assert_eq!(metadata["githubRefreshToken"], "github-legacy-refresh");
+    assert!(metadata.get("githubTokenExpiresAt").is_none());
     let resilience = db
         .provider_resilience()
         .await
@@ -1232,7 +1247,7 @@ async fn adopts_codex_oauth_without_refresh_and_rejects_workspace_mismatch() {
             .unwrap();
     let rules: Vec<(String, String, String)> = sqlx::query_as("SELECT provider_id,tenant_id,patterns_json FROM redrouter_provider_model_rules ORDER BY provider_id")
         .fetch_all(&mut connection).await.unwrap();
-    assert_eq!(rules.len(), 6);
+    assert_eq!(rules.len(), 7);
     for (id, tenant, json) in rules {
         assert_eq!(tenant, "red");
         let expected = match id.as_str() {
@@ -1241,7 +1256,7 @@ async fn adopts_codex_oauth_without_refresh_and_rejects_workspace_mismatch() {
             "codex-good" => serde_json::json!(["private-*"]),
             "xai-good" => serde_json::json!(["grok-private-*"]),
             "openference-good" => serde_json::json!(["private-openference-*"]),
-            "github-good" => serde_json::json!(["private-copilot-*"]),
+            "github-good" | "github-renewal" => serde_json::json!(["private-copilot-*"]),
             _ => panic!("unexpected provider"),
         };
         assert_eq!(
@@ -1260,6 +1275,7 @@ async fn adopts_codex_oauth_without_refresh_and_rejects_workspace_mismatch() {
         "openference-private-identity",
         "github-long-lived",
         "copilot-private-token",
+        "github-legacy-refresh",
     ] {
         assert!(!bytes
             .windows(secret.len())
