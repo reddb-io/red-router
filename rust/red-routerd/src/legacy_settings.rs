@@ -1027,6 +1027,14 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
                 SettingClass::AtDefault
             };
         }
+        // The global fallback of the per-combo switch (`shouldApplyConnectionAwareExpansion`).
+        "connectionAwareExpansion" => {
+            return if parse_value(raw) == Value::Bool(true) {
+                SettingClass::Imported
+            } else {
+                SettingClass::AtDefault
+            };
+        }
         "promptCacheAffinityEnabled" => {
             return if parse_value(raw) == Value::Bool(false) {
                 SettingClass::Imported
@@ -1388,6 +1396,14 @@ pub async fn import(
     {
         global.push((
             crate::global_settings::COMBO_AUTO_PROMOTE,
+            Value::Bool(true),
+        ));
+    }
+    if rows.iter().any(|(key, raw)| {
+        key == "connectionAwareExpansion" && parse_value(raw) == Value::Bool(true)
+    }) {
+        global.push((
+            crate::global_settings::COMBO_CONNECTION_AWARE_EXPANSION,
             Value::Bool(true),
         ));
     }
@@ -1799,8 +1815,16 @@ mod tests {
                 budget_ms: 60_000,
             }
         );
-        assert!(matches!(
+        assert_eq!(
             classify("connectionAwareExpansion", "true"),
+            SettingClass::Imported
+        );
+        assert_eq!(
+            classify("connectionAwareExpansion", "false"),
+            SettingClass::AtDefault
+        );
+        assert!(matches!(
+            classify("a2aEnabled", "true"),
             SettingClass::Refused { .. }
         ));
         assert_eq!(classify("theme", "\"dark\""), SettingClass::Dashboard);
