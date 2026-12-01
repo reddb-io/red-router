@@ -85,10 +85,6 @@ async fn model_capability_overrides_drive_the_budget_and_the_listing() {
     };
     for (body, message) in [
         (
-            serde_json::json!({"target":"openai-compatible/caps-small","key":"context_length","value":1000}),
-            "context_length overrides are not supported by the native router yet",
-        ),
-        (
             serde_json::json!({"target":"no-slash","key":"max_input_tokens","value":1000}),
             "Invalid or ambiguous model capability override target",
         ),
@@ -240,5 +236,111 @@ async fn model_capability_overrides_drive_the_budget_and_the_listing() {
     assert_eq!(listed["overrides"].as_array().unwrap().len(), 2);
 
     restarted_task.abort();
+    upstream_task.abort();
+}
+
+// Legacy model_context_overrides through the same route: an operator window
+// wins over the combo/catalog window, is a combo target's input cap and is
+// the advertised context length.
+#[tokio::test]
+async fn context_length_overrides_widen_the_window_of_a_target() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("ctx.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (upstream_url, bodies, upstream_task) = captured_provider("ctx-secret", "ok").await;
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for (path, body) in [
+        (
+            "providers/ctx-account",
+            serde_json::json!({
+                "provider":"openai-compatible",
+                "upstream_url":upstream_url,
+                "api_key":"ctx-secret"
+            }),
+        ),
+        (
+            "combos/ctx-combo",
+            serde_json::json!({
+                "strategy":"priority",
+                "fallback":true,
+                "targets":[{"provider_id":"ctx-account","model":"ctx-model","context_window_tokens":50}]
+            }),
+        ),
+        (
+            "client-keys/ctx-client",
+            serde_json::json!({
+                "label":"Context client",
+                "api_key":RUST_CLIENT_KEY,
+                "scopes":["inference:chat"]
+            }),
+        ),
+    ] {
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/{path}"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK,
+            "{path}"
+        );
+    }
+    let chat = |letter: &'static str| {
+        let (client, base, prompt) = (client.clone(), base.clone(), letter.repeat(400));
+        async move {
+            client
+                .post(format!("{base}/v1/chat/completions"))
+                .bearer_auth(RUST_CLIENT_KEY)
+                .json(&serde_json::json!({
+                    "model":"ctx-combo",
+                    "max_tokens":5000,
+                    "messages":[{"role":"user","content":prompt}]
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status()
+        }
+    };
+    assert_eq!(chat("a").await, StatusCode::BAD_REQUEST);
+    let response = client
+        .patch(format!("{base}/api/admin/model-capability-overrides"))
+        .bearer_auth(ADMIN_KEY)
+        .json(&serde_json::json!({"target":"openai-compatible/ctx-model","key":"context_length","value":100000}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let listed: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(listed["overrides"][0]["key"], "context_length");
+    assert_eq!(listed["overrides"][0]["value"], 100000);
+    assert_eq!(chat("b").await, StatusCode::OK);
+    assert_eq!(bodies.lock().unwrap()[0]["max_tokens"], 5000);
+    let models: serde_json::Value = client
+        .get(format!("{base}/v1/models"))
+        .bearer_auth(RUST_CLIENT_KEY)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let combo = models["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["id"] == "ctx-combo")
+        .unwrap();
+    assert_eq!(combo["context_length"], 100000);
+    assert_eq!(combo["max_input_tokens"], 100000);
+    gateway_task.abort();
     upstream_task.abort();
 }

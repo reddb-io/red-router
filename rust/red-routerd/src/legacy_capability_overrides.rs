@@ -1,5 +1,12 @@
 //! Offline import of the legacy model capability overrides
-//! (`model_capability_overrides`, `src/lib/db/modelCapabilityOverrides.ts`).
+//! (`model_capability_overrides`, `src/lib/db/modelCapabilityOverrides.ts`)
+//! and context window overrides (`model_context_overrides`,
+//! `src/lib/db/modelContextOverrides.ts`), which the legacy admin route
+//! serves together under the `context_length` key.
+//!
+//! Operator (`manual`) context windows import as `context_length`; the
+//! reconciler's `auto:discovery` windows are dropped and counted, since the
+//! native synced provider inventories carry the discovered windows.
 //!
 //! Each row keeps its exact `provider/model` target, key, value and
 //! `refreshed_at`. The provider spelling is resolved as the native router
@@ -44,6 +51,8 @@ struct LegacyRow {
     key: String,
     value: String,
     refreshed_at: String,
+    /// Read from `model_context_overrides`: only these carry `context_length`.
+    context_table: bool,
 }
 
 /// The native provider a legacy provider spelling names; `Ok(None)` for a
@@ -94,6 +103,7 @@ fn convert(
                 None
             }
             "max_token" => Some(OverrideKey::MaxOutputTokens),
+            "context_length" if !row.context_table => None,
             other => OverrideKey::parse(other),
         };
         let value = serde_json::from_str::<serde_json::Value>(&row.value).ok();
@@ -170,17 +180,45 @@ pub async fn import(
                 .await
                 .map_err(|_| "cannot initialize legacy database")?;
         }
-        if !table_exists(&mut input, "model_capability_overrides").await? {
-            return Ok(CapabilityOverrideImport::default());
-        }
         let mut rows = Vec::new();
-        for row in sqlx::query(
-            "SELECT provider, model_id, override_key, override_value, refreshed_at FROM model_capability_overrides ORDER BY provider, model_id, override_key",
-        )
-        .fetch_all(&mut input)
-        .await
-        .map_err(|_| "cannot read legacy capability overrides")?
-        {
+        let mut auto_windows = 0;
+        if table_exists(&mut input, "model_context_overrides").await? {
+            for row in sqlx::query(
+                "SELECT provider, model_id, CAST(real_context AS TEXT) AS real_context, source, refreshed_at FROM model_context_overrides ORDER BY provider, model_id",
+            )
+            .fetch_all(&mut input)
+            .await
+            .map_err(|_| "cannot read legacy context overrides")?
+            {
+                let text = |name: &str| -> Result<String, &'static str> {
+                    row.try_get::<String, _>(name)
+                        .map_err(|_| "invalid legacy context override")
+                };
+                if text("source")?.starts_with("auto:") {
+                    auto_windows += 1;
+                    continue;
+                }
+                rows.push(LegacyRow {
+                    provider: text("provider")?,
+                    model_id: text("model_id")?,
+                    key: "context_length".to_owned(),
+                    value: text("real_context")?,
+                    refreshed_at: text("refreshed_at")?,
+                    context_table: true,
+                });
+            }
+        }
+        let capability_rows = if table_exists(&mut input, "model_capability_overrides").await? {
+            sqlx::query(
+                "SELECT provider, model_id, override_key, override_value, refreshed_at FROM model_capability_overrides ORDER BY provider, model_id, override_key",
+            )
+            .fetch_all(&mut input)
+            .await
+            .map_err(|_| "cannot read legacy capability overrides")?
+        } else {
+            Vec::new()
+        };
+        for row in capability_rows {
             let text = |name: &str| -> Result<String, &'static str> {
                 row.try_get::<String, _>(name)
                     .map_err(|_| "invalid legacy capability override")
@@ -191,11 +229,16 @@ pub async fn import(
                 key: text("override_key")?,
                 value: text("override_value")?,
                 refreshed_at: text("refreshed_at")?,
+                context_table: false,
             });
         }
-        let found = rows.len();
-        if found == 0 {
-            return Ok(CapabilityOverrideImport::default());
+        let found = rows.len() + auto_windows;
+        if rows.is_empty() {
+            return Ok(CapabilityOverrideImport {
+                found,
+                dropped: auto_windows,
+                ..CapabilityOverrideImport::default()
+            });
         }
         let mut prefixes = HashMap::new();
         if table_exists(&mut input, "provider_nodes").await? {
@@ -214,6 +257,7 @@ pub async fn import(
             }
         }
         let (entries, dropped) = convert(rows, &prefixes)?;
+        let dropped = dropped + auto_windows;
         let imported = entries.len();
         if imported == 0 {
             return Ok(CapabilityOverrideImport {
@@ -287,6 +331,7 @@ mod tests {
             key: key.to_owned(),
             value: value.to_owned(),
             refreshed_at: at.to_owned(),
+            context_table: false,
         }
     }
 

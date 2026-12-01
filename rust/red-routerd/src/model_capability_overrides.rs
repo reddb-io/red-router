@@ -13,6 +13,11 @@
 //! - `max_input_tokens`: the model's input-only cap, always enforced by the
 //!   budget (legacy `resolveInputTokenCapForGate`), so a combo skips a target
 //!   it refuses; advertised clamped to the context window.
+//! - `context_length`: the model's real context window (legacy
+//!   `model_context_overrides`, `manual` source). It wins over every catalog
+//!   and static window in the budget (legacy `getModelContextLimit`), is the
+//!   input cap of a combo target (legacy `resolveInputTokenCapForGate`), and
+//!   is the advertised `context_length`.
 //! - `reasoning_efforts`: the model's reasoning-effort vocabulary. Any value
 //!   makes the model reasoning-capable in the listing even when the catalog
 //!   says otherwise (legacy `supportsThinking`). The legacy request path
@@ -21,9 +26,10 @@
 //!
 //! The overrides are instance-wide, stored as one document and served to
 //! the request path with the provider model snapshot. Only an instance
-//! administrator manages them. The legacy route also edits the separate
-//! `model_context_overrides` table under the `context_length` key; that key
-//! is refused here until the context overrides are ported.
+//! administrator manages them. The legacy route keeps `context_length` in a
+//! separate table with a source; only operator (`manual`) windows are kept
+//! here, since the legacy discovery reconciler's `auto:discovery` windows
+//! come natively from the synced provider inventories.
 use super::*;
 use crate::catalog::ModelMetadata;
 use crate::storage::StoredCapabilityOverrides;
@@ -40,6 +46,7 @@ const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OverrideKey {
+    ContextLength,
     MaxInputTokens,
     MaxOutputTokens,
     ReasoningEfforts,
@@ -48,6 +55,7 @@ pub enum OverrideKey {
 impl OverrideKey {
     pub(crate) fn parse(value: &str) -> Option<Self> {
         match value {
+            "context_length" => Some(Self::ContextLength),
             "max_input_tokens" => Some(Self::MaxInputTokens),
             "max_output_tokens" => Some(Self::MaxOutputTokens),
             "reasoning_efforts" => Some(Self::ReasoningEfforts),
@@ -57,6 +65,7 @@ impl OverrideKey {
 
     fn as_str(self) -> &'static str {
         match self {
+            Self::ContextLength => "context_length",
             Self::MaxInputTokens => "max_input_tokens",
             Self::MaxOutputTokens => "max_output_tokens",
             Self::ReasoningEfforts => "reasoning_efforts",
@@ -80,6 +89,7 @@ pub struct StoredOverride {
 /// The overrides of one `provider/model` target.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Capabilities {
+    pub(crate) context_length: Option<u64>,
     pub(crate) max_input_tokens: Option<u64>,
     pub(crate) max_output_tokens: Option<u64>,
     pub(crate) reasoning_efforts: Option<Vec<String>>,
@@ -102,6 +112,7 @@ impl CapabilityOverrides {
                 .entry((entry.provider.clone(), entry.model_id.clone()))
                 .or_default();
             match entry.key {
+                OverrideKey::ContextLength => target.context_length = entry.value.as_u64(),
                 OverrideKey::MaxInputTokens => target.max_input_tokens = entry.value.as_u64(),
                 OverrideKey::MaxOutputTokens => target.max_output_tokens = entry.value.as_u64(),
                 OverrideKey::ReasoningEfforts => {
@@ -118,21 +129,33 @@ impl CapabilityOverrides {
     }
 
     /// Advertise the overrides on a listed model's metadata, as the legacy
-    /// catalog does: the output cap as `max_output_tokens`, the input cap
-    /// clamped to the context window as `max_input_tokens`, and a reasoning
-    /// vocabulary as the reasoning capability.
+    /// catalog does: the context window as `context_length`, the output cap
+    /// as `max_output_tokens`, the input limit clamped to the context window
+    /// as `max_input_tokens`, and a reasoning vocabulary as the reasoning
+    /// capability.
     pub(crate) fn advertise(&self, provider: &str, model: &str, metadata: &mut ModelMetadata) {
         let Some(capabilities) = self.get(provider, model) else {
             return;
         };
-        if capabilities.max_input_tokens.is_some() || capabilities.max_output_tokens.is_some() {
+        if capabilities.context_length.is_some()
+            || capabilities.max_input_tokens.is_some()
+            || capabilities.max_output_tokens.is_some()
+        {
             let limit = metadata.limit.get_or_insert(crate::catalog::CatalogLimit {
                 context: None,
                 input: None,
                 output: None,
             });
+            if let Some(context) = capabilities.context_length {
+                limit.context = Some(context);
+            }
             if let Some(input) = capabilities.max_input_tokens {
-                limit.input = Some(limit.context.map_or(input, |context| input.min(context)));
+                limit.input = Some(input);
+            }
+            if capabilities.context_length.is_some() || capabilities.max_input_tokens.is_some() {
+                if let (Some(input), Some(context)) = (limit.input, limit.context) {
+                    limit.input = Some(input.min(context));
+                }
             }
             if let Some(output) = capabilities.max_output_tokens {
                 limit.output = Some(output);
@@ -170,7 +193,7 @@ pub(crate) fn normalized_value(
     value: &serde_json::Value,
 ) -> Option<serde_json::Value> {
     match key {
-        OverrideKey::MaxInputTokens | OverrideKey::MaxOutputTokens => {
+        OverrideKey::ContextLength | OverrideKey::MaxInputTokens | OverrideKey::MaxOutputTokens => {
             positive_integer(value).map(serde_json::Value::from)
         }
         OverrideKey::ReasoningEfforts => {
@@ -344,8 +367,6 @@ fn bad_request(message: &str) -> Response {
 }
 
 const INVALID_TARGET: &str = "Invalid or ambiguous model capability override target";
-const CONTEXT_LENGTH_UNSUPPORTED: &str =
-    "context_length overrides are not supported by the native router yet";
 
 impl ControlPlane {
     /// The stored overrides, newest first.
@@ -446,14 +467,11 @@ pub async fn upsert(
         .and_then(serde_json::Value::as_str)
         .filter(|target| target.encode_utf16().count() >= 3);
     let key = field("key").and_then(serde_json::Value::as_str);
-    if key == Some("context_length") {
-        return bad_request(CONTEXT_LENGTH_UNSUPPORTED);
-    }
     let (Some(target), Some(key)) = (target, key.and_then(OverrideKey::parse)) else {
-        return bad_request("target and key are required; key must be max_input_tokens, max_output_tokens or reasoning_efforts");
+        return bad_request("target and key are required; key must be context_length, max_input_tokens, max_output_tokens or reasoning_efforts");
     };
     let value = match key {
-        OverrideKey::MaxInputTokens | OverrideKey::MaxOutputTokens => {
+        OverrideKey::ContextLength | OverrideKey::MaxInputTokens | OverrideKey::MaxOutputTokens => {
             match field("value").and_then(coerce_positive_integer) {
                 Some(value) => serde_json::Value::from(value),
                 None => return bad_request("value must be a positive integer"),
@@ -512,9 +530,6 @@ pub async fn remove(
     let Some(actor) = control.authorized_admin_actor(&headers).await else {
         return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
     };
-    if query.key.as_deref() == Some("context_length") {
-        return bad_request(CONTEXT_LENGTH_UNSUPPORTED);
-    }
     let (Some((provider, model_id)), Some(key)) = (
         query.target.as_deref().and_then(parse_target),
         query.key.as_deref().and_then(OverrideKey::parse),
@@ -641,6 +656,7 @@ mod tests {
         assert_eq!(
             snapshot.get("codex", "gpt-5.6"),
             Some(&Capabilities {
+                context_length: None,
                 max_input_tokens: Some(300_000),
                 max_output_tokens: Some(64_000),
                 reasoning_efforts: Some(vec!["low".to_owned(), "high".to_owned()]),

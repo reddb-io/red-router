@@ -170,13 +170,7 @@ const INVENTORY: &[(&str, TableClass)] = &[
             seed: "source <> 'user_override'",
         },
     ),
-    (
-        "model_context_overrides",
-        Seeded {
-            feature: "model context overrides",
-            seed: "source LIKE 'auto:%'",
-        },
-    ),
+    ("model_context_overrides", Handled),
     ("model_capability_overrides", Handled),
     ("reasoning_routing_rules", Refused("reasoning routing rules")),
     ("auto_candidate_overrides", Refused("auto-combo candidate overrides")),

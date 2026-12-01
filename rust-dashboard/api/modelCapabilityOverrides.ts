@@ -1,6 +1,10 @@
 import { rustAdminFetch } from "./browserClient";
 
-export type CapabilityOverrideKey = "max_input_tokens" | "max_output_tokens" | "reasoning_efforts";
+export type CapabilityOverrideKey =
+  | "context_length"
+  | "max_input_tokens"
+  | "max_output_tokens"
+  | "reasoning_efforts";
 
 export interface CapabilityOverride {
   provider: string;
@@ -12,7 +16,12 @@ export interface CapabilityOverride {
 }
 
 const PATH = "/api/admin/model-capability-overrides";
-const KEYS: readonly string[] = ["max_input_tokens", "max_output_tokens", "reasoning_efforts"];
+const KEYS: readonly string[] = [
+  "context_length",
+  "max_input_tokens",
+  "max_output_tokens",
+  "reasoning_efforts",
+];
 
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);

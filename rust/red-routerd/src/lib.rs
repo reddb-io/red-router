@@ -4038,7 +4038,10 @@ fn listed_models(
                 .as_ref()
                 .and_then(|entry| entry.limit.as_ref())
                 .and_then(|limit| limit.context);
-            let context = target.context_window_tokens.or(catalog_context);
+            let context = capabilities
+                .and_then(|capabilities| capabilities.context_length)
+                .or(target.context_window_tokens)
+                .or(catalog_context);
             if let Some(value) = context {
                 context_lengths.push(value);
             }
@@ -7443,6 +7446,7 @@ fn budget_model_limits(
     provider: &str,
     tenant: &str,
     catalog: Option<&BudgetCatalog>,
+    combo_target: bool,
 ) -> output_token_budget::ModelLimits {
     let metadata = catalog
         .filter(|_| target.provider_name.is_some())
@@ -7473,6 +7477,8 @@ fn budget_model_limits(
         catalog_output: limit.and_then(|limit| limit.output),
         input_override: capabilities.and_then(|capabilities| capabilities.max_input_tokens),
         output_override: capabilities.and_then(|capabilities| capabilities.max_output_tokens),
+        context_override: capabilities.and_then(|capabilities| capabilities.context_length),
+        combo_target,
     }
 }
 
@@ -9162,8 +9168,13 @@ async fn proxy_attempts(
         let budget_adjustments = match (budget_input_tokens, target) {
             (Some(estimated), Some(target)) => {
                 let provider = target.provider_name.as_deref().unwrap_or("unknown");
-                let limits =
-                    budget_model_limits(target, provider, budget_tenant, budget_catalog.as_ref());
+                let limits = budget_model_limits(
+                    target,
+                    provider,
+                    budget_tenant,
+                    budget_catalog.as_ref(),
+                    combo_route,
+                );
                 let figures = output_token_budget::target_budget(
                     provider,
                     &target.model,

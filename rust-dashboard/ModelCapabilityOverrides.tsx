@@ -9,6 +9,7 @@ import {
 } from "./api/modelCapabilityOverrides";
 
 const keys: readonly [CapabilityOverrideKey, string][] = [
+  ["context_length", "Context window"],
   ["max_input_tokens", "Maximum input tokens"],
   ["max_output_tokens", "Maximum output tokens"],
   ["reasoning_efforts", "Reasoning efforts"],
@@ -85,7 +86,8 @@ export default function ModelCapabilityOverrides() {
     >
       <p className="mb-3 text-sm text-text-muted">
         An override applies to one exact provider/model target, never to related models or effort
-        variants. Input caps refuse prompts above them, so a combo falls back to its next target;
+        variants. A context window replaces the catalog window. Input caps refuse prompts above
+        them, so a combo falls back to its next target;
         output caps bound the output tokens a request asks for. Any reasoning effort list marks the
         model as reasoning-capable in the catalog. Overrides apply to every organization.
       </p>

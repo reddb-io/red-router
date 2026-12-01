@@ -488,6 +488,11 @@ pub(crate) struct ModelLimits {
     pub(crate) input_override: Option<u64>,
     /// An operator `max_output_tokens` override.
     pub(crate) output_override: Option<u64>,
+    /// An operator `context_length` override (legacy `model_context_overrides`).
+    pub(crate) context_override: Option<u64>,
+    /// Whether the target is a combo member (legacy `isCombo`): its context
+    /// override is then its input cap.
+    pub(crate) combo_target: bool,
 }
 
 /// The per-target figures `enforce` reads.
@@ -498,11 +503,13 @@ pub(crate) struct TargetBudget {
     pub(crate) output_cap: Option<u64>,
 }
 
-/// Legacy `getResolvedModelCapabilities().contextWindow` without persisted
-/// context overrides: the authoritative static window, the catalog, the
+/// Legacy `getResolvedModelCapabilities().contextWindow`: the operator's
+/// context override, the authoritative static window, the catalog, the
 /// model specification.
 fn context_window(provider: &str, model: &str, limits: &ModelLimits) -> Option<u64> {
-    crate::model_specs::authoritative_provider_context_window(provider, model)
+    limits
+        .context_override
+        .or_else(|| crate::model_specs::authoritative_provider_context_window(provider, model))
         .or_else(|| crate::model_specs::authoritative_context_window(model))
         .or(limits.catalog_context)
         .or_else(|| crate::model_specs::model_spec(model).and_then(|spec| spec.context_window))
@@ -532,13 +539,17 @@ pub(crate) fn target_budget(
         };
     }
     let window = context_window(provider, model, limits);
-    let input_cap = limits.input_override.or_else(|| {
-        let candidate = crate::model_specs::authoritative_provider_context_window(provider, model)
-            .or_else(|| crate::model_specs::authoritative_context_window(model))
-            .or(limits.catalog_input)
-            .or(window)?;
-        Some(window.map_or(candidate, |window| candidate.min(window)))
-    });
+    let input_cap = limits
+        .input_override
+        .or(limits.context_override.filter(|_| limits.combo_target))
+        .or_else(|| {
+            let candidate =
+                crate::model_specs::authoritative_provider_context_window(provider, model)
+                    .or_else(|| crate::model_specs::authoritative_context_window(model))
+                    .or(limits.catalog_input)
+                    .or(window)?;
+            Some(window.map_or(candidate, |window| candidate.min(window)))
+        });
     TargetBudget {
         context_limit: context_limit(provider, model, window, env),
         input_cap: input_cap.filter(|cap| *cap > 0),
@@ -930,6 +941,46 @@ mod tests {
                 input_cap: None,
                 output_cap: None
             }
+        );
+    }
+
+    #[test]
+    fn a_context_override_is_the_window_and_a_combo_targets_input_cap() {
+        let none = |_: &str| -> Option<String> { None };
+        let limits = ModelLimits {
+            catalog_context: Some(100_000),
+            catalog_input: Some(60_000),
+            context_override: Some(200_000),
+            ..ModelLimits::default()
+        };
+        assert_eq!(
+            target_budget("my-node", "custom-model", &limits, false, &none),
+            TargetBudget {
+                context_limit: 200_000,
+                input_cap: Some(60_000),
+                output_cap: None
+            }
+        );
+        let combo = ModelLimits {
+            combo_target: true,
+            ..limits
+        };
+        assert_eq!(
+            target_budget("my-node", "custom-model", &combo, false, &none),
+            TargetBudget {
+                context_limit: 200_000,
+                input_cap: Some(200_000),
+                output_cap: None
+            }
+        );
+        // An explicit input cap is never bypassed by the context override.
+        let capped = ModelLimits {
+            input_override: Some(50_000),
+            ..combo
+        };
+        assert_eq!(
+            target_budget("my-node", "custom-model", &capped, false, &none).input_cap,
+            Some(50_000)
         );
     }
 
