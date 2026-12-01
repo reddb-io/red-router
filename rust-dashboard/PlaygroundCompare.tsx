@@ -32,6 +32,51 @@ async function errorMessage(response: Response): Promise<string> {
   return typeof message === "string" ? message : `Request failed (${response.status}).`;
 }
 
+interface ColumnRun {
+  apiKey: string;
+  model: string;
+  body: Record<string, unknown>;
+  stream: boolean;
+  signal: AbortSignal;
+  update: (patch: Partial<CompareColumn>) => void;
+}
+
+/** Run one comparison column, reporting progress, timing and the outcome. */
+async function runCompareColumn({ apiKey, model, body, stream, signal, update }: ColumnRun) {
+  const started = performance.now();
+  const timing: { firstTokenMs?: number } = {};
+  try {
+    const response = await fetch("/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey.trim()}` },
+      body: JSON.stringify({ ...body, model }),
+      signal,
+    });
+    if (!response.ok) throw new Error(await errorMessage(response));
+    const completion = stream
+      ? await readChatCompletionStream(response, (partial) => {
+          timing.firstTokenMs ??= Math.round(performance.now() - started);
+          update({ content: partial.content, reasoning: partial.reasoning, firstTokenMs: timing.firstTokenMs });
+        })
+      : readChatCompletion(await response.json().catch(() => null));
+    update({
+      state: "done",
+      content: completion.content,
+      reasoning: completion.reasoning,
+      toolCalls: completion.toolCalls.length,
+      usage: completion.usage,
+      latencyMs: Math.round(performance.now() - started),
+      firstTokenMs: timing.firstTokenMs,
+    });
+  } catch (cause) {
+    update({
+      state: "error",
+      error: signal.aborted ? "Request cancelled." : cause instanceof Error ? cause.message : "Request failed.",
+      latencyMs: Math.round(performance.now() - started),
+    });
+  }
+}
+
 export default function PlaygroundCompare({
   apiKey,
   primaryModel,
@@ -59,41 +104,6 @@ export default function PlaygroundCompare({
     setColumns((current) => current.map((column, at) => (at === index ? { ...column, ...patch } : column)));
   }
 
-  async function runOne(index: number, model: string, body: Record<string, unknown>, signal: AbortSignal) {
-    const started = performance.now();
-    const timing: { firstTokenMs?: number } = {};
-    try {
-      const response = await fetch("/v1/chat/completions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey.trim()}` },
-        body: JSON.stringify({ ...body, model }),
-        signal,
-      });
-      if (!response.ok) throw new Error(await errorMessage(response));
-      const completion = stream
-        ? await readChatCompletionStream(response, (partial) => {
-            timing.firstTokenMs ??= Math.round(performance.now() - started);
-            update(index, { content: partial.content, reasoning: partial.reasoning, firstTokenMs: timing.firstTokenMs });
-          })
-        : readChatCompletion(await response.json().catch(() => null));
-      update(index, {
-        state: "done",
-        content: completion.content,
-        reasoning: completion.reasoning,
-        toolCalls: completion.toolCalls.length,
-        usage: completion.usage,
-        latencyMs: Math.round(performance.now() - started),
-        firstTokenMs: timing.firstTokenMs,
-      });
-    } catch (cause) {
-      update(index, {
-        state: "error",
-        error: signal.aborted ? "Request cancelled." : cause instanceof Error ? cause.message : "Request failed.",
-        latencyMs: Math.round(performance.now() - started),
-      });
-    }
-  }
-
   function run() {
     if (running || !apiKey.trim() || !prompt.trim() || models.length < 2) return;
     const options = requestOptions(params);
@@ -112,7 +122,17 @@ export default function PlaygroundCompare({
     setColumns(
       models.map((model) => ({ model, state: "running", content: "", reasoning: "", toolCalls: 0, error: "" }))
     );
-    models.forEach((model, index) => void runOne(index, model, body, next.signal));
+    models.forEach(
+      (model, index) =>
+        void runCompareColumn({
+          apiKey,
+          model,
+          body,
+          stream,
+          signal: next.signal,
+          update: (patch) => update(index, patch),
+        })
+    );
   }
 
   return (
