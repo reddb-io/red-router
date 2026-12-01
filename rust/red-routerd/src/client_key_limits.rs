@@ -18,7 +18,25 @@ pub(crate) const MAX_THROTTLE_DELAY_MS: u64 = 300_000;
 /// Legacy `SESSION_TTL_MS`: a session idle this long no longer counts.
 const SESSION_TTL_MS: u64 = 15 * 60 * 1_000;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The longest custom rate window a key may declare (a year).
+pub(crate) const MAX_RATE_WINDOW_SECS: u64 = 31_536_000;
+/// The most custom rate windows a key may declare.
+pub(crate) const MAX_RATE_WINDOWS: usize = 16;
+/// The largest request count a custom rate window may allow.
+pub(crate) const MAX_RATE_WINDOW_LIMIT: u32 = 10_000_000;
+
+/// A legacy custom rate rule (`api_keys.rate_limits`, `{limit, window}`) on
+/// a window other than the minute and the day, which are the key's
+/// `max_requests_per_minute` and `max_requests_per_day`. Enforced as a
+/// sliding window, which never admits more than the legacy fixed window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RateWindow {
+    pub window_secs: u64,
+    pub limit: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeyRuntimeLimits {
     /// Active sessions allowed at once; 0 is unlimited.
@@ -35,6 +53,9 @@ pub struct KeyRuntimeLimits {
     /// the key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compression_disabled: bool,
+    /// Custom rate windows beyond the minute and the day.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rate_windows: Vec<RateWindow>,
 }
 
 impl KeyRuntimeLimits {
@@ -49,7 +70,14 @@ impl KeyRuntimeLimits {
     }
 
     pub(crate) fn validate(&self) -> Result<(), &'static str> {
-        if self.max_sessions > MAX_KEY_SESSIONS || self.throttle_delay_ms > MAX_THROTTLE_DELAY_MS {
+        if self.max_sessions > MAX_KEY_SESSIONS
+            || self.throttle_delay_ms > MAX_THROTTLE_DELAY_MS
+            || self.rate_windows.len() > MAX_RATE_WINDOWS
+            || self.rate_windows.iter().any(|window| {
+                !(1..=MAX_RATE_WINDOW_SECS).contains(&window.window_secs)
+                    || !(1..=MAX_RATE_WINDOW_LIMIT).contains(&window.limit)
+            })
+        {
             return Err("invalid client key runtime limits");
         }
         Ok(())
