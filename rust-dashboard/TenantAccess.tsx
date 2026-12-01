@@ -22,6 +22,10 @@ function message(cause: unknown, fallback: string) {
 
 type MetadataField = { name: string; value: string };
 
+function fetchAccess(tenantId: string): Promise<[AccessUser[], TenantProfile]> {
+  return Promise.all([listAccessUsers(tenantId), getTenantProfile(tenantId)]);
+}
+
 /** Tenant users, ownership and contacts (legacy tenant access and users pages). */
 export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
   const [tenantId, setTenantId] = useState(tenants[0]?.id ?? "");
@@ -34,25 +38,27 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const load = useCallback(async (id: string) => {
-    if (!id) return;
-    try {
-      const [nextUsers, nextProfile] = await Promise.all([
-        listAccessUsers(id),
-        getTenantProfile(id),
-      ]);
-      setError("");
-      setUsers(nextUsers);
-      setProfile(nextProfile);
-      setFields(Object.entries(nextProfile.metadata).map(([name, value]) => ({ name, value })));
-    } catch (cause) {
-      setError(message(cause, "Could not load tenant access."));
-    }
+  const show = useCallback(([nextUsers, nextProfile]: [AccessUser[], TenantProfile]) => {
+    setError("");
+    setUsers(nextUsers);
+    setProfile(nextProfile);
+    setFields(Object.entries(nextProfile.metadata).map(([name, value]) => ({ name, value })));
   }, []);
 
   useEffect(() => {
-    void load(tenantId);
-  }, [tenantId, load]);
+    if (!tenantId) return;
+    let active = true;
+    fetchAccess(tenantId)
+      .then((access) => {
+        if (active) show(access);
+      })
+      .catch((cause) => {
+        if (active) setError(message(cause, "Could not load tenant access."));
+      });
+    return () => {
+      active = false;
+    };
+  }, [tenantId, show]);
 
   function selectTenant(id: string) {
     setInvitation("");
@@ -66,7 +72,7 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
     setNotice("");
     try {
       setNotice(await action());
-      await load(tenantId);
+      show(await fetchAccess(tenantId));
     } catch (cause) {
       setError(message(cause, "The change was not saved."));
     } finally {
