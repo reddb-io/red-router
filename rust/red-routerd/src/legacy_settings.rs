@@ -1259,6 +1259,15 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
         // The response cache (the `response_cache` global setting): on unless
         // explicitly false, as the legacy `semanticCacheEnabled !== false`.
         "semanticCacheEnabled" => return SettingClass::Imported,
+        // Only an explicit false (legacy `requireLogin === false`) turns
+        // tenant sign-in off; the native management API stays authenticated.
+        "requireLogin" => {
+            return if parse_value(raw) == Value::Bool(false) {
+                SettingClass::Imported
+            } else {
+                SettingClass::AtDefault
+            };
+        }
         "transparentModels" => {
             return if parse_value(raw) == Value::Bool(false) {
                 SettingClass::Imported
@@ -1437,6 +1446,12 @@ pub async fn import(
             crate::global_settings::COMBO_STICKY_ROUND_ROBIN_LIMIT,
             Value::from(limit),
         ));
+    }
+    if rows
+        .iter()
+        .any(|(key, raw)| key == "requireLogin" && parse_value(raw) == Value::Bool(false))
+    {
+        global.push((crate::global_settings::REQUIRE_LOGIN, Value::Bool(false)));
     }
     if rows
         .iter()
@@ -1800,6 +1815,8 @@ mod tests {
             classify("oidcRedirectPath", "/api/auth/oidc/callback"),
             SettingClass::AtDefault
         );
+        assert_eq!(classify("requireLogin", "false"), SettingClass::Imported);
+        assert_eq!(classify("requireLogin", "true"), SettingClass::AtDefault);
         assert_eq!(classify("requestRetry", "5"), SettingClass::Imported);
         assert_eq!(
             classify("comboStickyRoundRobinLimit", "null"),

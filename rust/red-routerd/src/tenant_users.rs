@@ -645,6 +645,9 @@ pub async fn delete_tenant_user_sessions(
 /// Seven days, as the legacy `INVITE_TTL_MS`.
 const INVITE_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const INVALID_INVITE: &str = "This invitation is invalid or has expired.";
+/// Legacy `requireLogin === false`: with no login on the dashboard there is
+/// no boundary a tenant sign-in could respect.
+const SIGN_IN_UNAVAILABLE: &str = "Tenant sign-in is unavailable";
 const TOO_MANY_ATTEMPTS: &str = "Too many failed attempts. Try again later.";
 
 fn iso(unix_ms: i64) -> String {
@@ -852,6 +855,9 @@ pub async fn accept_tenant_invite(State(state): State<ProxyState>, request: Requ
     let Some((token, password)) = invite_acceptance(&body) else {
         return auth_failure(StatusCode::BAD_REQUEST, "Invalid request");
     };
+    if !control.0.global_settings.read().await.require_login() {
+        return auth_failure(StatusCode::FORBIDDEN, SIGN_IN_UNAVAILABLE);
+    }
     let guard = &control.0.login_guard;
     let decision = guard.check(&client, now_ms());
     if !decision.allowed {
@@ -1078,6 +1084,9 @@ pub async fn tenant_login(State(state): State<ProxyState>, request: Request) -> 
     let Some((email, password)) = login_input(&body) else {
         return auth_failure(StatusCode::BAD_REQUEST, "Invalid request");
     };
+    if !control.0.global_settings.read().await.require_login() {
+        return auth_failure(StatusCode::FORBIDDEN, SIGN_IN_UNAVAILABLE);
+    }
     let guard = &control.0.login_guard;
     let decision = guard.check(&client, now_ms());
     if !decision.allowed {

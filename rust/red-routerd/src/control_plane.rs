@@ -7881,7 +7881,14 @@ impl ControlPlane {
                 secure: browser.secure_cookies(),
             });
         }
-        let bindings = self.0.database.identity_bindings().await?;
+        let mut bindings = self.0.database.identity_bindings().await?;
+        if self
+            .oidc_jit_admin_applies(&identity, verifier.policy(), &bindings)
+            .await
+        {
+            self.bind_oidc_jit_admin(&identity).await?;
+            bindings = self.0.database.identity_bindings().await?;
+        }
         let binding = identity
             .binding_subjects()
             .find_map(|subject| {
@@ -7928,6 +7935,59 @@ impl ControlPlane {
             csrf,
             secure: browser.secure_cookies(),
         })
+    }
+
+    /// The `oidc_jit_admin` setting: an identity that passed a non-empty
+    /// claim policy (legacy `hasOidcAccessPolicy`) and has no binding at
+    /// all, enabled or not, under any of its subjects. An existing binding,
+    /// disabled or of another role, is never replaced.
+    async fn oidc_jit_admin_applies(
+        &self,
+        identity: &crate::oidc::VerifiedOidcIdentity,
+        policy: &crate::oidc::OidcPolicy,
+        bindings: &[StoredIdentityBinding],
+    ) -> bool {
+        let has_policy = !policy.required_claims.is_empty()
+            || policy
+                .allowed_subjects
+                .iter()
+                .any(|subject| !subject.trim().is_empty());
+        has_policy
+            && self.0.global_settings.read().await.oidc_jit_admin()
+            && !identity
+                .binding_subjects()
+                .any(|subject| bindings.iter().any(|binding| binding.subject == subject))
+    }
+
+    /// Bind a verified identity as an instance admin of the default tenant,
+    /// audited as a binding it created for itself.
+    async fn bind_oidc_jit_admin(
+        &self,
+        identity: &crate::oidc::VerifiedOidcIdentity,
+    ) -> Result<(), &'static str> {
+        let subject = identity
+            .binding_subjects()
+            .next()
+            .ok_or("OIDC subject is missing")?
+            .to_owned();
+        let id = format!(
+            "oidc-jit-{}",
+            &hex::encode(Sha256::digest(subject.as_bytes()))[..24]
+        );
+        self.configure_identity_binding_as(
+            &id,
+            IdentityBindingInput {
+                subject: Some(subject.clone()),
+                oidc_issuer: None,
+                oidc_subject: None,
+                tenant_id: "red".to_owned(),
+                role: "admin".to_owned(),
+                enabled: true,
+            },
+            &subject,
+        )
+        .await
+        .map(|_| ())
     }
 
     async fn create_local_admin_session(
