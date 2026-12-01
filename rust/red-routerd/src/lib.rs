@@ -5710,7 +5710,7 @@ async fn moderations_handler(State(state): State<ProxyState>, request: Request) 
     // PROMPT INJECTION GUARD HOOK (Track L): the legacy route is wrapped in
     // withInjectionGuard, which runs here, after authentication and before the
     // body checks. Wire the native guardrail entry point at this line.
-    let Some((parts, bytes)) = read_route_body(&state, request).await else {
+    let Some((mut parts, bytes)) = read_route_body(&state, request).await else {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
     };
     let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
@@ -5718,12 +5718,24 @@ async fn moderations_handler(State(state): State<ProxyState>, request: Request) 
     };
     let json = match moderations::request_body(&body) {
         Ok(json) => json,
+        // Legacy handleModeration: `input is required` and the registry
+        // refusal come after enforceApiKeyPolicy, so the proxy path answers
+        // them once the key policy passed.
+        Err(moderations::Refusal(message)) if message != audio_speech::INVALID_REQUEST => {
+            parts.extensions.insert(DeferredRouteRefusal(message));
+            bytes.to_vec()
+        }
         Err(moderations::Refusal(message)) => {
             return legacy_error_response(StatusCode::BAD_REQUEST, &message)
         }
     };
     proxy_json_body(state, parts, json, ProviderProtocol::OpenAiModerations).await
 }
+
+/// A media route refusal the legacy handler makes only after the key policy
+/// (`enforceApiKeyPolicy`), answered by the proxy path once the policy passed.
+#[derive(Clone)]
+struct DeferredRouteRefusal(String);
 
 async fn rerank(State(state): State<ProxyState>, request: Request) -> Response {
     proxy_request(state, request, ProviderProtocol::CohereRerank, None).await
@@ -8697,6 +8709,11 @@ async fn proxy_attempts(
         Ok(permit) => permit,
         Err(()) => return error(StatusCode::TOO_MANY_REQUESTS, "Client is at capacity"),
     };
+    // A route refusal the legacy handler makes after the key policy.
+    if let Some(DeferredRouteRefusal(message)) = request.extensions().get::<DeferredRouteRefusal>()
+    {
+        return legacy_error_response(StatusCode::BAD_REQUEST, message);
+    }
     let accept = request.headers().get(header::ACCEPT).cloned();
     let codex_client_version = codex_request::client_version_from_headers(request.headers());
     let configured_body_limit = match &state.control_plane {
@@ -9234,7 +9251,21 @@ async fn proxy_attempts(
                     .direct_provider_targets(tenant, &requested, protocol, policy)
                     .await
                 {
-                    targets.extend(found);
+                    // A target pinned to a connection keeps to it, and each
+                    // account keeps its combo target's weight for the weighted
+                    // strategies.
+                    targets.extend(
+                        found
+                            .into_iter()
+                            .filter(|account| {
+                                target.provider_id.is_none()
+                                    || account.provider_id == target.provider_id
+                            })
+                            .map(|mut account| {
+                                account.weight = target.weight;
+                                account
+                            }),
+                    );
                 }
             }
             if targets.is_empty() {
@@ -9243,10 +9274,24 @@ async fn proxy_attempts(
                     &format!("Combo \"{model}\" has no usable targets"),
                 );
             }
-            // Still the combo for the key policy (`combo_allowed`) and its
-            // priority order, not a provider-direct route.
+            // Still the combo for the key policy (`combo_allowed`), ordered by
+            // the combo's own strategy like any combo (the conversational
+            // strategies keep the priority order). The combo's counter advances
+            // once per media request, so round robin and the sampled
+            // strategies move on across requests.
             let mut route = control_plane::direct_model_route(tenant, &model, targets, protocol);
             route.provider_direct = false;
+            if !matches!(
+                combo.strategy,
+                RouteStrategy::ContextRelay | RouteStrategy::Fusion | RouteStrategy::Pipeline
+            ) {
+                route.strategy = combo.strategy;
+                route.auto_weights = combo.auto_weights;
+                route.retry = combo.retry;
+                route.fallback = combo.fallback;
+                route.seed = combo.seed;
+                route.cursor = AtomicUsize::new(combo.cursor.fetch_add(1, Ordering::Relaxed));
+            }
             Some(Arc::new(route))
         }
         _ => None,

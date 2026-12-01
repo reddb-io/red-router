@@ -71,7 +71,138 @@ async fn media_routes_authenticate_before_their_body_checks() {
         .await
         .unwrap();
     assert_eq!(speech.status(), StatusCode::FORBIDDEN);
+    // Legacy handleModeration: `input is required` and the registry refusal
+    // come after the key policy, the schema refusal before it.
+    for body in [
+        serde_json::json!({"model":"unknown-model","input":"hi"}),
+        serde_json::json!({"input":false}),
+    ] {
+        let moderation = client
+            .post(format!("{base}/v1/moderations"))
+            .bearer_auth(chat_key)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(moderation.status(), StatusCode::FORBIDDEN, "{body}");
+    }
+    let schema = client
+        .post(format!("{base}/v1/moderations"))
+        .bearer_auth(chat_key)
+        .json(&serde_json::json!({"input":""}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(schema.status(), StatusCode::BAD_REQUEST);
     gateway_task.abort();
+}
+
+// Media combo targets follow the same path as a chat combo: a round robin combo
+// whose targets pin two connections of one provider alternates between them,
+// and a repeated input goes back to the connection that served it (session
+// stickiness keys a string `input` like a chat request's).
+#[tokio::test]
+async fn a_round_robin_combo_alternates_its_media_targets() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("media-rr.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let served: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
+    let mut addresses = Vec::new();
+    let mut tasks = Vec::new();
+    for label in ["first", "second"] {
+        let served = served.clone();
+        let app = Router::new().route(
+            "/v1/audio/speech",
+            post(move || {
+                let served = served.clone();
+                async move {
+                    served.lock().unwrap().push(label);
+                    (
+                        StatusCode::OK,
+                        [(header::CONTENT_TYPE, "audio/mpeg")],
+                        label.as_bytes().to_vec(),
+                    )
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        addresses.push(listener.local_addr().unwrap());
+        tasks.push(tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap()
+        }));
+    }
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let key = "rr-voice-key-1234567890123456789012345678";
+    for (path, body) in [
+        (
+            "/api/admin/providers/oa-first".to_owned(),
+            serde_json::json!({
+                "provider":"openai",
+                "upstream_url":format!("http://{}/v1/chat/completions", addresses[0]),
+                "api_key":"first-secret"
+            }),
+        ),
+        (
+            "/api/admin/providers/oa-second".to_owned(),
+            serde_json::json!({
+                "provider":"openai",
+                "upstream_url":format!("http://{}/v1/chat/completions", addresses[1]),
+                "api_key":"second-secret"
+            }),
+        ),
+        (
+            "/api/admin/combos/rr-voice".to_owned(),
+            serde_json::json!({
+                "protocol":"openai",
+                "strategy":"round-robin",
+                "targets":[
+                    {"provider_id":"oa-first","model":"tts-1"},
+                    {"provider_id":"oa-second","model":"tts-1"}
+                ]
+            }),
+        ),
+        (
+            "/api/admin/client-keys/rr-voice".to_owned(),
+            serde_json::json!({
+                "label":"Round robin voice","api_key":key,
+                "scopes":["inference:audio"],
+                "allowed_endpoints":["audio"]
+            }),
+        ),
+    ] {
+        let status = client
+            .put(format!("{base}{path}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .status();
+        assert_eq!(status, StatusCode::OK, "{path}");
+    }
+    for input in ["hello one", "hello two", "hello one"] {
+        let speech = client
+            .post(format!("{base}/v1/audio/speech"))
+            .bearer_auth(key)
+            .json(&serde_json::json!({"model":"rr-voice","input":input}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(speech.status(), StatusCode::OK);
+    }
+    let served = served.lock().unwrap().clone();
+    assert_eq!(served.len(), 3);
+    assert_ne!(served[0], served[1], "{served:?}");
+    assert_eq!(served[2], served[0], "{served:?}");
+    gateway_task.abort();
+    for task in tasks {
+        task.abort();
+    }
 }
 
 // Legacy executeSpeechCombo: a bare combo name on a media route serves it
