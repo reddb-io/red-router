@@ -5739,7 +5739,13 @@ impl ControlPlane {
             return Err("invalid provider model");
         }
         let registered = crate::model_permissions::legacy_provider_id(prefix);
-        let provider = registered.unwrap_or(prefix);
+        // A legacy `cua/` (`cursor-api`) route names the native Cursor
+        // accounts: a Cursor API key adopts as one `cursor` provider.
+        let provider = match registered {
+            Some("cursor-api") => "cursor",
+            Some(canonical) => canonical,
+            None => prefix,
+        };
         if validate_provider(provider).is_err() {
             return Ok(None);
         }

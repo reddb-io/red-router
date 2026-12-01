@@ -505,13 +505,33 @@ enum Resolution {
 /// How an account's upstream attempt leaves the daemon.
 pub(crate) enum AccountProxy {
     Direct,
-    Via(reqwest::Client),
+    Via(Proxied),
     /// An assigned pool is entirely dead: the account is skipped.
     Blocked,
 }
 
+/// The picked entry, for transports that dial the proxy themselves (the
+/// Cursor HTTP/2 stream's CONNECT tunnel).
+pub(crate) struct ProxyEndpoint {
+    /// `http`, `https` or `socks5`.
+    pub(crate) kind: String,
+    pub(crate) host: String,
+    pub(crate) port: u16,
+    pub(crate) username: zeroize::Zeroizing<String>,
+    pub(crate) password: zeroize::Zeroizing<String>,
+    /// `auto`, `ipv4` or `ipv6`.
+    pub(crate) family: String,
+}
+
+/// A proxied client and the entry it goes through.
+#[derive(Clone)]
+pub(crate) struct Proxied {
+    pub(crate) client: reqwest::Client,
+    pub(crate) endpoint: Arc<ProxyEndpoint>,
+}
+
 /// Proxied clients by proxy URL and family, rebuilt every five minutes.
-type ClientCache = StdMutex<HashMap<String, (Instant, reqwest::Client)>>;
+type ClientCache = StdMutex<HashMap<String, (Instant, Proxied)>>;
 
 fn client_cache() -> &'static ClientCache {
     static CACHE: OnceLock<ClientCache> = OnceLock::new();
@@ -604,7 +624,7 @@ fn client_key(proxy: &StoredProxy) -> String {
     hex::encode(digest.finalize())
 }
 
-fn cached_client(key: &str) -> Option<reqwest::Client> {
+fn cached_client(key: &str) -> Option<Proxied> {
     let cache = client_cache().lock().ok()?;
     cache
         .get(key)
@@ -612,7 +632,7 @@ fn cached_client(key: &str) -> Option<reqwest::Client> {
         .map(|(_, client)| client.clone())
 }
 
-fn cache_client(key: String, client: &reqwest::Client) {
+fn cache_client(key: String, client: &Proxied) {
     if let Ok(mut cache) = client_cache().lock() {
         if cache.len() >= CLIENT_CACHE_LIMIT {
             cache.retain(|_, (built, _)| built.elapsed() < CLIENT_TTL);
@@ -1359,8 +1379,19 @@ impl ControlPlane {
         .await
         {
             Ok(client) => {
-                cache_client(key, &client);
-                AccountProxy::Via(client)
+                let proxied = Proxied {
+                    client,
+                    endpoint: Arc::new(ProxyEndpoint {
+                        kind: proxy.kind.clone(),
+                        host: proxy.host.clone(),
+                        port,
+                        username: zeroize::Zeroizing::new(username.as_str().to_owned()),
+                        password: zeroize::Zeroizing::new(password.as_str().to_owned()),
+                        family: proxy.family.clone(),
+                    }),
+                };
+                cache_client(key, &proxied);
+                AccountProxy::Via(proxied)
             }
             Err(()) => AccountProxy::Blocked,
         }

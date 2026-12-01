@@ -45,6 +45,9 @@ mod credential_health;
 pub mod credential_masker;
 pub mod credential_patterns;
 mod cursor;
+mod cursor_images;
+#[doc(hidden)]
+pub use cursor_images::allow_loopback_image_urls;
 mod cursor_proto;
 mod cursor_text;
 mod cursor_tools;
@@ -9666,6 +9669,8 @@ async fn proxy_attempts(
         // proxy its account, provider or global pool resolves to, and is
         // skipped when an assigned pool is entirely dead.
         let proxied_target;
+        // The picked proxy entry, for the Cursor HTTP/2 stream's tunnel.
+        let mut attempt_proxy = None;
         let target = match (target, state.control_plane.as_ref()) {
             (Some(candidate), Some(control)) if candidate.provider_id.is_some() => {
                 match control
@@ -9676,9 +9681,10 @@ async fn proxy_attempts(
                     .await
                 {
                     control_plane::proxy_registry::AccountProxy::Direct => Some(candidate),
-                    control_plane::proxy_registry::AccountProxy::Via(client) => {
+                    control_plane::proxy_registry::AccountProxy::Via(proxied) => {
+                        attempt_proxy = Some(proxied.endpoint);
                         proxied_target = ModelTarget {
-                            client,
+                            client: proxied.client,
                             ..candidate.clone()
                         };
                         Some(&proxied_target)
@@ -9701,7 +9707,10 @@ async fn proxy_attempts(
                     .await
                 {
                     control_plane::proxy_registry::AccountProxy::Direct => None,
-                    control_plane::proxy_registry::AccountProxy::Via(client) => Some(client),
+                    control_plane::proxy_registry::AccountProxy::Via(proxied) => {
+                        attempt_proxy = Some(proxied.endpoint);
+                        Some(proxied.client)
+                    }
                     control_plane::proxy_registry::AccountProxy::Blocked => continue,
                 }
             }
@@ -10624,9 +10633,23 @@ async fn proxy_attempts(
             |target| target.cursor_ghost_off,
         );
         if cursor_attempt {
+            // Legacy resolveCursorImages: the user turns' image_url parts,
+            // decoded or fetched through the outbound guard and prepared; an
+            // unusable image is the legacy sanitized 400.
+            let images = match cursor_images::resolve(&payload).await {
+                Ok(images) => images,
+                Err(message) => {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(serde_json::json!({"error": {"message": message, "type": "invalid_request_error"}})),
+                    )
+                        .into_response()
+                }
+            };
             match cursor::prepare(
                 &payload,
                 target.map_or(model.as_str(), |target| target.model.as_str()),
+                &images,
             ) {
                 Ok(turn) => cursor_turn = Some(turn),
                 Err(message) => return error(StatusCode::BAD_REQUEST, message),
@@ -11117,6 +11140,12 @@ async fn proxy_attempts(
                         .and_then(|value| value.to_str().ok())
                         .unwrap_or_default()
                         .to_owned();
+                    // Legacy mergeUpstreamExtraHeaders on the HTTP/2 request.
+                    let custom_headers = target
+                        .map(|t| &t.custom_headers)
+                        .or_else(|| live_provider.as_ref().map(|p| &p.custom_headers))
+                        .cloned()
+                        .unwrap_or_default();
                     cursor::execute(
                         &cursor_client,
                         request.url(),
@@ -11124,7 +11153,11 @@ async fn proxy_attempts(
                         &authorization,
                         turn,
                         HEADER_TIMEOUT,
-                        !cursor_ghost_off,
+                        cursor::Transport {
+                            ghost: !cursor_ghost_off,
+                            headers: custom_headers,
+                            proxy: attempt_proxy.clone(),
+                        },
                     )
                     .await
                 }

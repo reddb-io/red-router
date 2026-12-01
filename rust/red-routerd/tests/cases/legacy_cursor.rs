@@ -516,3 +516,273 @@ async fn staged_cursor_sessions_refresh_and_serve_chat_over_the_agent_rpc() {
     agent_task.abort();
     open_task.abort();
 }
+
+/// The CONNECT requests a fake proxy saw: the request line and its proxy
+/// credentials.
+type CursorTunnelHits = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
+/// A fake HTTP CONNECT proxy: records the CONNECT request, answers 200 and
+/// tunnels the bytes to the requested authority.
+async fn cursor_test_connect_proxy(listener: tokio::net::TcpListener, hits: CursorTunnelHits) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    loop {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let hits = hits.clone();
+        tokio::spawn(async move {
+            let mut head = Vec::new();
+            let mut byte = [0_u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                if socket.read(&mut byte).await.unwrap() == 0 {
+                    return;
+                }
+                head.push(byte[0]);
+            }
+            let text = String::from_utf8(head).unwrap();
+            let mut lines = text.split("\r\n");
+            let request = lines.next().unwrap().to_owned();
+            let credentials = lines
+                .find_map(|line| line.strip_prefix("Proxy-Authorization: "))
+                .map(str::to_owned);
+            hits.lock().unwrap().push((request.clone(), credentials));
+            let authority = request
+                .strip_prefix("CONNECT ")
+                .and_then(|rest| rest.strip_suffix(" HTTP/1.1"))
+                .unwrap()
+                .to_owned();
+            let mut upstream = tokio::net::TcpStream::connect(authority).await.unwrap();
+            socket
+                .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                .await
+                .unwrap();
+            let _ = tokio::io::copy_bidirectional(&mut socket, &mut upstream).await;
+        });
+    }
+}
+
+// Legacy Cursor vision input, provider headers, the `cua/` alias and the
+// HTTP/2 proxy tunnel: image_url parts (a base64 data URL and a remote URL
+// behind a redirect) ride in the run request, a private image address is
+// refused before the agent is called, the provider's custom headers reach
+// the HTTP/2 request, a `cua/` model routes to the Cursor account, and an
+// account assigned an HTTP proxy opens its stream through a CONNECT tunnel
+// with the proxy credentials.
+#[tokio::test]
+async fn cursor_turns_carry_images_custom_headers_and_tunnel_through_the_account_proxy() {
+    red_routerd::allow_loopback_image_urls();
+    let directory = TempDir::new().unwrap();
+    let source = directory.path().join("cursor-gaps-legacy.sqlite");
+    let destination = directory.path().join("cursor-gaps-native.sqlite");
+    let sqlite_url = |path: &std::path::Path| {
+        format!(
+            "{}?mode=rwc",
+            Url::from_file_path(path)
+                .unwrap()
+                .as_str()
+                .replacen("file:", "sqlite:", 1)
+        )
+    };
+    let (source_url, dest_url) = (sqlite_url(&source), sqlite_url(&destination));
+    let source_db = sqlx::SqlitePool::connect(&source_url).await.unwrap();
+    sqlx::raw_sql("CREATE TABLE provider_connections (id TEXT PRIMARY KEY,provider TEXT,auth_type TEXT,is_active INTEGER,tenant_id TEXT,name TEXT,display_name TEXT,email TEXT,access_token TEXT,refresh_token TEXT,id_token TEXT,provider_specific_data TEXT,project_id TEXT,token_type TEXT,scope TEXT,per_key_proxy_enabled INTEGER,proxy_enabled INTEGER,max_concurrent INTEGER,priority INTEGER,global_priority INTEGER,backoff_level INTEGER,rate_limit_protection INTEGER,quota_window_thresholds_json TEXT,rate_limit_overrides_json TEXT,rate_limited_until TEXT,default_model TEXT,\"group\" TEXT,api_key TEXT,test_status TEXT,error_code TEXT,last_error TEXT,last_error_type TEXT,last_error_source TEXT,expires_at TEXT,token_expires_at TEXT)")
+        .execute(&source_db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO provider_connections (id,provider,auth_type,is_active,tenant_id,name,access_token,provider_specific_data,expires_at) VALUES ('cursor-plain','cursor','oauth',1,'red','Cursor plain','plain-token','{}','2033-05-18T03:33:20Z')")
+        .execute(&source_db)
+        .await
+        .unwrap();
+    source_db.close().await;
+    Database::connect(Backend::Sqlite, &dest_url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    red_routerd::legacy_providers::stage(&source, &destination, STORAGE_KEY)
+        .await
+        .unwrap();
+    red_routerd::legacy_providers::adopt_cursor(
+        &destination,
+        "cursor-plain",
+        STORAGE_KEY,
+        STORAGE_KEY,
+    )
+    .await
+    .unwrap();
+
+    let agent_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let agent_address = agent_listener.local_addr().unwrap();
+    let seen: CursorTestSeen = Arc::new(Mutex::new(Vec::new()));
+    let agent_task = tokio::spawn(cursor_test_agent(agent_listener, seen.clone()));
+    // A small JPEG header (3x2, SOF0): small JPEGs pass through untouched.
+    let jpeg = |tail: &str| {
+        hex::decode(format!(
+            "ffd8ffe000104a46494600010100000100010000ffc0001108000200030301220002110103110100{tail}ffd9"
+        ))
+        .unwrap()
+    };
+    let (inline, remote) = (jpeg("aa"), jpeg("bbcc"));
+    let served = remote.clone();
+    let agent_origin = format!("http://{agent_address}");
+    let app = Router::new()
+        .route(
+            "/aiserver.v1.ServerConfigService/GetServerConfig",
+            post(move || {
+                let origin = agent_origin.clone();
+                async move {
+                    let urls = [
+                        cursor_test_len(1, origin.as_bytes()),
+                        cursor_test_len(2, origin.as_bytes()),
+                    ]
+                    .concat();
+                    let mut config = vec![0xda, 0x01, urls.len() as u8];
+                    config.extend_from_slice(&urls);
+                    config
+                }
+            }),
+        )
+        .route(
+            "/redirect",
+            get(|| async { (StatusCode::FOUND, [(header::LOCATION, "/image.jpg")]) }),
+        )
+        .route(
+            "/image.jpg",
+            get(move || {
+                let served = served.clone();
+                async move { ([(header::CONTENT_TYPE, "image/jpeg")], served) }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let fixture_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let output = sqlx::SqlitePool::connect(&dest_url).await.unwrap();
+    assert_eq!(
+        sqlx::query("UPDATE redrouter_control_providers SET enabled=1,upstream_url=? WHERE id='cursor-plain'")
+            .bind(format!("http://{address}"))
+            .execute(&output)
+            .await
+            .unwrap()
+            .rows_affected(),
+        1
+    );
+    output.close().await;
+    let db = Arc::new(Database::connect(Backend::Sqlite, &dest_url).await.unwrap());
+    let control = ControlPlane::new(db.clone(), ADMIN_KEY, STORAGE_KEY, true)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+
+    // The provider's custom headers (the bearer-only account has no OAuth
+    // row, so it takes them).
+    let response = client
+        .put(format!("{base}/api/admin/providers/cursor-plain/headers"))
+        .bearer_auth(ADMIN_KEY)
+        .json(&serde_json::json!({"headers":{"X-Cursor-Extra":"tenant-a","User-Agent":"custom-agent/1"}}))
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
+
+    // An image turn on the `cua/` alias: the inline image and the fetched
+    // one (followed through its redirect) ride in the run request.
+    let data_url = format!(
+        "data:image/jpeg;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&inline)
+    );
+    let response = chat_model_with_body(
+        &client,
+        &base,
+        CLIENT_KEY,
+        serde_json::json!({"model":"cua/auto","messages":[{"role":"user","content":[
+            {"type":"text","text":"what is this?"},
+            {"type":"image_url","image_url":{"url":data_url}},
+            {"type":"image_url","image_url":format!("http://{address}/redirect")}
+        ]}]}),
+    )
+    .await;
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let completion: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        completion["choices"][0]["message"]["content"],
+        "Hello world"
+    );
+    {
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        let (headers, run) = &seen[0];
+        assert_eq!(headers[header::AUTHORIZATION], "Bearer plain-token");
+        assert_eq!(headers["x-cursor-extra"], "tenant-a");
+        assert_eq!(headers[header::USER_AGENT], "custom-agent/1");
+        assert_eq!(headers["x-cursor-client-type"], "cli");
+        assert!(cursor_test_contains(run, &inline));
+        assert!(cursor_test_contains(run, &remote));
+        assert!(cursor_test_contains(run, b"image/jpeg"));
+        assert!(cursor_test_contains(run, b"attachment-"));
+        assert!(cursor_test_contains(run, b"what is this?"));
+        // `auto` is Cursor's `default` model.
+        assert!(cursor_test_contains(run, b"default"));
+    }
+
+    // A private image address is refused before the agent is called.
+    for url in ["http://10.0.0.1/a.jpg", "http://169.254.169.254/latest"] {
+        let response = chat_model_with_body(
+            &client,
+            &base,
+            CLIENT_KEY,
+            serde_json::json!({"model":"cua/auto","messages":[{"role":"user","content":[
+                {"type":"image_url","image_url":{"url":url}}
+            ]}]}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(
+            body["error"]["message"], "Image URL points to a blocked address.",
+            "{body}"
+        );
+    }
+    assert_eq!(seen.lock().unwrap().len(), 1);
+
+    // An HTTP proxy assigned to the account: the HTTP/2 stream goes through
+    // its CONNECT tunnel with the proxy credentials.
+    let proxy_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_port = proxy_listener.local_addr().unwrap().port();
+    let hits: CursorTunnelHits = Arc::new(Mutex::new(Vec::new()));
+    let proxy_task = tokio::spawn(cursor_test_connect_proxy(proxy_listener, hits.clone()));
+    let response = client
+        .post(format!("{base}/api/v1/management/proxies"))
+        .bearer_auth(ADMIN_KEY)
+        .json(&serde_json::json!({"name":"Tunnel","type":"http","host":"127.0.0.1","port":proxy_port,"username":"user","password":"secret","assignment":{"scope":"key","scopeId":"cursor-plain"}}))
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::CREATED, "{text}");
+    let response = chat_model_with_body(
+        &client,
+        &base,
+        CLIENT_KEY,
+        serde_json::json!({"model":"cua/auto","messages":[{"role":"user","content":"hi"}]}),
+    )
+    .await;
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
+    {
+        let hits = hits.lock().unwrap();
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].0, format!("CONNECT {agent_address} HTTP/1.1"));
+        assert_eq!(hits[0].1.as_deref(), Some("Basic dXNlcjpzZWNyZXQ="));
+    }
+    assert_eq!(seen.lock().unwrap().len(), 2);
+    gateway_task.abort();
+    fixture_task.abort();
+    agent_task.abort();
+    proxy_task.abort();
+}

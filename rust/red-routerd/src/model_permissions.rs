@@ -140,12 +140,14 @@ pub(crate) fn legacy_provider_id(provider: &str) -> Option<&str> {
 
 /// The native provider type that a canonical legacy provider id adopts as:
 /// the legacy IDE-profile `antigravity` accounts adopt as the native `agy`
-/// provider (`legacy_providers::adopt_antigravity`); other ids keep their name.
+/// provider (`legacy_providers::adopt_antigravity`), and a legacy `cursor-api`
+/// key adopts as the native `cursor` provider (`adopt_cursor`); other ids keep
+/// their name.
 pub(crate) fn native_provider_type(canonical: &str) -> &str {
-    if canonical == "antigravity" {
-        "agy"
-    } else {
-        canonical
+    match canonical {
+        "antigravity" => "agy",
+        "cursor-api" => "cursor",
+        _ => canonical,
     }
 }
 
