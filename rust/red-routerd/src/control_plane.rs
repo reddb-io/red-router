@@ -1,5 +1,7 @@
 //! Authenticated Rust control plane for provider persistence and live reload.
 pub use crate::policy::AccessScheduleConfig;
+#[path = "antigravity_bootstrap.rs"]
+mod antigravity_bootstrap;
 #[path = "credential_crypto.rs"]
 mod credential_crypto;
 #[path = "model_aliases.rs"]
@@ -140,6 +142,8 @@ pub(crate) const AGY_PROVIDER_URL: &str =
 const AGY_USERINFO_URL: &str = "https://www.googleapis.com/oauth2/v1/userinfo";
 const AGY_LOAD_CODE_ASSIST_URL: &str =
     "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist";
+/// Legacy `getAntigravityOnboardUrls` (`ANTIGRAVITY_BOOTSTRAP_BASE_URLS` + `ANTIGRAVITY_ONBOARD_PATH`).
+const AGY_ONBOARD_URL: &str = "https://cloudcode-pa.googleapis.com/v1internal:onboardUser";
 const CLAUDE_BOOTSTRAP_URL: &str = "https://api.anthropic.com/api/claude_cli/bootstrap";
 const CODEX_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const CLAUDE_USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
@@ -246,6 +250,8 @@ struct Inner {
     catalog_source: reqwest::Url,
     oauth_refresh_client: reqwest::Client,
     oauth_refresh: OAuthRefreshConfig,
+    /// Legacy Antigravity project bootstrap memory (per token, process lifetime).
+    agy_bootstrap: antigravity_bootstrap::Bootstrap,
     native_usage: RwLock<Option<crate::native_usage::NativeUsage>>,
     thought_signatures: StdMutex<HashMap<(String, String), (String, i64)>>,
     claude_sessions: StdMutex<HashMap<String, Arc<str>>>,
@@ -285,6 +291,8 @@ struct OAuthRefreshConfig {
     agy_provider_endpoint: reqwest::Url,
     agy_userinfo_endpoint: reqwest::Url,
     agy_load_code_assist_endpoint: reqwest::Url,
+    agy_onboard_endpoint: reqwest::Url,
+    agy_onboard_poll_interval: Duration,
 }
 
 struct OAuthRefreshRuntime {
@@ -1984,6 +1992,9 @@ impl OAuthRefreshConfig {
                 .map_err(|_| "invalid Antigravity userinfo URL")?,
             agy_load_code_assist_endpoint: reqwest::Url::parse(AGY_LOAD_CODE_ASSIST_URL)
                 .map_err(|_| "invalid Antigravity bootstrap URL")?,
+            agy_onboard_endpoint: reqwest::Url::parse(AGY_ONBOARD_URL)
+                .map_err(|_| "invalid Antigravity onboarding URL")?,
+            agy_onboard_poll_interval: antigravity_bootstrap::ONBOARD_POLL_INTERVAL,
         })
     }
 
@@ -2028,6 +2039,10 @@ impl OAuthRefreshConfig {
         agy_load_code_assist_endpoint.set_path("/load-code-assist");
         agy_load_code_assist_endpoint.set_query(None);
         agy_load_code_assist_endpoint.set_fragment(None);
+        let mut agy_onboard_endpoint = codex_endpoint.clone();
+        agy_onboard_endpoint.set_path("/onboard-user");
+        agy_onboard_endpoint.set_query(None);
+        agy_onboard_endpoint.set_fragment(None);
         let mut github_endpoint = codex_endpoint.clone();
         github_endpoint.set_path("/copilot-token");
         github_endpoint.set_query(None);
@@ -2079,6 +2094,8 @@ impl OAuthRefreshConfig {
             agy_provider_endpoint,
             agy_userinfo_endpoint,
             agy_load_code_assist_endpoint,
+            agy_onboard_endpoint,
+            agy_onboard_poll_interval: Duration::from_millis(10),
         }
     }
 }
@@ -2478,6 +2495,7 @@ impl ControlPlane {
             catalog_source,
             oauth_refresh_client,
             oauth_refresh: oauth_refresh_config,
+            agy_bootstrap: antigravity_bootstrap::Bootstrap::default(),
             native_usage: RwLock::new(native_usage),
             thought_signatures: StdMutex::new(HashMap::new()),
             claude_sessions: StdMutex::new(HashMap::new()),
@@ -3434,8 +3452,19 @@ impl ControlPlane {
             self.0.encryption_key.as_str(),
         )
         .await?;
+        // An Antigravity session names the client profile of the refresh and whether the
+        // account still lacks a project (legacy `tokenRefresh.ts`).
+        let agy_session = if oauth.oauth_provider == "agy" {
+            self.agy_session_state(&provider).await.ok().flatten()
+        } else {
+            None
+        };
+        let agy_profile = agy_session.map_or(
+            crate::antigravity_headers::ClientProfile::Cli,
+            |(profile, _)| profile,
+        );
         match self
-            .exchange_oauth_token(&oauth.oauth_provider, refresh_token.as_str())
+            .exchange_oauth_token(&oauth.oauth_provider, refresh_token.as_str(), agy_profile)
             .await
         {
             Ok(tokens) => {
@@ -3473,7 +3502,24 @@ impl ControlPlane {
                         auth.expires_at_unix,
                     ));
                 }
+                // Legacy `tokenRefresh.ts`: an account without a usable project discovers it
+                // with the new token (loadCodeAssist, then onboardUser) and keeps it.
+                let agy_project = match agy_session {
+                    Some((profile, false)) => match self
+                        .agy_discover_project(tokens.access_token.as_str(), profile)
+                        .await
+                    {
+                        antigravity_bootstrap::Discovery::Project(project) => Some(project),
+                        antigravity_bootstrap::Discovery::RequiresManualProject
+                        | antigravity_bootstrap::Discovery::Unavailable => None,
+                    },
+                    _ => None,
+                };
                 let _mutation = self.0.mutation.lock().await;
+                if let Some(project) = agy_project.as_deref() {
+                    // Best effort, as the legacy persistence: the rotated token stands either way.
+                    let _ = self.persist_agy_session_project(&provider, project).await;
+                }
                 if let Err(error) = self.refresh().await {
                     *self.0.current.write().await = None;
                     return Err(error);
@@ -3539,6 +3585,7 @@ impl ControlPlane {
         &self,
         oauth_provider: &str,
         refresh_token: &str,
+        agy_profile: crate::antigravity_headers::ClientProfile,
     ) -> Result<OAuthTokenPair, OAuthExchangeFailure> {
         if oauth_provider == "github" {
             return self.exchange_github_copilot_token(refresh_token).await;
@@ -3616,6 +3663,13 @@ impl ControlPlane {
             .body(form);
         if claude {
             request = request.header("anthropic-beta", "oauth-2025-04-20");
+        }
+        if oauth_provider == "agy" {
+            // Legacy `AntigravityExecutor.refreshCredentials`.
+            request = request.header(header::ACCEPT, "application/json").header(
+                header::USER_AGENT,
+                crate::antigravity_headers::oauth_user_agent(agy_profile),
+            );
         }
         let response = request
             .send()
@@ -6747,46 +6801,16 @@ impl ControlPlane {
                 .filter(|value| validate_provider_account_email(value).is_ok())
                 .map(str::to_owned);
         }
-        let platform = if cfg!(target_os = "windows") {
-            5
-        } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-            2
-        } else if cfg!(target_os = "macos") {
-            1
-        } else if cfg!(target_arch = "aarch64") {
-            4
-        } else if cfg!(target_os = "linux") {
-            3
-        } else {
-            0
+        // Imported sessions are CLI sessions. A bring-your-own-project verdict or a failed
+        // discovery leaves the project empty; the refresh tries again.
+        identity.project_id = match self
+            .agy_discover_project(access_token, crate::antigravity_headers::ClientProfile::Cli)
+            .await
+        {
+            antigravity_bootstrap::Discovery::Project(project) => Some(project),
+            antigravity_bootstrap::Discovery::RequiresManualProject
+            | antigravity_bootstrap::Discovery::Unavailable => None,
         };
-        let request = self
-            .0
-            .oauth_refresh_client
-            .post(self.0.oauth_refresh.agy_load_code_assist_endpoint.clone())
-            .bearer_auth(access_token)
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(
-                header::USER_AGENT,
-                "antigravity/cli/1.1.5 (aidev_client; os_type=darwin; arch=arm64; auth_method=consumer)",
-            )
-            .body(
-                serde_json::json!({"metadata":{"ideType":9,"platform":platform,"pluginType":2}})
-                    .to_string(),
-            );
-        if let Some(value) = bounded_json_response(request).await {
-            identity.project_id = match value.get("cloudaicompanionProject") {
-                Some(serde_json::Value::String(value)) => Some(value.as_str()),
-                Some(serde_json::Value::Object(value)) => {
-                    value.get("id").and_then(serde_json::Value::as_str)
-                }
-                _ => None,
-            }
-            .filter(|value| {
-                !value.is_empty() && value.len() <= 256 && !value.chars().any(char::is_control)
-            })
-            .map(str::to_owned);
-        }
         identity
     }
 
