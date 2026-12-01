@@ -28,6 +28,7 @@ mod compression_lossless;
 mod compression_plan;
 mod compression_rtk;
 mod compression_stats;
+mod compression_ultra;
 pub mod control_plane;
 mod cooldown_retry;
 mod credential_health;
