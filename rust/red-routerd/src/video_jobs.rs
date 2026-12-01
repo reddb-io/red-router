@@ -670,10 +670,11 @@ fn uncertain(job_id: &str) -> Response {
 
 /// Legacy `getXaiAsyncVideo` answer from a provider status.
 fn status_view(job_id: &str, upstream_id: &str, data: &Map<String, Value>) -> Value {
-    let status = match data.get("status").and_then(Value::as_str) {
-        Some(status @ ("pending" | "processing" | "done" | "failed")) => status,
-        _ => "pending",
-    };
+    let reported = data.get("status").and_then(Value::as_str);
+    let status = ["pending", "processing", "done", "failed"]
+        .into_iter()
+        .find(|known| reported == Some(*known))
+        .unwrap_or("pending");
     let mut view = Map::new();
     view.insert("request_id".to_owned(), json!(upstream_id));
     view.insert("job_id".to_owned(), json!(job_id));
@@ -1229,7 +1230,7 @@ fn sync_input(body: &Value) -> Option<SyncInput> {
 /// Legacy `hasUnsafeModelIdSyntax`.
 fn unsafe_model_id(model: &str) -> bool {
     let lower = model.to_ascii_lowercase();
-    model.contains(|c| matches!(c, '?' | '#' | '\\'))
+    model.contains(['?', '#', '\\'])
         || ["%2e", "%2f", "%5c", "%23", "%3f", "%00"]
             .iter()
             .any(|escape| lower.contains(escape))
