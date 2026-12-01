@@ -4,21 +4,25 @@
 //! (`compression_plan::CompressionSettings`).
 //!
 //! The rows the native plan honors are imported: `enabled`, `defaultMode`
-//! (`off`, `lite` or `stacked`), a stored `engines` map of the ported engines
-//! (`session-dedup`, `lite`), `preserveSystemPrompt` with its mode, `lite`,
-//! `sessionDedup` and `exclusions`. Settings of engines that are not ported
-//! (`cavemanConfig`, `rtkConfig`, `ultra`, …) only act when such an engine
-//! runs, which the import refuses, so any value passes. Everything else must
+//! (`off`, `lite`, `standard` or `stacked`), a stored `engines` map of the
+//! ported engines (`session-dedup`, `lite`, `caveman` with its level),
+//! `preserveSystemPrompt` with its mode, `lite`, `sessionDedup`,
+//! `cavemanConfig` and `exclusions`. Settings of engines that are not ported
+//! (`rtkConfig`, `ultra`, …) only act when such an engine runs, which the
+//! import refuses, so any value passes. Everything else must
 //! be at its default: a mode or an enabled engine that is not ported, auto
 //! trigger, combo overrides or an active combo, output styles, the context
-//! budget, context editing, the live zone, fuzzy dedup and the cache-aware
+//! budget, context editing, the live zone, fuzzy dedup, per-language
+//! caveman rules (`languageConfig`) and the cache-aware
 //! system prompt preservation (`whenNoCache`) refuse the cutover. A stacked
 //! default runs the default compression combo, so it must be the lossless
 //! `[session-dedup, lite]` one (older installs seeded RTK + Caveman).
 //! Rows the legacy loader skips (a NULL or unparseable value) are skipped.
 
+use crate::compression_caveman::Intensity;
 use crate::compression_plan::{
-    CompressionSettings, DefaultMode, EngineToggle, LiteSettings, SessionDedupSettings,
+    CavemanSettings, CompressionSettings, DefaultMode, EngineToggle, LiteSettings,
+    SessionDedupSettings,
 };
 use serde_json::Value;
 use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
@@ -68,11 +72,9 @@ const PIPELINE_ENGINES: [&str; 12] = [
     "omniglyph",
 ];
 /// Settings of engines and features the import never runs.
-const INERT: [&str; 16] = [
-    "cavemanConfig",
+const INERT: [&str; 14] = [
     "rtkConfig",
     "codexResponsesConfig",
-    "languageConfig",
     "aggressive",
     "aggressiveConfig",
     "ultra",
@@ -87,6 +89,60 @@ const INERT: [&str; 16] = [
     "mcpDescriptionCompressionEnabled",
 ];
 const LOSSLESS_COMBO: &str = r#"[{"engine":"session-dedup"},{"engine":"lite"}]"#;
+
+/// JavaScript truthiness of a JSON value.
+fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(number) => number.as_f64().is_some_and(|number| number != 0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+fn strings(value: Option<&Value>) -> Option<Vec<String>> {
+    value.and_then(Value::as_array).map(|items| {
+        items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    })
+}
+
+/// Legacy `normalizeCavemanConfig` over `DEFAULT_CAVEMAN_CONFIG`.
+fn caveman(value: &Value) -> CavemanSettings {
+    let defaults = CavemanSettings::default();
+    CavemanSettings {
+        enabled: value.get("enabled").is_some_and(truthy),
+        compress_roles: value.get("compressRoles").and_then(Value::as_array).map_or(
+            defaults.compress_roles,
+            |roles| {
+                roles
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|role| ["user", "assistant", "system"].contains(role))
+                    .map(str::to_owned)
+                    .collect()
+            },
+        ),
+        skip_rules: strings(value.get("skipRules")).unwrap_or(defaults.skip_rules),
+        min_message_length: value
+            .get("minMessageLength")
+            .and_then(floor_number)
+            .map_or(defaults.min_message_length, |length| {
+                length.clamp(0.0, f64::from(u32::MAX)) as u32
+            }),
+        preserve_patterns: strings(value.get("preservePatterns"))
+            .unwrap_or(defaults.preserve_patterns),
+        intensity: value
+            .get("intensity")
+            .and_then(Value::as_str)
+            .and_then(Intensity::parse)
+            .unwrap_or(defaults.intensity),
+    }
+}
 
 fn floor_number(value: &Value) -> Option<f64> {
     value
@@ -147,6 +203,7 @@ fn convert(
             "defaultMode" => match value.as_str().filter(|mode| MODES.contains(mode)) {
                 Some("off") => settings.default_mode = DefaultMode::Off,
                 Some("lite") => settings.default_mode = DefaultMode::Lite,
+                Some("standard") => settings.default_mode = DefaultMode::Standard,
                 Some("stacked") => settings.default_mode = DefaultMode::Stacked,
                 Some(mode) => return refused(&format!("compression mode {mode}")),
                 None => {}
@@ -183,6 +240,12 @@ fn convert(
             "stackedPipeline" => {
                 if !builtin_pipeline(&value) {
                     return refused("a custom stacked pipeline");
+                }
+            }
+            "cavemanConfig" => settings.caveman = caveman(&value),
+            "languageConfig" => {
+                if value.get("enabled") == Some(&Value::Bool(true)) {
+                    return refused("per-language caveman rules");
                 }
             }
             "cavemanOutputMode" => {
@@ -254,18 +317,41 @@ fn convert(
                 let mut map = BTreeMap::new();
                 let mut any = false;
                 for id in ENGINE_IDS {
-                    let Some(enabled) = value
-                        .get(id)
+                    let toggle = value.get(id);
+                    let Some(enabled) = toggle
                         .and_then(|toggle| toggle.get("enabled"))
                         .and_then(Value::as_bool)
                     else {
                         continue;
                     };
                     any = true;
-                    if matches!(id, "session-dedup" | "lite") {
-                        map.insert(id.to_owned(), EngineToggle { enabled });
-                    } else if enabled {
-                        return refused(&format!("compression engine {id}"));
+                    let level = toggle
+                        .and_then(|toggle| toggle.get("level"))
+                        .and_then(Value::as_str);
+                    match id {
+                        "session-dedup" | "lite" => {
+                            map.insert(
+                                id.to_owned(),
+                                EngineToggle {
+                                    enabled,
+                                    level: None,
+                                },
+                            );
+                        }
+                        "caveman" => {
+                            let level = match level {
+                                None => None,
+                                Some(level) => match Intensity::parse(level) {
+                                    Some(level) => Some(level),
+                                    None => {
+                                        return refused(&format!("caveman level {level}"));
+                                    }
+                                },
+                            };
+                            map.insert(id.to_owned(), EngineToggle { enabled, level });
+                        }
+                        _ if enabled => return refused(&format!("compression engine {id}")),
+                        _ => {}
                     }
                 }
                 engines = any.then_some(map);
@@ -415,7 +501,16 @@ mod tests {
 
     #[test]
     fn the_seed_and_ported_settings_import() {
-        assert_eq!(convert(&rows(SEED), Some(RTK_COMBO)), Ok(None));
+        // The seeded caveman config (on, no preserve patterns) is carried.
+        let seeded = convert(&rows(SEED), Some(RTK_COMBO)).unwrap().unwrap();
+        assert_eq!(seeded["enabled"], false);
+        assert_eq!(
+            seeded["caveman"],
+            serde_json::json!({
+                "enabled": true, "compressRoles": ["user"], "skipRules": [],
+                "minMessageLength": 50, "preservePatterns": [], "intensity": "lite"
+            })
+        );
         let mut configured = rows(SEED);
         configured.extend(rows(&[
             ("enabled", "true"),
@@ -423,7 +518,7 @@ mod tests {
             ("lite", r#"{"compressToolResults":false,"maxToolLength":4096.7}"#),
             ("sessionDedup", r#"{"minBlockChars":120,"fuzzy":false}"#),
             ("exclusions", r#"[" GPT-4* ","gpt-4*",7,"o4-mini"]"#),
-            ("engines", r#"{"session-dedup":{"enabled":true},"lite":{"enabled":false,"level":"x"},"caveman":{"enabled":false}}"#),
+            ("engines", r#"{"session-dedup":{"enabled":true},"lite":{"enabled":false,"level":"x"},"caveman":{"enabled":true,"level":"full"},"rtk":{"enabled":false}}"#),
             ("preserveSystemPromptMode", "\"never\""),
             ("rtkConfig", r#"{"enabled":true}"#),
         ]));
@@ -433,10 +528,18 @@ mod tests {
             value,
             serde_json::json!({
                 "enabled": true, "defaultMode": "lite",
-                "engines": {"lite": {"enabled": false}, "session-dedup": {"enabled": true}},
+                "engines": {
+                    "caveman": {"enabled": true, "level": "full"},
+                    "lite": {"enabled": false},
+                    "session-dedup": {"enabled": true}
+                },
                 "preserveSystemPrompt": false,
                 "lite": {"compressToolResults": false, "maxToolLength": 4096},
                 "sessionDedup": {"minBlockChars": 120},
+                "caveman": {
+                    "enabled": true, "compressRoles": ["user"], "skipRules": [],
+                    "minMessageLength": 50, "preservePatterns": [], "intensity": "lite"
+                },
                 "exclusions": ["gpt-4*", "o4-mini"]
             })
         );
@@ -456,7 +559,9 @@ mod tests {
     #[test]
     fn behavior_without_a_native_counterpart_refuses() {
         for (key, value) in [
-            ("defaultMode", "\"standard\""),
+            ("defaultMode", "\"aggressive\""),
+            ("languageConfig", r#"{"enabled":true}"#),
+            ("engines", r#"{"caveman":{"enabled":true,"level":"max"}}"#),
             ("autoTriggerTokens", "4000"),
             ("comboOverrides", r#"{"my-combo":"lite"}"#),
             ("activeComboId", "\"default-caveman\""),
