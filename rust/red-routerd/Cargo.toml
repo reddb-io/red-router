@@ -9,7 +9,7 @@ default = []
 reddb-embedded = ["reddb-io-client/embedded", "dep:fs2"]
 
 [dependencies]
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 futures-util = "0.3"
 fs2 = { version = "0.4", optional = true }
 getrandom = "=0.3.4"
@@ -25,6 +25,8 @@ serde = { version = "1", features = ["derive"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "sqlite", "postgres", "any"] }
 subtle = "2"
 tokio = { version = "1", features = ["macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+# The Codex Responses WebSocket transport (the version axum already locks).
+tokio-tungstenite = { version = "=0.29.0", default-features = false, features = ["handshake"] }
 time = { version = "0.3.55", features = ["formatting", "parsing"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6.11", features = ["fs"] }

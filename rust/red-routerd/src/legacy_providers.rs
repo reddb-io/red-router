@@ -538,11 +538,10 @@ async fn adopt_oauth(
             let id_token = token("id_token")?;
             let parsed = crate::control_plane::parse_codex_auth(serde_json::json!({"auth_mode":"chatgpt", "tokens": {"access_token":access.as_str(),"refresh_token":refresh.as_str(),"id_token":id_token.as_str()}}))?;
             if specific.keys().any(|key| !matches!(key.as_str(), "workspaceId" | "workspacePlanType" | "chatgptUserId" | "organizations" | "autoSync" | "requestDefaults" | "chatgptPlanType" | "codexQuotaState" | "codexQuotaStateByScope" | "codexExhaustedWindow" | "codexExhaustedWindowByScope" | "codexScopeRateLimitedUntil" | "codexScopeRateLimitSource" | "openaiStoreEnabled" | "codexFingerprintMode" | "codex_fingerprint_mode" | "codexFingerprintSeed" | "codexInstallationId" | "codexTransport")) { return Err("legacy Codex configuration requires migration"); }
-            // The fingerprint convergence inputs are read by codex_identity from the
-            // imported record; any other transport than HTTP has no native equivalent.
-            if let Some(transport) = specific.get("codexTransport").and_then(serde_json::Value::as_str) {
-                if matches!(transport, "websocket" | "app-server") { return Err("legacy Codex WebSocket transport has no native equivalent yet"); }
-            }
+            // The fingerprint convergence inputs are read by codex_identity and the
+            // WebSocket transport by codex_websocket from the imported record; the
+            // app-server transport has no native equivalent.
+            if specific.get("codexTransport").and_then(serde_json::Value::as_str) == Some("app-server") { return Err("legacy Codex app-server transport has no native equivalent yet"); }
             // Legacy Codex account-pool runtime state: quota snapshots and exhausted
             // windows are re-read by the native quota collector, and an expired scope
             // cooldown is inert (legacy parseFutureTimestamp). Only a scope cooldown
