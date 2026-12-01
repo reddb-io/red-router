@@ -33,6 +33,8 @@ pub mod batches_api;
 pub mod compression_analytics;
 #[path = "files_api.rs"]
 pub mod files_api;
+#[path = "github_token_renewal.rs"]
+mod github_token_renewal;
 #[path = "learned_queue_limits.rs"]
 pub mod learned_queue_limits;
 #[path = "legacy_combo_adoption.rs"]
@@ -284,6 +286,7 @@ struct OAuthRefreshConfig {
     claude_client_id: String,
     agy_endpoint: reqwest::Url,
     github_endpoint: reqwest::Url,
+    github_oauth_endpoint: reqwest::Url,
     xai_endpoint: reqwest::Url,
     xai_client_id: String,
     xai_provider_endpoint: reqwest::Url,
@@ -2089,6 +2092,10 @@ impl OAuthRefreshConfig {
                 .map_err(|_| "invalid Antigravity OAuth token URL")?,
             github_endpoint: reqwest::Url::parse(GITHUB_COPILOT_TOKEN_URL)
                 .map_err(|_| "invalid GitHub Copilot token URL")?,
+            github_oauth_endpoint: reqwest::Url::parse(
+                github_token_renewal::GITHUB_OAUTH_TOKEN_URL,
+            )
+            .map_err(|_| "invalid GitHub OAuth token URL")?,
             xai_endpoint: reqwest::Url::parse(XAI_OAUTH_TOKEN_URL)
                 .map_err(|_| "invalid xAI OAuth token URL")?,
             xai_client_id,
@@ -2185,6 +2192,10 @@ impl OAuthRefreshConfig {
         github_endpoint.set_path("/copilot-token");
         github_endpoint.set_query(None);
         github_endpoint.set_fragment(None);
+        let mut github_oauth_endpoint = codex_endpoint.clone();
+        github_oauth_endpoint.set_path("/github-oauth-token");
+        github_oauth_endpoint.set_query(None);
+        github_oauth_endpoint.set_fragment(None);
         let mut xai_endpoint = codex_endpoint.clone();
         xai_endpoint.set_path("/xai-token");
         xai_endpoint.set_query(None);
@@ -2219,6 +2230,7 @@ impl OAuthRefreshConfig {
             claude_client_id: CLAUDE_OAUTH_CLIENT_ID.to_owned(),
             agy_endpoint: codex_endpoint,
             github_endpoint,
+            github_oauth_endpoint,
             xai_endpoint,
             xai_client_id: "test-xai-client".to_owned(),
             xai_provider_endpoint,
@@ -3601,10 +3613,28 @@ impl ControlPlane {
             crate::antigravity_headers::ClientProfile::Cli,
             |(profile, _)| profile,
         );
-        match self
-            .exchange_oauth_token(&oauth.oauth_provider, refresh_token.as_str(), agy_profile)
-            .await
-        {
+        // A GitHub account renews its GitHub token first when it is due (legacy
+        // refreshGitHubToken), then mints the Copilot token from it.
+        let (exchanged, github_renewed) = if oauth.oauth_provider == "github" {
+            match self
+                .exchange_github_with_renewal(&provider, refresh_token.as_str())
+                .await
+            {
+                Ok((tokens, renewed)) => (Ok(tokens), renewed),
+                Err(failure) => (Err(failure), None),
+            }
+        } else {
+            (
+                self.exchange_oauth_token(
+                    &oauth.oauth_provider,
+                    refresh_token.as_str(),
+                    agy_profile,
+                )
+                .await,
+                None,
+            )
+        };
+        match exchanged {
             Ok(tokens) => {
                 let access_ciphertext = encrypt_async(
                     tokens.access_token.as_str(),
@@ -3654,6 +3684,10 @@ impl ControlPlane {
                     _ => None,
                 };
                 let _mutation = self.0.mutation.lock().await;
+                if let Some(renewed) = github_renewed.as_ref() {
+                    // The rotated GitHub refresh token must outlive this refresh.
+                    self.persist_github_renewal(&provider, renewed).await?;
+                }
                 if let Some(project) = agy_project.as_deref() {
                     // Best effort, as the legacy persistence: the rotated token stands either way.
                     let _ = self.persist_agy_session_project(&provider, project).await;
