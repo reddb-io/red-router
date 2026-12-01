@@ -190,7 +190,12 @@ pub(crate) fn external_idp_refresh(
     refresh_token: &str,
     session: &Map<String, Value>,
 ) -> Result<(String, String), String> {
-    let client_id = normalize_string(session.get("clientId").or(session.get("client_id")));
+    let client_id = normalize_string(
+        session
+            .get("clientId")
+            .filter(|value| !value.is_null())
+            .or(session.get("client_id")),
+    );
     let endpoint = validate_token_endpoint(
         session
             .get("tokenEndpoint")

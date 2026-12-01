@@ -217,21 +217,31 @@ async fn staged_kiro_session_refreshes_and_serves_translated_chat() {
     let (base, gateway_task) = gateway(control).await;
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     for expected_tokens in [2, 3] {
-        let response = client
-            .post(format!(
-                "{base}/api/admin/providers/kiro-staged/oauth/refresh"
-            ))
-            .bearer_auth(ADMIN_KEY)
-            .send()
-            .await
-            .unwrap();
-        let status = response.status();
-        let text = response.text().await.unwrap();
-        assert_eq!(status, StatusCode::OK, "{text}");
+        // A refresh waits out the previous one's settle window.
+        let mut refreshed = None;
+        for _ in 0..40 {
+            let response = client
+                .post(format!(
+                    "{base}/api/admin/providers/kiro-staged/oauth/refresh"
+                ))
+                .bearer_auth(ADMIN_KEY)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body: serde_json::Value = response.json().await.unwrap();
+            if body["refresh"]["category"] != "refresh_in_progress" {
+                refreshed = Some(body);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        let refreshed = refreshed.expect("the refresh lease never settled");
+        assert_eq!(refreshed["refresh"]["ok"], true, "{refreshed}");
         assert_eq!(
             token_bodies.lock().unwrap().len(),
             expected_tokens,
-            "{text}"
+            "{refreshed}"
         );
     }
     {
