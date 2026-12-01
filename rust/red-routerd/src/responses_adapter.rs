@@ -244,6 +244,20 @@ fn frame(chunks: Vec<Value>, pending: &mut VecDeque<Bytes>) {
     }
 }
 
+/// Legacy `prepareTranslatedStreamFailure` and `formatTranslatedStreamError`:
+/// a failure event of the upstream stream reaches the chat client as the public
+/// `{error}` chunk and `[DONE]`, and the stream ends. True when `event` was one.
+fn translated_failure(state: &mut StreamState, event: &Event) -> bool {
+    if crate::stream_error_format::project_stream_failure_event(event).is_none() {
+        return false;
+    }
+    let text =
+        crate::stream_error_format::format_translated_stream_error(event, Some("openai"), now_ms());
+    state.pending.push_back(Bytes::from(text));
+    state.done = true;
+    true
+}
+
 /// Translate a Responses event stream into Chat Completions SSE.
 pub(crate) fn translate(response: reqwest::Response) -> impl Stream<Item = io::Result<Bytes>> {
     let state = StreamState {
@@ -275,6 +289,9 @@ pub(crate) fn translate(response: reqwest::Response) -> impl Stream<Item = io::R
             match state.source.next().await {
                 Some(Ok(bytes)) => {
                     for event in state.parser.push(&bytes).map_err(|_| invalid())? {
+                        if translated_failure(&mut state, &event) {
+                            break;
+                        }
                         let chunks = state.translator.event(&event).map_err(|_| invalid())?;
                         frame(chunks, &mut state.pending);
                     }
@@ -282,6 +299,9 @@ pub(crate) fn translate(response: reqwest::Response) -> impl Stream<Item = io::R
                 Some(Err(_)) => return Err(io::Error::other("upstream stream failed")),
                 None => {
                     if let Some(event) = state.parser.finish().map_err(|_| invalid())? {
+                        if translated_failure(&mut state, &event) {
+                            continue;
+                        }
                         let chunks = state.translator.event(&event).map_err(|_| invalid())?;
                         frame(chunks, &mut state.pending);
                     }
@@ -327,6 +347,35 @@ mod tests {
             json!({"type":"response.failed","response":{"error":{"message":"boom"}}}),
         ]))
         .is_err());
+    }
+
+    // Legacy formatTranslatedStreamError for a chat client: a failure event of
+    // the translated stream is the public {error} chunk, then [DONE], then the end.
+    #[tokio::test]
+    async fn a_failure_event_in_a_translated_stream_is_the_public_error_chunk() {
+        let body = sse(&[
+            json!({"type":"response.output_text.delta","delta":"partial"}),
+            json!({"type":"response.failed","response":{"error":{"code":"server_error","message":"boom at /srv/app/x.ts:1:2 with sk-abcdefghijklmnop"}}}),
+            json!({"type":"response.output_text.delta","delta":"after"}),
+        ]);
+        let response =
+            reqwest::Response::from(axum::http::Response::new(reqwest::Body::from(body)));
+        let chunks = translate(response).collect::<Vec<_>>().await;
+        let text: String = chunks
+            .into_iter()
+            .map(|chunk| String::from_utf8(chunk.unwrap().to_vec()).unwrap())
+            .collect();
+        assert!(text.contains("partial"), "{text}");
+        assert!(!text.contains("after"), "{text}");
+        assert!(!text.contains("sk-abcdefghijklmnop"), "{text}");
+        assert!(!text.contains("/srv/app"), "{text}");
+        assert!(text.trim_end().ends_with("data: [DONE]"), "{text}");
+        let failure = text
+            .split("\n\n")
+            .find(|frame| frame.contains("\"error\""))
+            .unwrap();
+        let failure: Value = serde_json::from_str(failure.strip_prefix("data: ").unwrap()).unwrap();
+        assert_eq!(failure["error"]["code"], "server_error");
     }
 
     #[test]

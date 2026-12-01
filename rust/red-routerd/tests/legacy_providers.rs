@@ -4,7 +4,7 @@ use aes_gcm::{
     AesGcm, Nonce,
 };
 use red_routerd::{
-    legacy_prometheus, legacy_provider_nodes, legacy_providers,
+    legacy_prometheus, legacy_provider_nodes, legacy_providers, legacy_usage_sinks,
     storage::{Backend, Database},
 };
 use sha2::{Digest, Sha256};
@@ -1340,4 +1340,62 @@ async fn prometheus_scrape_settings_import_with_the_token_digest() {
             .await
             .is_err()
     );
+}
+
+/// A legacy usage sink is staged with its credential decrypted with the
+/// legacy key and the whole record encrypted under the native key.
+#[tokio::test]
+async fn usage_sinks_are_staged_with_their_credentials_encrypted() {
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("legacy.sqlite");
+    let destination = dir.path().join("native.sqlite");
+    let mut legacy = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::query("CREATE TABLE redrouter_usage_sinks (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, secret_encrypted TEXT NOT NULL, mode TEXT NOT NULL, window_sec INTEGER, api_key_ids TEXT, enabled INTEGER NOT NULL DEFAULT 0, cursor_id INTEGER NOT NULL DEFAULT 0, next_window_end TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)")
+        .execute(&mut legacy)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO redrouter_usage_sinks (id, name, url, secret_encrypted, mode, window_sec, api_key_ids, enabled, created_at, updated_at) VALUES ('hook', 'Billing hook', 'https://billing.example.com/usage', ?, 'instant', NULL, '[\"key-a\"]', 1, '2026-01-01', '2026-01-01')")
+        .bind(legacy_ciphertext())
+        .execute(&mut legacy)
+        .await
+        .unwrap();
+    legacy.close().await.unwrap();
+    let file = Url::from_file_path(&destination).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    let report = legacy_usage_sinks::stage(&source, &destination, STORAGE_KEY)
+        .await
+        .unwrap();
+    assert_eq!(report.staged, 1);
+    let mut native =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
+            .await
+            .unwrap();
+    let (name, kind, record): (String, String, String) = sqlx::query_as(
+        "SELECT name, sink_type, encrypted_record FROM redrouter_legacy_usage_sinks_staged WHERE sink_id='hook'",
+    )
+    .fetch_one(&mut native)
+    .await
+    .unwrap();
+    native.close().await.unwrap();
+    assert_eq!((name.as_str(), kind.as_str()), ("Billing hook", "webhook"));
+    assert!(!record.contains(SECRET));
+    let record: serde_json::Value =
+        serde_json::from_str(&decrypt_rust_ciphertext(&record, "legacy-usage-sink:hook")).unwrap();
+    assert_eq!(record["config"]["secret"], SECRET);
+    assert_eq!(record["config"]["url"], "https://billing.example.com/usage");
+    assert_eq!(record["mode"], "instant");
+    assert_eq!(record["api_key_ids"], serde_json::json!(["key-a"]));
+    assert_eq!(record["enabled"], true);
 }

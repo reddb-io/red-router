@@ -72,6 +72,7 @@ pub mod legacy_routing;
 pub mod legacy_settings;
 pub mod legacy_tables;
 pub mod legacy_tenant_users;
+pub mod legacy_usage_sinks;
 pub mod legacy_webhooks;
 mod log_redaction;
 mod login_guard;
@@ -149,6 +150,7 @@ pub mod spa;
 pub mod storage;
 pub mod stream_error_format;
 mod stream_failure_projection;
+mod stream_recovery;
 pub mod stream_terminal;
 mod strict_system_hoist;
 mod tool_call_ids;
@@ -3167,6 +3169,14 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/usage-sinks",
             get(control_plane::list_usage_exports).post(control_plane::create_usage_export),
+        )
+        .route(
+            "/api/admin/legacy-usage-sinks",
+            get(control_plane::legacy_usage_sink_adoption::list),
+        )
+        .route(
+            "/api/admin/legacy-usage-sinks/{id}/adopt",
+            post(control_plane::legacy_usage_sink_adoption::adopt),
         )
         .route(
             "/api/usage-sinks/{id}",
@@ -7642,6 +7652,10 @@ async fn proxy_attempts(
         Some(control) => control.provider_cooldown().await,
         None => provider_cooldown::ProviderCooldown::default(),
     };
+    let stream_recovery = match &state.control_plane {
+        Some(control) => control.stream_recovery().await,
+        None => stream_recovery::StreamRecovery::default(),
+    };
     let combo_sticky_limit = match &state.control_plane {
         Some(control) => control.combo_sticky_limit().await,
         // Static route configuration keeps its per-request rotation.
@@ -8791,6 +8805,8 @@ async fn proxy_attempts(
     let mut final_responses_translated = false;
     // A Codex answer streamed for a client that asked for one object.
     let mut final_codex_folded = false;
+    // The answering attempt's own upstream request, kept for stream recovery.
+    let mut final_replay: Option<reqwest::RequestBuilder> = None;
     // The connection and model that answered, for combo auto-promotion.
     let mut final_target_identity: Option<(Arc<str>, String)> = None;
     let mut final_accounting = None;
@@ -10224,6 +10240,10 @@ async fn proxy_attempts(
                 response = inspect_provider_response(credits_response).await;
             }
         }
+        // The attempt's own upstream request, kept for stream recovery.
+        let attempt_replay = stream_recovery
+            .enabled
+            .then(|| build_upstream(include_antigravity_project, &payload));
         // Legacy updateFromHeaders: the upstream's rate headers tune the queue.
         if let Some((settings, rpm_overridden)) = admission.as_ref().and_then(|admission| {
             admission
@@ -10830,6 +10850,7 @@ async fn proxy_attempts(
         final_responses_translated = translate_responses;
         final_antigravity_image = attempt_protocol == ProviderProtocol::AntigravityImages;
         final_codex_folded = codex_folded;
+        final_replay = attempt_replay;
         final_target_identity = target.and_then(|target| {
             target
                 .provider_id
@@ -11680,14 +11701,21 @@ async fn proxy_attempts(
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.starts_with("text/event-stream"));
-    let stream = if status.is_success()
+    let passthrough_event_stream = status.is_success()
         && event_stream
         && matches!(
             protocol,
             ProviderProtocol::OpenAi
                 | ProviderProtocol::Anthropic
                 | ProviderProtocol::OpenAiResponses
-        ) {
+        );
+    // Legacy createRecoverableStream (opt-in): a cut inside the opening window
+    // re-sends the same upstream request before any byte reaches the client.
+    let stream = match final_replay.filter(|_| passthrough_event_stream) {
+        Some(replay) => stream_recovery::recoverable(stream, replay, HEADER_TIMEOUT),
+        None => stream,
+    };
+    let stream = if passthrough_event_stream {
         stream_failure_projection::project(stream)
     } else {
         stream
@@ -11824,7 +11852,15 @@ async fn rerank_upstream_failure(response: ProviderResponse) -> Response {
         None,
         &public_error::Classification::default(),
     );
-    (status, Json(payload)).into_response()
+    // Legacy errorResponse: the routing reason headers of the error body.
+    let routing = public_error::routing_error_headers(status.as_u16(), &payload);
+    let mut result = (status, Json(payload)).into_response();
+    for (name, value) in routing {
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            result.headers_mut().insert(name, value);
+        }
+    }
+    result
 }
 
 /// The answer to a failed embedding (legacy embeddings service): the upstream
