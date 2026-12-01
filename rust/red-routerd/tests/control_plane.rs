@@ -12482,6 +12482,7 @@ include!("cases/audio_transcription.rs");
 include!("cases/media_endpoints.rs");
 include!("cases/media_usage.rs");
 include!("cases/media_check_order.rs");
+include!("cases/video_generation.rs");
 include!("cases/client_key_rotation.rs");
 include!("cases/tenant_lifecycle.rs");
 include!("cases/tenant_portal.rs");

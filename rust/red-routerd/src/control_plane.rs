@@ -77,6 +77,8 @@ pub mod tenant_portal;
 pub mod tenant_profiles;
 #[path = "tenant_users.rs"]
 pub mod tenant_users;
+#[path = "video_jobs.rs"]
+pub mod video_jobs;
 
 use crate::{
     availability::{AvailabilityStatus, ConnectionCooldownProfile, ProviderAvailability},
@@ -5241,6 +5243,10 @@ impl ControlPlane {
             UsageKind::Image => ["output_cost_per_image", "input_cost_per_image"],
             UsageKind::Speech => ["input_cost_per_character", "output_cost_per_character"],
             UsageKind::Transcription => ["input_cost_per_second", "output_cost_per_second"],
+            UsageKind::Video => [
+                "output_cost_per_video_per_second",
+                "input_cost_per_video_per_second",
+            ],
             UsageKind::Tokens => return Err("token usage has no unit price"),
         };
         let normalized = model.rsplit('/').next().unwrap_or(model);
@@ -15222,6 +15228,7 @@ fn validate_scope_list(values: &[String]) -> Result<(), &'static str> {
                     | "inference:audio"
                     | "inference:moderations"
                     | "inference:rerank"
+                    | "inference:video"
                     | crate::self_service::SELF_USAGE_SCOPE
                     | crate::self_service::SELF_ACCOUNT_QUOTA_SCOPE
                     | crate::self_service::MANAGE_SCOPE
@@ -15246,6 +15253,7 @@ fn validate_endpoint_list(values: &[String]) -> Result<(), &'static str> {
                     | "audio"
                     | "moderations"
                     | "rerank"
+                    | "video"
                     | "files"
                     | "batches"
             )

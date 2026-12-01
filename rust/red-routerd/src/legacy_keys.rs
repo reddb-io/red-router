@@ -473,8 +473,8 @@ fn import_endpoint_grants(value: Option<&str>) -> Result<String, &'static str> {
     let mut grants: Vec<String> = Vec::new();
     for category in &categories {
         match category.as_str() {
-            "chat" | "embeddings" | "images" | "audio" | "moderations" | "rerank" | "files"
-            | "batches" => {
+            "chat" | "embeddings" | "images" | "audio" | "moderations" | "rerank" | "video"
+            | "files" | "batches" => {
                 if !grants.contains(category) {
                     grants.push(category.clone());
                 }
