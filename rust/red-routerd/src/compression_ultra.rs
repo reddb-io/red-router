@@ -334,7 +334,11 @@ fn text_content(content: Option<&Value>) -> String {
 #[derive(Debug)]
 pub(crate) struct UltraResult {
     pub(crate) messages: Vec<Value>,
+    /// The legacy stats tokens, which the oracle test pins; the plan counts
+    /// the whole bodies instead.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) original_tokens: i64,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) compressed_tokens: i64,
     pub(crate) savings_percent: f64,
 }
