@@ -12502,6 +12502,8 @@ include!("cases/provider_models.rs");
 
 include!("cases/model_aliases.rs");
 
+include!("cases/strip_model_prefix.rs");
+
 include!("cases/provider_rules.rs");
 
 include!("cases/legacy_xai.rs");
@@ -12524,6 +12526,8 @@ include!("cases/client_key_catalog.rs");
 include!("cases/client_key_public_models.rs");
 
 include!("cases/client_key_limits.rs");
+
+include!("cases/client_key_spend_windows.rs");
 
 include!("cases/banned_signals.rs");
 
@@ -12561,7 +12565,9 @@ include!("cases/provider_pool_target.rs");
 include!("cases/legacy_combo_adoption.rs");
 include!("cases/combo_step_retry.rs");
 include!("cases/legacy_usage_sinks.rs");
+include!("cases/fallback_chains.rs");
 include!("cases/connection_aware_expansion.rs");
+include!("cases/provider_groups.rs");
 include!("cases/health_strategies.rs");
 include!("cases/prometheus_metrics.rs");
 include!("cases/self_service_status.rs");
@@ -12571,3 +12577,5 @@ include!("cases/embedding_upstream_failure.rs");
 include!("cases/agy_missing_project.rs");
 include!("cases/stream_and_native_failures.rs");
 include!("cases/codex_compact_and_capacity.rs");
+include!("cases/output_token_budget.rs");
+include!("cases/model_capability_overrides.rs");

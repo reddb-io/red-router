@@ -12,6 +12,9 @@ pub use provider_models_storage::{ModelCompat, ModelCompatProtocol, StoredProvid
 #[path = "model_aliases_storage.rs"]
 mod model_aliases_storage;
 pub use model_aliases_storage::StoredModelAlias;
+#[path = "model_capability_overrides_storage.rs"]
+mod model_capability_overrides_storage;
+pub use model_capability_overrides_storage::StoredCapabilityOverrides;
 #[path = "provider_nodes_storage.rs"]
 mod provider_nodes_storage;
 pub use provider_nodes_storage::{StoredProviderNode, StoredProviderNodeHeaders};
@@ -190,7 +193,7 @@ const LIST_CLIENT_KEY_QUOTAS: &str = "SELECT key_id, max_tokens_per_minute, max_
 const UPSERT_CLIENT_KEY_QUOTA: &str = "INSERT INTO redrouter_control_client_key_quotas (key_id, max_tokens_per_minute, max_tokens_per_day, max_monthly_microusd, reservation_tokens, reservation_microusd, revision) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (key_id) DO UPDATE SET max_tokens_per_minute = $2, max_tokens_per_day = $3, max_monthly_microusd = $4, reservation_tokens = $5, reservation_microusd = $6, revision = $7";
 const CREATE_USAGE_RESERVATIONS: &str = "CREATE TABLE IF NOT EXISTS redrouter_usage_reservations (event_id TEXT PRIMARY KEY, key_id TEXT NOT NULL, tenant_id TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, quota_model TEXT NOT NULL DEFAULT '', reserved_tokens BIGINT NOT NULL, reserved_microusd BIGINT NOT NULL, created_at_unix_ms BIGINT NOT NULL, state TEXT NOT NULL, end_user TEXT, tags_json TEXT NOT NULL DEFAULT '[]')";
 const CREATE_DASHBOARD_KEY_VALUE: &str = "CREATE TABLE IF NOT EXISTS key_value (namespace TEXT NOT NULL, key TEXT NOT NULL, value TEXT, PRIMARY KEY (namespace,key))";
-const CREATE_USAGE_LEDGER: &str = "CREATE TABLE IF NOT EXISTS redrouter_usage_ledger (event_id TEXT PRIMARY KEY, key_id TEXT NOT NULL, key_name TEXT NOT NULL DEFAULT '', tenant_id TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, quota_model TEXT NOT NULL DEFAULT '', usage_kind TEXT NOT NULL DEFAULT 'tokens', search_units BIGINT NOT NULL DEFAULT 0, tokens_input BIGINT NOT NULL, tokens_output BIGINT NOT NULL, tokens_cache_read BIGINT NOT NULL, tokens_cache_creation BIGINT NOT NULL, tokens_reasoning BIGINT NOT NULL, amount_microusd BIGINT NOT NULL, pricing_known BIGINT NOT NULL, pricing_snapshot TEXT, created_at_unix_ms BIGINT NOT NULL, end_user TEXT, tags_json TEXT NOT NULL DEFAULT '[]')";
+const CREATE_USAGE_LEDGER: &str = "CREATE TABLE IF NOT EXISTS redrouter_usage_ledger (event_id TEXT PRIMARY KEY, key_id TEXT NOT NULL, key_name TEXT NOT NULL DEFAULT '', tenant_id TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, quota_model TEXT NOT NULL DEFAULT '', usage_kind TEXT NOT NULL DEFAULT 'tokens', search_units BIGINT NOT NULL DEFAULT 0, tokens_input BIGINT NOT NULL, tokens_output BIGINT NOT NULL, tokens_cache_read BIGINT NOT NULL, tokens_cache_creation BIGINT NOT NULL, tokens_reasoning BIGINT NOT NULL, amount_microusd BIGINT NOT NULL, pricing_known BIGINT NOT NULL, pricing_snapshot TEXT, created_at_unix_ms BIGINT NOT NULL, end_user TEXT, tags_json TEXT NOT NULL DEFAULT '[]', service_tier TEXT NOT NULL DEFAULT 'standard')";
 const CREATE_USAGE_COUNTERS: &str = "CREATE TABLE IF NOT EXISTS redrouter_usage_counters (key_id TEXT NOT NULL, minute_bucket BIGINT NOT NULL, consumed_tokens BIGINT NOT NULL, updated_at_unix_ms BIGINT NOT NULL, PRIMARY KEY (key_id, minute_bucket))";
 const CREATE_LEGACY_QUOTA_BASELINES: &str = "CREATE TABLE IF NOT EXISTS redrouter_legacy_quota_baselines (key_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, day_start_unix_ms BIGINT NOT NULL, daily_tokens BIGINT NOT NULL, month_start_unix_ms BIGINT NOT NULL, monthly_microusd BIGINT NOT NULL)";
 const CREATE_LEGACY_MODEL_TOKEN_BASELINES: &str = "CREATE TABLE IF NOT EXISTS redrouter_legacy_model_token_baselines (key_id TEXT NOT NULL, model TEXT NOT NULL, reset_interval TEXT NOT NULL, window_start_unix_ms BIGINT NOT NULL, tokens_used BIGINT NOT NULL, PRIMARY KEY (key_id, model, reset_interval))";
@@ -833,6 +836,7 @@ impl Database {
                         provider_nodes_storage::CREATE,
                         provider_models_storage::CREATE,
                         payload_rules_storage::CREATE,
+                        model_capability_overrides_storage::CREATE,
                         model_aliases_storage::CREATE,
                         model_aliases_storage::STATE,
                         provider_node_binding_storage::CREATE,
@@ -985,6 +989,8 @@ impl Database {
                     .await?;
                 db.remote_schema_query(payload_rules_storage::CREATE)
                     .await?;
+                db.remote_schema_query(model_capability_overrides_storage::CREATE)
+                    .await?;
                 db.remote_schema_query(provider_nodes_storage::CREATE)
                     .await?;
                 db.remote_schema_query(provider_node_binding_storage::CREATE)
@@ -1129,6 +1135,7 @@ impl Database {
                     provider_nodes_storage::CREATE,
                     provider_models_storage::CREATE,
                     payload_rules_storage::CREATE,
+                    model_capability_overrides_storage::CREATE,
                     model_aliases_storage::CREATE,
                     model_aliases_storage::STATE,
                     provider_node_binding_storage::CREATE,
@@ -1484,6 +1491,7 @@ impl Database {
         self.delete_provider_concurrency(id).await?;
         self.delete_provider_health_intervals(id).await?;
         self.delete_provider_node_bindings(id).await?;
+        crate::control_plane::provider_groups::forget(self, id).await?;
         let params = || vec![reddb_client::Value::Text(id.to_owned())];
         match self {
             Self::Sql(pool) => {
@@ -5234,6 +5242,11 @@ async fn migrate_sqlite_usage_schema(pool: &AnyPool) -> Result<(), &'static str>
                 "redrouter_usage_ledger",
                 "tags_json",
                 "tags_json TEXT NOT NULL DEFAULT '[]'",
+            ),
+            (
+                "redrouter_usage_ledger",
+                "service_tier",
+                "service_tier TEXT NOT NULL DEFAULT 'standard'",
             ),
             (
                 "redrouter_usage_reservations",
