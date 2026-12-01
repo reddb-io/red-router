@@ -12555,6 +12555,7 @@ include!("cases/legacy_combo_adoption.rs");
 include!("cases/combo_step_retry.rs");
 include!("cases/legacy_usage_sinks.rs");
 include!("cases/connection_aware_expansion.rs");
+include!("cases/provider_groups.rs");
 include!("cases/health_strategies.rs");
 include!("cases/prometheus_metrics.rs");
 include!("cases/self_service_status.rs");

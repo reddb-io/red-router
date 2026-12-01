@@ -2998,6 +2998,14 @@ pub fn router(state: ProxyState) -> Router {
             put(control_plane::put_provider).delete(control_plane::delete_provider),
         )
         .route(
+            "/api/admin/providers/{id}/group",
+            put(control_plane::provider_groups::put),
+        )
+        .route(
+            "/api/admin/provider-groups",
+            get(control_plane::provider_groups::list),
+        )
+        .route(
             "/api/admin/providers/{id}/purge",
             delete(control_plane::purge_provider),
         )
