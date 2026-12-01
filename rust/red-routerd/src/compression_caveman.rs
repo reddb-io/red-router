@@ -9,11 +9,14 @@
 //! shortens stock phrases and, at the `ultra` intensity, abbreviates common
 //! words. The rule patterns are JavaScript regular expressions; they run on
 //! `regress`, an ECMAScript regex engine, so lookbehind, `\b` and the
-//! case-insensitive matching follow the legacy semantics. Divergences: the
-//! language is always English (the legacy detects a language only when the
-//! operator enables `languageConfig`, which the cutover refuses), and a
-//! pattern runs on code points, where JavaScript without the `u` flag sees
-//! surrogate halves (only `.`-like classes on astral characters differ).
+//! case-insensitive matching follow the legacy semantics. The rule packs of
+//! the eleven legacy languages are embedded (`caveman_rules.json`); without
+//! a language configuration the English pack runs, with one (the operator's
+//! `languageConfig`, or the default combo's) the language is the configured
+//! one or, with auto-detection, `detectCompressionLanguage` of each text.
+//! Divergence: a pattern runs on code points, where JavaScript without the
+//! `u` flag sees surrogate halves (only `.`-like classes on astral
+//! characters differ).
 //! Pinned to `caveman_oracle.json`, generated from the legacy modules.
 
 use serde::Deserialize;
@@ -37,6 +40,11 @@ impl JsRegex {
 
     fn compiled(pattern: &str, flags: &str) -> Self {
         Self::new(pattern, flags).expect("legacy pattern")
+    }
+
+    /// The number of matches of `text.match(globalPattern)`.
+    pub(crate) fn count(&self, text: &str) -> usize {
+        self.regex.find_iter(text).count()
     }
 
     /// `RegExp.prototype.test` from index 0.
@@ -189,6 +197,83 @@ pub(crate) struct CavemanOptions {
     pub(crate) min_message_length: usize,
     pub(crate) preserve_patterns: Vec<String>,
     pub(crate) intensity: Intensity,
+    /// The legacy language fields; `None` runs the English pack.
+    pub(crate) language: Option<LanguageOptions>,
+}
+
+/// Legacy `language`, `autoDetectLanguage` and `enabledLanguagePacks`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LanguageOptions {
+    pub(crate) default: String,
+    pub(crate) auto_detect: bool,
+    pub(crate) packs: Vec<String>,
+}
+
+impl LanguageOptions {
+    /// The language whose pack compresses a text (legacy `cavemanCompress`).
+    fn resolve(&self, text: &str) -> String {
+        let detected = if self.auto_detect {
+            detect_language(text).to_owned()
+        } else {
+            self.default.clone()
+        };
+        if self.auto_detect || self.packs.contains(&detected) {
+            detected
+        } else if self.packs.iter().any(|pack| pack == "en") {
+            "en".to_owned()
+        } else {
+            detected
+        }
+    }
+}
+
+/// The languages with a rule pack.
+pub(crate) const LANGUAGES: [&str; 11] = [
+    "de", "en", "es", "fr", "hu", "id", "it", "ja", "pt-BR", "ru", "zh",
+];
+
+/// The Han and kana tests and the keyword hints of each language.
+type LanguageHints = (JsRegex, JsRegex, Vec<(&'static str, Vec<JsRegex>)>);
+
+/// Legacy `detectCompressionLanguage`: Han without kana is Chinese, else the
+/// language with the most native keyword hits (the earlier one on a tie),
+/// English without any.
+pub(crate) fn detect_language(text: &str) -> &'static str {
+    static HINTS: OnceLock<LanguageHints> = OnceLock::new();
+    let (han, kana, hints) = HINTS.get_or_init(|| {
+        let compile = |pattern: &str, flags: &str| JsRegex::compiled(pattern, flags);
+        (
+            compile("[\\u4e00-\\u9fff]", ""),
+            compile("[\\u3040-\\u30ff]", ""),
+            vec![
+                ("it", vec![compile("\\b(?:perche|perché|pero|però|cioe|cioè|quindi|potresti|vorrei|adesso|errore|grazie|devo|voglio|questo|quello|anche|sono|molto)\\b", "gi")]),
+                ("pt-BR", vec![compile("\\b(?:voce|você|preciso|arquivo|codigo|código|erro|falha|obrigado)\\b", "gi")]),
+                ("es", vec![compile("\\b(?:necesito|archivo|codigo|código|fallo|gracias|puedes)\\b", "gi")]),
+                ("de", vec![compile("\\b(?:ich|datei|fehler|bitte|kannst|konfiguration|danke)\\b", "gi")]),
+                ("fr", vec![compile("\\b(?:fichier|erreur|merci|peux|besoin)\\b", "gi")]),
+                ("ru", vec![
+                    compile("\\b(?:\\u044d\\u0442\\u043e|\\u0447\\u0442\\u043e|\\u043a\\u0430\\u043a|\\u0435\\u0441\\u043b\\u0438|\\u0447\\u0442\\u043e\\u0431\\u044b|\\u043a\\u043e\\u0442\\u043e\\u0440\\u044b\\u0439|\\u043c\\u043e\\u0436\\u0435\\u0442|\\u043d\\u0443\\u0436\\u043d\\u043e|\\u0435\\u0441\\u0442\\u044c|\\u0431\\u044b\\u043b\\u043e|\\u0431\\u0443\\u0434\\u0435\\u0442|\\u043c\\u043e\\u0436\\u043d\\u043e|\\u0434\\u043e\\u043b\\u0436\\u0435\\u043d|\\u0444\\u0430\\u0439\\u043b|\\u043e\\u0448\\u0438\\u0431\\u043a\\u0430|\\u043f\\u0440\\u043e\\u0431\\u043b\\u0435\\u043c\\u0430|\\u0434\\u0430\\u043d\\u043d\\u044b\\u0435)\\b", "gi"),
+                    compile("[\\u0430-\\u044f\\u0451]", "gi"),
+                ]),
+                ("ja", vec![compile("[\\u3040-\\u30ff]", "g")]),
+                ("hu", vec![compile("\\b(?:kérlek|tudnád|szeretném|magyarázd|mutasd|miért|hogyan|függvény|beállítás|adatbázis|következő|problémám|megoldani|hiba|fájl)\\b", "gi")]),
+                ("id", vec![compile("\\b(?:saya|kamu|anda|dengan|untuk|yang|tidak|bisa|terima\\s+kasih|dari)\\b", "gi")]),
+            ],
+        )
+    });
+    if han.test(text) && !kana.test(text) {
+        return "zh";
+    }
+    let mut best = "en";
+    let mut best_score = 0;
+    for (language, patterns) in hints {
+        let score: usize = patterns.iter().map(|pattern| pattern.count(text)).sum();
+        if score > best_score {
+            best_score = score;
+            best = *language;
+        }
+    }
+    best
 }
 
 /// Legacy `DEFAULT_CAVEMAN_CONFIG.preservePatterns`.
@@ -259,12 +344,27 @@ fn replacement_key(value: &str) -> String {
     out.to_lowercase()
 }
 
-fn rules() -> &'static [Rule] {
-    static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
-    RULES.get_or_init(|| {
-        let packs: Vec<FileRule> =
-            serde_json::from_str(include_str!("caveman_rules_en.json")).expect("en rule packs");
+/// The rules of a language pack, in loader order (the English pack for a
+/// language without one, which the settings never select).
+fn rules(language: &str) -> &'static [Rule] {
+    static RULES: OnceLock<HashMap<String, Vec<Rule>>> = OnceLock::new();
+    let packs = RULES.get_or_init(|| {
+        let packs: HashMap<String, Vec<FileRule>> =
+            serde_json::from_str(include_str!("caveman_rules.json")).expect("rule packs");
         packs
+            .into_iter()
+            .map(|(language, rules)| (language, compile_rules(rules)))
+            .collect()
+    });
+    packs
+        .get(language)
+        .or_else(|| packs.get("en"))
+        .map_or(&[], Vec::as_slice)
+}
+
+fn compile_rules(rules: Vec<FileRule>) -> Vec<Rule> {
+    {
+        rules
             .into_iter()
             .map(|rule| Rule {
                 regex: JsRegex::compiled(&rule.pattern, rule.flags.as_deref().unwrap_or("gi")),
@@ -283,7 +383,7 @@ fn rules() -> &'static [Rule] {
                 name: rule.name,
             })
             .collect()
-    })
+    }
 }
 
 /// The rule names with a keyword prefilter in legacy `RULE_KEYWORDS`; for a
@@ -1123,7 +1223,12 @@ impl Run<'_> {
             }
         };
         let rank = self.options.intensity.rank();
-        let rules: Vec<&Rule> = rules()
+        let language = self
+            .options
+            .language
+            .as_ref()
+            .map_or_else(|| "en".to_owned(), |language| language.resolve(text));
+        let rules: Vec<&Rule> = rules(&language)
             .iter()
             .filter(|rule| {
                 (rule.context == "all" || rule.context == role)
@@ -1278,6 +1383,57 @@ mod tests {
             min_message_length: value["minMessageLength"].as_u64().unwrap() as usize,
             preserve_patterns: strings("preservePatterns"),
             intensity: Intensity::parse(value["intensity"].as_str().unwrap()).unwrap(),
+            language: value["autoDetectLanguage"]
+                .as_bool()
+                .map(|auto_detect| LanguageOptions {
+                    default: value["language"].as_str().unwrap_or("en").to_owned(),
+                    auto_detect,
+                    packs: value["enabledLanguagePacks"].as_array().map_or_else(
+                        || {
+                            // Legacy `enabledLanguagePacks ?? ["en", detected]`.
+                            let default = value["language"].as_str().unwrap_or("en").to_owned();
+                            vec!["en".to_owned(), default]
+                        },
+                        |packs| {
+                            packs
+                                .iter()
+                                .map(|pack| pack.as_str().unwrap().to_owned())
+                                .collect()
+                        },
+                    ),
+                }),
+        }
+    }
+
+    #[test]
+    fn languages_are_detected_and_compressed_like_the_legacy_engine() {
+        let oracle: Value =
+            serde_json::from_str(include_str!("caveman_language_oracle.json")).unwrap();
+        for case in oracle["detectLanguage"].as_array().unwrap() {
+            assert_eq!(
+                detect_language(case["text"].as_str().unwrap()),
+                case["language"].as_str().unwrap(),
+                "{case}"
+            );
+        }
+        for (number, case) in oracle["cases"].as_array().unwrap().iter().enumerate() {
+            let result = compress(&case["body"], &options(&case["options"]));
+            assert_eq!(result.body, case["out"], "case {number}");
+            assert_eq!(
+                Value::from(result.compressed),
+                case["compressed"],
+                "case {number}"
+            );
+            assert_eq!(
+                Value::from(result.rules.clone()),
+                case["rules"],
+                "case {number}"
+            );
+            assert_eq!(
+                Value::from(result.original_tokens),
+                case["originalTokens"],
+                "case {number}"
+            );
         }
     }
 

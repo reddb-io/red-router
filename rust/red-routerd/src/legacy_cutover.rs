@@ -5,8 +5,9 @@
 //! leave an operator with a partially migrated Rust database.
 use crate::{
     legacy_aliases, legacy_archive, legacy_batches, legacy_keys, legacy_log_exports, legacy_models,
-    legacy_payload_rules, legacy_preflight, legacy_provider_nodes, legacy_providers,
-    legacy_routing, legacy_settings, legacy_tables, legacy_tenant_users, legacy_webhooks,
+    legacy_payload_rules, legacy_preflight, legacy_prometheus, legacy_provider_nodes,
+    legacy_providers, legacy_routing, legacy_settings, legacy_tables, legacy_tenant_users,
+    legacy_webhooks,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -30,6 +31,7 @@ pub struct CutoverReport {
     pub tenant_users: legacy_tenant_users::TenantUserImport,
     pub batches: legacy_batches::BatchImport,
     pub settings: legacy_settings::SettingsImport,
+    pub prometheus: legacy_prometheus::PrometheusImport,
     pub providers: legacy_providers::ProviderStage,
     pub synced_models: legacy_preflight::SyncedModelStage,
     pub usage_archive: legacy_archive::ArchiveReport,
@@ -210,6 +212,17 @@ pub async fn migrate(
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "settings", error)),
     };
+    let prometheus = match legacy_prometheus::import(&source, &destination, storage_key).await {
+        Ok(report) => report,
+        Err(error) => {
+            return Err(restore(
+                &destination,
+                &rollback,
+                "Prometheus metrics",
+                error,
+            ))
+        }
+    };
     let providers = match legacy_providers::stage(&source, &destination, storage_key).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "providers", error)),
@@ -244,6 +257,7 @@ pub async fn migrate(
         tenant_users,
         batches,
         settings,
+        prometheus,
         providers,
         synced_models,
         usage_archive,
