@@ -3,6 +3,8 @@ pub use crate::policy::AccessScheduleConfig;
 #[path = "antigravity_bootstrap.rs"]
 mod antigravity_bootstrap;
 pub(crate) use antigravity_bootstrap::AgyRequestProject;
+#[path = "combo_pools.rs"]
+mod combo_pools;
 #[path = "credential_crypto.rs"]
 mod credential_crypto;
 #[path = "model_aliases.rs"]
@@ -1354,17 +1356,22 @@ pub(crate) const PROVIDER_POOL_TARGET: &str = "provider-pool";
 /// enabled account of that provider type in the combo's tenant, in account
 /// priority order: the legacy combo tries every account of a
 /// `provider/model` before the next model.
+///
+/// Each expanded target carries its pool step (the pool target's position),
+/// so dispatch can order the step's accounts by the provider's account
+/// strategy and retry the step as a whole.
 fn expand_provider_pools(
     targets: Vec<ComboTarget>,
     tenant_id: &str,
     providers: &[StoredProvider],
-) -> Vec<ComboTarget> {
+) -> Vec<(ComboTarget, Option<u16>)> {
     let mut expanded = Vec::with_capacity(targets.len());
-    for target in targets {
+    for (index, target) in targets.into_iter().enumerate() {
         if !target.is_provider_pool() {
-            expanded.push(target);
+            expanded.push((target, None));
             continue;
         }
+        let step = u16::try_from(index).unwrap_or(u16::MAX);
         let mut accounts: Vec<&StoredProvider> = providers
             .iter()
             .filter(|provider| {
@@ -1378,7 +1385,7 @@ fn expand_provider_pools(
             let mut concrete = target.clone();
             concrete.kind = None;
             concrete.provider_id = account.id.clone();
-            expanded.push(concrete);
+            expanded.push((concrete, Some(step)));
         }
     }
     expanded
@@ -1433,6 +1440,18 @@ pub struct ComboPipelineConfig {
     #[serde(default)]
     pub max_retries: u32,
     #[serde(default = "default_pipeline_retry_delay_ms")]
+    pub retry_delay_ms: u64,
+}
+
+/// Legacy per-combo `maxRetries` and `retryDelayMs` (`executeTargetAttempt`):
+/// a priority combo step that fails transiently (408, 429 or 5xx) is tried
+/// again after the delay, up to `max_retries` times, before the combo falls
+/// back. Unset keeps the native behavior (no same-step retry); adopted legacy
+/// combos carry the legacy default of one retry after two seconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ComboRetryConfig {
+    pub max_retries: u32,
     pub retry_delay_ms: u64,
 }
 
@@ -1497,6 +1516,8 @@ pub struct ComboInput {
     pub fusion: Option<ComboFusionConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipeline: Option<ComboPipelineConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<ComboRetryConfig>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
 }
@@ -1517,6 +1538,8 @@ pub struct ComboView {
     pub fusion: Option<ComboFusionConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pipeline: Option<ComboPipelineConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry: Option<ComboRetryConfig>,
     pub enabled: bool,
     pub revision: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1535,13 +1558,15 @@ struct StoredComboPayload {
     fusion: Option<ComboFusionConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pipeline: Option<ComboPipelineConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retry: Option<ComboRetryConfig>,
 }
 
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum StoredComboPayloadCompat {
     Legacy(Vec<ComboTarget>),
-    Current(StoredComboPayload),
+    Current(Box<StoredComboPayload>),
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -8219,6 +8244,7 @@ impl ControlPlane {
             || input.context_relay.is_some()
             || input.fusion.is_some()
             || input.pipeline.is_some()
+            || input.retry.is_some()
         {
             serde_json::to_string(&StoredComboPayload {
                 targets: input.targets.clone(),
@@ -8226,6 +8252,7 @@ impl ControlPlane {
                 context_relay: input.context_relay.clone(),
                 fusion: input.fusion.clone(),
                 pipeline: input.pipeline.clone(),
+                retry: input.retry,
             })
         } else {
             serde_json::to_string(&input.targets)
@@ -10786,7 +10813,7 @@ impl ControlPlane {
             let pipeline = view.pipeline.clone().unwrap_or_default();
             let protocol = ProviderProtocol::parse(&record.protocol)?;
             let mut targets = Vec::new();
-            for target in concrete_targets {
+            for (target, pool_group) in concrete_targets {
                 let Some(provider) = provider_index
                     .get(target.provider_id.as_str())
                     .copied()
@@ -10888,6 +10915,7 @@ impl ControlPlane {
                     Some(model_quota),
                 );
                 compiled_target.model_rules = model_rules.get(&provider.id).cloned();
+                compiled_target.pool_group = pool_group;
                 self.provider_model_overrides()
                     .await?
                     .apply_request_headers(
@@ -10952,6 +10980,7 @@ impl ControlPlane {
                     context_relay,
                     fusion,
                     pipeline,
+                    retry: view.retry.unwrap_or_default(),
                     fallback: record.fallback,
                     cursor: std::sync::atomic::AtomicUsize::new(0),
                     seed: if strategy == RouteStrategy::StrictRandom {
@@ -13299,6 +13328,7 @@ pub(crate) fn direct_model_route(
         context_relay: ComboContextRelayConfig::default(),
         fusion: ComboFusionConfig::default(),
         pipeline: ComboPipelineConfig::default(),
+        retry: ComboRetryConfig::default(),
         fallback: true,
         cursor: std::sync::atomic::AtomicUsize::new(0),
         seed: crate::route_seed(requested),
@@ -13713,14 +13743,15 @@ fn combo_view(record: &StoredCombo) -> Result<ComboView, &'static str> {
     } else {
         return Err("invalid combo targets");
     };
-    let (targets, auto, context_relay, fusion, pipeline) = match payload {
-        StoredComboPayloadCompat::Legacy(targets) => (targets, None, None, None, None),
+    let (targets, auto, context_relay, fusion, pipeline, retry) = match payload {
+        StoredComboPayloadCompat::Legacy(targets) => (targets, None, None, None, None, None),
         StoredComboPayloadCompat::Current(payload) => (
             payload.targets,
             payload.auto,
             payload.context_relay,
             payload.fusion,
             payload.pipeline,
+            payload.retry,
         ),
     };
     let input = ComboInput {
@@ -13733,6 +13764,7 @@ fn combo_view(record: &StoredCombo) -> Result<ComboView, &'static str> {
         context_relay: context_relay.clone(),
         fusion: fusion.clone(),
         pipeline: pipeline.clone(),
+        retry,
         enabled: record.enabled,
     };
     validate_combo(&input)?;
@@ -13747,6 +13779,7 @@ fn combo_view(record: &StoredCombo) -> Result<ComboView, &'static str> {
         context_relay,
         fusion,
         pipeline,
+        retry,
         enabled: record.enabled,
         revision: record.revision.to_string(),
         last_known_good: None,
@@ -14570,6 +14603,15 @@ fn validate_combo(input: &ComboInput) -> Result<(), &'static str> {
         }
         ("pipeline", None) | (_, None) => {}
         (_, Some(_)) => return Err("pipeline configuration requires the pipeline strategy"),
+    }
+    match (input.strategy.as_str(), input.retry.as_ref()) {
+        ("priority", Some(config)) => {
+            if config.max_retries > 10 || config.retry_delay_ms > 60_000 {
+                return Err("invalid combo retry configuration");
+            }
+        }
+        (_, None) => {}
+        (_, Some(_)) => return Err("combo retry configuration requires the priority strategy"),
     }
     if matches!(
         input.strategy.as_str(),
@@ -18960,6 +19002,7 @@ mod tests {
             context_relay: None,
             fusion: None,
             pipeline: None,
+            retry: None,
             enabled: true,
         };
 
