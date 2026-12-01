@@ -102,6 +102,7 @@ mod model_endpoint_policy;
 mod model_permissions;
 mod model_scope_providers;
 pub mod model_specs;
+mod muse_code;
 mod native_usage;
 mod no_thinking_alias;
 pub mod non_retryable_upstream;
@@ -10706,6 +10707,19 @@ async fn proxy_attempts(
                     .as_ref()
                     .and_then(|provider| provider.provider_id.as_deref())
             });
+        // Legacy translator applyReasoningInputPolicy: the Responses body sent
+        // to Muse Code carries replayed reasoning as opaque state only.
+        if attempt_provider_name == Some("muse-code")
+            && matches!(
+                attempt_protocol,
+                ProviderProtocol::OpenAiResponses | ProviderProtocol::OpenAiToResponses
+            )
+        {
+            payload = match muse_code::apply_reasoning_policy(&payload) {
+                Ok(payload) => payload,
+                Err(()) => return error(StatusCode::BAD_REQUEST, "Invalid Muse Code request body"),
+            };
+        }
         if let Some(identity) = claude_identity {
             if !matches!(
                 attempt_protocol,
@@ -10938,6 +10952,10 @@ async fn proxy_attempts(
             // Assigned, so the Kiro event-stream Accept replaces the client's.
             if let Some(headers) = kiro_headers.as_ref() {
                 upstream = upstream.headers(headers.clone());
+            }
+            // Legacy registry extraHeaders: the Muse CLI inference User-Agent.
+            if attempt_provider_name == Some("muse-code") {
+                upstream = upstream.headers(muse_code::inference_headers());
             }
             if let Some(headers) = target
                 .map(|t| &t.custom_headers)

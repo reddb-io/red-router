@@ -57,6 +57,8 @@ pub mod legacy_usage_sink_adoption;
 pub mod log_export;
 #[path = "managed_model_aliases.rs"]
 pub mod managed_model_aliases;
+#[path = "muse_code_refresh.rs"]
+mod muse_code_refresh;
 #[path = "proxy_registry.rs"]
 pub mod proxy_registry;
 #[path = "quota_pools.rs"]
@@ -313,6 +315,7 @@ struct OAuthRefreshConfig {
     github_oauth_endpoint: reqwest::Url,
     cline_endpoint: reqwest::Url,
     cursor_endpoint: reqwest::Url,
+    muse_code_endpoint: reqwest::Url,
     /// The test server standing in for every Kiro refresh endpoint.
     kiro_test_endpoint: Option<reqwest::Url>,
     xai_endpoint: reqwest::Url,
@@ -2149,6 +2152,8 @@ impl OAuthRefreshConfig {
                 .map_err(|_| "invalid Cline OAuth refresh URL")?,
             cursor_endpoint: reqwest::Url::parse(crate::cursor::REFRESH_URL)
                 .map_err(|_| "invalid Cursor token exchange URL")?,
+            muse_code_endpoint: reqwest::Url::parse(crate::muse_code::MINT_URL)
+                .map_err(|_| "invalid Muse Code key mint URL")?,
             kiro_test_endpoint: None,
             xai_endpoint: reqwest::Url::parse(XAI_OAUTH_TOKEN_URL)
                 .map_err(|_| "invalid xAI OAuth token URL")?,
@@ -2258,6 +2263,10 @@ impl OAuthRefreshConfig {
         cursor_endpoint.set_path("/cursor-refresh");
         cursor_endpoint.set_query(None);
         cursor_endpoint.set_fragment(None);
+        let mut muse_code_endpoint = codex_endpoint.clone();
+        muse_code_endpoint.set_path("/muse-code-key");
+        muse_code_endpoint.set_query(None);
+        muse_code_endpoint.set_fragment(None);
         let mut xai_endpoint = codex_endpoint.clone();
         xai_endpoint.set_path("/xai-token");
         xai_endpoint.set_query(None);
@@ -2296,6 +2305,7 @@ impl OAuthRefreshConfig {
             github_oauth_endpoint,
             cline_endpoint,
             cursor_endpoint,
+            muse_code_endpoint,
             kiro_test_endpoint,
             xai_endpoint,
             xai_client_id: "test-xai-client".to_owned(),
@@ -3683,6 +3693,7 @@ impl ControlPlane {
         // A GitHub account renews its GitHub token first when it is due (legacy
         // refreshGitHubToken), then mints the Copilot token from it.
         let mut kiro_client = None;
+        let mut muse_minted = None;
         let (exchanged, github_renewed) = if oauth.oauth_provider == "github" {
             match self
                 .exchange_github_with_renewal(&provider, refresh_token.as_str())
@@ -3698,6 +3709,14 @@ impl ControlPlane {
             {
                 Ok((tokens, client)) => {
                     kiro_client = client;
+                    (Ok(tokens), None)
+                }
+                Err(failure) => (Err(failure), None),
+            }
+        } else if oauth.oauth_provider == "muse-code" {
+            match self.exchange_muse_code_token(refresh_token.as_str()).await {
+                Ok((tokens, minted)) => {
+                    muse_minted = Some(minted);
                     (Ok(tokens), None)
                 }
                 Err(failure) => (Err(failure), None),
@@ -3770,6 +3789,10 @@ impl ControlPlane {
                 if let Some(client) = kiro_client.as_ref() {
                     // The re-registered OIDC client refreshes the next time.
                     self.persist_kiro_client(&provider, client).await?;
+                }
+                if let Some(minted) = muse_minted.as_ref() {
+                    // The mint's base URL and account fields replace the session's.
+                    self.persist_muse_code_mint(&provider, minted).await?;
                 }
                 if let Some(project) = agy_project.as_deref() {
                     // Best effort, as the legacy persistence: the rotated token stands either way.
@@ -7569,6 +7592,7 @@ impl ControlPlane {
                         | "cline"
                         | "kiro"
                         | "cursor"
+                        | "muse-code"
                 ) {
                     return Err("unsupported OAuth provider");
                 }
@@ -12140,6 +12164,7 @@ impl ControlPlane {
                         | "cline"
                         | "kiro"
                         | "cursor"
+                        | "muse-code"
                 ) || record.generation < 0
                     || record.refresh_token_ciphertext.is_empty()
                 {
@@ -15669,6 +15694,7 @@ fn oauth_rotation_group(provider: &str) -> Result<&'static str, &'static str> {
         "cline" => Ok("cline-workos"),
         "kiro" => Ok("kiro-aws"),
         "cursor" => Ok("cursor-session"),
+        "muse-code" => Ok("muse-code-dca"),
         _ => Err("unsupported OAuth provider"),
     }
 }
@@ -16209,6 +16235,7 @@ fn oauth_terminal_error(provider: &str, status: u16, code: &str) -> bool {
         }
         "cline" => crate::cline::terminal_refresh_error(code),
         "cursor" => crate::cursor::terminal_refresh_status(status),
+        "muse-code" => crate::muse_code::terminal_mint_status(status),
         "kiro" => matches!(
             code,
             "InvalidGrantException" | "ExpiredTokenException" | "invalid_grant" | "invalid_client"
