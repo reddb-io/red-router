@@ -186,6 +186,8 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         INSERT INTO provider_plans VALUES ('conn-b', 'kimi', '[{"unit":"requests","window":"hourly","limit":900}]', 'manual', '2026-01-02 03:04:05');
         CREATE TABLE tenant_profiles (tenant_id TEXT PRIMARY KEY, owner_user_id TEXT, owner_email TEXT NOT NULL DEFAULT '', technical_email TEXT NOT NULL DEFAULT '', billing_email TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', metadata TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL);
         INSERT INTO tenant_profiles VALUES ('red', 'signed-user', ' ops@red.example ', '', '', ' Main tenant ', '{" region ":"eu"}', '2026-01-02T03:04:05.678Z');
+        CREATE TABLE cli_access_tokens (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, token_prefix TEXT NOT NULL, name TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'read', created_at TEXT NOT NULL DEFAULT (datetime('now')), last_used_at TEXT, expires_at TEXT, revoked_at TEXT);
+        INSERT INTO cli_access_tokens VALUES ('tok_1', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'oma_live_abcdef', 'remote-cli', 'admin', '2026-01-02T03:04:05.678Z', NULL, NULL, NULL);
     "#).execute(&mut source_db).await.unwrap();
     sqlx::query("INSERT INTO tenant_users VALUES ('signed-user', 'red', 'Ana@Red.Example', ' Ana ', 'admin', ?, 0, '2026-01-03T00:00:00.000Z', '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 3)")
         .bind(bcrypt::hash("correct horse battery staple", 4).unwrap())
@@ -234,6 +236,10 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         (2, 1, 1, 1)
     );
     assert_eq!(report.routing.bindings, 1);
+    assert_eq!(
+        (report.cli_tokens.imported, report.cli_tokens.revoked),
+        (1, 0)
+    );
     assert_eq!(report.routing.tenant_policies, 1);
     assert!(!report.settings.runtime_settings_imported);
     assert_eq!(report.provider_nodes.imported, 1);

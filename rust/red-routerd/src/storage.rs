@@ -1233,6 +1233,7 @@ impl Database {
                         crate::control_plane::batches_api::CREATE,
                         crate::control_plane::batches_api::CREATE_OWNER_INDEX,
                         crate::control_plane::batches_api::CREATE_ITEMS,
+                        crate::control_plane::cli_tokens::CREATE,
                         crate::control_plane::tenant_users::CREATE,
                         crate::control_plane::tenant_users::CREATE_TENANT_INDEX,
                         crate::control_plane::tenant_users::CREATE_INVITES,

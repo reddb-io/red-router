@@ -4,7 +4,7 @@
 //! a durable rollback boundary around them so a later unsupported slice cannot
 //! leave an operator with a partially migrated Rust database.
 use crate::{
-    legacy_aliases, legacy_archive, legacy_batches, legacy_capability_overrides,
+    legacy_aliases, legacy_archive, legacy_batches, legacy_capability_overrides, legacy_cli_tokens,
     legacy_fallback_chains, legacy_keys, legacy_log_exports, legacy_models, legacy_oidc,
     legacy_payload_rules, legacy_preflight, legacy_prometheus, legacy_provider_nodes,
     legacy_providers, legacy_quota_pools, legacy_routing, legacy_settings, legacy_tables,
@@ -33,6 +33,7 @@ pub struct CutoverReport {
     pub quota_pools: legacy_quota_pools::QuotaPoolImport,
     pub routing: legacy_routing::RoutingImport,
     pub tenant_users: legacy_tenant_users::TenantUserImport,
+    pub cli_tokens: legacy_cli_tokens::CliTokenImport,
     pub batches: legacy_batches::BatchImport,
     pub settings: legacy_settings::SettingsImport,
     pub prometheus: legacy_prometheus::PrometheusImport,
@@ -230,6 +231,10 @@ pub async fn migrate(
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "tenant users", error)),
     };
+    let cli_tokens = match legacy_cli_tokens::import(&source, &destination).await {
+        Ok(report) => report,
+        Err(error) => return Err(restore(&destination, &rollback, "CLI access tokens", error)),
+    };
     let batches = match legacy_batches::import(&source, &destination).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "batches", error)),
@@ -292,6 +297,7 @@ pub async fn migrate(
         quota_pools,
         routing,
         tenant_users,
+        cli_tokens,
         batches,
         settings,
         prometheus,

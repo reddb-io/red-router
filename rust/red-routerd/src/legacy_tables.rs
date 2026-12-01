@@ -183,7 +183,7 @@ const INVENTORY: &[(&str, TableClass)] = &[
     ("tenant_invites", Handled),
     ("tenant_shared_resources", Refused("tenant shared resources")),
     ("auth_mfa", Refused("multi-factor login")),
-    ("cli_access_tokens", Refused("CLI access tokens")),
+    ("cli_access_tokens", Handled),
     ("command_code_auth_sessions", Refused("Command Code sign-in sessions")),
     ("cloud_agent_credentials", Refused("cloud agent credentials")),
     ("sync_tokens", Refused("sync tokens")),

@@ -69,6 +69,7 @@ pub mod legacy_aliases;
 pub mod legacy_archive;
 pub mod legacy_batches;
 pub mod legacy_capability_overrides;
+pub mod legacy_cli_tokens;
 mod legacy_compression;
 pub mod legacy_cutover;
 pub mod legacy_fallback_chains;
@@ -3021,6 +3022,16 @@ pub fn router(state: ProxyState) -> Router {
         .route("/api/auth/oidc/login", get(control_plane::oidc_login))
         .route("/api/auth/oidc/callback", get(control_plane::oidc_callback))
         .route("/api/auth/logout", post(control_plane::oidc_logout))
+        .route("/api/cli/connect", post(control_plane::cli_tokens::connect))
+        .route(
+            "/api/cli/tokens",
+            get(control_plane::cli_tokens::list).post(control_plane::cli_tokens::create),
+        )
+        .route(
+            "/api/cli/tokens/{id}",
+            delete(control_plane::cli_tokens::revoke),
+        )
+        .route("/api/cli/whoami", get(control_plane::cli_tokens::whoami))
         .route(
             "/api/oauth/{provider}/authorize",
             get(control_plane::authorize_provider_oauth),
@@ -3657,6 +3668,12 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/me/status", get(self_service::me_status))
         .route("/v1/antigravity", post(antigravity))
         .route("/v1beta/models/{model_action}", post(gemini))
+        // CLI access tokens: verified and scope-checked per route before any
+        // management handler sees the request.
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            control_plane::cli_tokens::gate,
+        ))
         .with_state(state)
 }
 

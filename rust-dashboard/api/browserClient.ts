@@ -2154,6 +2154,64 @@ export async function testRustWebhook(id: string): Promise<RustWebhookTestResult
   return value as RustWebhookTestResult;
 }
 
+export type RustCliTokenScope = "read" | "write" | "admin";
+
+/** A scoped CLI access token; the secret itself is never listed. */
+export interface RustCliToken {
+  id: string;
+  name: string;
+  scope: RustCliTokenScope;
+  tokenPrefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+}
+
+export interface RustCliTokenInput {
+  name: string;
+  scope: RustCliTokenScope;
+  expiresInDays?: number;
+}
+
+function isRustCliToken(value: unknown): value is RustCliToken {
+  if (!value || typeof value !== "object") return false;
+  const token = value as Partial<RustCliToken>;
+  return (
+    typeof token.id === "string" &&
+    typeof token.name === "string" &&
+    typeof token.scope === "string" &&
+    typeof token.tokenPrefix === "string" &&
+    typeof token.createdAt === "string"
+  );
+}
+
+export async function listRustCliTokens(): Promise<RustCliToken[]> {
+  const value = (await rustAdminJson("/api/cli/tokens")) as { tokens?: unknown };
+  if (!Array.isArray(value?.tokens) || !value.tokens.every(isRustCliToken)) {
+    throw new Error("Invalid access token response");
+  }
+  return value.tokens;
+}
+
+/** Create a token; the returned secret is shown only here. */
+export async function createRustCliToken(
+  input: RustCliTokenInput
+): Promise<{ id: string; secret: string }> {
+  const value = (await rustAdminJson("/api/cli/tokens", jsonRequest("POST", input))) as {
+    id?: unknown;
+    token?: unknown;
+  };
+  if (typeof value?.id !== "string" || typeof value.token !== "string") {
+    throw new Error("Invalid access token response");
+  }
+  return { id: value.id, secret: value.token };
+}
+
+export async function revokeRustCliToken(id: string): Promise<void> {
+  await rustAdminJson(`/api/cli/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
 export async function issueRustClientKey(input: RustClientKeyInput): Promise<RustIssuedClientKey> {
   const value = await rustAdminJson("/api/admin/client-keys", jsonRequest("POST", input));
   if (
