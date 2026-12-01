@@ -1713,7 +1713,7 @@ async function rustError(response: Response): Promise<never> {
   throw new Error(rustAdminError(value, response.status));
 }
 
-function jsonRequest(method: "POST" | "PUT", body: unknown): RequestInit {
+function jsonRequest(method: "POST" | "PUT" | "PATCH", body: unknown): RequestInit {
   return {
     method,
     headers: { "Content-Type": "application/json" },
@@ -1840,6 +1840,161 @@ export async function replaceRustSharedBudget(
 
 export async function deleteRustSharedBudget(id: string): Promise<void> {
   await rustAdminJson(`/api/admin/budgets/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export type RustQuotaUnit = "percent" | "requests" | "tokens" | "usd";
+export type RustQuotaWindow = "5h" | "hourly" | "daily" | "weekly" | "monthly";
+export type RustQuotaPolicy = "hard" | "soft" | "burst";
+
+export interface RustQuotaDimension {
+  unit: RustQuotaUnit;
+  window: RustQuotaWindow;
+  limit: number;
+}
+
+export interface RustQuotaAllocation {
+  apiKeyId: string;
+  weight: number;
+  capValue?: number;
+  capUnit?: RustQuotaUnit;
+  policy: RustQuotaPolicy;
+}
+
+export interface RustQuotaPool {
+  id: string;
+  connectionId: string;
+  connectionIds: string[];
+  name: string;
+  groupId: string;
+  createdAt: string;
+  allocations: RustQuotaAllocation[];
+}
+
+export interface RustQuotaPoolInput {
+  connectionId: string;
+  connectionIds: string[];
+  name: string;
+  groupId: string;
+  allocations: RustQuotaAllocation[];
+}
+
+export interface RustQuotaGroup {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface RustQuotaPlan {
+  connectionId: string | null;
+  provider: string;
+  dimensions: RustQuotaDimension[];
+  source: "auto" | "manual";
+}
+
+export interface RustQuotaPoolUsage {
+  poolId: string;
+  generatedAt: string;
+  dimensions: Array<{
+    unit: RustQuotaUnit;
+    window: RustQuotaWindow;
+    limit: number;
+    consumedTotal: number;
+    perKey: Array<{
+      apiKeyId: string;
+      consumed: number;
+      fairShare: number;
+      deficit: number;
+      borrowing: boolean;
+    }>;
+  }>;
+  burnRate?: { tokensPerSecond: number; timeToExhaustionMs: number | null };
+}
+
+export async function listRustQuotaGroups(): Promise<RustQuotaGroup[]> {
+  const value = (await rustAdminJson("/api/quota/groups")) as { groups?: RustQuotaGroup[] };
+  if (!Array.isArray(value.groups)) throw new Error("Invalid quota group response");
+  return value.groups;
+}
+
+export async function createRustQuotaGroup(name: string): Promise<RustQuotaGroup> {
+  const value = (await rustAdminJson("/api/quota/groups", jsonRequest("POST", { name }))) as {
+    group?: RustQuotaGroup;
+  };
+  if (!value.group) throw new Error("Invalid quota group response");
+  return value.group;
+}
+
+export async function renameRustQuotaGroup(id: string, name: string): Promise<void> {
+  await rustAdminJson(
+    `/api/quota/groups/${encodeURIComponent(id)}`,
+    jsonRequest("PATCH", { name })
+  );
+}
+
+export async function deleteRustQuotaGroup(id: string): Promise<void> {
+  await rustAdminJson(`/api/quota/groups/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export async function listRustQuotaPools(): Promise<RustQuotaPool[]> {
+  const value = (await rustAdminJson("/api/quota/pools")) as { pools?: RustQuotaPool[] };
+  if (!Array.isArray(value.pools)) throw new Error("Invalid quota pool response");
+  return value.pools;
+}
+
+export async function createRustQuotaPool(input: RustQuotaPoolInput): Promise<RustQuotaPool> {
+  const value = (await rustAdminJson("/api/quota/pools", jsonRequest("POST", input))) as {
+    pool?: RustQuotaPool;
+  };
+  if (!value.pool) throw new Error("Invalid quota pool response");
+  return value.pool;
+}
+
+export async function updateRustQuotaPool(
+  id: string,
+  input: Partial<RustQuotaPoolInput>
+): Promise<RustQuotaPool> {
+  const value = (await rustAdminJson(
+    `/api/quota/pools/${encodeURIComponent(id)}`,
+    jsonRequest("PATCH", input)
+  )) as { pool?: RustQuotaPool };
+  if (!value.pool) throw new Error("Invalid quota pool response");
+  return value.pool;
+}
+
+export async function deleteRustQuotaPool(id: string): Promise<void> {
+  await rustAdminJson(`/api/quota/pools/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export async function readRustQuotaPoolUsage(id: string): Promise<RustQuotaPoolUsage> {
+  const value = (await rustAdminJson(`/api/quota/pools/${encodeURIComponent(id)}/usage`)) as {
+    usage?: RustQuotaPoolUsage;
+  };
+  if (!value.usage) throw new Error("Invalid quota pool usage response");
+  return value.usage;
+}
+
+export async function readRustQuotaPlan(connectionId: string): Promise<RustQuotaPlan> {
+  const value = (await rustAdminJson(
+    `/api/quota/plans/${encodeURIComponent(connectionId)}`
+  )) as { plan?: RustQuotaPlan };
+  if (!value.plan) throw new Error("Invalid quota plan response");
+  return value.plan;
+}
+
+export async function replaceRustQuotaPlan(
+  connectionId: string,
+  dimensions: RustQuotaDimension[]
+): Promise<void> {
+  await rustAdminJson(
+    `/api/quota/plans/${encodeURIComponent(connectionId)}`,
+    jsonRequest("PUT", { dimensions })
+  );
+}
+
+export async function deleteRustQuotaPlan(connectionId: string): Promise<void> {
+  await rustAdminJson(`/api/quota/plans/${encodeURIComponent(connectionId)}`, {
+    method: "DELETE",
+  });
 }
 
 export type RustWebhookKind = "custom" | "slack" | "discord" | "telegram";

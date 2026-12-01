@@ -124,6 +124,16 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         INSERT INTO batch_item_checkpoints VALUES ('batch_b1', 1, 'a', 'completed', '{"response":{"status_code":200}}', NULL, 1767323045, 1767323100);
         CREATE TABLE tenant_invites (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, accepted_at TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
         INSERT INTO tenant_invites VALUES ('invite-1', 'red', 'invited-user', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '2099-01-01T00:00:00.000Z', NULL, 'owner', '2026-01-02T03:04:05.678Z');
+        CREATE TABLE quota_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+        INSERT INTO quota_groups (id, name, created_at) VALUES ('group-demo', 'GroupDemo', '2026-01-01 00:00:00'), ('group-team', 'Team', '2026-01-02 00:00:00');
+        CREATE TABLE quota_pools (id TEXT PRIMARY KEY, connection_id TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, group_id TEXT);
+        INSERT INTO quota_pools VALUES ('pool-1', 'conn-b', 'Shared', '2026-01-02 03:04:05', 'group-team');
+        CREATE TABLE quota_pool_connections (pool_id TEXT NOT NULL, connection_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (pool_id, connection_id));
+        INSERT INTO quota_pool_connections VALUES ('pool-1', 'conn-b', '2026-01-02 03:04:05'), ('pool-1', 'conn-a', '2026-01-02 03:04:06');
+        CREATE TABLE quota_allocations (pool_id TEXT NOT NULL, api_key_id TEXT NOT NULL, weight REAL NOT NULL, cap_value REAL, cap_unit TEXT, policy TEXT NOT NULL DEFAULT 'hard', PRIMARY KEY (pool_id, api_key_id));
+        INSERT INTO quota_allocations VALUES ('pool-1', 'key-a', 60, NULL, NULL, 'soft'), ('pool-1', 'key-b', 40, 1000, 'tokens', 'hard'), ('pool-gone', 'key-c', 10, NULL, NULL, 'hard');
+        CREATE TABLE provider_plans (connection_id TEXT PRIMARY KEY, provider TEXT NOT NULL, dimensions_json TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        INSERT INTO provider_plans VALUES ('conn-b', 'kimi', '[{"unit":"requests","window":"hourly","limit":900}]', 'manual', '2026-01-02 03:04:05');
     "#).execute(&mut source_db).await.unwrap();
     sqlx::query("INSERT INTO tenant_users VALUES ('signed-user', 'red', 'Ana@Red.Example', ' Ana ', 'admin', ?, 0, '2026-01-03T00:00:00.000Z', '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 3)")
         .bind(bcrypt::hash("correct horse battery staple", 4).unwrap())
@@ -143,6 +153,16 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     assert_eq!(report.webhooks.disabled, 1);
     assert_eq!(report.log_exports.imported, 1);
     assert_eq!(report.log_exports.disabled, 0);
+    assert_eq!(
+        (
+            report.quota_pools.groups,
+            report.quota_pools.pools,
+            report.quota_pools.allocations,
+            report.quota_pools.skipped_allocations,
+            report.quota_pools.plans
+        ),
+        (2, 1, 2, 1, 1)
+    );
     assert_eq!(report.routing.profiles, 1);
     assert_eq!(
         (
@@ -200,6 +220,33 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     .await
     .unwrap();
     assert_eq!(staged, original_inventory);
+    let members: Vec<String> = sqlx::query_scalar(
+        "SELECT connection_id FROM redrouter_quota_pool_connections WHERE pool_id = 'pool-1' ORDER BY position",
+    )
+    .fetch_all(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(members, ["conn-b", "conn-a"]);
+    let allocations = sqlx::query(
+        "SELECT api_key_id, weight, cap_value, cap_unit, policy FROM redrouter_quota_allocations WHERE pool_id = 'pool-1' ORDER BY api_key_id",
+    )
+    .fetch_all(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(allocations.len(), 2);
+    assert_eq!(allocations[0].get::<String, _>("policy"), "soft");
+    assert_eq!(allocations[1].get::<f64, _>("cap_value"), 1000.0);
+    assert_eq!(allocations[1].get::<String, _>("cap_unit"), "tokens");
+    let plan: String = sqlx::query_scalar(
+        "SELECT dimensions_json FROM redrouter_quota_plans WHERE connection_id = 'conn-b'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(
+        plan,
+        r#"[{"unit":"requests","window":"hourly","limit":900.0}]"#
+    );
     let hooks = sqlx::query(
         "SELECT id, url, events_json, secret_ciphertext, enabled, created_at_unix_ms, last_triggered_at_unix_ms, failure_count FROM redrouter_webhooks ORDER BY id",
     )

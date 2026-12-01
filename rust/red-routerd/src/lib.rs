@@ -71,6 +71,7 @@ pub mod legacy_prometheus;
 pub mod legacy_provider_nodes;
 pub mod legacy_providers;
 pub mod legacy_quota;
+pub mod legacy_quota_pools;
 pub mod legacy_routing;
 pub mod legacy_settings;
 pub mod legacy_tables;
@@ -533,6 +534,8 @@ enum UsageAttempt {
         model: String,
         prices: Option<accounting::TokenPrices>,
         event_id: String,
+        /// The provider connection that served the attempt, for quota pools.
+        connection_id: Option<String>,
     },
     NativeRerank {
         control: control_plane::ControlPlane,
@@ -583,6 +586,7 @@ impl UsageAttempt {
                 model,
                 prices,
                 event_id,
+                connection_id,
             } => Ok(usage_stream::UsageContext::Native {
                 control,
                 identity,
@@ -591,6 +595,7 @@ impl UsageAttempt {
                 model,
                 prices,
                 event_id,
+                connection_id,
             }),
             Self::NativeRerank { .. } => Err("rerank usage is not a token stream"),
         }
@@ -3242,6 +3247,45 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::log_export::status),
         )
         .route(
+            "/api/quota/groups",
+            get(control_plane::quota_pools::list_groups_route)
+                .post(control_plane::quota_pools::create_group_route),
+        )
+        .route(
+            "/api/quota/groups/{id}",
+            axum::routing::patch(control_plane::quota_pools::rename_group_route)
+                .delete(control_plane::quota_pools::delete_group_route),
+        )
+        .route(
+            "/api/quota/pools",
+            get(control_plane::quota_pools::list_pools_route)
+                .post(control_plane::quota_pools::create_pool_route),
+        )
+        .route(
+            "/api/quota/pools/{id}",
+            get(control_plane::quota_pools::get_pool_route)
+                .patch(control_plane::quota_pools::update_pool_route)
+                .delete(control_plane::quota_pools::delete_pool_route),
+        )
+        .route(
+            "/api/quota/pools/{id}/usage",
+            get(control_plane::quota_pools::pool_usage_route),
+        )
+        .route(
+            "/api/quota/pools/{id}/log",
+            get(control_plane::quota_pools::pool_log_route),
+        )
+        .route(
+            "/api/quota/plans",
+            get(control_plane::quota_pools::list_plans_route),
+        )
+        .route(
+            "/api/quota/plans/{connection_id}",
+            get(control_plane::quota_pools::get_plan_route)
+                .put(control_plane::quota_pools::put_plan_route)
+                .delete(control_plane::quota_pools::delete_plan_route),
+        )
+        .route(
             "/api/usage-sinks/{id}/deliveries",
             get(control_plane::get_usage_export_deliveries),
         )
@@ -3550,6 +3594,26 @@ async fn ready(State(state): State<ProxyState>) -> StatusCode {
         Some(control) if !control.ready().await => StatusCode::SERVICE_UNAVAILABLE,
         _ => StatusCode::OK,
     }
+}
+
+/// Legacy quota share refusal: `buildErrorBody(429, reason)` with the
+/// optional `Retry-After`.
+fn quota_pool_error(block: control_plane::quota_pools::PoolBlock) -> Response {
+    let mut response = (
+        StatusCode::TOO_MANY_REQUESTS,
+        Json(serde_json::json!({"error": {
+            "message": block.message,
+            "type": "rate_limit_error",
+            "code": "rate_limit_exceeded",
+        }})),
+    )
+        .into_response();
+    if let Some(seconds) = block.retry_after_seconds {
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+    }
+    response
 }
 
 fn error(status: StatusCode, message: &'static str) -> Response {
@@ -6658,6 +6722,7 @@ async fn execute_fusion_panel_target(
                 model: target.model.clone(),
                 prices,
                 event_id,
+                connection_id: None,
             })
         }
         _ => None,
@@ -9158,6 +9223,9 @@ async fn proxy_attempts(
     // An Antigravity account skipped for lacking a Cloud Code project; true
     // when Google asked for a manually entered project.
     let mut saw_missing_agy_project: Option<bool> = None;
+    // Legacy enforceQuotaShare: the last quota pool refusal, answered when
+    // no other target serves.
+    let mut quota_pool_block: Option<control_plane::quota_pools::PoolBlock> = None;
     // Legacy providerCooldown applies to combo targets only.
     let provider_cooldown_applies = provider_cooldown.enabled
         && state.product_combo.is_none()
@@ -9443,6 +9511,25 @@ async fn proxy_attempts(
                 _ => (Vec::new(), None, None),
             };
         let target_model = target.map_or(model.as_str(), |target| target.model.as_str());
+        // Legacy enforceQuotaShare: a key allocated to a quota pool with this
+        // connection as a member is checked against its share first; a
+        // refused attempt moves on to the next target.
+        if let (Some(control), Some(identity), Some(target)) =
+            (state.control_plane.as_ref(), policy.identity(), target)
+        {
+            if let (Some(connection_id), Some(provider)) = (
+                target.provider_id.as_deref(),
+                target.provider_name.as_deref(),
+            ) {
+                if let Some(block) = control
+                    .quota_pool_check(&identity.id, connection_id, provider)
+                    .await
+                {
+                    quota_pool_block = Some(block);
+                    continue;
+                }
+            }
+        }
         let availability = target
             .and_then(|target| target.availability.as_ref())
             .or_else(|| {
@@ -9688,6 +9775,9 @@ async fn proxy_attempts(
                     model: target_model.to_owned(),
                     prices,
                     event_id,
+                    connection_id: target
+                        .and_then(|target| target.provider_id.as_deref())
+                        .map(str::to_owned),
                 })
             }
         } else {
@@ -11315,6 +11405,9 @@ async fn proxy_attempts(
                 "Provider credentials failed their health check",
             );
         }
+        if let Some(block) = quota_pool_block {
+            return quota_pool_error(block);
+        }
         if let Some(requires_manual) = saw_missing_agy_project {
             return antigravity_missing_project_error(requires_manual);
         }
@@ -11839,6 +11932,7 @@ async fn proxy_attempts(
                         model,
                         prices,
                         event_id,
+                        connection_id,
                     } => usage_stream::UsageContext::Native {
                         control,
                         identity,
@@ -11847,6 +11941,7 @@ async fn proxy_attempts(
                         model,
                         prices,
                         event_id,
+                        connection_id,
                     },
                     UsageAttempt::NativeRerank { .. } => {
                         return error(

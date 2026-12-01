@@ -49,6 +49,8 @@ pub mod legacy_usage_sink_adoption;
 pub mod log_export;
 #[path = "managed_model_aliases.rs"]
 pub mod managed_model_aliases;
+#[path = "quota_pools.rs"]
+pub mod quota_pools;
 #[path = "response_cache_store.rs"]
 pub mod response_cache_store;
 #[path = "routing_api.rs"]
@@ -631,6 +633,8 @@ pub(crate) struct NativeUsageRecord<'a> {
     pub(crate) usage: &'a crate::accounting::ChatUsage,
     pub(crate) prices: Option<&'a crate::accounting::TokenPrices>,
     pub(crate) attribution: &'a crate::native_usage::UsageAttribution,
+    /// The provider connection that served the attempt, for quota pools.
+    pub(crate) connection_id: Option<&'a str>,
 }
 
 pub(crate) struct NativeRerankUsageRecord<'a> {
@@ -4723,6 +4727,22 @@ impl ControlPlane {
             )
             .await?;
         self.notify_budget_spend(&identity.tenant_id, &identity.id, record.attribution);
+        if let Some(connection_id) = record.connection_id {
+            // Legacy buildConsumptionCost: prompt plus completion tokens, the
+            // priced cost (0 when unpriced) and one request.
+            let usd = record
+                .prices
+                .and_then(|prices| prices.cost_usd(record.usage).ok())
+                .filter(|usd| *usd > 0.0)
+                .unwrap_or(0.0);
+            let cost = quota_pools::PoolCost {
+                tokens: record.usage.input.saturating_add(record.usage.output) as f64,
+                usd,
+                requests: 1.0,
+            };
+            self.quota_pool_record(&identity.id, connection_id, record.provider, cost)
+                .await;
+        }
         Ok(())
     }
 
