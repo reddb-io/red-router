@@ -1041,6 +1041,8 @@ async fn run(
         // Legacy credential health sweep: on by default, off with
         // OMNIROUTE_DISABLE_CREDENTIAL_HEALTH_CHECK.
         control.spawn_credential_health_sweep();
+        // Legacy learnedRateLimits: learned queue caps survive a restart.
+        control.spawn_learned_queue_limits();
         if backend == Backend::Sqlite {
             if env::var("RED_ROUTER_MODEL_CATALOG_AUTO_REFRESH").as_deref() != Ok("0") {
                 control.spawn_model_catalog_auto_refresh();

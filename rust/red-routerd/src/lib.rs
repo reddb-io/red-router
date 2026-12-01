@@ -1,4 +1,5 @@
 //! RedRouter's Rust proxy and production-backend migration target.
+mod account_health;
 pub mod account_rotation;
 pub mod accounting;
 mod anthropic_stream;
@@ -19,7 +20,10 @@ pub mod claude_adaptive_thinking;
 pub mod claude_classifier_compat;
 pub mod client_key_catalog;
 pub mod client_key_limits;
+mod codex_identity;
 mod codex_request;
+mod codex_stream_peek;
+mod codex_turn_state;
 mod compression_aggressive;
 mod compression_body;
 mod compression_caveman;
@@ -61,6 +65,7 @@ mod legacy_model_index;
 pub mod legacy_models;
 pub mod legacy_payload_rules;
 pub mod legacy_preflight;
+pub mod legacy_prometheus;
 pub mod legacy_provider_nodes;
 pub mod legacy_providers;
 pub mod legacy_quota;
@@ -68,6 +73,7 @@ pub mod legacy_routing;
 pub mod legacy_settings;
 pub mod legacy_tables;
 pub mod legacy_tenant_users;
+pub mod legacy_usage_sinks;
 pub mod legacy_webhooks;
 mod log_redaction;
 mod login_guard;
@@ -107,6 +113,7 @@ pub mod proxy_family;
 pub mod public_error;
 pub mod quota_reset_parsing;
 pub mod quota_text_cooldowns;
+mod reasoning_input_policy;
 mod reasoning_placeholder;
 mod reasoning_replay;
 pub mod reconcile;
@@ -144,6 +151,7 @@ pub mod spa;
 pub mod storage;
 pub mod stream_error_format;
 mod stream_failure_projection;
+mod stream_recovery;
 pub mod stream_terminal;
 mod strict_system_hoist;
 mod tool_call_ids;
@@ -889,6 +897,9 @@ pub(crate) struct ModelTarget {
     /// the step's accounts follow the provider's account strategy and the
     /// step is retried as a whole.
     pool_group: Option<u16>,
+    /// The account priority (0 unset), read by the health-ranked account
+    /// strategies.
+    priority: i64,
 }
 
 impl ModelTarget {
@@ -1637,6 +1648,65 @@ fn quota_headroom(target: &ModelTarget, now_unix_ms: i64) -> f64 {
     .unwrap_or(1.0)
 }
 
+/// What the health-ranked account strategies read about each target's
+/// account: its priority, backoff and last failure (availability), and the
+/// stored quota windows (legacy `getP2CConnectionScore` and the expiry-first
+/// quota view). `threshold_ppm` is the quota preflight cutoff, when on.
+pub(crate) async fn account_signals(
+    targets: &[&ModelTarget],
+    now_unix_ms: i64,
+    threshold_ppm: Option<i64>,
+) -> Vec<account_rotation::AccountSignals> {
+    let mut signals = Vec::with_capacity(targets.len());
+    for target in targets {
+        let (backoff_level, last_status) = match target.availability.as_ref() {
+            Some(availability) => availability.status().await.map_or((0, None), |status| {
+                (
+                    status.connection_backoff_level,
+                    status.connection_last_status,
+                )
+            }),
+            None => (0, None),
+        };
+        let mut signal = account_rotation::AccountSignals {
+            priority: target.priority,
+            backoff_level,
+            last_status,
+            ..account_rotation::AccountSignals::default()
+        };
+        if let Some(quota) = target_quota(target, now_unix_ms) {
+            for (remaining, reset) in [
+                (quota.session_remaining_ppm, quota.session_reset_unix_ms),
+                (quota.weekly_remaining_ppm, quota.weekly_reset_unix_ms),
+            ] {
+                let Some(fraction) = remaining_fraction(remaining) else {
+                    continue;
+                };
+                signal.quota_windows.push((fraction, reset.max(0)));
+                // Legacy collectCachedQuotaHeadroomPercentages skips windows
+                // whose reset is already past.
+                if reset <= 0 || reset > now_unix_ms {
+                    let percent = fraction * 100.0;
+                    signal.quota_headroom_percent = Some(
+                        signal
+                            .quota_headroom_percent
+                            .map_or(percent, |current| current.min(percent)),
+                    );
+                }
+            }
+            signal.quota_exhausted = quota.limit_reached
+                || signal
+                    .quota_windows
+                    .iter()
+                    .any(|(fraction, _)| *fraction <= 0.0);
+            signal.quota_blocked = threshold_ppm
+                .is_some_and(|threshold| !quota_preflight_allows(target, now_unix_ms, threshold));
+        }
+        signals.push(signal);
+    }
+    signals
+}
+
 fn quota_preflight_allows(target: &ModelTarget, now_unix_ms: i64, threshold_ppm: i64) -> bool {
     let Some(quota) = target_quota(target, now_unix_ms) else {
         return true;
@@ -2186,6 +2256,7 @@ impl ProxyState {
             preserve_developer_role: None,
             preserve_video_url: None,
             pool_group: None,
+            priority: 0,
         }
     }
 
@@ -2632,6 +2703,7 @@ impl ProxyState {
                     preserve_developer_role: None,
                     preserve_video_url: None,
                     pool_group: None,
+                    priority: 0,
                 });
             }
             if strategy == RouteStrategy::Weighted
@@ -2867,8 +2939,25 @@ pub(crate) fn allowed_address(ip: IpAddr, allow_private: bool) -> bool {
 }
 
 pub fn router(state: ProxyState) -> Router {
+    control_plane::prometheus_metrics::mark_process_start();
     Router::new()
         .route("/healthz", get(|| async { StatusCode::OK }))
+        // Legacy opt-in Prometheus scrape endpoint and its token.
+        .route(
+            "/api/metrics",
+            get(control_plane::prometheus_metrics::scrape),
+        )
+        .route(
+            "/api/metrics/token",
+            get(control_plane::prometheus_metrics::token_state)
+                .post(control_plane::prometheus_metrics::mint_token)
+                .delete(control_plane::prometheus_metrics::revoke_token),
+        )
+        .route(
+            "/api/admin/prometheus",
+            get(control_plane::prometheus_metrics::get_settings)
+                .put(control_plane::prometheus_metrics::put_settings),
+        )
         // Compatibility for the existing CLI/tray readiness probe. The Rust
         // server owns this route now; no Next.js handler is involved.
         .route(
@@ -3103,6 +3192,14 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/usage-sinks",
             get(control_plane::list_usage_exports).post(control_plane::create_usage_export),
+        )
+        .route(
+            "/api/admin/legacy-usage-sinks",
+            get(control_plane::legacy_usage_sink_adoption::list),
+        )
+        .route(
+            "/api/admin/legacy-usage-sinks/{id}/adopt",
+            post(control_plane::legacy_usage_sink_adoption::adopt),
         )
         .route(
             "/api/usage-sinks/{id}",
@@ -3389,6 +3486,7 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/key", get(key_discovery))
         .route("/v1/chat/completions", post(chat))
         .route("/v1/responses", post(responses))
+        .route("/v1/responses/compact", post(responses_compact))
         .route("/v1/embeddings", post(embeddings))
         .route("/v1/images/generations", post(images_generations))
         .route("/v1/images/edits", post(images_edits))
@@ -4870,6 +4968,16 @@ async fn responses(State(state): State<ProxyState>, request: Request) -> Respons
         proxy_request(state, request, ProviderProtocol::OpenAiResponses, None)
     })
     .await
+}
+
+/// Legacy `/v1/responses/compact` (`handleResponsesPost(request, true)`): a
+/// Responses request answered as one JSON object, which a Codex account sends
+/// to its `/responses/compact` endpoint.
+async fn responses_compact(State(state): State<ProxyState>, mut request: Request) -> Response {
+    request
+        .extensions_mut()
+        .insert(codex_request::CompactResponses);
+    responses(State(state), request).await
 }
 
 async fn embeddings(State(state): State<ProxyState>, request: Request) -> Response {
@@ -7332,7 +7440,9 @@ async fn proxy_request(
 ) -> Response {
     let pending = std::sync::Arc::new(std::sync::Mutex::new(None));
     let cache = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let compression = std::sync::Arc::new(std::sync::Mutex::new(None));
+    // Headers the attempts add to the answer (the compression plan, the
+    // Codex turn state).
+    let extra_headers = std::sync::Arc::new(std::sync::Mutex::new(HeaderMap::new()));
     let response = proxy_attempts(
         state,
         request,
@@ -7340,20 +7450,16 @@ async fn proxy_request(
         gemini,
         pending.clone(),
         cache.clone(),
-        compression.clone(),
+        extra_headers.clone(),
     )
     .await;
     let mut response = store_cached_response(response, &cache).await;
-    // Legacy X-OmniRoute-Compression: the plan of a compressed request.
-    if let Some(meta) = compression
-        .lock()
-        .ok()
-        .and_then(|mut meta| meta.take())
-        .and_then(|meta: String| HeaderValue::from_str(&meta).ok())
-    {
-        response
-            .headers_mut()
-            .insert("x-omniroute-compression", meta);
+    if let Ok(mut extra) = extra_headers.lock() {
+        for (name, value) in std::mem::take(&mut *extra) {
+            if let Some(name) = name {
+                response.headers_mut().insert(name, value);
+            }
+        }
     }
     observe_request_log(response, &pending)
 }
@@ -7525,10 +7631,14 @@ async fn proxy_attempts(
     gemini: Option<(String, bool)>,
     pending_log: std::sync::Arc<std::sync::Mutex<Option<request_log::Pending>>>,
     cache_write: std::sync::Arc<std::sync::Mutex<Option<CacheWrite>>>,
-    compression_meta: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    response_headers: std::sync::Arc<std::sync::Mutex<HeaderMap>>,
 ) -> Response {
     let request_started = std::time::Instant::now();
     let original_headers = request.headers().clone();
+    let responses_compact = request
+        .extensions()
+        .get::<codex_request::CompactResponses>()
+        .is_some();
     let claude_code_client = openai_content::is_claude_code_client(
         original_headers
             .get(header::USER_AGENT)
@@ -7568,6 +7678,10 @@ async fn proxy_attempts(
     let provider_cooldown = match &state.control_plane {
         Some(control) => control.provider_cooldown().await,
         None => provider_cooldown::ProviderCooldown::default(),
+    };
+    let stream_recovery = match &state.control_plane {
+        Some(control) => control.stream_recovery().await,
+        None => stream_recovery::StreamRecovery::default(),
     };
     let combo_sticky_limit = match &state.control_plane {
         Some(control) => control.combo_sticky_limit().await,
@@ -7704,6 +7818,12 @@ async fn proxy_attempts(
         Ok(value) => value,
         Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid JSON request"),
     };
+    // Legacy handleResponsesPost(request, true): compaction never streams.
+    if responses_compact {
+        if let Some(object) = parsed.as_object_mut() {
+            object.insert("stream".to_owned(), serde_json::Value::Bool(false));
+        }
+    }
     // Legacy internalUsageCommand: `@@om-usage` as the last user text is
     // answered locally with the key's provider quota, never upstream.
     if matches!(
@@ -8136,7 +8256,9 @@ async fn proxy_attempts(
                 && !(protocol == ProviderProtocol::OpenAi
                     && matches!(
                         route.protocol,
-                        ProviderProtocol::OpenAiToAnthropic | ProviderProtocol::OpenAiToAntigravity
+                        ProviderProtocol::OpenAiToAnthropic
+                            | ProviderProtocol::OpenAiToAntigravity
+                            | ProviderProtocol::OpenAiToResponses
                     ))
         })
     {
@@ -8347,8 +8469,12 @@ async fn proxy_attempts(
                 )
             };
             let outcome = compression_plan::apply_body(&settings, &plan, &mut parsed);
-            if let Ok(mut meta) = compression_meta.lock() {
-                *meta = Some(outcome.header(&plan));
+            // Legacy X-OmniRoute-Compression: the plan of a compressed request.
+            if let (Ok(value), Ok(mut headers)) = (
+                HeaderValue::from_str(&outcome.header(&plan)),
+                response_headers.lock(),
+            ) {
+                headers.insert("x-omniroute-compression", value);
             }
             if outcome.stats.is_some() {
                 let request_id = new_request_log_id();
@@ -8706,6 +8832,8 @@ async fn proxy_attempts(
     let mut final_responses_translated = false;
     // A Codex answer streamed for a client that asked for one object.
     let mut final_codex_folded = false;
+    // The answering attempt's own upstream request, kept for stream recovery.
+    let mut final_replay: Option<reqwest::RequestBuilder> = None;
     // The connection and model that answered, for combo auto-promotion.
     let mut final_target_identity: Option<(Arc<str>, String)> = None;
     let mut final_accounting = None;
@@ -9491,15 +9619,19 @@ async fn proxy_attempts(
                 }
             }
         }
-        let codex_attempt = attempt_protocol == ProviderProtocol::OpenAiResponses
-            && target
-                .and_then(|target| target.provider_name.as_deref())
-                .or_else(|| {
-                    live_provider
-                        .as_ref()
-                        .and_then(|provider| provider.provider_name.as_deref())
-                })
-                == Some("codex");
+        // A Codex account serves Responses requests natively and Chat Completions
+        // requests translated to Responses.
+        let codex_attempt = matches!(
+            attempt_protocol,
+            ProviderProtocol::OpenAiResponses | ProviderProtocol::OpenAiToResponses
+        ) && target
+            .and_then(|target| target.provider_name.as_deref())
+            .or_else(|| {
+                live_provider
+                    .as_ref()
+                    .and_then(|provider| provider.provider_name.as_deref())
+            })
+            == Some("codex");
         let codex_account = target
             .and_then(|target| target.codex_account.as_deref())
             .or_else(|| {
@@ -9508,9 +9640,36 @@ async fn proxy_attempts(
                     .and_then(|provider| provider.codex_account.as_deref())
             });
         let codex_account_id = codex_account.and_then(|account| account.account_id.as_deref());
+        // Legacy withCodexFingerprintCredentials: one client identity for the
+        // attempt's headers and body, keyed by the connection.
+        let codex_connection = target
+            .and_then(|target| target.provider_id.as_deref())
+            .or_else(|| {
+                live_provider
+                    .as_ref()
+                    .and_then(|provider| provider.provider_id.as_deref())
+            });
+        let codex_fingerprint =
+            codex_account.map_or(&serde_json::Value::Null, |account| &account.fingerprint);
+        let attempt_identity = codex_attempt
+            .then(|| {
+                codex_identity::for_attempt(
+                    &original_headers,
+                    codex_fingerprint,
+                    codex_connection,
+                    responses_compact,
+                )
+            })
+            .flatten();
         // Legacy CodexExecutor: the backend only streams, so a client that
         // asked for one object gets the stream folded back.
+        // A compaction answer is already one JSON object.
+        let codex_translated =
+            codex_attempt && attempt_protocol == ProviderProtocol::OpenAiToResponses;
+        // A translated answer goes back through the Responses adapter instead.
         let codex_folded = codex_attempt
+            && !codex_translated
+            && !responses_compact
             && parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true);
         if codex_attempt {
             let mut recorded_tier = "standard";
@@ -9518,13 +9677,20 @@ async fn proxy_attempts(
                 .map_err(|_| ())
                 .and_then(|mut value| {
                     let routed = target.map_or(model.as_str(), |target| target.model.as_str());
-                    codex_request::shape_passthrough(
-                        &mut value,
-                        routed,
-                        codex_account,
-                        &codex_service_tier,
-                    )?;
+                    let shape = if responses_compact {
+                        codex_request::shape_compact_passthrough
+                    } else if codex_translated {
+                        codex_request::shape_translated
+                    } else {
+                        codex_request::shape_passthrough
+                    };
+                    shape(&mut value, routed, codex_account, &codex_service_tier)?;
                     recorded_tier = codex_request::recorded_service_tier(&value);
+                    if let (Some(body), Some(identity)) =
+                        (value.as_object_mut(), attempt_identity.as_ref())
+                    {
+                        codex_identity::apply_client_metadata(body, identity);
+                    }
                     serde_json::to_vec(&value).map_err(|_| ())
                 });
             payload = match shaped {
@@ -9651,6 +9817,16 @@ async fn proxy_attempts(
             None
         };
         let mut target_url = url.clone();
+        // Legacy CodexExecutor.buildUrl: compaction goes to /responses/compact.
+        if codex_attempt && responses_compact {
+            let base = target_url.path().trim_end_matches('/').to_owned();
+            let path = if base.ends_with("/responses") {
+                format!("{base}/compact")
+            } else {
+                format!("{base}/responses/compact")
+            };
+            target_url.set_path(&path);
+        }
         if direct_product_model && protocol == ProviderProtocol::OpenAiEmbeddings {
             let Some(prefix) = target_url.path().strip_suffix("/chat/completions") else {
                 return error(
@@ -9790,8 +9966,36 @@ async fn proxy_attempts(
                 for (name, value) in
                     codex_request::headers(codex_client_version.as_deref(), codex_account_id)
                 {
+                    // Legacy buildHeaders(stream = false) for compaction.
+                    if responses_compact && name == "accept" {
+                        upstream = upstream.header(header::ACCEPT, "application/json");
+                        continue;
+                    }
                     upstream = upstream.header(name, value);
                 }
+                // Legacy buildHeaders: the client's identity headers (`off`
+                // mode), the converged identity, then the turn-state echo
+                // unless another account minted it.
+                let mut identity_headers = codex_identity::original_headers(
+                    &original_headers,
+                    codex_fingerprint,
+                    responses_compact,
+                );
+                if let Some(identity) = attempt_identity.as_ref() {
+                    codex_identity::apply_headers(&mut identity_headers, identity);
+                }
+                if let Some(echo) = codex_turn_state::echo(&original_headers, codex_connection) {
+                    identity_headers.push((codex_turn_state::HEADER, echo));
+                }
+                // Assigned like the legacy header record: an identity value
+                // replaces the one set above (session_id).
+                let mut assigned = HeaderMap::new();
+                for (name, value) in identity_headers {
+                    if let Ok(value) = HeaderValue::from_str(&value) {
+                        assigned.insert(name, value);
+                    }
+                }
+                upstream = upstream.headers(assigned);
             }
             if let Some(headers) = target
                 .map(|t| &t.custom_headers)
@@ -10060,6 +10264,19 @@ async fn proxy_attempts(
             }
         };
         let mut response = inspect_provider_response(response).await;
+        // Legacy peekCodexSseTransientError: a capacity or overload rejection
+        // inside a 200 Codex stream becomes a 503 the fallback can act on.
+        if codex_attempt && !responses_compact {
+            response = match response {
+                ProviderResponse::Streaming(streaming) => codex_stream_peek::peek(streaming).await,
+                other => other,
+            };
+        }
+        // Legacy readCodexReasoningReplayRejection: Codex refusing a replayed
+        // reasoning item gets the stable invalid_encrypted_content code.
+        if codex_attempt {
+            response = codex_stream_peek::rewrite_reasoning_replay_rejection(response);
+        }
         let credits_retry = attempt_antigravity
             && state.antigravity_credits_mode == AntigravityCreditsMode::Retry
             && response.status() == StatusCode::TOO_MANY_REQUESTS
@@ -10080,6 +10297,10 @@ async fn proxy_attempts(
                 response = inspect_provider_response(credits_response).await;
             }
         }
+        // The attempt's own upstream request, kept for stream recovery.
+        let attempt_replay = stream_recovery
+            .enabled
+            .then(|| build_upstream(include_antigravity_project, &payload));
         // Legacy updateFromHeaders: the upstream's rate headers tune the queue.
         if let Some((settings, rpm_overridden)) = admission.as_ref().and_then(|admission| {
             admission
@@ -10686,6 +10907,7 @@ async fn proxy_attempts(
         final_responses_translated = translate_responses;
         final_antigravity_image = attempt_protocol == ProviderProtocol::AntigravityImages;
         final_codex_folded = codex_folded;
+        final_replay = attempt_replay;
         final_target_identity = target.and_then(|target| {
             target
                 .provider_id
@@ -10699,6 +10921,21 @@ async fn proxy_attempts(
             .is_success()
             .then(|| served_model_header(provider_name, target_model))
             .flatten();
+        // Legacy chatCore: the Codex turn state is relayed with the answer and
+        // its minting connection recorded at this commit point.
+        if codex_attempt {
+            if let Some(turn_state) = codex_turn_state::read(response.headers()) {
+                codex_turn_state::note(
+                    codex_identity::client_session_id(&original_headers).as_deref(),
+                    codex_connection,
+                );
+                if let (Ok(value), Ok(mut headers)) =
+                    (HeaderValue::from_str(&turn_state), response_headers.lock())
+                {
+                    headers.insert(codex_turn_state::HEADER, value);
+                }
+            }
+        }
         final_response = Some(response);
         final_load_guard = load_guard;
         final_signature_context = attempt_signature_context;
@@ -11521,14 +11758,21 @@ async fn proxy_attempts(
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.starts_with("text/event-stream"));
-    let stream = if status.is_success()
+    let passthrough_event_stream = status.is_success()
         && event_stream
         && matches!(
             protocol,
             ProviderProtocol::OpenAi
                 | ProviderProtocol::Anthropic
                 | ProviderProtocol::OpenAiResponses
-        ) {
+        );
+    // Legacy createRecoverableStream (opt-in): a cut inside the opening window
+    // re-sends the same upstream request before any byte reaches the client.
+    let stream = match final_replay.filter(|_| passthrough_event_stream) {
+        Some(replay) => stream_recovery::recoverable(stream, replay, HEADER_TIMEOUT),
+        None => stream,
+    };
+    let stream = if passthrough_event_stream {
         stream_failure_projection::project(stream)
     } else {
         stream
@@ -11665,7 +11909,15 @@ async fn rerank_upstream_failure(response: ProviderResponse) -> Response {
         None,
         &public_error::Classification::default(),
     );
-    (status, Json(payload)).into_response()
+    // Legacy errorResponse: the routing reason headers of the error body.
+    let routing = public_error::routing_error_headers(status.as_u16(), &payload);
+    let mut result = (status, Json(payload)).into_response();
+    for (name, value) in routing {
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            result.headers_mut().insert(name, value);
+        }
+    }
+    result
 }
 
 /// The answer to a failed embedding (legacy embeddings service): the upstream
@@ -12412,6 +12664,7 @@ mod address_tests {
             preserve_developer_role: None,
             preserve_video_url: None,
             pool_group: None,
+            priority: 0,
         };
         assert!(target_quota(&target, 2).unwrap().limit_reached);
         assert!(!quota_preflight_allows(&target, 2, 20_000));

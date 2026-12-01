@@ -28,6 +28,9 @@
 //! - `provider_cooldown`: the legacy opt-in `providerCooldown` section, the
 //!   growing cooldown a failed combo target's connection gets
 //!   (`provider_cooldown`).
+//! - `stream_recovery`: the legacy opt-in `streamRecovery` section, the
+//!   transparent retry of a passthrough stream cut inside its opening window
+//!   (`stream_recovery`).
 //! - `combo_sticky_round_robin_limit`: the legacy `comboStickyRoundRobinLimit`,
 //!   the batch a round-robin combo sends to one target before rotating
 //!   (unset, the provider pools' `stickyRoundRobinLimit`).
@@ -51,6 +54,9 @@
 //!   credential masker guardrail (`credential_masker`).
 //! - `combo_auto_promote`: the legacy `comboAutoPromoteEnabled`, which moves
 //!   a combo's successful target to the front of the stored combo.
+//! - `combo_connection_aware_expansion`: the legacy `connectionAwareExpansion`,
+//!   which expands provider-pool combo targets per account for every group-B
+//!   strategy unless the combo sets its own switch.
 //! - `model_lockout_policy`: the legacy opt-in `modelLockout` policy
 //!   (enabled, error codes, base cooldown, exponential backoff).
 //! - `credential_health_interval_minutes`: the legacy
@@ -80,6 +86,7 @@ pub(crate) const CLAUDE_FAST_MODE: &str = "claude_fast_mode";
 pub(crate) const WAIT_FOR_COOLDOWN: &str = "wait_for_cooldown";
 pub(crate) const COMBO_COOLDOWN_WAIT: &str = "combo_cooldown_wait";
 pub(crate) const PROVIDER_COOLDOWN: &str = "provider_cooldown";
+pub(crate) const STREAM_RECOVERY: &str = "stream_recovery";
 pub(crate) const COMBO_STICKY_ROUND_ROBIN_LIMIT: &str = "combo_sticky_round_robin_limit";
 pub(crate) const PROMPT_CACHE_AFFINITY: &str = "prompt_cache_affinity";
 pub(crate) const SESSION_STICKINESS: &str = "session_stickiness";
@@ -89,6 +96,7 @@ pub(crate) const PROVIDER_QUOTA_OVERRIDES: &str = "provider_quota_overrides";
 pub(crate) const CODEX_SERVICE_TIER: &str = "codex_service_tier";
 pub(crate) const MODEL_LOCKOUT_POLICY: &str = "model_lockout_policy";
 pub(crate) const COMBO_AUTO_PROMOTE: &str = "combo_auto_promote";
+pub(crate) const COMBO_CONNECTION_AWARE_EXPANSION: &str = "combo_connection_aware_expansion";
 pub(crate) const CREDENTIAL_REDACTION: &str = "credential_redaction";
 pub(crate) const CREDENTIAL_HEALTH_INTERVAL_MINUTES: &str = "credential_health_interval_minutes";
 /// Legacy `resolveCredentialHealthSweepInterval` ceiling (a day).
@@ -244,6 +252,7 @@ pub(crate) struct Snapshot {
     codex_service_tier: crate::codex_request::CodexServiceTier,
     model_lockout_policy: crate::availability::ModelLockoutPolicy,
     combo_auto_promote: bool,
+    combo_connection_aware_expansion: bool,
     credential_redaction: bool,
     credential_health_interval_minutes: Option<u64>,
     model_auto_sync_providers: Vec<String>,
@@ -253,6 +262,7 @@ pub(crate) struct Snapshot {
     wait_for_cooldown: crate::cooldown_retry::WaitForCooldown,
     combo_cooldown_wait: crate::cooldown_retry::ComboCooldownWait,
     provider_cooldown: crate::provider_cooldown::ProviderCooldown,
+    stream_recovery: crate::stream_recovery::StreamRecovery,
     combo_sticky_round_robin_limit: Option<u32>,
     prompt_cache_affinity_disabled: bool,
     session_stickiness_disabled: bool,
@@ -365,6 +375,11 @@ impl Snapshot {
         self.provider_cooldown
     }
 
+    /// The passthrough stream recovery policy.
+    pub(crate) fn stream_recovery(&self) -> crate::stream_recovery::StreamRecovery {
+        self.stream_recovery
+    }
+
     /// The Claude Fast Mode request policy.
     pub(crate) fn claude_fast_mode(&self) -> &ClaudeFastMode {
         &self.claude_fast_mode
@@ -411,6 +426,12 @@ impl Snapshot {
     /// `comboAutoPromoteEnabled`).
     pub(crate) fn combo_auto_promote(&self) -> bool {
         self.combo_auto_promote
+    }
+
+    /// Whether provider-pool combo targets expand per account (legacy
+    /// `connectionAwareExpansion`).
+    pub(crate) fn combo_connection_aware_expansion(&self) -> bool {
+        self.combo_connection_aware_expansion
     }
 
     /// The opt-in combo model lockout policy.
@@ -481,6 +502,10 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
                 .and_then(|cooldown| serde_json::to_value(cooldown).ok())
                 .ok_or("invalid provider cooldown")
         }
+        STREAM_RECOVERY => serde_json::from_value::<crate::stream_recovery::StreamRecovery>(value)
+            .ok()
+            .and_then(|recovery| serde_json::to_value(recovery).ok())
+            .ok_or("invalid stream recovery"),
         COMBO_STICKY_ROUND_ROBIN_LIMIT => value
             .as_u64()
             .filter(|limit| (1..=MAX_COMBO_STICKY_LIMIT).contains(limit))
@@ -531,6 +556,10 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_boolean()
             .then_some(value)
             .ok_or("invalid combo auto promote"),
+        COMBO_CONNECTION_AWARE_EXPANSION => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid connection-aware expansion"),
         CLAUDE_CLASSIFIER_COMPAT => serde_json::from_value::<
             crate::claude_classifier_compat::ClaudeClassifierCompatMode,
         >(value)
@@ -673,6 +702,10 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
                 snapshot.provider_cooldown =
                     serde_json::from_value(value).map_err(|_| "invalid provider cooldown")?;
             }
+            STREAM_RECOVERY => {
+                snapshot.stream_recovery =
+                    serde_json::from_value(value).map_err(|_| "invalid stream recovery")?;
+            }
             COMBO_STICKY_ROUND_ROBIN_LIMIT => {
                 snapshot.combo_sticky_round_robin_limit =
                     value.as_u64().and_then(|limit| u32::try_from(limit).ok());
@@ -708,6 +741,9 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             COMBO_AUTO_PROMOTE => {
                 snapshot.combo_auto_promote = value == Value::Bool(true);
+            }
+            COMBO_CONNECTION_AWARE_EXPANSION => {
+                snapshot.combo_connection_aware_expansion = value == Value::Bool(true);
             }
             PROMPT_CACHE_AFFINITY => {
                 snapshot.prompt_cache_affinity_disabled = value == Value::Bool(false);
@@ -972,6 +1008,11 @@ mod tests {
             Snapshot::default().provider_strategy("any"),
             (AccountStrategy::FillFirst, 3)
         );
-        assert!(validate(PROVIDER_STRATEGIES, json!({"default":{"strategy":"p2c"}})).is_err());
+        assert!(validate(PROVIDER_STRATEGIES, json!({"default":{"strategy":"p2c"}})).is_ok());
+        assert!(validate(
+            PROVIDER_STRATEGIES,
+            json!({"default":{"strategy":"quota-share"}})
+        )
+        .is_err());
     }
 }

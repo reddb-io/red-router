@@ -20,6 +20,8 @@ pub mod provider_rules;
 pub(crate) use credential_crypto::{decrypt_async, encrypt_async};
 #[path = "payload_rules_api.rs"]
 pub mod payload_rules_api;
+#[path = "prometheus_metrics.rs"]
+pub mod prometheus_metrics;
 #[path = "provider_headers.rs"]
 pub mod provider_headers;
 #[path = "webhooks.rs"]
@@ -31,8 +33,12 @@ pub mod batches_api;
 pub mod compression_analytics;
 #[path = "files_api.rs"]
 pub mod files_api;
+#[path = "learned_queue_limits.rs"]
+pub mod learned_queue_limits;
 #[path = "legacy_combo_adoption.rs"]
 pub mod legacy_combo_adoption;
+#[path = "legacy_usage_sink_adoption.rs"]
+pub mod legacy_usage_sink_adoption;
 #[path = "log_export.rs"]
 pub mod log_export;
 #[path = "managed_model_aliases.rs"]
@@ -974,6 +980,9 @@ pub struct ClientKeyInput {
     pub response_cache_bypass: Option<bool>,
     /// Omitted keeps whether prompt compression is off for the key.
     pub compression_disabled: Option<bool>,
+    /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
+    /// beyond the minute and the day).
+    pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -1021,6 +1030,9 @@ pub struct ClientKeyIssueInput {
     pub response_cache_bypass: Option<bool>,
     /// Omitted keeps whether prompt compression is off for the key.
     pub compression_disabled: Option<bool>,
+    /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
+    /// beyond the minute and the day).
+    pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -1179,6 +1191,7 @@ impl ClientKeyIssueInput {
             throttle_delay_ms: self.throttle_delay_ms,
             response_cache_bypass: self.response_cache_bypass,
             compression_disabled: self.compression_disabled,
+            rate_windows: self.rate_windows,
             enabled: self.enabled,
             expires_at_unix: self.expires_at_unix,
             access_schedule: self.access_schedule,
@@ -1216,6 +1229,8 @@ pub struct ClientKeyView {
     pub throttle_delay_ms: u64,
     pub response_cache_bypass: bool,
     pub compression_disabled: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rate_windows: Vec<crate::client_key_limits::RateWindow>,
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
     pub access_schedule: Option<AccessScheduleConfig>,
@@ -1362,17 +1377,24 @@ pub(crate) const PROVIDER_POOL_TARGET: &str = "provider-pool";
 /// Each expanded target carries its pool step (the pool target's position),
 /// so dispatch can order the step's accounts by the provider's account
 /// strategy and retry the step as a whole.
+///
+/// Under connection-aware expansion (`expansion` holds the per-target cap)
+/// the accounts are independent targets instead. The compiled route keeps at
+/// most `MAX_ROUTE_TARGETS` targets when it expanded a pool.
 fn expand_provider_pools(
     targets: Vec<ComboTarget>,
     tenant_id: &str,
     providers: &[StoredProvider],
+    expansion: Option<usize>,
 ) -> Vec<(ComboTarget, Option<u16>)> {
     let mut expanded = Vec::with_capacity(targets.len());
+    let mut pooled = false;
     for (index, target) in targets.into_iter().enumerate() {
         if !target.is_provider_pool() {
             expanded.push((target, None));
             continue;
         }
+        pooled = true;
         let step = u16::try_from(index).unwrap_or(u16::MAX);
         let mut accounts: Vec<&StoredProvider> = providers
             .iter()
@@ -1383,12 +1405,20 @@ fn expand_provider_pools(
             })
             .collect();
         accounts.sort_by(|a, b| model_aliases::compare_accounts(a, b));
+        if let Some(cap) = expansion {
+            accounts.truncate(cap);
+        }
         for account in accounts {
             let mut concrete = target.clone();
             concrete.kind = None;
             concrete.provider_id = account.id.clone();
-            expanded.push((concrete, Some(step)));
+            expanded.push((concrete, expansion.is_none().then_some(step)));
         }
+    }
+    // Alias pools (no pool targets) keep every account: they dispatch
+    // without the fixed-size combo deck.
+    if pooled {
+        expanded.truncate(crate::MAX_ROUTE_TARGETS);
     }
     expanded
 }
@@ -1450,6 +1480,63 @@ pub struct ComboPipelineConfig {
 /// again after the delay, up to `max_retries` times, before the combo falls
 /// back. Unset keeps the native behavior (no same-step retry); adopted legacy
 /// combos carry the legacy default of one retry after two seconds.
+/// Legacy connection-aware expansion (`connectionAwareExpansion`,
+/// `connectionAwareExpansionMaxPerTarget`, `combo/connectionAwareExpansion.ts`):
+/// each provider-pool target becomes one target per account of the provider,
+/// at most `max_per_target` of them in account priority order, which the
+/// combo strategy then orders like any other target. `enabled` unset follows
+/// the global `combo_connection_aware_expansion` setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ComboExpansionConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default = "default_expansion_max_per_target")]
+    pub max_per_target: u32,
+}
+
+/// Legacy `DEFAULT_CONNECTION_AWARE_EXPANSION_MAX_PER_TARGET`.
+pub(crate) const DEFAULT_EXPANSION_MAX_PER_TARGET: u32 = 8;
+
+fn default_expansion_max_per_target() -> u32 {
+    DEFAULT_EXPANSION_MAX_PER_TARGET
+}
+
+/// Legacy `CONNECTION_AWARE_EXPANSION_GROUP_B`: the strategies the
+/// expansion applies to (the others order accounts themselves or not at all).
+pub(crate) const CONNECTION_AWARE_EXPANSION_STRATEGIES: &[&str] = &[
+    "priority",
+    "weighted",
+    "round-robin",
+    "random",
+    "p2c",
+    "least-used",
+    "cost-optimized",
+    "lkgp",
+    "fill-first",
+    "strict-random",
+    "context-optimized",
+    "cache-optimized",
+    "context-relay",
+    "fusion",
+    "pipeline",
+];
+
+/// Whether provider-pool targets of a combo expand per account: the combo's
+/// own switch, else the global setting, and only for the group-B strategies.
+pub(crate) fn connection_aware_expansion(
+    strategy: &str,
+    config: Option<&ComboExpansionConfig>,
+    global: bool,
+) -> Option<usize> {
+    let enabled = config.and_then(|config| config.enabled).unwrap_or(global);
+    (enabled && CONNECTION_AWARE_EXPANSION_STRATEGIES.contains(&strategy)).then(|| {
+        config.map_or(DEFAULT_EXPANSION_MAX_PER_TARGET, |config| {
+            config.max_per_target
+        }) as usize
+    })
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ComboRetryConfig {
@@ -1520,6 +1607,8 @@ pub struct ComboInput {
     pub pipeline: Option<ComboPipelineConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry: Option<ComboRetryConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection_aware_expansion: Option<ComboExpansionConfig>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
 }
@@ -1542,6 +1631,8 @@ pub struct ComboView {
     pub pipeline: Option<ComboPipelineConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retry: Option<ComboRetryConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connection_aware_expansion: Option<ComboExpansionConfig>,
     pub enabled: bool,
     pub revision: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1562,6 +1653,8 @@ struct StoredComboPayload {
     pipeline: Option<ComboPipelineConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     retry: Option<ComboRetryConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    connection_aware_expansion: Option<ComboExpansionConfig>,
 }
 
 #[derive(Deserialize)]
@@ -4334,6 +4427,12 @@ impl ControlPlane {
     /// path (legacy `saveCallLog` is fire-and-forget too). The log lives in
     /// SQLite with the usage ledger; other backends do not keep it.
     pub(crate) fn record_request_attempt(&self, attempt: crate::request_log::Attempt) {
+        // Every finished attempt feeds the account health the `health`
+        // strategy ranks by.
+        crate::account_health::observe_attempt(
+            &attempt,
+            u64::try_from(attempt.created_at_unix_ms).unwrap_or_default(),
+        );
         let control = self.clone();
         tokio::spawn(async move {
             // Native usage storage exists only on SQLite, like this log.
@@ -5363,48 +5462,9 @@ impl ControlPlane {
             .collect::<Vec<_>>()
             .await;
         initialized.sort_by_key(|(index, _, _, _)| *index);
-        // The provider's account selection strategy picks the first account;
-        // the rest stay as the fallback order (legacy getProviderCredentials).
-        let (strategy, sticky_limit) = self
-            .0
-            .global_settings
-            .read()
-            .await
-            .provider_strategy(provider);
-        let ids: Vec<String> = initialized
-            .iter()
-            .map(|(_, account, _, _)| account.record.id.clone())
-            .collect();
-        // Least-used reads each account's backoff level (legacy #12279).
-        let mut backoff = Vec::new();
-        if strategy == crate::account_rotation::AccountStrategy::LeastUsed {
-            for (_, _, live, _) in &initialized {
-                backoff.push(match live.availability.as_ref() {
-                    Some(availability) => availability
-                        .status()
-                        .await
-                        .map_or(0, |status| status.connection_backoff_level),
-                    None => 0,
-                });
-            }
-        }
-        let order = self.0.account_rotation.order(
-            (tenant, provider),
-            &ids,
-            strategy,
-            sticky_limit,
-            &backoff,
-            u64::try_from(now).unwrap_or_default(),
-        );
-        initialized.sort_by_key(|(_, account, _, _)| {
-            order
-                .iter()
-                .position(|id| *id == account.record.id)
-                .unwrap_or(usize::MAX)
-        });
         let model_overrides = self.provider_model_overrides().await?;
         let model_quotas = self.0.model_quotas.read().await;
-        let targets = initialized
+        let mut targets = initialized
             .into_iter()
             .map(|(_, account, live, protocol)| {
                 let model = account_model(bare_request, &account, model);
@@ -5433,6 +5493,7 @@ impl ControlPlane {
                     model_quota,
                 );
                 target.model_rules = account.model_rules.clone();
+                target.priority = account.record.priority;
                 model_overrides.apply_request_headers(
                     &mut target,
                     &account.record.tenant_id,
@@ -5441,9 +5502,43 @@ impl ControlPlane {
                 target
             })
             .collect::<Vec<_>>();
+        drop(model_quotas);
         if targets.is_empty() {
             return Err("provider route has no available accounts");
         }
+        // The provider's account selection strategy picks the first account;
+        // the rest stay as the fallback order (legacy getProviderCredentials).
+        let (strategy, sticky_limit) = self
+            .0
+            .global_settings
+            .read()
+            .await
+            .provider_strategy(provider);
+        let ids: Vec<String> = targets
+            .iter()
+            .map(|target| target.provider_id.as_deref().unwrap_or_default().to_owned())
+            .collect();
+        let signals = crate::account_signals(
+            &targets.iter().collect::<Vec<_>>(),
+            now,
+            self.quota_preflight_threshold_ppm().await,
+        )
+        .await;
+        let order = self.0.account_rotation.order_with_signals(
+            (tenant, provider),
+            &ids,
+            strategy,
+            sticky_limit,
+            &signals,
+            model,
+            u64::try_from(now).unwrap_or_default(),
+        );
+        targets.sort_by_key(|target| {
+            order
+                .iter()
+                .position(|id| Some(id.as_str()) == target.provider_id.as_deref())
+                .unwrap_or(usize::MAX)
+        });
         Ok(Some(targets))
     }
 
@@ -8200,6 +8295,25 @@ impl ControlPlane {
         normalize_fusion_config(&mut input);
         normalize_pipeline_config(&mut input);
         validate_combo(&input)?;
+        let global_expansion = self
+            .0
+            .global_settings
+            .read()
+            .await
+            .combo_connection_aware_expansion();
+        if input.strategy != "priority"
+            && input.targets.iter().any(ComboTarget::is_provider_pool)
+            && connection_aware_expansion(
+                &input.strategy,
+                input.connection_aware_expansion.as_ref(),
+                global_expansion,
+            )
+            .is_none()
+        {
+            return Err(
+                "provider-pool targets require a priority combo or connection-aware expansion",
+            );
+        }
         resolve_nested_combo_targets(
             id,
             &tenant_id,
@@ -8248,6 +8362,7 @@ impl ControlPlane {
             || input.fusion.is_some()
             || input.pipeline.is_some()
             || input.retry.is_some()
+            || input.connection_aware_expansion.is_some()
         {
             serde_json::to_string(&StoredComboPayload {
                 targets: input.targets.clone(),
@@ -8256,6 +8371,7 @@ impl ControlPlane {
                 fusion: input.fusion.clone(),
                 pipeline: input.pipeline.clone(),
                 retry: input.retry,
+                connection_aware_expansion: input.connection_aware_expansion,
             })
         } else {
             serde_json::to_string(&input.targets)
@@ -8823,6 +8939,9 @@ impl ControlPlane {
                 }
                 if let Some(disabled) = input.compression_disabled {
                     limits.compression_disabled = disabled;
+                }
+                if let Some(windows) = input.rate_windows.clone() {
+                    limits.rate_windows = windows;
                 }
                 limits.validate()?;
                 limits.encode()
@@ -10783,6 +10902,12 @@ impl ControlPlane {
             }
         }
         records.extend(aliases.virtual_combos(&providers)?);
+        let global_expansion = self
+            .0
+            .global_settings
+            .read()
+            .await
+            .combo_connection_aware_expansion();
         let legacy_routes = records.is_empty() && !aliases.configured;
         let resilience = self.resilience_settings().await?;
         let auth = self.auth_settings().await?;
@@ -10817,8 +10942,16 @@ impl ControlPlane {
                     &records,
                 )?
             };
-            let concrete_targets =
-                expand_provider_pools(concrete_targets, &record.tenant_id, &providers);
+            let concrete_targets = expand_provider_pools(
+                concrete_targets,
+                &record.tenant_id,
+                &providers,
+                connection_aware_expansion(
+                    &record.strategy,
+                    view.connection_aware_expansion.as_ref(),
+                    global_expansion,
+                ),
+            );
             let auto_weights =
                 view.auto
                     .as_ref()
@@ -10937,6 +11070,7 @@ impl ControlPlane {
                     Some(model_quota),
                 );
                 compiled_target.model_rules = model_rules.get(&provider.id).cloned();
+                compiled_target.priority = provider.priority;
                 compiled_target.pool_group = pool_group;
                 self.provider_model_overrides()
                     .await?
@@ -12358,6 +12492,11 @@ impl ControlPlane {
         self.0.global_settings.read().await.provider_cooldown()
     }
 
+    /// The passthrough stream recovery policy (legacy `streamRecovery`).
+    pub(crate) async fn stream_recovery(&self) -> crate::stream_recovery::StreamRecovery {
+        self.0.global_settings.read().await.stream_recovery()
+    }
+
     /// The Responses `previous_response_id` policy (legacy
     /// `responsesPreviousResponseIdMode`).
     pub(crate) async fn previous_response_id_mode(
@@ -12602,6 +12741,12 @@ impl ControlPlane {
         stored.insert(key.to_owned(), value.clone());
         *self.0.global_settings.write().await = crate::global_settings::snapshot(&stored)?;
         self.refresh_availability_profiles().await?;
+        if key == crate::global_settings::COMBO_CONNECTION_AWARE_EXPANSION {
+            if let Err(error) = self.refresh_routes().await {
+                *self.0.routes.write().await = RouteSnapshot::Unavailable;
+                return Err(error);
+            }
+        }
         self.record_audit_event(
             AuditContext {
                 action: "global_setting.configure",
@@ -13331,6 +13476,7 @@ fn client_view(record: &StoredClientKey) -> Result<ClientKeyView, &'static str> 
         throttle_delay_ms: limits.throttle_delay_ms,
         response_cache_bypass: limits.response_cache_bypass,
         compression_disabled: limits.compression_disabled,
+        rate_windows: limits.rate_windows.clone(),
         blocked_models: parse_list(&record.blocked_models_json)?,
         allowed_provider_ids: parse_list(&record.allowed_provider_ids_json)?,
         max_concurrent_requests: positive_u64(record.max_concurrent)?,
@@ -13779,17 +13925,21 @@ fn combo_view(record: &StoredCombo) -> Result<ComboView, &'static str> {
     } else {
         return Err("invalid combo targets");
     };
-    let (targets, auto, context_relay, fusion, pipeline, retry) = match payload {
-        StoredComboPayloadCompat::Legacy(targets) => (targets, None, None, None, None, None),
-        StoredComboPayloadCompat::Current(payload) => (
-            payload.targets,
-            payload.auto,
-            payload.context_relay,
-            payload.fusion,
-            payload.pipeline,
-            payload.retry,
-        ),
-    };
+    let (targets, auto, context_relay, fusion, pipeline, retry, connection_aware_expansion) =
+        match payload {
+            StoredComboPayloadCompat::Legacy(targets) => {
+                (targets, None, None, None, None, None, None)
+            }
+            StoredComboPayloadCompat::Current(payload) => (
+                payload.targets,
+                payload.auto,
+                payload.context_relay,
+                payload.fusion,
+                payload.pipeline,
+                payload.retry,
+                payload.connection_aware_expansion,
+            ),
+        };
     let input = ComboInput {
         tenant_id: Some(record.tenant_id.clone()),
         protocol: record.protocol.clone(),
@@ -13801,6 +13951,7 @@ fn combo_view(record: &StoredCombo) -> Result<ComboView, &'static str> {
         fusion: fusion.clone(),
         pipeline: pipeline.clone(),
         retry,
+        connection_aware_expansion,
         enabled: record.enabled,
     };
     validate_combo(&input)?;
@@ -13816,6 +13967,7 @@ fn combo_view(record: &StoredCombo) -> Result<ComboView, &'static str> {
         fusion,
         pipeline,
         retry,
+        connection_aware_expansion,
         enabled: record.enabled,
         revision: record.revision.to_string(),
         last_known_good: None,
@@ -14285,6 +14437,7 @@ fn stored_policy(record: &StoredClientKey) -> Result<StoredPolicy, &'static str>
             throttle_delay_ms: view.throttle_delay_ms,
             response_cache_bypass: view.response_cache_bypass,
             compression_disabled: view.compression_disabled,
+            rate_windows: view.rate_windows.clone(),
         },
         key_hash,
         enabled: record.enabled,
@@ -14640,6 +14793,13 @@ fn validate_combo(input: &ComboInput) -> Result<(), &'static str> {
         ("pipeline", None) | (_, None) => {}
         (_, Some(_)) => return Err("pipeline configuration requires the pipeline strategy"),
     }
+    if let Some(config) = input.connection_aware_expansion.as_ref() {
+        if !(1..=64).contains(&config.max_per_target)
+            || !CONNECTION_AWARE_EXPANSION_STRATEGIES.contains(&input.strategy.as_str())
+        {
+            return Err("invalid connection-aware expansion configuration");
+        }
+    }
     match (input.strategy.as_str(), input.retry.as_ref()) {
         ("priority", Some(config)) => {
             if config.max_retries > 10 || config.retry_delay_ms > 60_000 {
@@ -14689,9 +14849,13 @@ fn validate_combo(input: &ComboInput) -> Result<(), &'static str> {
             return Err("invalid nested combo reference");
         }
         if target.is_provider_pool() {
-            // Account order inside a pool is the account priority, which only
-            // keeps the legacy meaning under a priority combo.
-            if input.strategy != "priority" || target.weight.is_some() {
+            // A pool keeps the legacy meaning as one priority step, or as
+            // per-account targets under connection-aware expansion, which
+            // only the group-B strategies apply (checked with the global
+            // setting when the combo is saved).
+            if !CONNECTION_AWARE_EXPANSION_STRATEGIES.contains(&input.strategy.as_str())
+                || (input.strategy == "priority" && target.weight.is_some())
+            {
                 return Err("provider-pool targets require a priority combo");
             }
             validate_provider(&target.provider_id)?;
@@ -19258,6 +19422,7 @@ mod tests {
             fusion: None,
             pipeline: None,
             retry: None,
+            connection_aware_expansion: None,
             enabled: true,
         };
 

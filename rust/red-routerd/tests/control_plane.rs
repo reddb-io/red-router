@@ -12539,6 +12539,8 @@ include!("cases/combo_sticky.rs");
 include!("cases/request_queue.rs");
 
 include!("cases/codex_executor.rs");
+include!("cases/codex_identity.rs");
+include!("cases/codex_translated_chat.rs");
 
 include!("cases/model_lockout_policy.rs");
 
@@ -12548,13 +12550,19 @@ include!("cases/credential_masker.rs");
 
 include!("cases/claude_classifier_compat.rs");
 include!("cases/public_upstream_failure.rs");
+include!("cases/stream_recovery.rs");
 include!("cases/model_spec_guards.rs");
 include!("cases/provider_pool_target.rs");
 include!("cases/legacy_combo_adoption.rs");
 include!("cases/combo_step_retry.rs");
+include!("cases/legacy_usage_sinks.rs");
+include!("cases/connection_aware_expansion.rs");
+include!("cases/health_strategies.rs");
+include!("cases/prometheus_metrics.rs");
 include!("cases/self_service_status.rs");
 include!("cases/managed_model_aliases.rs");
 include!("cases/agy_project_bootstrap.rs");
 include!("cases/embedding_upstream_failure.rs");
 include!("cases/agy_missing_project.rs");
 include!("cases/stream_and_native_failures.rs");
+include!("cases/codex_compact_and_capacity.rs");
