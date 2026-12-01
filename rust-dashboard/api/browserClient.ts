@@ -2236,6 +2236,30 @@ function isRustProxy(value: unknown): value is RustProxy {
   );
 }
 
+export interface RustProxyHealth {
+  proxyId: string;
+  totalRequests: number;
+  successRate: number | null;
+  avgLatencyMs: number | null;
+  setAside: { kind: string; setAsideAt: number; endsAt: number; streak: number } | null;
+}
+
+function isRustProxyHealth(value: unknown): value is RustProxyHealth {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<RustProxyHealth>;
+  return typeof item.proxyId === "string" && typeof item.totalRequests === "number";
+}
+
+export async function getRustProxyHealth(): Promise<RustProxyHealth[]> {
+  const value = (await rustAdminJson("/api/v1/management/proxies/health")) as {
+    items?: unknown;
+  };
+  if (!Array.isArray(value?.items) || !value.items.every(isRustProxyHealth)) {
+    throw new Error("Invalid proxy health response");
+  }
+  return value.items;
+}
+
 export async function listRustProxies(): Promise<RustProxy[]> {
   const value = (await rustAdminJson("/api/v1/management/proxies?limit=200")) as {
     items?: unknown;

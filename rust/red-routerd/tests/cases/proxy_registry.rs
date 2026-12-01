@@ -316,6 +316,207 @@ async fn the_proxy_registry_routes_account_attempts_through_its_pools() {
     direct_task.abort();
 }
 
+// Proxy set-aside (legacy proxyRefusalMemory, the fast-fail probe and the
+// transition bridge): a global pool member whose port refuses is set aside
+// once its probe fails, the next picks skip it, `proxy.set_aside` and the
+// health route report it, and a pool left with only set-aside members
+// reports `proxy.pool.exhausted` and still serves (fail-closed).
+#[tokio::test]
+async fn a_refusing_pool_member_is_set_aside_and_reported() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("proxy-health.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, true)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let received: Arc<std::sync::Mutex<Vec<(HeaderMap, String)>>> = Arc::default();
+    // The account's own upstream refuses every chat: only a proxy answers.
+    let direct_app = Router::new()
+        .route(
+            "/v1/chat/completions",
+            post(|| async {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({"error":{"message":"direct"}})),
+                )
+            }),
+        )
+        .route(
+            "/v1/models",
+            get(|| async { Json(serde_json::json!({"data":[{"id":"local-model"}]})) }),
+        )
+        .route(
+            "/hook",
+            post({
+                let received = received.clone();
+                move |headers: HeaderMap, body: String| async move {
+                    received.lock().unwrap().push((headers, body));
+                    (StatusCode::OK, "received")
+                }
+            }),
+        );
+    let direct_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let direct_address = direct_listener.local_addr().unwrap();
+    let direct_task =
+        tokio::spawn(async move { axum::serve(direct_listener, direct_app).await.unwrap() });
+    let send = |method: reqwest::Method, path: &str, body: Option<serde_json::Value>| {
+        let mut request = client
+            .request(method, format!("{base}{path}"))
+            .bearer_auth(ADMIN_KEY);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        async move {
+            let response = request.send().await.unwrap();
+            let status = response.status();
+            let text = response.text().await.unwrap();
+            (
+                status,
+                serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default(),
+            )
+        }
+    };
+    let (status, _) = send(
+        reqwest::Method::PUT,
+        "/api/admin/providers/local-fixture",
+        Some(serde_json::json!({"provider":"local-compatible","upstream_url":format!("http://{direct_address}/v1/chat/completions"),"auth_scheme":"none","label":"Local API"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = send(
+        reqwest::Method::POST,
+        "/api/admin/webhooks",
+        Some(serde_json::json!({"url": format!("http://{direct_address}/hook"), "events": ["proxy.set_aside", "proxy.pool.exhausted"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // A refuses connections (its port was released); B answers.
+    let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let closed_port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let hits_b = Arc::new(Mutex::new(Vec::new()));
+    let (port_b, task_b) = fake_proxy(hits_b.clone()).await;
+    let mut ids = Vec::new();
+    for (name, port) in [("Refusing", closed_port), ("Answering", port_b)] {
+        let (status, created) = send(
+            reqwest::Method::POST,
+            "/api/v1/management/proxies",
+            Some(serde_json::json!({"name":name,"host":"127.0.0.1","port":port})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let id = created["id"].as_str().unwrap().to_owned();
+        let (status, _) = send(
+            reqwest::Method::PUT,
+            "/api/settings/proxies/pool",
+            Some(serde_json::json!({"scope":"global","proxyId":id})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        ids.push(id);
+    }
+
+    // The first pick goes through A and fails; its probe sets A aside.
+    assert_ne!(
+        chat_model(&client, &base, CLIENT_KEY, "local-model")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let mut health = serde_json::Value::Null;
+    for _ in 0..100 {
+        health = send(
+            reqwest::Method::GET,
+            "/api/v1/management/proxies/health",
+            None,
+        )
+        .await
+        .1;
+        if health["items"][1]["setAside"]["kind"] == "proxy_unreachable" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(health["total"], 2, "{health}");
+    assert_eq!(health["windowHours"], 24);
+    // Ordered by name: Answering, then Refusing.
+    let refusing = &health["items"][1];
+    assert_eq!(refusing["name"], "Refusing");
+    assert_eq!(
+        refusing["setAside"]["kind"], "proxy_unreachable",
+        "{health}"
+    );
+    assert_eq!(refusing["setAside"]["streak"], 1);
+    assert_eq!(refusing["totalRequests"], 1);
+    assert_eq!(refusing["errorCount"], 1);
+    assert_eq!(refusing["transportFailures"], 1);
+    assert_eq!(refusing["measured"], false);
+    assert!(refusing["successRate"].is_number());
+
+    // The next picks skip A while it is set aside: the cursor's turn on A
+    // is served by B.
+    for _ in 0..2 {
+        let response = chat_model(&client, &base, CLIENT_KEY, "local-model").await;
+        let status = response.status();
+        let text = response.text().await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{text}");
+    }
+    assert_eq!(hits_b.lock().unwrap().len(), 2);
+    let (_, health) = send(
+        reqwest::Method::GET,
+        "/api/settings/proxies/health?hours=2",
+        None,
+    )
+    .await;
+    assert_eq!(health["windowHours"], 2);
+    let answering = &health["items"][0];
+    assert_eq!(answering["totalRequests"], 2, "{health}");
+    assert_eq!(answering["successCount"], 2);
+    assert_eq!(answering["successRate"], 100);
+    assert_eq!(answering["transportRate"], 100);
+    assert_eq!(answering["measured"], true);
+    assert!(answering["avgLatencyMs"].is_number());
+    assert!(answering["setAside"].is_null());
+
+    let set_aside = delivered(&received, "proxy.set_aside").await;
+    assert_eq!(set_aside["data"]["reason"], "proxy_unreachable");
+    assert_eq!(set_aside["data"]["durationMs"], 60_000);
+    assert_eq!(
+        set_aside["data"]["egressKeyMasked"],
+        format!("http://12***.1:{closed_port}")
+    );
+    assert!(set_aside["data"]["setAsideUntil"].is_string());
+
+    // With B dead, the pool holds only the set-aside A: it is reported
+    // exhausted and A is still tried.
+    let (status, _) = send(
+        reqwest::Method::PATCH,
+        "/api/v1/management/proxies",
+        Some(serde_json::json!({"id":ids[1],"status":"dead"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_ne!(
+        chat_model(&client, &base, CLIENT_KEY, "local-model")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let exhausted = delivered(&received, "proxy.pool.exhausted").await;
+    assert_eq!(exhausted["data"]["scope"], "global");
+    assert_eq!(exhausted["data"]["poolSize"], 1);
+    assert_eq!(exhausted["data"]["setAsideCount"], 1);
+    assert_eq!(exhausted["data"]["fallback"], "fail-closed-serve");
+    assert_eq!(hits_b.lock().unwrap().len(), 2);
+    gateway_task.abort();
+    task_b.abort();
+    direct_task.abort();
+}
+
 // The cutover imports the legacy registry: credentials re-encrypted, scopes
 // normalized, global rows joined into one pool, rotation kept, the instance
 // switch and opted-out connections carried over; relays refuse.
