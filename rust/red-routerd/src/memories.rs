@@ -465,6 +465,282 @@ pub(crate) async fn tokens_used(
         .map_err(|_| "cannot read memories")
 }
 
+const RETRIEVAL_LIMIT: i64 = 100;
+const ACTIVE: &str =
+    "api_key_id = ? AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))";
+
+/// The rows a retrieval considers: the key's memories that have not
+/// expired and are inside the retention window.
+async fn recent_rows(
+    pool: &AnyPool,
+    api_key_id: &str,
+    cutoff: Option<&str>,
+) -> Result<Vec<Memory>, &'static str> {
+    let retention = if cutoff.is_some() {
+        " AND datetime(created_at) >= datetime(?)"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "{SELECT} WHERE {ACTIVE}{retention} ORDER BY created_at DESC LIMIT {RETRIEVAL_LIMIT}"
+    );
+    let mut query = sqlx::query(&sql).bind(api_key_id);
+    if let Some(cutoff) = cutoff {
+        query = query.bind(cutoff);
+    }
+    let rows = query
+        .fetch_all(pool)
+        .await
+        .map_err(|_| "cannot read memories")?;
+    rows.into_iter().map(|row| read_row(&row)).collect()
+}
+
+/// Legacy `buildFtsRows`: full-text matches by rank; none on any error.
+async fn fts_rows(
+    pool: &AnyPool,
+    api_key_id: &str,
+    query: &str,
+    cutoff: Option<&str>,
+) -> Vec<Memory> {
+    let matched = crate::memory::sanitize_fts5_query(query);
+    if matched.is_empty() {
+        return Vec::new();
+    }
+    let retention = if cutoff.is_some() {
+        " AND datetime(m.created_at) >= datetime(?)"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "SELECT m.id, m.api_key_id, m.session_id, m.type, m.key, m.content, m.metadata, m.created_at, m.updated_at, m.expires_at, m.access_count, m.last_accessed_at FROM redrouter_memories m JOIN redrouter_memory_fts f ON m.seq = f.rowid WHERE f.redrouter_memory_fts MATCH ? AND m.api_key_id = ? AND (m.expires_at IS NULL OR datetime(m.expires_at) > datetime('now')){retention} ORDER BY f.rank LIMIT {RETRIEVAL_LIMIT}"
+    );
+    let mut statement = sqlx::query(&sql).bind(matched).bind(api_key_id);
+    if let Some(cutoff) = cutoff {
+        statement = statement.bind(cutoff);
+    }
+    match statement.fetch_all(pool).await {
+        Ok(rows) => rows
+            .into_iter()
+            .filter_map(|row| read_row(&row).ok())
+            .collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Legacy `retrieveMemories` without an embedding source (the keyword
+/// tier): candidates by strategy, ranked by relevance to the query (only
+/// matching ones when there is a query), then newest first, within the
+/// token budget (the first memory always fits).
+pub(crate) async fn retrieve(
+    pool: &AnyPool,
+    api_key_id: &str,
+    plan: &crate::memory::RetrievalPlan,
+) -> Result<Vec<Memory>, &'static str> {
+    use crate::memory::Retrieval;
+    let cutoff = if plan.retention_days > 0 {
+        iso(now_ms() - i64::from(plan.retention_days) * 24 * 60 * 60 * 1_000)
+    } else {
+        None
+    };
+    let cutoff = cutoff.as_deref();
+    let query = plan.query.as_deref();
+    let rows = match (plan.retrieval, query) {
+        (Retrieval::Semantic, Some(query)) => {
+            let matched = fts_rows(pool, api_key_id, query, cutoff).await;
+            if matched.is_empty() {
+                recent_rows(pool, api_key_id, cutoff).await?
+            } else {
+                matched
+            }
+        }
+        (Retrieval::Hybrid, Some(query)) => {
+            let mut rows = fts_rows(pool, api_key_id, query, cutoff).await;
+            let mut seen: std::collections::HashSet<String> =
+                rows.iter().map(|memory| memory.id.clone()).collect();
+            for memory in recent_rows(pool, api_key_id, cutoff).await? {
+                if seen.insert(memory.id.clone()) {
+                    rows.push(memory);
+                }
+            }
+            rows
+        }
+        _ => recent_rows(pool, api_key_id, cutoff).await?,
+    };
+    let mut ranked: Vec<(u64, i64, Memory)> = rows
+        .into_iter()
+        .map(|memory| {
+            let score = query.map_or(0, |query| {
+                crate::memory::relevance_score(
+                    &memory.content,
+                    memory.key.as_deref().unwrap_or(""),
+                    &parse_metadata(memory.metadata.as_deref()).to_string(),
+                    query,
+                )
+            });
+            let created = js_date_ms(&memory.created_at).unwrap_or(0);
+            (score, created, memory)
+        })
+        .filter(|(score, _, _)| query.is_none() || *score > 0)
+        .collect();
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    let budget = plan.budget();
+    let mut used = 0;
+    let mut selected = Vec::new();
+    for (_, _, memory) in ranked {
+        let tokens = crate::memory::estimate_tokens(&memory.content);
+        if used + tokens > budget {
+            if selected.is_empty() {
+                selected.push(memory);
+            }
+            break;
+        }
+        used += tokens;
+        selected.push(memory);
+    }
+    Ok(selected)
+}
+
+/// Legacy `recordMemoryAccess`: count an injection and re-base the decay
+/// clock (best effort).
+pub(crate) async fn record_access(pool: &AnyPool, ids: &[String]) -> Result<(), &'static str> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let placeholders = vec!["?"; ids.len()].join(", ");
+    let sql = format!("UPDATE redrouter_memories SET access_count = access_count + 1, last_accessed_at = ? WHERE id IN ({placeholders})");
+    let mut query = sqlx::query(&sql).bind(now_iso()?);
+    for id in ids {
+        query = query.bind(id);
+    }
+    query
+        .execute(pool)
+        .await
+        .map(|_| ())
+        .map_err(|_| "cannot write memory")
+}
+
+/// Legacy `extractFacts`: store the facts a text states for the key.
+pub(crate) async fn store_facts(
+    pool: &AnyPool,
+    api_key_id: &str,
+    session_id: &str,
+    text: &str,
+) -> Result<usize, &'static str> {
+    let facts = crate::memory::extract_facts(text);
+    for fact in &facts {
+        let mut metadata = Map::new();
+        metadata.insert("category".to_owned(), Value::from(fact.category));
+        metadata.insert("extractedAt".to_owned(), Value::String(now_iso()?));
+        metadata.insert("source".to_owned(), Value::from("llm_response"));
+        create(
+            pool,
+            NewMemory {
+                api_key_id: api_key_id.to_owned(),
+                session_id: session_id.to_owned(),
+                memory_type: fact.memory_type.to_owned(),
+                key: fact.key.clone(),
+                content: fact.content.clone(),
+                metadata,
+                expires_at: None,
+            },
+        )
+        .await?;
+    }
+    Ok(facts.len())
+}
+
+/// What one chat request does with memory.
+#[derive(Debug, Default)]
+pub(crate) struct RequestMemory {
+    /// The memory text and whether the request carries `cache_control`.
+    pub(crate) injection: Option<(String, bool)>,
+    /// The user text facts are extracted from once the answer succeeds.
+    pub(crate) request_text: String,
+}
+
+/// Extraction of a successful answer (legacy `runMemoryExtractionGate`).
+pub(crate) struct ExtractionWrite {
+    pub(crate) control: ControlPlane,
+    pub(crate) api_key_id: String,
+    pub(crate) session_id: String,
+    pub(crate) request_text: String,
+}
+
+impl ExtractionWrite {
+    /// Store the facts of the request and the answer text, request first,
+    /// off the request path.
+    pub(crate) fn finish(self, answer_text: String) {
+        tokio::spawn(async move {
+            let Ok(pool) = self.control.memory_pool().await else {
+                return;
+            };
+            for text in [&self.request_text, &answer_text] {
+                if text.is_empty() {
+                    continue;
+                }
+                if let Err(error) =
+                    store_facts(pool, &self.api_key_id, &self.session_id, text).await
+                {
+                    eprintln!("Rust memory extraction failed: {error}");
+                    return;
+                }
+            }
+        });
+    }
+}
+
+impl ControlPlane {
+    /// Legacy `injectMemoryAndSkills` for one chat request of a client key:
+    /// `None` when memory is off (nothing is retrieved or extracted). A
+    /// retrieval failure skips the injection, never the request.
+    pub(crate) async fn request_memory(
+        &self,
+        api_key_id: &str,
+        body: &Value,
+    ) -> Option<RequestMemory> {
+        let settings = self.memory_settings().await;
+        if !settings.enabled || settings.max_tokens == 0 {
+            return None;
+        }
+        let mut request = RequestMemory {
+            injection: None,
+            request_text: crate::memory::request_text(body),
+        };
+        if !crate::memory::should_inject(body) {
+            return Some(request);
+        }
+        let Some(plan) =
+            crate::memory::retrieval_plan(&settings, &crate::memory::last_user_query(body))
+        else {
+            return Some(request);
+        };
+        let Ok(pool) = self.memory_pool().await else {
+            return Some(request);
+        };
+        let memories = match retrieve(pool, api_key_id, &plan).await {
+            Ok(memories) => memories,
+            Err(error) => {
+                eprintln!("Rust memory retrieval skipped: {error}");
+                return Some(request);
+            }
+        };
+        if memories.is_empty() {
+            return Some(request);
+        }
+        let ids: Vec<String> = memories.iter().map(|memory| memory.id.clone()).collect();
+        let control = self.clone();
+        tokio::spawn(async move {
+            if let Ok(pool) = control.memory_pool().await {
+                let _ = record_access(pool, &ids).await;
+            }
+        });
+        request.injection =
+            crate::memory::memory_context(memories.iter().map(|memory| memory.content.as_str()))
+                .map(|text| (text, crate::memory::has_cache_control(body)));
+        Some(request)
+    }
+}
+
 impl ControlPlane {
     pub(crate) async fn memory_pool(&self) -> Result<&AnyPool, &'static str> {
         // Like the request log, memories live on the SQLite store.

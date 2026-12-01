@@ -39,7 +39,10 @@ function load(relative, extra = "") {
 }
 
 const settings = load("src/lib/memory/settings.ts");
-const extraction = load("src/lib/memory/extraction.ts");
+const extraction = load(
+  "src/lib/memory/extraction.ts",
+  "exports.PATTERNS = [PREFERENCE_PATTERNS, DECISION_PATTERNS, PATTERN_PATTERNS].map((list) => list.map((p) => [p.source, p.flags]));"
+);
 const injection = load("src/lib/memory/injection.ts");
 const scoring = load("src/lib/memory/retrieval/scoring.ts");
 const requestText = load("open-sse/handlers/chatCore/memoryExtraction.ts");
@@ -104,7 +107,7 @@ const texts = [
   "I like   ",
   "I prefer nbsp spaces and separators",
 ];
-const facts = texts.map((text) => [text.length > 300 ? { prefix: text.slice(0, 40), length: text.length } : text, clean(extraction.extractFactsFromText(text))]);
+const facts = texts.map((text) => [text, clean(extraction.extractFactsFromText(text))]);
 // Inputs over the extraction cap keep their tail.
 const capped = [
   "I prefer the beginning. " + "z ".repeat(40000) + "I like the end",
@@ -202,6 +205,6 @@ const responses = [
 
 writeFileSync(
   process.argv[3],
-  JSON.stringify({ settings: settingsCases, plans, facts, capped, scores: scoreCases, tokens, injections, should_inject: shouldInject, cache_bodies: cacheBodies, request_texts: requestBodies, queries: queryOnly, responses }) + "\n"
+  JSON.stringify({ patterns: extraction.PATTERNS, settings: settingsCases, plans, facts, capped, scores: scoreCases, tokens, injections, should_inject: shouldInject, cache_bodies: cacheBodies, request_texts: requestBodies, queries: queryOnly, responses }) + "\n"
 );
 console.log("ok", injections.length);
