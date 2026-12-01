@@ -12542,6 +12542,7 @@ include!("cases/custom_system_prompt.rs");
 include!("cases/provider_strategies.rs");
 
 include!("cases/no_thinking_alias.rs");
+include!("cases/usage_client_filter.rs");
 
 include!("cases/cooldown_wait.rs");
 
