@@ -1257,7 +1257,7 @@ mod tests {
             "stacked; source=default"
         );
         assert!(serde_json::from_value::<CompressionSettings>(
-            serde_json::json!({"engines": {"headroom": {"enabled": true}}})
+            serde_json::json!({"engines": {"ccr": {"enabled": true}}})
         )
         .unwrap()
         .normalized()
