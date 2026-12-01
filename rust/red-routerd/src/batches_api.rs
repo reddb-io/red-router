@@ -928,6 +928,16 @@ pub async fn resume_batches(state: ProxyState) {
     for id in ids {
         tokio::spawn(run_batch(state.clone(), control.clone(), id));
     }
+    // One cleanup loop per process (a configuration reload calls this again).
+    static CLEANUP_STARTED: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+    if CLEANUP_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    loop {
+        let _ = control.cleanup_batches().await;
+        tokio::time::sleep(CLEANUP_INTERVAL).await;
+    }
 }
 
 async fn batch_caller(
@@ -1266,6 +1276,241 @@ pub async fn cancel_batch(
     }
 }
 
+/// Legacy `INSTANCE_SWEEP_CHUNK` and `MAX_CHUNKS_PER_REQUEST`.
+const SWEEP_CHUNK: i64 = 200;
+const MAX_SWEEP_CHUNKS: usize = 25;
+/// How often the background cleanup runs (the legacy one rides the 10 s poll).
+const CLEANUP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Legacy `parseBatchWindowSeconds`: `^(d+)([hdm])$`, 24 hours otherwise.
+fn window_seconds(window: &str) -> i64 {
+    let Some((split, unit)) = window.char_indices().last() else {
+        return 24 * 3600;
+    };
+    let digits = &window[..split];
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return 24 * 3600;
+    }
+    let Ok(value) = digits.parse::<i64>() else {
+        return 24 * 3600;
+    };
+    match unit {
+        'h' => value * 3600,
+        'd' => value * 86_400,
+        'm' => value * 60,
+        _ => 24 * 3600,
+    }
+}
+
+impl ControlPlane {
+    /// Legacy `isFileReferencedByOtherBatch`.
+    async fn file_referenced_elsewhere(
+        &self,
+        file_id: &str,
+        excluded: &[String],
+    ) -> Result<bool, FileRefusal> {
+        let pool = self.batch_pool()?;
+        let ids = sqlx::query_scalar::<_, String>(
+            "SELECT id FROM redrouter_batches WHERE input_file_id = $1 OR output_file_id = $2 OR error_file_id = $3",
+        )
+        .bind(file_id)
+        .bind(file_id)
+        .bind(file_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| unavailable())?;
+        Ok(ids.iter().any(|id| !excluded.contains(id)))
+    }
+
+    /// Soft-delete a file (legacy `deleteFile`, or `deleteFileOwnedBy` when
+    /// an owner is given); whether a row changed.
+    async fn retire_file(&self, file_id: &str, owner: Option<&str>) -> Result<bool, FileRefusal> {
+        let pool = self.batch_pool()?;
+        let result = match owner {
+            Some(owner) => sqlx::query("UPDATE redrouter_files SET deleted_at = $1, content = NULL WHERE id = $2 AND owner = $3")
+                .bind(now_secs())
+                .bind(file_id)
+                .bind(owner)
+                .execute(pool)
+                .await,
+            None => sqlx::query("UPDATE redrouter_files SET deleted_at = $1, content = NULL WHERE id = $2")
+                .bind(now_secs())
+                .bind(file_id)
+                .execute(pool)
+                .await,
+        };
+        result
+            .map(|done| done.rows_affected() > 0)
+            .map_err(|_| unavailable())
+    }
+
+    /// Legacy `deleteCompletedBatches` for one owner: completed batches in
+    /// chunks of 200, at most 25 chunks a call; their files go with them
+    /// unless another batch still names them.
+    async fn delete_completed_batches(&self, owner: &str) -> Result<(i64, i64, bool), FileRefusal> {
+        let pool = self.batch_pool()?;
+        let (mut batches, mut files, mut more) = (0, 0, false);
+        for chunk in 0..=MAX_SWEEP_CHUNKS {
+            let ids = sqlx::query_scalar::<_, String>(
+                "SELECT id FROM redrouter_batches WHERE status = 'completed' AND owner = $1 ORDER BY created_at, id LIMIT $2",
+            )
+            .bind(owner)
+            .bind(SWEEP_CHUNK)
+            .fetch_all(pool)
+            .await
+            .map_err(|_| unavailable())?;
+            if ids.is_empty() {
+                break;
+            }
+            if chunk == MAX_SWEEP_CHUNKS {
+                more = true;
+                break;
+            }
+            let mut file_ids: Vec<String> = Vec::new();
+            for id in &ids {
+                if let Some(batch) = self.stored_batch(id).await? {
+                    for file in [
+                        Some(batch.input_file_id),
+                        batch.output_file_id,
+                        batch.error_file_id,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    {
+                        if !file_ids.contains(&file) {
+                            file_ids.push(file);
+                        }
+                    }
+                }
+            }
+            for file in &file_ids {
+                if !self.file_referenced_elsewhere(file, &ids).await?
+                    && self.retire_file(file, Some(owner)).await?
+                {
+                    files += 1;
+                }
+            }
+            for id in &ids {
+                for statement in [
+                    "DELETE FROM redrouter_batch_items WHERE batch_id = $1",
+                    "DELETE FROM redrouter_batches WHERE id = $1",
+                ] {
+                    sqlx::query(statement)
+                        .bind(id)
+                        .execute(pool)
+                        .await
+                        .map_err(|_| unavailable())?;
+                }
+                batches += 1;
+            }
+        }
+        Ok((batches, files, more))
+    }
+
+    /// Legacy `cleanupExpiredBatches`: the files of finished batches past
+    /// their expiry (the input 30 days after completion, the outputs per
+    /// `getBatchOutputExpiresAt`), batches still validating past their
+    /// window, and `batch` files older than 30 days (the 100 oldest a run).
+    pub(crate) async fn cleanup_batches(&self) -> Result<(), FileRefusal> {
+        let pool = self.batch_pool()?;
+        let now = now_secs();
+        let rows = sqlx::query(&format!(
+            "SELECT {BATCH_COLUMNS} FROM redrouter_batches WHERE status IN ('completed', 'failed', 'cancelled', 'expired') ORDER BY created_at ASC"
+        ))
+        .fetch_all(pool)
+        .await
+        .map_err(|_| unavailable())?;
+        for row in &rows {
+            let Ok(batch) = Batch::from_row(row) else {
+                continue;
+            };
+            let ended = [
+                batch.completed_at,
+                batch.failed_at,
+                batch.cancelled_at,
+                batch.expired_at,
+            ]
+            .into_iter()
+            .flatten()
+            .find(|time| *time != 0);
+            let own = [batch.id.clone()];
+            if ended.is_some_and(|ended| now > ended + DEFAULT_BATCH_EXPIRATION_SECONDS)
+                && !self
+                    .file_referenced_elsewhere(&batch.input_file_id, &own)
+                    .await?
+            {
+                self.retire_file(&batch.input_file_id, None).await?;
+            }
+            if batch
+                .output_expires_at()
+                .is_some_and(|expires| now > expires)
+            {
+                for file in [&batch.output_file_id, &batch.error_file_id]
+                    .into_iter()
+                    .flatten()
+                {
+                    if !self.file_referenced_elsewhere(file, &own).await? {
+                        self.retire_file(file, None).await?;
+                    }
+                }
+            }
+        }
+        let validating = sqlx::query_as::<_, (String, String, i64)>(
+            "SELECT id, completion_window, created_at FROM redrouter_batches WHERE status = 'validating'",
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(|_| unavailable())?;
+        for (id, window, created_at) in validating {
+            if now - created_at > window_seconds(&window) {
+                self.set_batch_fields(
+                    &id,
+                    &[("status", json!("expired")), ("expired_at", json!(now))],
+                )
+                .await?;
+            }
+        }
+        let stale = sqlx::query_as::<_, (String, String, i64)>(
+            "SELECT id, purpose, created_at FROM redrouter_files WHERE deleted_at IS NULL ORDER BY created_at ASC, id ASC LIMIT 100",
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(|_| unavailable())?;
+        for (id, purpose, created_at) in stale {
+            if purpose == "batch" && now - created_at > DEFAULT_BATCH_EXPIRATION_SECONDS {
+                self.retire_file(&id, None).await?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Legacy `DELETE /v1/batches/delete-completed`: the caller's completed
+/// batches and the files only they name.
+pub async fn delete_completed_batches(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+) -> Response {
+    let (control, caller) = match batch_caller(&state, &headers).await {
+        Ok(found) => found,
+        Err(refusal) => return refusal.response(),
+    };
+    match control.delete_completed_batches(&caller.owner).await {
+        Ok((batches, files, more)) => Json(json!({
+            "deleted": true,
+            "deletedBatches": batches,
+            "deletedFiles": files,
+            "hasMore": more,
+        }))
+        .into_response(),
+        Err(_) => FileRefusal(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Failed to delete completed batches",
+        )
+        .response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1332,6 +1577,16 @@ mod tests {
             assert!(parse_new_batch(&body).is_err(), "{body}");
         }
         assert_eq!(parse_limit(None).unwrap(), 20);
+        assert_eq!(
+            (
+                window_seconds("24h"),
+                window_seconds("2d"),
+                window_seconds("30m"),
+                window_seconds("x"),
+                window_seconds("h")
+            ),
+            (86_400, 172_800, 1_800, 86_400, 86_400)
+        );
         assert_eq!(parse_limit(Some(" 7 ")).unwrap(), 7);
         assert!(
             parse_limit(Some("0")).is_err()

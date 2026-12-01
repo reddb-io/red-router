@@ -46,6 +46,7 @@ pub mod json_hash;
 mod kafka_export;
 pub mod legacy_aliases;
 pub mod legacy_archive;
+pub mod legacy_batches;
 pub mod legacy_cutover;
 pub mod legacy_keys;
 pub mod legacy_log_exports;
@@ -3343,6 +3344,10 @@ pub fn router(state: ProxyState) -> Router {
             "/v1/batches",
             post(control_plane::batches_api::create_batch)
                 .get(control_plane::batches_api::list_batches),
+        )
+        .route(
+            "/v1/batches/delete-completed",
+            delete(control_plane::batches_api::delete_completed_batches),
         )
         .route(
             "/v1/batches/{id}",

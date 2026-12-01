@@ -257,6 +257,45 @@ async fn a_batch_runs_its_lines_as_its_key_and_writes_output_files() {
         .unwrap();
     assert_eq!(bad_limit.status(), StatusCode::BAD_REQUEST);
 
+    // The completed batch and the files only it names are swept for its key
+    // alone; another key sweeps nothing.
+    let sweep = |key: &'static str| {
+        client
+            .delete(format!("{base}/v1/batches/delete-completed"))
+            .bearer_auth(key)
+            .send()
+    };
+    let nothing: serde_json::Value = sweep(stranger).await.unwrap().json().await.unwrap();
+    assert_eq!(
+        nothing,
+        serde_json::json!({"deleted":true,"deletedBatches":0,"deletedFiles":0,"hasMore":false})
+    );
+    let swept: serde_json::Value = sweep(owner).await.unwrap().json().await.unwrap();
+    assert_eq!(
+        swept,
+        serde_json::json!({"deleted":true,"deletedBatches":1,"deletedFiles":3,"hasMore":false})
+    );
+    assert_eq!(
+        client
+            .get(format!("{base}/v1/batches/{id}"))
+            .bearer_auth(owner)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        client
+            .get(format!("{base}/v1/files/{input_file}"))
+            .bearer_auth(owner)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+
     gateway_task.abort();
     upstream_task.abort();
 }

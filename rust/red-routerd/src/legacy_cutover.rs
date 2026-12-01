@@ -4,7 +4,7 @@
 //! a durable rollback boundary around them so a later unsupported slice cannot
 //! leave an operator with a partially migrated Rust database.
 use crate::{
-    legacy_aliases, legacy_archive, legacy_keys, legacy_log_exports, legacy_models,
+    legacy_aliases, legacy_archive, legacy_batches, legacy_keys, legacy_log_exports, legacy_models,
     legacy_payload_rules, legacy_preflight, legacy_provider_nodes, legacy_providers,
     legacy_routing, legacy_settings, legacy_tables, legacy_tenant_users, legacy_webhooks,
 };
@@ -28,6 +28,7 @@ pub struct CutoverReport {
     pub log_exports: legacy_log_exports::LogExportImport,
     pub routing: legacy_routing::RoutingImport,
     pub tenant_users: legacy_tenant_users::TenantUserImport,
+    pub batches: legacy_batches::BatchImport,
     pub settings: legacy_settings::SettingsImport,
     pub providers: legacy_providers::ProviderStage,
     pub synced_models: legacy_preflight::SyncedModelStage,
@@ -201,6 +202,10 @@ pub async fn migrate(
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "tenant users", error)),
     };
+    let batches = match legacy_batches::import(&source, &destination).await {
+        Ok(report) => report,
+        Err(error) => return Err(restore(&destination, &rollback, "batches", error)),
+    };
     let settings = match import_settings(&source, &destination).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "settings", error)),
@@ -237,6 +242,7 @@ pub async fn migrate(
         log_exports,
         routing,
         tenant_users,
+        batches,
         settings,
         providers,
         synced_models,
