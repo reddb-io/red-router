@@ -48,6 +48,7 @@ const ORACLES = {
   "codex-websocket": { script: "codex-websocket-oracle", arg: "source:open-sse", hooks: [], out: `${src}/codex_websocket_oracle.json` },
   "kiro": { script: "kiro-oracle", arg: "source:open-sse", hooks: [], out: `${src}/kiro_oracle.json` },
   "cursor": { script: "cursor-oracle", arg: "source:open-sse", hooks: [], out: `${src}/cursor_oracle.json` },
+  "qoder": { script: "qoder-oracle", arg: "root-url", hooks: FULL, out: `${src}/qoder_oracle.json` },
   "codex-instructions": { script: "codex-instructions", arg: "module-url:open-sse/config/codexInstructions.ts", hooks: [], out: `${src}/codex_instructions.json` },
   "reasoning-input-policy": { script: "reasoning-policy-oracle", arg: "source:open-sse/services/reasoningInputPolicy.ts", hooks: [], out: `${src}/reasoning_input_policy_oracle.json` },
   "responses-input-sanitizer": { script: "responses-sanitizer-oracle", arg: "module-url:open-sse/services/responsesInputSanitizer.ts", hooks: [], out: `${src}/responses_input_sanitizer_oracle.json` },

@@ -59,6 +59,8 @@ pub mod log_export;
 pub mod managed_model_aliases;
 #[path = "proxy_registry.rs"]
 pub mod proxy_registry;
+#[path = "qoder_cn_session.rs"]
+mod qoder_cn_session;
 #[path = "quota_pools.rs"]
 pub mod quota_pools;
 #[path = "quota_schedules.rs"]

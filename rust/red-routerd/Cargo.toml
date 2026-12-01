@@ -54,6 +54,11 @@ libc = "0.2"
 rdkafka = { version = "0.39", default-features = false, features = ["cmake-build", "curl-static", "ssl-vendored"] }
 zeroize = "1"
 sha2 = "0.10"
+# Qoder CN COSY signing: AES-128-CBC, MD5 and the raw RSA public operation
+# (crates already locked through aes-gcm, sqlx and jsonwebtoken).
+aes = "0.8"
+md-5 = "0.10"
+num-bigint = "0.4"
 zip = { version = "=9.5.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]

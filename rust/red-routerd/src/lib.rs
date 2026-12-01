@@ -131,6 +131,8 @@ mod provider_quota;
 pub mod proxy_echo_target;
 pub mod proxy_family;
 pub mod public_error;
+mod qoder;
+mod qoder_cn;
 pub mod quota_reset_parsing;
 pub mod quota_text_cooldowns;
 mod reasoning_input_policy;
@@ -10613,6 +10615,76 @@ async fn proxy_attempts(
                 Err(message) => return error(StatusCode::BAD_REQUEST, message),
             }
         }
+        // Legacy QoderExecutor: a DashScope key goes to DashScope's
+        // OpenAI-compatible endpoint with the Qwen Code identity, the model
+        // mapped and a forced tool choice neutralised while thinking.
+        let qoder_provider = target
+            .and_then(|target| target.provider_name.as_deref())
+            .or_else(|| {
+                live_provider
+                    .as_ref()
+                    .and_then(|provider| provider.provider_name.as_deref())
+            });
+        let qoder_attempt =
+            attempt_protocol == ProviderProtocol::OpenAi && qoder_provider == Some("qoder");
+        if qoder_attempt {
+            let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&payload) else {
+                return error(StatusCode::BAD_REQUEST, "Invalid request body");
+            };
+            qoder::shape_body(
+                &mut value,
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            );
+            payload = match serde_json::to_vec(&value) {
+                Ok(payload) => payload,
+                Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
+            };
+        }
+        // Legacy QoderCnExecutor: the chat request becomes one signed,
+        // Encode=1 agent-chat payload built from the account's live model
+        // config; the envelope stream answers as OpenAI chunks or one
+        // completion.
+        let qoder_cn_attempt =
+            attempt_protocol == ProviderProtocol::OpenAi && qoder_provider == Some("qoder-cn");
+        let mut qoder_cn_request: Option<(HeaderMap, String, bool)> = None;
+        if qoder_cn_attempt {
+            let provider_id = target
+                .and_then(|target| target.provider_id.as_deref())
+                .or_else(|| {
+                    live_provider
+                        .as_ref()
+                        .and_then(|provider| provider.provider_id.as_deref())
+                })
+                .unwrap_or_default();
+            let account = match &state.control_plane {
+                Some(control) => control.qoder_cn_account(provider_id).await,
+                None => qoder_cn::Account::default(),
+            };
+            match qoder_cn::prepare(
+                client,
+                url,
+                provider_key.to_str().unwrap_or_default(),
+                &account,
+                &payload,
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            )
+            .await
+            {
+                Ok(prepared) => {
+                    payload = prepared.body;
+                    qoder_cn_request = Some((prepared.headers, prepared.model, prepared.fold));
+                }
+                Err(failure) => {
+                    if failure.status != 400 && offset + 1 < attempts {
+                        continue;
+                    }
+                    return error(
+                        StatusCode::from_u16(failure.status).unwrap_or(StatusCode::BAD_GATEWAY),
+                        failure.message,
+                    );
+                }
+            }
+        }
         let kiro_headers = if kiro_attempt {
             match request_uuid_v4() {
                 Ok(invocation) => Some(kiro_account.headers(&invocation)),
@@ -10740,6 +10812,10 @@ async fn proxy_attempts(
             None
         };
         let mut target_url = url.clone();
+        // Legacy CHAT_URL: the CN agent chat answers on its fixed query.
+        if qoder_cn_attempt {
+            target_url.set_query(Some(qoder_cn::CHAT_QUERY));
+        }
         // Legacy CodexExecutor.buildUrl: compaction goes to /responses/compact.
         if codex_attempt && responses_compact {
             let base = target_url.path().trim_end_matches('/').to_owned();
@@ -10938,6 +11014,13 @@ async fn proxy_attempts(
             // Assigned, so the Kiro event-stream Accept replaces the client's.
             if let Some(headers) = kiro_headers.as_ref() {
                 upstream = upstream.headers(headers.clone());
+            }
+            // Assigned: the COSY Authorization replaces the bearer.
+            if let Some((headers, _, _)) = qoder_cn_request.as_ref() {
+                upstream = upstream.headers(headers.clone());
+            }
+            if qoder_attempt {
+                upstream = upstream.headers(qoder::headers());
             }
             if let Some(headers) = target
                 .map(|t| &t.custom_headers)
@@ -11219,6 +11302,18 @@ async fn proxy_attempts(
             response => response,
         };
         let response = match response {
+            Ok(response) if qoder_attempt && response.status().is_success() => {
+                Ok(qoder::unwrap_envelope(response).await)
+            }
+            Ok(response) if response.status().is_success() => match qoder_cn_request.as_ref() {
+                Some((_, label, fold)) => {
+                    Ok(qoder_cn::translate_response(response, label, *fold).await)
+                }
+                None => Ok(response),
+            },
+            response => response,
+        };
+        let response = match response {
             Ok(response) => response,
             Err(false) => {
                 if let Some(logger) = request_logger.as_ref() {
@@ -11334,6 +11429,7 @@ async fn proxy_attempts(
         let attempt_replay = (stream_recovery.active()
             && !codex_websocket_attempt
             && !kiro_attempt
+            && !qoder_cn_attempt
             && !cursor_attempt)
             .then(|| {
                 (
