@@ -1,5 +1,5 @@
 use red_routerd::{
-    legacy_cutover,
+    legacy_cutover, legacy_tenant_users,
     storage::{Backend, Database},
 };
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
@@ -7,6 +7,56 @@ use tempfile::{tempdir, TempDir};
 use url::Url;
 
 const STORAGE_KEY: &str = "0123456789abcdef0123456789abcdef";
+
+// A legacy profile whose owner is no longer an enabled admin of the tenant
+// is imported without an owner and reported as a warning, not refused.
+#[tokio::test]
+async fn a_profile_owner_that_is_no_longer_an_admin_is_dropped_with_a_warning() {
+    let directory = tempdir().unwrap();
+    let source = directory.path().join("legacy.sqlite");
+    let destination = directory.path().join("rust.sqlite");
+    let url = format!(
+        "{}?mode=rwc",
+        Url::from_file_path(&destination)
+            .unwrap()
+            .as_str()
+            .replacen("file:", "sqlite:", 1)
+    );
+    drop(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let mut db = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(r#"
+        CREATE TABLE tenant_users (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, email TEXT NOT NULL UNIQUE, display_name TEXT, role TEXT NOT NULL, password_hash TEXT, disabled INTEGER NOT NULL DEFAULT 0, last_login_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, session_version INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO tenant_users VALUES ('former-admin', 'red', 'bruno@red.example', NULL, 'admin', NULL, 1, NULL, '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 0);
+        CREATE TABLE tenant_profiles (tenant_id TEXT PRIMARY KEY, owner_user_id TEXT, owner_email TEXT NOT NULL DEFAULT '', technical_email TEXT NOT NULL DEFAULT '', billing_email TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', metadata TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL);
+        INSERT INTO tenant_profiles VALUES ('red', 'former-admin', '', '', '', 'Main', '{}', '2026-01-02T03:04:05.678Z');
+    "#).execute(&mut db).await.unwrap();
+    db.close().await.unwrap();
+    let report = legacy_tenant_users::import(&source, &destination)
+        .await
+        .unwrap();
+    assert_eq!((report.users, report.profiles), (1, 1));
+    assert_eq!(report.warnings.len(), 1);
+    assert!(report.warnings[0].starts_with("tenant red:"));
+    let mut saved =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
+            .await
+            .unwrap();
+    let profile = sqlx::query(
+        "SELECT owner_user_id, description FROM redrouter_tenant_profiles WHERE tenant_id = 'red'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(profile.get::<Option<String>, _>("owner_user_id"), None);
+    assert_eq!(profile.get::<String, _>("description"), "Main");
+    saved.close().await.unwrap();
+}
 
 async fn model_fixture(model: &str) -> (TempDir, std::path::PathBuf, std::path::PathBuf, String) {
     let directory = tempdir().unwrap();
@@ -134,6 +184,8 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         INSERT INTO quota_allocations VALUES ('pool-1', 'key-a', 60, NULL, NULL, 'soft'), ('pool-1', 'key-b', 40, 1000, 'tokens', 'hard'), ('pool-gone', 'key-c', 10, NULL, NULL, 'hard');
         CREATE TABLE provider_plans (connection_id TEXT PRIMARY KEY, provider TEXT NOT NULL, dimensions_json TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         INSERT INTO provider_plans VALUES ('conn-b', 'kimi', '[{"unit":"requests","window":"hourly","limit":900}]', 'manual', '2026-01-02 03:04:05');
+        CREATE TABLE tenant_profiles (tenant_id TEXT PRIMARY KEY, owner_user_id TEXT, owner_email TEXT NOT NULL DEFAULT '', technical_email TEXT NOT NULL DEFAULT '', billing_email TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', metadata TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL);
+        INSERT INTO tenant_profiles VALUES ('red', 'signed-user', ' ops@red.example ', '', '', ' Main tenant ', '{" region ":"eu"}', '2026-01-02T03:04:05.678Z');
     "#).execute(&mut source_db).await.unwrap();
     sqlx::query("INSERT INTO tenant_users VALUES ('signed-user', 'red', 'Ana@Red.Example', ' Ana ', 'admin', ?, 0, '2026-01-03T00:00:00.000Z', '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 3)")
         .bind(bcrypt::hash("correct horse battery staple", 4).unwrap())
@@ -176,9 +228,10 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         (
             report.tenant_users.users,
             report.tenant_users.with_password,
-            report.tenant_users.invites
+            report.tenant_users.invites,
+            report.tenant_users.profiles
         ),
-        (2, 1, 1)
+        (2, 1, 1, 1)
     );
     assert_eq!(report.routing.bindings, 1);
     assert_eq!(report.routing.tenant_policies, 1);
@@ -332,6 +385,18 @@ async fn cutover_imports_models_after_their_provider_definitions() {
             .await
             .unwrap();
     assert_eq!(invite, "invited-user");
+    // The profile is stored as the legacy schema parses it, owner kept.
+    let profile = sqlx::query("SELECT owner_user_id, owner_email, description, metadata FROM redrouter_tenant_profiles WHERE tenant_id = 'red'")
+        .fetch_one(&mut saved)
+        .await
+        .unwrap();
+    assert_eq!(
+        profile.get::<Option<String>, _>("owner_user_id").as_deref(),
+        Some("signed-user")
+    );
+    assert_eq!(profile.get::<String, _>("owner_email"), "ops@red.example");
+    assert_eq!(profile.get::<String, _>("description"), "Main tenant");
+    assert_eq!(profile.get::<String, _>("metadata"), r#"{"region":"eu"}"#);
     let profile = sqlx::query("SELECT name, transparent, priority_json, updated_at_unix_ms FROM redrouter_routing_profiles WHERE id = 'night'")
         .fetch_one(&mut saved)
         .await
@@ -787,8 +852,8 @@ async fn legacy_compression_settings_import_onto_the_native_setting() {
 
     for (setup, expected) in [
         (
-            "UPDATE key_value SET value = '\"ultra\"' WHERE namespace = 'compression' AND key = 'defaultMode'",
-            "compression mode ultra (defaultMode) is not ported",
+            "UPDATE key_value SET value = '\"omniglyph\"' WHERE namespace = 'compression' AND key = 'defaultMode'",
+            "compression mode omniglyph (defaultMode) is not ported",
         ),
         (
             "INSERT INTO key_value VALUES ('compression', 'liveZone', '{\"enabled\":true}')",

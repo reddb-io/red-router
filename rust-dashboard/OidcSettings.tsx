@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { rustAdminFetch } from "./api/browserClient";
+import SignInPolicies from "./SignInPolicies";
 
 type Browser = {
   public_origin: string;
@@ -259,6 +260,7 @@ export default function OidcSettings() {
           </form>
         )
       )}
+      <SignInPolicies />
     </section>
   );
 }

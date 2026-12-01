@@ -75,6 +75,32 @@ pub(crate) fn normalize_codex_service_tier(value: Option<&Value>) -> Option<&'st
     }
 }
 
+/// Legacy `resolveReportedServiceTier`: the tier a Codex answer reports, at
+/// its top level or in a nested `response` (three levels at most).
+pub(crate) fn reported_service_tier(payload: &Value) -> Option<&'static str> {
+    let mut current = payload;
+    for _ in 0..3 {
+        if !current.is_object() {
+            return None;
+        }
+        if let Some(tier) = normalize_codex_service_tier(current.get("service_tier")) {
+            return Some(tier);
+        }
+        current = current.get("response")?;
+    }
+    None
+}
+
+/// The tier a shaped Codex body runs at, as the usage ledger records it
+/// (legacy `resolveEffectiveServiceTier` then `normalizeServiceTier`).
+pub(crate) fn recorded_service_tier(body: &Value) -> &'static str {
+    match normalize_codex_service_tier(body.get("service_tier")) {
+        Some("priority") => "priority",
+        Some("flex") => "flex",
+        _ => "standard",
+    }
+}
+
 /// Legacy `normalizeCodexReasoningEffort` over `CODEX_REASONING_EFFORT_VALUES`.
 pub(crate) fn normalize_codex_reasoning_effort(value: Option<&Value>) -> Option<&'static str> {
     let value = value?.as_str()?.trim().to_ascii_lowercase();
@@ -99,6 +125,9 @@ pub(crate) struct CodexAccount {
     /// `providerSpecificData`): the imported legacy record as it was, else
     /// the native account's workspace.
     pub(crate) fingerprint: Value,
+    /// Legacy `codexTransport = "websocket"`: the account answers over the
+    /// Codex Responses WebSocket (`codex_websocket`).
+    pub(crate) websocket_transport: bool,
 }
 
 impl CodexAccount {
@@ -123,9 +152,14 @@ impl CodexAccount {
                 None => json!({}),
             },
         };
+        let websocket_transport = legacy
+            .and_then(|data| data.get("codexTransport"))
+            .and_then(Value::as_str)
+            == Some("websocket");
         Self {
             account_id,
             fingerprint,
+            websocket_transport,
             free_plan: plan.is_some_and(|plan| plan.trim().eq_ignore_ascii_case("free")),
             store_enabled: legacy.and_then(|data| data.get("openaiStoreEnabled"))
                 == Some(&Value::Bool(true)),
@@ -2029,6 +2063,18 @@ mod tests {
                 fingerprint: legacy["legacyCodex"].clone(),
                 ..CodexAccount::default()
             }
+        );
+        // Only an imported websocket transport selects the WebSocket.
+        assert!(
+            CodexAccount::new(
+                None,
+                &json!({"legacyCodex": {"codexTransport": "websocket"}})
+            )
+            .websocket_transport
+        );
+        assert!(
+            !CodexAccount::new(None, &json!({"legacyCodex": {"codexTransport": "http"}}))
+                .websocket_transport
         );
         // A native account fingerprints from its workspace.
         assert_eq!(
