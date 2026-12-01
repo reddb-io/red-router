@@ -2184,6 +2184,241 @@ export async function testRustWebhook(id: string): Promise<RustWebhookTestResult
   return value as RustWebhookTestResult;
 }
 
+export type RustProxyScope = "global" | "provider" | "account" | "combo";
+export type RustProxyStrategy = "round-robin" | "random" | "sticky" | "latency";
+
+/** An outbound proxy registry entry; credentials come back masked. */
+export interface RustProxy {
+  id: string;
+  name: string;
+  type: "http" | "https" | "socks5";
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  region: string | null;
+  notes: string | null;
+  status: string;
+  source: string;
+  family: "auto" | "ipv4" | "ipv6";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RustProxyInput {
+  name?: string;
+  type?: string;
+  host?: string;
+  port?: number;
+  username?: string;
+  password?: string;
+  region?: string | null;
+  status?: string;
+  family?: string;
+}
+
+export interface RustProxyAssignment {
+  id: number;
+  proxyId: string;
+  scope: RustProxyScope;
+  scopeId: string | null;
+  position: number;
+}
+
+function isRustProxy(value: unknown): value is RustProxy {
+  if (!value || typeof value !== "object") return false;
+  const proxy = value as Partial<RustProxy>;
+  return (
+    typeof proxy.id === "string" &&
+    typeof proxy.name === "string" &&
+    typeof proxy.host === "string" &&
+    typeof proxy.port === "number"
+  );
+}
+
+export async function listRustProxies(): Promise<RustProxy[]> {
+  const value = (await rustAdminJson("/api/v1/management/proxies?limit=200")) as {
+    items?: unknown;
+  };
+  if (!Array.isArray(value?.items) || !value.items.every(isRustProxy)) {
+    throw new Error("Invalid proxy response");
+  }
+  return value.items;
+}
+
+export async function createRustProxy(input: RustProxyInput): Promise<RustProxy> {
+  const value = await rustAdminJson("/api/v1/management/proxies", jsonRequest("POST", input));
+  if (!isRustProxy(value)) throw new Error("Invalid proxy response");
+  return value;
+}
+
+export async function updateRustProxy(id: string, input: RustProxyInput): Promise<RustProxy> {
+  const value = await rustAdminJson(
+    "/api/v1/management/proxies",
+    jsonRequest("PATCH", { id, ...input })
+  );
+  if (!isRustProxy(value)) throw new Error("Invalid proxy response");
+  return value;
+}
+
+export async function deleteRustProxy(id: string, force: boolean): Promise<void> {
+  await rustAdminJson(
+    `/api/v1/management/proxies?id=${encodeURIComponent(id)}${force ? "&force=1" : ""}`,
+    { method: "DELETE" }
+  );
+}
+
+export async function listRustProxyAssignments(): Promise<RustProxyAssignment[]> {
+  const value = (await rustAdminJson("/api/v1/management/proxies/assignments?limit=200")) as {
+    items?: unknown;
+  };
+  if (!Array.isArray(value?.items)) throw new Error("Invalid proxy assignment response");
+  return value.items as RustProxyAssignment[];
+}
+
+function poolBody(scope: RustProxyScope, scopeId: string, extra: Record<string, unknown>) {
+  return scope === "global" ? { scope, ...extra } : { scope, scopeId, ...extra };
+}
+
+export async function addRustProxyPoolMember(
+  scope: RustProxyScope,
+  scopeId: string,
+  proxyId: string
+): Promise<void> {
+  await rustAdminJson(
+    "/api/settings/proxies/pool",
+    jsonRequest("PUT", poolBody(scope, scopeId, { proxyId }))
+  );
+}
+
+export async function removeRustProxyPoolMember(
+  scope: RustProxyScope,
+  scopeId: string | null,
+  proxyId: string
+): Promise<void> {
+  await rustAdminJson("/api/settings/proxies/pool", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(poolBody(scope, scopeId ?? "", { proxyId })),
+  });
+}
+
+export async function getRustProxyPoolStrategy(
+  scope: RustProxyScope,
+  scopeId: string
+): Promise<RustProxyStrategy> {
+  const query = new URLSearchParams({ scope });
+  if (scope !== "global") query.set("scopeId", scopeId);
+  const value = (await rustAdminJson(`/api/settings/proxies/pool?${query}`)) as {
+    strategy?: unknown;
+  };
+  return typeof value?.strategy === "string"
+    ? (value.strategy as RustProxyStrategy)
+    : "round-robin";
+}
+
+export async function setRustProxyPoolStrategy(
+  scope: RustProxyScope,
+  scopeId: string,
+  strategy: RustProxyStrategy,
+  stickyWindowMinutes?: number
+): Promise<void> {
+  await rustAdminJson(
+    "/api/settings/proxies/pool",
+    jsonRequest(
+      "PATCH",
+      poolBody(scope, scopeId, {
+        strategy,
+        ...(stickyWindowMinutes ? { stickyWindowMinutes } : {}),
+      })
+    )
+  );
+}
+
+export interface RustProxySettings {
+  enabled: boolean;
+  directAccounts: string[];
+}
+
+export async function getRustProxySettings(): Promise<RustProxySettings> {
+  const value = (await rustAdminJson("/api/admin/proxy-settings")) as Partial<RustProxySettings>;
+  if (typeof value?.enabled !== "boolean" || !Array.isArray(value.directAccounts)) {
+    throw new Error("Invalid proxy settings response");
+  }
+  return { enabled: value.enabled, directAccounts: value.directAccounts };
+}
+
+export async function saveRustProxySettings(
+  input: Partial<RustProxySettings>
+): Promise<RustProxySettings> {
+  const value = (await rustAdminJson(
+    "/api/admin/proxy-settings",
+    jsonRequest("PUT", input)
+  )) as Partial<RustProxySettings>;
+  if (typeof value?.enabled !== "boolean" || !Array.isArray(value.directAccounts)) {
+    throw new Error("Invalid proxy settings response");
+  }
+  return { enabled: value.enabled, directAccounts: value.directAccounts };
+}
+
+export type RustCliTokenScope = "read" | "write" | "admin";
+
+/** A scoped CLI access token; the secret itself is never listed. */
+export interface RustCliToken {
+  id: string;
+  name: string;
+  scope: RustCliTokenScope;
+  tokenPrefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+}
+
+export interface RustCliTokenInput {
+  name: string;
+  scope: RustCliTokenScope;
+  expiresInDays?: number;
+}
+
+function isRustCliToken(value: unknown): value is RustCliToken {
+  if (!value || typeof value !== "object") return false;
+  const token = value as Partial<RustCliToken>;
+  return (
+    typeof token.id === "string" &&
+    typeof token.name === "string" &&
+    typeof token.scope === "string" &&
+    typeof token.tokenPrefix === "string" &&
+    typeof token.createdAt === "string"
+  );
+}
+
+export async function listRustCliTokens(): Promise<RustCliToken[]> {
+  const value = (await rustAdminJson("/api/cli/tokens")) as { tokens?: unknown };
+  if (!Array.isArray(value?.tokens) || !value.tokens.every(isRustCliToken)) {
+    throw new Error("Invalid access token response");
+  }
+  return value.tokens;
+}
+
+/** Create a token; the returned secret is shown only here. */
+export async function createRustCliToken(
+  input: RustCliTokenInput
+): Promise<{ id: string; secret: string }> {
+  const value = (await rustAdminJson("/api/cli/tokens", jsonRequest("POST", input))) as {
+    id?: unknown;
+    token?: unknown;
+  };
+  if (typeof value?.id !== "string" || typeof value.token !== "string") {
+    throw new Error("Invalid access token response");
+  }
+  return { id: value.id, secret: value.token };
+}
+
+export async function revokeRustCliToken(id: string): Promise<void> {
+  await rustAdminJson(`/api/cli/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
 export async function issueRustClientKey(input: RustClientKeyInput): Promise<RustIssuedClientKey> {
   const value = await rustAdminJson("/api/admin/client-keys", jsonRequest("POST", input));
   if (

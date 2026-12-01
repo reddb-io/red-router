@@ -143,9 +143,9 @@ const INVENTORY: &[(&str, TableClass)] = &[
     ("provider_key_limits", Refused("registered key provisioning")),
     ("account_key_limits", Refused("registered key provisioning")),
     ("upstream_proxy_config", Refused("the CLIProxyAPI upstream proxy")),
-    ("proxy_registry", Refused("the proxy registry")),
-    ("proxy_assignments", Refused("the proxy registry")),
-    ("proxy_scope_rotation", Refused("the proxy registry")),
+    ("proxy_registry", Handled),
+    ("proxy_assignments", Handled),
+    ("proxy_scope_rotation", Handled),
     ("proxy_subscriptions", Refused("proxy subscriptions")),
     ("free_proxies", Refused("free proxies")),
     ("relay_tokens", Refused("relay tokens")),
@@ -183,7 +183,7 @@ const INVENTORY: &[(&str, TableClass)] = &[
     ("tenant_invites", Handled),
     ("tenant_shared_resources", Refused("tenant shared resources")),
     ("auth_mfa", Refused("multi-factor login")),
-    ("cli_access_tokens", Refused("CLI access tokens")),
+    ("cli_access_tokens", Handled),
     ("command_code_auth_sessions", Refused("Command Code sign-in sessions")),
     ("cloud_agent_credentials", Refused("cloud agent credentials")),
     ("sync_tokens", Refused("sync tokens")),
@@ -389,7 +389,9 @@ const NAMESPACES: &[(&str, NamespaceClass)] = &[
     ),
     (
         "proxyConfig",
-        NamespaceClass::Refused("outbound proxy configuration"),
+        NamespaceClass::Refused(
+            "legacy proxyConfig levels (migrate them to the proxy registry in the legacy dashboard first)",
+        ),
     ),
     ("ipFilter", NamespaceClass::Refused("IP filtering")),
     (

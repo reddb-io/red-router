@@ -46,6 +46,8 @@ pub mod credential_masker;
 pub mod credential_patterns;
 mod cursor;
 mod cursor_proto;
+mod cursor_text;
+mod cursor_tools;
 mod daily_quota_reset;
 pub mod data_paths;
 pub mod error_config;
@@ -74,6 +76,7 @@ pub mod legacy_aliases;
 pub mod legacy_archive;
 pub mod legacy_batches;
 pub mod legacy_capability_overrides;
+pub mod legacy_cli_tokens;
 mod legacy_compression;
 pub mod legacy_cutover;
 pub mod legacy_fallback_chains;
@@ -87,6 +90,7 @@ pub mod legacy_preflight;
 pub mod legacy_prometheus;
 pub mod legacy_provider_nodes;
 pub mod legacy_providers;
+pub mod legacy_proxy_registry;
 pub mod legacy_quota;
 pub mod legacy_quota_pools;
 pub mod legacy_routing;
@@ -411,6 +415,9 @@ pub(crate) struct LiveProvider {
     codex_account: Option<Arc<codex_request::CodexAccount>>,
     /// A Kiro account's auth method and profile ARN.
     kiro_account: Option<Arc<kiro::KiroAccount>>,
+    /// A Cursor account with privacy (ghost) mode off (legacy
+    /// `providerSpecificData.ghostMode === false`).
+    cursor_ghost_off: bool,
     tenant_id: Arc<str>,
     protocol: ProviderProtocol,
     auth_scheme: ProviderAuthScheme,
@@ -897,6 +904,7 @@ pub(crate) enum ProviderAuthScheme {
     XGoogApiKey,
 }
 
+#[derive(Clone)]
 pub(crate) struct ModelTarget {
     client: reqwest::Client,
     upstream: reqwest::Url,
@@ -916,6 +924,9 @@ pub(crate) struct ModelTarget {
     claude_identity: Option<Arc<ClaudeIdentity>>,
     codex_account: Option<Arc<codex_request::CodexAccount>>,
     kiro_account: Option<Arc<kiro::KiroAccount>>,
+    /// A Cursor account with privacy (ghost) mode off (legacy
+    /// `providerSpecificData.ghostMode === false`).
+    cursor_ghost_off: bool,
     rate_limit_scope: resilience::RateLimitScope,
     weight: u32,
     input_cost_per_million: Option<f64>,
@@ -2175,6 +2186,7 @@ impl ProxyState {
             claude_identity: None,
             codex_account: None,
             kiro_account: None,
+            cursor_ghost_off: false,
             tenant_id: Arc::from("red"),
             protocol,
             auth_scheme: auth_scheme.resolve(protocol)?,
@@ -2285,6 +2297,7 @@ impl ProxyState {
             claude_identity: provider.claude_identity.clone(),
             codex_account: provider.codex_account.clone(),
             kiro_account: provider.kiro_account.clone(),
+            cursor_ghost_off: provider.cursor_ghost_off,
             rate_limit_scope: provider.rate_limit_scope,
             weight: config.weight,
             input_cost_per_million: config.input_cost_per_million,
@@ -2733,6 +2746,7 @@ impl ProxyState {
                     claude_identity: None,
                     codex_account: None,
                     kiro_account: None,
+                    cursor_ghost_off: false,
                     rate_limit_scope: resilience::RateLimitScope::Auto,
                     weight,
                     input_cost_per_million,
@@ -3026,6 +3040,61 @@ pub fn router(state: ProxyState) -> Router {
         .route("/api/auth/oidc/login", get(control_plane::oidc_login))
         .route("/api/auth/oidc/callback", get(control_plane::oidc_callback))
         .route("/api/auth/logout", post(control_plane::oidc_logout))
+        .route("/api/cli/connect", post(control_plane::cli_tokens::connect))
+        .route(
+            "/api/cli/tokens",
+            get(control_plane::cli_tokens::list).post(control_plane::cli_tokens::create),
+        )
+        .route(
+            "/api/cli/tokens/{id}",
+            delete(control_plane::cli_tokens::revoke),
+        )
+        .route("/api/cli/whoami", get(control_plane::cli_tokens::whoami))
+        // Outbound proxy registry (legacy management and settings routes).
+        .route(
+            "/api/v1/management/proxies",
+            get(control_plane::proxy_registry::list)
+                .post(control_plane::proxy_registry::create)
+                .patch(control_plane::proxy_registry::update)
+                .delete(control_plane::proxy_registry::remove),
+        )
+        .route(
+            "/api/v1/management/proxies/assignments",
+            get(control_plane::proxy_registry::list_assignments)
+                .put(control_plane::proxy_registry::put_assignment),
+        )
+        .route(
+            "/api/v1/management/proxies/bulk-assign",
+            put(control_plane::proxy_registry::bulk_assign),
+        )
+        .route(
+            "/api/settings/proxies",
+            get(control_plane::proxy_registry::list)
+                .post(control_plane::proxy_registry::create)
+                .patch(control_plane::proxy_registry::update)
+                .delete(control_plane::proxy_registry::remove),
+        )
+        .route(
+            "/api/settings/proxies/assignments",
+            get(control_plane::proxy_registry::list_assignments)
+                .put(control_plane::proxy_registry::put_assignment),
+        )
+        .route(
+            "/api/settings/proxies/bulk-assign",
+            put(control_plane::proxy_registry::bulk_assign),
+        )
+        .route(
+            "/api/settings/proxies/pool",
+            get(control_plane::proxy_registry::get_pool)
+                .put(control_plane::proxy_registry::put_pool_member)
+                .delete(control_plane::proxy_registry::delete_pool_member)
+                .patch(control_plane::proxy_registry::patch_pool_strategy),
+        )
+        .route(
+            "/api/admin/proxy-settings",
+            get(control_plane::proxy_registry::get_settings)
+                .put(control_plane::proxy_registry::put_settings),
+        )
         .route(
             "/api/oauth/{provider}/authorize",
             get(control_plane::authorize_provider_oauth),
@@ -3692,6 +3761,12 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/me/status", get(self_service::me_status))
         .route("/v1/antigravity", post(antigravity))
         .route("/v1beta/models/{model_action}", post(gemini))
+        // CLI access tokens: verified and scope-checked per route before any
+        // management handler sees the request.
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            control_plane::cli_tokens::gate,
+        ))
         .with_state(state)
 }
 
@@ -9694,6 +9769,51 @@ async fn proxy_attempts(
             }
         }
         let target = target_at(offset);
+        // The outbound proxy registry: an account's attempt goes through the
+        // proxy its account, provider or global pool resolves to, and is
+        // skipped when an assigned pool is entirely dead.
+        let proxied_target;
+        let target = match (target, state.control_plane.as_ref()) {
+            (Some(candidate), Some(control)) if candidate.provider_id.is_some() => {
+                match control
+                    .account_proxy(
+                        candidate.provider_id.as_deref().unwrap_or_default(),
+                        candidate.provider_name.as_deref(),
+                    )
+                    .await
+                {
+                    control_plane::proxy_registry::AccountProxy::Direct => Some(candidate),
+                    control_plane::proxy_registry::AccountProxy::Via(client) => {
+                        proxied_target = ModelTarget {
+                            client,
+                            ..candidate.clone()
+                        };
+                        Some(&proxied_target)
+                    }
+                    control_plane::proxy_registry::AccountProxy::Blocked => continue,
+                }
+            }
+            (target, _) => target,
+        };
+        // A request served by the current account (no model target) goes
+        // through that account's proxy the same way.
+        let live_proxy_client = match (target, state.control_plane.as_ref(), live_provider.as_ref())
+        {
+            (None, Some(control), Some(live)) if live.provider_id.is_some() => {
+                match control
+                    .account_proxy(
+                        live.provider_id.as_deref().unwrap_or_default(),
+                        live.provider_name.as_deref(),
+                    )
+                    .await
+                {
+                    control_plane::proxy_registry::AccountProxy::Direct => None,
+                    control_plane::proxy_registry::AccountProxy::Via(client) => Some(client),
+                    control_plane::proxy_registry::AccountProxy::Blocked => continue,
+                }
+            }
+            _ => None,
+        };
         // Legacy executeTargetGates: skip a combo target whose connection
         // is in its provider cooldown.
         if let Some((provider, connection)) =
@@ -10376,7 +10496,12 @@ async fn proxy_attempts(
                     body.to_vec()
                 };
                 if let Some(live) = &live_provider {
-                    (&live.client, &live.upstream, &live.provider_key, payload)
+                    (
+                        live_proxy_client.as_ref().unwrap_or(&live.client),
+                        &live.upstream,
+                        &live.provider_key,
+                        payload,
+                    )
                 } else {
                     let provider_key = if product_access.is_some() && product_index > 0 {
                         &state.product_fallbacks[product_index - 1].provider_key
@@ -10597,6 +10722,14 @@ async fn proxy_attempts(
                 })
                 == Some("cursor");
         let mut cursor_turn = None;
+        let cursor_ghost_off = target.map_or_else(
+            || {
+                live_provider
+                    .as_ref()
+                    .is_some_and(|provider| provider.cursor_ghost_off)
+            },
+            |target| target.cursor_ghost_off,
+        );
         if cursor_attempt {
             match cursor::prepare(
                 &payload,
@@ -11098,6 +11231,7 @@ async fn proxy_attempts(
                         &authorization,
                         turn,
                         HEADER_TIMEOUT,
+                        !cursor_ghost_off,
                     )
                     .await
                 }
@@ -13796,6 +13930,7 @@ mod address_tests {
             claude_identity: None,
             codex_account: None,
             kiro_account: None,
+            cursor_ghost_off: false,
             rate_limit_scope: resilience::RateLimitScope::Model,
             weight: 1,
             input_cost_per_million: None,

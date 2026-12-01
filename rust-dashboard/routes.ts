@@ -18,7 +18,9 @@ export type SpaPageId =
   | "organizations"
   | "audit"
   | "guardrails"
-  | "oidc";
+  | "oidc"
+  | "access-tokens"
+  | "proxies";
 
 export interface SpaPageRoute {
   id: SpaPageId;
@@ -108,13 +110,7 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     id: "keys",
     path: "/dashboard/api-manager",
     label: "API keys",
-    aliases: [
-      "/dashboard/api-manager/routing",
-      "/dashboard/settings/access-tokens",
-      "/proxy/keys",
-      "/proxy/keys/routing",
-      "/system/settings/access-tokens",
-    ],
+    aliases: ["/dashboard/api-manager/routing", "/proxy/keys", "/proxy/keys/routing"],
   },
   {
     id: "budgets",
@@ -196,6 +192,18 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/oidc",
     label: "Single sign-on",
     aliases: ["/dashboard/settings/security", "/system/settings/security", "/system/settings/oidc"],
+  },
+  {
+    id: "access-tokens",
+    path: "/dashboard/settings/access-tokens",
+    label: "CLI access tokens",
+    aliases: ["/system/settings/access-tokens"],
+  },
+  {
+    id: "proxies",
+    path: "/dashboard/system/proxy",
+    label: "Outbound proxies",
+    aliases: ["/system/proxy", "/dashboard/settings/proxy", "/system/settings/proxy"],
   },
 ] as const;
 

@@ -548,9 +548,9 @@ async fn adopt_oauth(
             None | Some(serde_json::Value::Null) => None,
             Some(value) => Some(value.as_i64().ok_or("invalid legacy provider global priority")?),
         })?;
-        // proxy_enabled (schema default 1) only lets the connection use the
-        // global proxy, which the cutover refuses while one is configured;
-        // without one it is inert. A per-key proxy has no native equivalent.
+        // proxy_enabled = 0 imports as a direct account with the proxy
+        // registry (`legacy_proxy_registry`). A per-key proxy has no native
+        // equivalent.
         match object.get("per_key_proxy_enabled") { None | Some(serde_json::Value::Null) => {}, Some(value) if value.as_i64() == Some(0) => {}, _ => return Err("legacy provider policy requires migration") }
         match object.get("proxy_enabled") { None | Some(serde_json::Value::Null) => {}, Some(value) if matches!(value.as_i64(), Some(0 | 1)) => {}, _ => return Err("invalid legacy provider proxy setting") }
         // Request queue protection imports onto the connection queue policy.
@@ -623,12 +623,17 @@ async fn adopt_oauth(
         } else {
             None
         };
+        // A Cursor IDE session staged without a refresh token stays an expiring bearer
+        // that cannot refresh (the legacy asks for re-authentication when it expires).
+        let cursor_bearer_only = provider == "cursor" && !cursor_api_key && text("refresh_token")?.filter(|value| !value.is_empty()).is_none();
         let refresh = if provider == "github" {
             Zeroizing::new(access.to_string())
         } else if kiro_api_key {
             Zeroizing::new(String::new())
         } else if cursor_api_key {
             Zeroizing::new(access.to_string())
+        } else if cursor_bearer_only {
+            Zeroizing::new(String::new())
         } else {
             token("refresh_token")?
         };
@@ -779,7 +784,8 @@ async fn adopt_oauth(
             // Legacy Cursor mapTokens keeps the machine id and login kind beside the session;
             // an IDE token may carry a `<user>::` prefix the legacy strips on every request.
             if specific.keys().any(|key| !matches!(key.as_str(), "machineId" | "authMethod" | "ghostMode")) { return Err("legacy Cursor configuration requires migration"); }
-            if specific.get("ghostMode").is_some_and(|value| value == &serde_json::Value::Bool(false)) { return Err("legacy Cursor privacy mode off requires migration"); }
+            // Privacy (ghost) mode off is kept in the session: its turns use the account's
+            // non-privacy agent host, as the legacy does.
             if specific.get("ghostMode").is_some_and(|value| !value.is_null() && !value.is_boolean()) { return Err("invalid legacy Cursor metadata"); }
             for key in ["machineId", "authMethod"] {
                 if specific.get(key).is_some_and(|value| !value.is_null() && !value.as_str().is_some_and(|value| value.len() <= 512 && !value.chars().any(char::is_control))) { return Err("invalid legacy Cursor metadata"); }
@@ -787,7 +793,7 @@ async fn adopt_oauth(
             if text("project_id")?.is_some_and(|value| !value.trim().is_empty()) || text("id_token")?.is_some_and(|value| !value.is_empty()) { return Err("legacy Cursor identity requires migration"); }
             if cursor_api_key && !crate::cursor::is_api_key(access.as_str()) { return Err("legacy Cursor API key is invalid"); }
             let access = Zeroizing::new(crate::cursor::strip_token_prefix(access.as_str()).to_owned());
-            if !(1..=8192).contains(&access.len()) || !(1..=8192).contains(&refresh.len()) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
+            if !(1..=8192).contains(&access.len()) || !(cursor_bearer_only || (1..=8192).contains(&refresh.len())) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
             // An API key has no session token yet: it is due for the exchange at once.
             let expiry = if cursor_api_key {
                 1
@@ -960,7 +966,7 @@ async fn adopt_oauth(
                 .bind(id).bind(tenant).bind(json).execute(&mut db).await.map_err(|_| "cannot preserve legacy model exclusions")?;
         }
         sqlx::query("INSERT INTO redrouter_control_provider_auth VALUES (?,?,'bearer',?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(label).bind(email).bind(expires).execute(&mut db).await.map_err(|_| "cannot write provider identity")?;
-        if !kiro_api_key {
+        if !kiro_api_key && !cursor_bearer_only {
             sqlx::query("INSERT INTO redrouter_control_provider_oauth VALUES (?,?,?,0,1)").bind(id).bind(provider).bind(refresh_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth refresh token")?;
         }
         sqlx::query("INSERT INTO redrouter_control_provider_sessions VALUES (?,?,?,1)").bind(id).bind(provider).bind(session_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth session")?;
@@ -1190,14 +1196,14 @@ pub async fn import(
             Err(_) => return Err("invalid legacy provider"),
         };
         let max_concurrent = legacy_concurrency(number("max_concurrent")?)?;
-        // proxy_enabled (schema default 1) only lets the connection use the
-        // global proxy; with no global proxy configured in the source it is
-        // inert. A per-key proxy has no native equivalent.
+        // proxy_enabled = 0 imports as a direct account with the proxy
+        // registry (`legacy_proxy_registry`). A per-key proxy has no native
+        // equivalent.
         if number("per_key_proxy_enabled")?.unwrap_or(0) != 0 { return Err("legacy provider policy requires migration"); }
         if !matches!(number("proxy_enabled")?, None | Some(0 | 1)) { return Err("invalid legacy provider proxy setting"); }
-        let global_proxy: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM key_value WHERE (namespace='proxyConfig') OR (namespace='settings' AND key='proxyEnabled' AND value='true')")
+        let global_proxy: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM key_value WHERE namespace='proxyConfig'")
             .fetch_one(&mut *snapshot).await.unwrap_or(0);
-        if global_proxy != 0 { return Err("legacy global proxy requires migration"); }
+        if global_proxy != 0 { return Err("legacy proxyConfig levels require migration to the proxy registry"); }
         // Older schemas omit these columns. When present, never silently drop
         // account selection/admission policy merely because the API key imports.
         let priority = match row.try_get::<Option<i64>, _>("priority") {
