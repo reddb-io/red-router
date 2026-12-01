@@ -83,6 +83,7 @@ pub mod legacy_preflight;
 pub mod legacy_prometheus;
 pub mod legacy_provider_nodes;
 pub mod legacy_providers;
+pub mod legacy_proxy_registry;
 pub mod legacy_quota;
 pub mod legacy_quota_pools;
 pub mod legacy_routing;
@@ -893,6 +894,7 @@ pub(crate) enum ProviderAuthScheme {
     XGoogApiKey,
 }
 
+#[derive(Clone)]
 pub(crate) struct ModelTarget {
     client: reqwest::Client,
     upstream: reqwest::Url,
@@ -3032,6 +3034,51 @@ pub fn router(state: ProxyState) -> Router {
             delete(control_plane::cli_tokens::revoke),
         )
         .route("/api/cli/whoami", get(control_plane::cli_tokens::whoami))
+        // Outbound proxy registry (legacy management and settings routes).
+        .route(
+            "/api/v1/management/proxies",
+            get(control_plane::proxy_registry::list)
+                .post(control_plane::proxy_registry::create)
+                .patch(control_plane::proxy_registry::update)
+                .delete(control_plane::proxy_registry::remove),
+        )
+        .route(
+            "/api/v1/management/proxies/assignments",
+            get(control_plane::proxy_registry::list_assignments)
+                .put(control_plane::proxy_registry::put_assignment),
+        )
+        .route(
+            "/api/v1/management/proxies/bulk-assign",
+            put(control_plane::proxy_registry::bulk_assign),
+        )
+        .route(
+            "/api/settings/proxies",
+            get(control_plane::proxy_registry::list)
+                .post(control_plane::proxy_registry::create)
+                .patch(control_plane::proxy_registry::update)
+                .delete(control_plane::proxy_registry::remove),
+        )
+        .route(
+            "/api/settings/proxies/assignments",
+            get(control_plane::proxy_registry::list_assignments)
+                .put(control_plane::proxy_registry::put_assignment),
+        )
+        .route(
+            "/api/settings/proxies/bulk-assign",
+            put(control_plane::proxy_registry::bulk_assign),
+        )
+        .route(
+            "/api/settings/proxies/pool",
+            get(control_plane::proxy_registry::get_pool)
+                .put(control_plane::proxy_registry::put_pool_member)
+                .delete(control_plane::proxy_registry::delete_pool_member)
+                .patch(control_plane::proxy_registry::patch_pool_strategy),
+        )
+        .route(
+            "/api/admin/proxy-settings",
+            get(control_plane::proxy_registry::get_settings)
+                .put(control_plane::proxy_registry::put_settings),
+        )
         .route(
             "/api/oauth/{provider}/authorize",
             get(control_plane::authorize_provider_oauth),
@@ -9464,6 +9511,32 @@ async fn proxy_attempts(
             }
         }
         let target = target_at(offset);
+        // The outbound proxy registry: an account's attempt goes through the
+        // proxy its account, provider or global pool resolves to, and is
+        // skipped when an assigned pool is entirely dead.
+        let proxied_target;
+        let target = match (target, state.control_plane.as_ref()) {
+            (Some(candidate), Some(control)) if candidate.provider_id.is_some() => {
+                match control
+                    .account_proxy(
+                        candidate.provider_id.as_deref().unwrap_or_default(),
+                        candidate.provider_name.as_deref(),
+                    )
+                    .await
+                {
+                    control_plane::proxy_registry::AccountProxy::Direct => Some(candidate),
+                    control_plane::proxy_registry::AccountProxy::Via(client) => {
+                        proxied_target = ModelTarget {
+                            client,
+                            ..candidate.clone()
+                        };
+                        Some(&proxied_target)
+                    }
+                    control_plane::proxy_registry::AccountProxy::Blocked => continue,
+                }
+            }
+            (target, _) => target,
+        };
         // Legacy executeTargetGates: skip a combo target whose connection
         // is in its provider cooldown.
         if let Some((provider, connection)) =

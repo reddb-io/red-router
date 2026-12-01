@@ -18,7 +18,8 @@ export type SpaPageId =
   | "organizations"
   | "audit"
   | "oidc"
-  | "access-tokens";
+  | "access-tokens"
+  | "proxies";
 
 export interface SpaPageRoute {
   id: SpaPageId;
@@ -190,6 +191,12 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/settings/access-tokens",
     label: "CLI access tokens",
     aliases: ["/system/settings/access-tokens"],
+  },
+  {
+    id: "proxies",
+    path: "/dashboard/system/proxy",
+    label: "Outbound proxies",
+    aliases: ["/system/proxy", "/dashboard/settings/proxy", "/system/settings/proxy"],
   },
 ] as const;
 

@@ -92,6 +92,7 @@ const ADMIN_MUTATION_PREFIXES: &[&str] = &[
     "/api/admin/tenants",
     "/api/tenants",
     "/api/access",
+    "/api/admin/proxy-settings",
 ];
 
 fn matches_prefix(path: &str, prefixes: &[&str]) -> bool {
@@ -136,12 +137,12 @@ pub(crate) fn required_scope(method: &Method, path: &str) -> Scope {
 }
 
 /// Management routes a token may reach: the `/api` surface apart from the
-/// inference aliases under `/api/v1` and the public token exchange.
+/// inference aliases under `/api/v1` (its `management` routes included)
+/// and the public token exchange.
 fn governed(path: &str) -> bool {
-    path.starts_with("/api/")
-        && path != "/api/v1"
-        && !path.starts_with("/api/v1/")
-        && path != "/api/cli/connect"
+    let inference = (path == "/api/v1" || path.starts_with("/api/v1/"))
+        && !path.starts_with("/api/v1/management/");
+    path.starts_with("/api/") && !inference && path != "/api/cli/connect"
 }
 
 fn token_digest(secret: &str) -> String {
@@ -848,6 +849,7 @@ mod tests {
         assert!(governed("/api/cli/whoami"));
         assert!(!governed("/api/cli/connect"));
         assert!(!governed("/api/v1/models"));
+        assert!(governed("/api/v1/management/proxies"));
         assert!(!governed("/v1/chat/completions"));
         assert!(governed("/api/v1x"));
     }
