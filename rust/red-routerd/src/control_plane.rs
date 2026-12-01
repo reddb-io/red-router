@@ -55,6 +55,8 @@ pub mod response_cache_store;
 pub mod routing_api;
 #[path = "tenant_portal.rs"]
 pub mod tenant_portal;
+#[path = "tenant_profiles.rs"]
+pub mod tenant_profiles;
 #[path = "tenant_users.rs"]
 pub mod tenant_users;
 
