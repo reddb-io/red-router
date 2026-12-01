@@ -20,17 +20,21 @@
 //! `cursorSessionManager`); without a live session the follow-up resumes cold
 //! with the flattened history.
 //!
-//! Narrower than the legacy: image input, the Composer inline tool-call
-//! parser, the history-dialect narration scrubber, the git diff and native
-//! todo-write bridges and the live model catalog are not ported; a request
-//! carrying images is refused, and the unbridged built-in requests are
-//! rejected as the legacy does when no client tool can take them.
+//! Streamed text passes the history-dialect narration scrubber and Composer
+//! answers the inline tool-call parser (`cursor_text`); prior assistant turns
+//! are scrubbed when the history is flattened.
+//!
+//! Narrower than the legacy: image input, the git diff and native todo-write
+//! bridges and the live model catalog are not ported; a request carrying
+//! images is refused, and the unbridged built-in requests are rejected as the
+//! legacy does when no client tool can take them.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::cursor_proto::{self as proto, Delta, KvEvent, TurnUsage};
+use crate::cursor_text::{self as text, ComposerStream, Scrubber};
 use crate::cursor_tools::{self as tools, Held, Platform, Tool};
 use crate::kiro_eventstream::{json_string, JsJson};
 
@@ -216,7 +220,7 @@ fn role(message: &JsJson) -> Option<&str> {
     message.get("role").and_then(JsJson::as_str)
 }
 
-/// Legacy `flattenMessages` (assistant history is not narration-scrubbed).
+/// Legacy `flattenMessages`.
 fn flatten_messages(messages: Option<&JsJson>) -> String {
     let Some(JsJson::Array(messages)) = messages else {
         return String::new();
@@ -260,8 +264,20 @@ fn message_lines(message: &JsJson) -> Vec<String> {
             .into_iter()
             .collect(),
         Some("assistant") => {
+            // Prior assistant text is scrubbed of the history dialect so a
+            // leaked construct does not re-anchor the model's mimicry.
             let mut lines: Vec<String> = (!text.is_empty())
-                .then(|| format!("Assistant: {text}"))
+                .then(|| {
+                    let scrubbed = text::scrub(&text);
+                    format!(
+                        "Assistant: {}",
+                        if scrubbed.is_empty() {
+                            &text
+                        } else {
+                            &scrubbed
+                        }
+                    )
+                })
                 .into_iter()
                 .collect();
             if let Some(JsJson::Array(calls)) = message.get("tool_calls") {
@@ -874,7 +890,11 @@ struct Ctx {
     tool_calls: Vec<(String, String, String)>,
     unknown_exec_field: Option<u64>,
     last_unknown_update: Option<u64>,
-    composer_emitted: usize,
+    /// The Composer inline tool-call parser (Composer models only).
+    composer: Option<ComposerStream>,
+    /// The Composer inline calls were emitted.
+    composer_inline: bool,
+    scrubber: Scrubber,
     acked: Vec<String>,
     blobs: HashMap<Vec<u8>, Vec<u8>>,
     replies: Vec<Vec<u8>>,
@@ -914,7 +934,9 @@ impl Ctx {
             tool_calls: Vec::new(),
             unknown_exec_field: None,
             last_unknown_update: None,
-            composer_emitted: 0,
+            composer: is_composer(model).then(ComposerStream::default),
+            composer_inline: false,
+            scrubber: Scrubber::default(),
             acked: Vec::new(),
             blobs: HashMap::new(),
             replies: Vec::new(),
@@ -1088,8 +1110,15 @@ impl Ctx {
         match delta {
             Delta::Text(text) if !text.is_empty() => {
                 self.role_chunk();
+                // Only what the scrubber clears streams (and counts).
+                let safe = self.scrubber.feed(&text);
+                for call in std::mem::take(&mut self.scrubber.calls) {
+                    self.structured_call(call);
+                }
                 self.received_text = true;
-                self.content(&text);
+                if !safe.is_empty() {
+                    self.content(&safe);
+                }
             }
             Delta::Thinking(text) if !text.is_empty() => {
                 self.role_chunk();
@@ -1097,13 +1126,21 @@ impl Ctx {
                 self.received_text = true;
                 if is_composer(&self.model) {
                     let visible = composer_visible(&self.thinking_text);
-                    if visible.len() > self.composer_emitted {
-                        let tail = visible
-                            .get(self.composer_emitted..)
-                            .unwrap_or_default()
-                            .to_owned();
-                        self.composer_emitted = visible.len();
-                        self.content(&tail);
+                    let fed = self
+                        .composer
+                        .as_mut()
+                        .filter(|stream| utf16_len(&visible) > stream.emitted)
+                        .map(|stream| stream.feed(&visible));
+                    if let Some(fed) = fed {
+                        if !fed.safe_delta.is_empty() {
+                            self.content(&fed.safe_delta);
+                        }
+                        if fed.ready && !fed.calls.is_empty() && !self.composer_inline {
+                            self.composer_inline = true;
+                            for call in fed.calls {
+                                self.structured_call(call);
+                            }
+                        }
                     }
                 } else {
                     self.chunk(
@@ -1137,7 +1174,60 @@ impl Ctx {
     }
 
     fn empty_turn(&self) -> bool {
-        self.total_text.is_empty() && self.thinking_text.is_empty() && self.tool_calls.is_empty()
+        self.total_text.is_empty()
+            && self.thinking_text.is_empty()
+            && self.tool_calls.is_empty()
+            && !self.composer_inline
+    }
+
+    /// One complete tool call chunk (the Composer parser's and the
+    /// scrubber's calls).
+    fn structured_call(&mut self, (id, name, arguments): text::Call) {
+        let index = self.tool_index;
+        self.tool_index += 1;
+        self.chunk(
+            &format!(
+                "{{\"tool_calls\":[{{\"index\":{index},\"id\":{},\"type\":\"function\",\"function\":{{\"name\":{},\"arguments\":{}}}}}]}}",
+                json_string(&id),
+                json_string(&name),
+                json_string(&arguments)
+            ),
+            None,
+        );
+        self.tool_calls.push((id, name, arguments));
+    }
+
+    /// The legacy end-of-turn text passes: the Composer inline calls of an
+    /// answer that arrived whole, the scrubber's held text
+    /// (`finalizeKimiTurn`) and a narrated call recovered from the answer
+    /// (`applyKimiToolCallRecovery`).
+    fn finalize_text(&mut self) {
+        if is_composer(&self.model) && !self.composer_inline && !self.total_text.is_empty() {
+            let (content, calls) = text::parse_composer(&self.total_text);
+            if !calls.is_empty() {
+                self.composer_inline = true;
+                self.total_text = content;
+                for call in calls {
+                    self.structured_call(call);
+                }
+            }
+        }
+        let held = self.scrubber.finish();
+        if !held.is_empty() {
+            self.content(&held);
+        }
+        if self.total_text.is_empty() {
+            return;
+        }
+        if self.tool_calls.is_empty() {
+            if let Some((content, calls)) = text::recover(&self.total_text) {
+                self.total_text = content;
+                for call in calls {
+                    self.structured_call(call);
+                }
+            }
+        }
+        self.total_text = text::scrub(&self.total_text);
     }
 
     /// Legacy `buildCursorUsage`, as JSON.
@@ -1230,6 +1320,7 @@ impl Ctx {
         if !self.emitted_role {
             self.chunk("{\"role\":\"assistant\",\"content\":\"\"}", None);
         }
+        self.finalize_text();
         let finish = if self.tool_calls.is_empty() {
             "stop"
         } else {
@@ -1245,10 +1336,11 @@ impl Ctx {
     }
 
     /// Legacy `buildResponseFromCtx`.
-    fn completion(&self, prompt_estimate: u64) -> (u16, String) {
+    fn completion(&mut self, prompt_estimate: u64) -> (u16, String) {
         if let Some(error) = self.terminal_error() {
             return (error.status, error_body(&error.message, error.kind, false));
         }
+        self.finalize_text();
         let mut message = format!(
             "{{\"role\":\"assistant\",\"content\":{}",
             if self.total_text.is_empty() {
@@ -2454,5 +2546,100 @@ mod tests {
         haystack
             .windows(needle.len())
             .any(|window| window == needle)
+    }
+
+    #[test]
+    fn narrated_and_inline_tool_calls_become_structured_calls() {
+        let text =
+            |value: &str| proto::message(1, &[proto::message(1, &[proto::string_field(1, value)])]);
+        // The scrubber holds back the history dialect and surfaces the
+        // narrated call before the text it released.
+        let mut ctx = Ctx::new("auto");
+        ctx.frame(&text(
+            "Checking.\nAssistant called tool get_weather (call_7) with arguments: {\"city\":",
+        ))
+        .unwrap();
+        assert_eq!(ctx.total_text, "Checking.\n");
+        ctx.frame(&text("\"Paris\"}<|close|> Done")).unwrap();
+        assert_eq!(
+            ctx.tool_calls,
+            vec![(
+                "call_7".to_owned(),
+                "get_weather".to_owned(),
+                "{\"city\":\"Paris\"}".to_owned()
+            )]
+        );
+        ctx.frame(&text(" Tool result (call_7): x\nUser:")).unwrap();
+        ctx.finish_stream(0);
+        assert_eq!(ctx.total_text, "Checking.\nDone User:");
+        let content: String = ctx
+            .out
+            .split("\n\n")
+            .filter_map(|event| event.strip_prefix("data: "))
+            .filter(|data| *data != "[DONE]")
+            .filter_map(|data| {
+                serde_json::from_str::<serde_json::Value>(data).unwrap()["choices"][0]["delta"]
+                    ["content"]
+                    .as_str()
+                    .map(str::to_owned)
+            })
+            .collect();
+        assert_eq!(content, "Checking.\nDone User:");
+        assert!(ctx.out.contains("\"finish_reason\":\"tool_calls\""));
+
+        // A narrated call that was never streamed is recovered at the end.
+        let mut ctx = Ctx::new("auto");
+        ctx.scrubber = Scrubber::default();
+        ctx.total_text =
+            "Sure Assistant called tool f (x1) with arguments: {\"a\":1} then".to_owned();
+        let (status, body) = ctx.completion(0);
+        assert_eq!(status, 200);
+        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["choices"][0]["message"]["content"], "Sure\nthen");
+        assert_eq!(
+            body["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
+            "f"
+        );
+
+        // Composer writes its calls inline in the visible thinking text.
+        let mut composer = Ctx::new("composer-2.5");
+        let thinking =
+            |value: &str| proto::message(1, &[proto::message(4, &[proto::string_field(1, value)])]);
+        composer
+            .frame(&thinking("plan</think>Let me look. <\u{ff5c}tool\u{2581}calls\u{2581}begin\u{ff5c}><\u{ff5c}tool\u{2581}call\u{2581}begin\u{ff5c}>read<\u{ff5c}tool\u{2581}sep\u{ff5c}>path a.ts"))
+            .unwrap();
+        assert_eq!(composer.total_text, "Let me look. ");
+        composer
+            .frame(&thinking("<\u{ff5c}tool\u{2581}call\u{2581}end\u{ff5c}><\u{ff5c}tool\u{2581}calls\u{2581}end\u{ff5c}>"))
+            .unwrap();
+        assert!(composer.composer_inline);
+        assert_eq!(composer.tool_calls[0].1, "read");
+        assert_eq!(composer.tool_calls[0].2, "{\"path\":\"a.ts\"}");
+
+        // Prior assistant turns are scrubbed when the history is flattened.
+        let history: JsJson = serde_json::from_str(
+            r#"[{"role":"user","content":"q"},{"role":"assistant","content":"Ok.\nAssistant called tool f (c) with arguments: {}\nDone"},{"role":"user","content":"next"}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            flatten_messages(Some(&history)),
+            "User: q\n\nAssistant: Ok.\nDone\n\nUser: next"
+        );
+    }
+
+    #[test]
+    fn flattened_history_scrubs_assistant_text_like_the_legacy() {
+        let oracle: JsJson = serde_json::from_str(include_str!("cursor_text_oracle.json")).unwrap();
+        let Some(JsJson::Array(cases)) = oracle.get("histories") else {
+            panic!("histories missing");
+        };
+        for case in cases {
+            assert_eq!(
+                flatten_messages(case.get("messages")),
+                case.get("text").and_then(JsJson::as_str).unwrap(),
+                "{}",
+                case.stringify()
+            );
+        }
     }
 }

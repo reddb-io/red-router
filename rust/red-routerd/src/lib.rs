@@ -44,6 +44,7 @@ pub mod credential_masker;
 pub mod credential_patterns;
 mod cursor;
 mod cursor_proto;
+mod cursor_text;
 mod cursor_tools;
 mod daily_quota_reset;
 pub mod data_paths;
