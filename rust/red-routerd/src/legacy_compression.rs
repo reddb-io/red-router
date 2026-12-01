@@ -6,12 +6,12 @@
 //! The rows the native plan honors are imported: `enabled`, `defaultMode`
 //! (`off`, `lite`, `standard`, `rtk`, `aggressive` or `stacked`), a stored
 //! `engines` map of the ported engines (`session-dedup`, `lite`, `rtk`,
-//! `caveman` and `aggressive`, with the rtk and caveman levels),
+//! `headroom`, `caveman` and `aggressive`, with the rtk and caveman levels),
 //! `preserveSystemPrompt` with its mode, `lite`, `sessionDedup`,
-//! `cavemanConfig`, `rtkConfig`, `aggressive`, `languageConfig` and
-//! `exclusions`, and the pipeline of the seeded default combo (lossless, or
+//! `cavemanConfig`, `rtkConfig`, `aggressive`, `headroom`, `languageConfig`
+//! and `exclusions`, and the pipeline of the seeded default combo (lossless, or
 //! RTK + Caveman on older installs). Settings of engines that are not ported
-//! (`ultra`, `headroom`, …) only act when such an engine runs, which the
+//! (`ultra`, `ccr`, …) only act when such an engine runs, which the
 //! import refuses, so any value passes. Everything else must
 //! be at its default: a mode or an enabled engine that is not ported, auto
 //! trigger, combo overrides or an active combo, output styles, the context
@@ -25,7 +25,8 @@ use crate::compression_aggressive::{Fraction, Thresholds, ToolStrategies};
 use crate::compression_caveman::{Intensity, LANGUAGES};
 use crate::compression_plan::{
     AggressiveSettings, CavemanSettings, CompressionSettings, DefaultCombo, DefaultMode,
-    EngineToggle, LanguageSettings, LiteSettings, RtkSettings, SessionDedupSettings,
+    EngineToggle, HeadroomSettings, LanguageSettings, LiteSettings, RtkSettings,
+    SessionDedupSettings,
 };
 use crate::compression_rtk::RtkIntensity;
 use serde_json::Value;
@@ -76,12 +77,10 @@ const PIPELINE_ENGINES: [&str; 12] = [
     "omniglyph",
 ];
 /// Settings of engines and features the import never runs.
-const INERT: [&str; 11] = [
+const INERT: [&str; 9] = [
     "codexResponsesConfig",
     "ultra",
     "ultraConfig",
-    "headroom",
-    "headroomConfig",
     "ccr",
     "omniglyph",
     "ultraEngine",
@@ -253,6 +252,18 @@ fn language(value: &Value) -> Result<LanguageSettings, &'static str> {
     })
 }
 
+/// Legacy `normalizeHeadroomConfig`.
+fn headroom(value: &Value) -> HeadroomSettings {
+    HeadroomSettings {
+        min_rows: bounded(
+            value.get("minRows"),
+            HeadroomSettings::default().min_rows,
+            2.0,
+            10_000.0,
+        ),
+    }
+}
+
 /// Legacy `normalizeAggressiveConfig` (which drops any `enabled` flag).
 fn aggressive(value: &Value) -> AggressiveSettings {
     let defaults = AggressiveSettings::default();
@@ -411,6 +422,7 @@ fn convert(
             }
             "cavemanConfig" => settings.caveman = caveman(&value),
             "aggressive" | "aggressiveConfig" => settings.aggressive = aggressive(&value),
+            "headroom" | "headroomConfig" => settings.headroom = headroom(&value),
             "rtkConfig" => match rtk(&value) {
                 Ok(rtk) => settings.rtk = rtk,
                 Err(what) => return refused(what),
@@ -500,7 +512,7 @@ fn convert(
                         .and_then(|toggle| toggle.get("level"))
                         .and_then(Value::as_str);
                     match id {
-                        "session-dedup" | "lite" | "aggressive" => {
+                        "session-dedup" | "lite" | "aggressive" | "headroom" => {
                             map.insert(
                                 id.to_owned(),
                                 EngineToggle {
@@ -792,7 +804,7 @@ mod tests {
             ("contextEditing", r#"{"enabled":true}"#),
             ("liveZone", r#"{"enabled":true}"#),
             ("sessionDedup", r#"{"fuzzy":true}"#),
-            ("engines", r#"{"headroom":{"enabled":true}}"#),
+            ("engines", r#"{"ccr":{"enabled":true}}"#),
             ("preserveSystemPrompt", "false"),
             ("preserveSystemPromptMode", "\"whenNoCache\""),
             ("futureKey", "1"),

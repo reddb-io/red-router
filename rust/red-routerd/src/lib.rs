@@ -24,6 +24,7 @@ mod codex_request;
 mod compression_aggressive;
 mod compression_body;
 mod compression_caveman;
+mod compression_headroom;
 mod compression_lossless;
 mod compression_plan;
 mod compression_rtk;
