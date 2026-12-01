@@ -557,13 +557,16 @@ enum UsageAttempt {
         /// The provider connection that served the attempt, for quota pools.
         connection_id: Option<String>,
     },
-    NativeRerank {
+    /// A unit-priced attempt: rerank search units, images, speech characters
+    /// or transcription seconds.
+    NativeUnit {
         control: control_plane::ControlPlane,
         identity: policy::ClientIdentity,
         attribution: native_usage::UsageAttribution,
+        kind: native_usage::UsageKind,
         provider: String,
         model: String,
-        price: Option<native_usage::RerankPrice>,
+        price: Option<native_usage::UnitPrice>,
         event_id: String,
     },
 }
@@ -586,8 +589,45 @@ impl UsageAttempt {
         match self {
             Self::Product { event_id, .. }
             | Self::Native { event_id, .. }
-            | Self::NativeRerank { event_id, .. } => event_id,
+            | Self::NativeUnit { event_id, .. } => event_id,
         }
+    }
+
+    /// A media attempt (images, speech, transcriptions), whose units the
+    /// accounted media paths read from the request or the answer.
+    fn is_media(&self) -> bool {
+        matches!(self, Self::NativeUnit { kind, .. } if *kind != native_usage::UsageKind::Rerank)
+    }
+
+    /// Settle a unit-priced attempt with its units.
+    async fn record_units(self, units: u64) -> Result<(), &'static str> {
+        let Self::NativeUnit {
+            control,
+            identity,
+            attribution,
+            kind,
+            provider,
+            model,
+            price,
+            event_id,
+        } = self
+        else {
+            return Err("not a unit usage attempt");
+        };
+        control
+            .record_native_unit_usage(
+                &event_id,
+                &identity,
+                control_plane::NativeUnitUsageRecord {
+                    kind,
+                    provider: &provider,
+                    model: &model,
+                    units,
+                    price: price.as_ref(),
+                    attribution: &attribution,
+                },
+            )
+            .await
     }
 
     fn into_context(
@@ -630,7 +670,7 @@ impl UsageAttempt {
                 event_id,
                 connection_id,
             }),
-            Self::NativeRerank { .. } => Err("rerank usage is not a token stream"),
+            Self::NativeUnit { .. } => Err("unit usage is not a token stream"),
         }
     }
 
@@ -8593,9 +8633,22 @@ async fn proxy_attempts(
         native_usage::UsageAttribution::default()
     };
     let usage_accounting = product_usage_accounting || native_usage_identity.is_some();
-    let native_rerank_accounting = protocol == ProviderProtocol::CohereRerank
-        && native_usage_identity.is_some()
-        && !product_usage_accounting;
+    // Unit-priced protocols under native accounting: rerank search units and
+    // the legacy media costs (calculateModalCost: images, speech characters;
+    // transcriptions and translations were never priced, so their seconds are
+    // recorded at a zero price).
+    let native_unit_kind = match protocol {
+        ProviderProtocol::CohereRerank => Some(native_usage::UsageKind::Rerank),
+        ProviderProtocol::OpenAiImages | ProviderProtocol::OpenAiImageEdits => {
+            Some(native_usage::UsageKind::Image)
+        }
+        ProviderProtocol::OpenAiSpeech => Some(native_usage::UsageKind::Speech),
+        ProviderProtocol::OpenAiTranscriptions | ProviderProtocol::OpenAiTranslations => {
+            Some(native_usage::UsageKind::Transcription)
+        }
+        _ => None,
+    }
+    .filter(|_| native_usage_identity.is_some() && !product_usage_accounting);
     if product_usage_accounting && !state.product_client_keys {
         return error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -8620,7 +8673,7 @@ async fn proxy_attempts(
             | ProviderProtocol::Anthropic
             | ProviderProtocol::Gemini
             | ProviderProtocol::Antigravity
-    ) || native_rerank_accounting;
+    ) || native_unit_kind.is_some();
     if usage_accounting
         && (!usage_protocol_supported
             || (protocol == ProviderProtocol::OpenAi
@@ -10100,12 +10153,21 @@ async fn proxy_attempts(
                 );
             };
             let target_model = target.map_or(model.as_str(), |target| target.model.as_str());
-            if protocol == ProviderProtocol::CohereRerank {
+            if let Some(kind) = native_unit_kind {
+                // The legacy image edit, transcription and translation routes
+                // never priced their answers.
+                let legacy_free = matches!(
+                    protocol,
+                    ProviderProtocol::OpenAiImageEdits
+                        | ProviderProtocol::OpenAiTranscriptions
+                        | ProviderProtocol::OpenAiTranslations
+                );
                 let (event_id, price) = match control
-                    .begin_native_rerank_usage(
+                    .begin_native_unit_usage(
                         identity,
-                        provider,
-                        target_model,
+                        (provider, target_model),
+                        kind,
+                        legacy_free,
                         &native_usage_attribution,
                     )
                     .await
@@ -10120,14 +10182,19 @@ async fn proxy_attempts(
                     Err(_) => {
                         return error(
                             StatusCode::SERVICE_UNAVAILABLE,
-                            "Native rerank usage reservation unavailable",
+                            if kind == native_usage::UsageKind::Rerank {
+                                "Native rerank usage reservation unavailable"
+                            } else {
+                                "Native media usage reservation unavailable"
+                            },
                         )
                     }
                 };
-                Some(UsageAttempt::NativeRerank {
+                Some(UsageAttempt::NativeUnit {
                     control: control.clone(),
                     identity: identity.clone(),
                     attribution: native_usage_attribution.clone(),
+                    kind,
                     provider: provider.to_owned(),
                     model: target_model.to_owned(),
                     price,
@@ -12536,6 +12603,44 @@ async fn proxy_attempts(
             _ => error(StatusCode::BAD_GATEWAY, "Invalid Anthropic response"),
         };
     }
+    // Media under native accounting: the units come from the request (speech)
+    // or the answer (images, transcription seconds), settled on the media paths.
+    let (final_accounting, mut media_accounting) = match final_accounting {
+        Some(attempt) if attempt.is_media() && response.status().is_success() => {
+            (None, Some(attempt))
+        }
+        other => (other, None),
+    };
+    // Legacy speech route: TTS is billed per input character (the UTF-16
+    // length of `input`), and the audio passes through untouched.
+    if protocol == ProviderProtocol::OpenAiSpeech {
+        if let Some(attempt) = media_accounting.take() {
+            let characters = parsed
+                .get("input")
+                .and_then(serde_json::Value::as_str)
+                .map_or(0, |input| input.encode_utf16().count() as u64);
+            if attempt.record_units(characters).await.is_err() {
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Usage accounting unavailable",
+                );
+            }
+        }
+    }
+    if matches!(
+        protocol,
+        ProviderProtocol::OpenAiTranscriptions | ProviderProtocol::OpenAiTranslations
+    ) {
+        if let Some(attempt) = media_accounting.take() {
+            return accounted_transcription(
+                response,
+                attempt,
+                final_served_model.as_ref(),
+                response_alias,
+            )
+            .await;
+        }
+    }
     if response.status().is_success() {
         if let Some(accounting_attempt) = final_accounting {
             let status = response.status();
@@ -12599,10 +12704,10 @@ async fn proxy_attempts(
                         event_id,
                         connection_id,
                     },
-                    UsageAttempt::NativeRerank { .. } => {
+                    UsageAttempt::NativeUnit { .. } => {
                         return error(
                             StatusCode::SERVICE_UNAVAILABLE,
-                            "Rerank usage cannot be streamed",
+                            "Unit usage cannot be streamed",
                         )
                     }
                 };
@@ -12647,15 +12752,8 @@ async fn proxy_attempts(
                 _ => return error(StatusCode::BAD_GATEWAY, "Invalid provider response"),
             };
             let recorded = match accounting_attempt {
-                UsageAttempt::NativeRerank {
-                    control,
-                    identity,
-                    attribution,
-                    provider,
-                    model,
-                    price,
-                    event_id,
-                } => {
+                rerank @ UsageAttempt::NativeUnit { .. } => {
+                    let priced = matches!(&rerank, UsageAttempt::NativeUnit { price: Some(_), .. });
                     let value = match serde_json::from_slice::<serde_json::Value>(&bytes) {
                         Ok(value) => value,
                         Err(_) => return error(StatusCode::BAD_GATEWAY, "Invalid rerank response"),
@@ -12670,7 +12768,7 @@ async fn proxy_attempts(
                                 )
                             }
                         },
-                        None if price.is_some() => {
+                        None if priced => {
                             return error(
                                 StatusCode::BAD_GATEWAY,
                                 "Priced rerank response is missing billed search units",
@@ -12678,19 +12776,7 @@ async fn proxy_attempts(
                         }
                         None => 0,
                     };
-                    control
-                        .record_native_rerank_usage(
-                            &event_id,
-                            &identity,
-                            control_plane::NativeRerankUsageRecord {
-                                provider: &provider,
-                                model: &model,
-                                search_units,
-                                price: price.as_ref(),
-                                attribution: &attribution,
-                            },
-                        )
-                        .await
+                    rerank.record_units(search_units).await
                 }
                 token_attempt @ (UsageAttempt::Product { .. } | UsageAttempt::Native { .. }) => {
                     let native = matches!(token_attempt, UsageAttempt::Native { .. });
@@ -12794,6 +12880,19 @@ async fn proxy_attempts(
         };
         return match normalized {
             Ok(value) => {
+                if let Some(attempt) = media_accounting.take() {
+                    let returned = value
+                        .get("data")
+                        .and_then(serde_json::Value::as_array)
+                        .map_or(0, Vec::len);
+                    let images = image_units(parsed.get("n"), returned);
+                    if attempt.record_units(images).await.is_err() {
+                        return error(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "Usage accounting unavailable",
+                        );
+                    }
+                }
                 let mut result = (StatusCode::OK, Json(value)).into_response();
                 attach_served_model(&mut result, final_served_model.as_ref());
                 model_alias_response::rewrite(result, response_alias).await
@@ -12990,6 +13089,101 @@ async fn provider_error_text(response: ProviderResponse) -> String {
             None => String::new(),
         },
     }
+}
+
+/// The images an accounted image answer is charged for, like the legacy
+/// generations route: `Math.max(Number(body.n) || 1, data.length)`, floored
+/// and never negative like `computeImageCost`.
+fn image_units(requested: Option<&serde_json::Value>, returned: usize) -> u64 {
+    let requested = match requested {
+        Some(serde_json::Value::Number(number)) => number.as_f64().unwrap_or(0.0),
+        Some(serde_json::Value::String(text)) => {
+            let text = text.trim();
+            if text.is_empty() {
+                0.0
+            } else {
+                text.parse::<f64>().unwrap_or(f64::NAN)
+            }
+        }
+        Some(serde_json::Value::Bool(true)) => 1.0,
+        _ => 0.0,
+    };
+    let requested = if requested == 0.0 || requested.is_nan() {
+        1.0
+    } else {
+        requested
+    };
+    let units = requested.max(returned as f64).floor();
+    if units <= 0.0 {
+        0
+    } else {
+        units as u64
+    }
+}
+
+/// The audio seconds of a transcription or translation answer: the OpenAI
+/// `usage.seconds`, else the verbose `duration`, rounded up; a text answer
+/// carries none.
+fn transcription_seconds(body: &[u8]) -> u64 {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return 0;
+    };
+    value
+        .pointer("/usage/seconds")
+        .and_then(serde_json::Value::as_f64)
+        .or_else(|| value.get("duration").and_then(serde_json::Value::as_f64))
+        .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+        .map_or(0, |seconds| seconds.ceil() as u64)
+}
+
+/// A successful transcription or translation under native accounting: the
+/// answer is read, its seconds recorded at the legacy zero price, and passed
+/// on with its content type.
+async fn accounted_transcription(
+    response: ProviderResponse,
+    attempt: UsageAttempt,
+    served_model: Option<&HeaderValue>,
+    alias: Option<&str>,
+) -> Response {
+    let status = response.status();
+    let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
+    let Some(mut stream) = response.into_body_stream() else {
+        return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
+    };
+    let read = async {
+        let mut bytes = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|_| ())?;
+            if bytes.len().saturating_add(chunk.len()) > MAX_BODY_BYTES {
+                return Err(());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok::<_, ()>(bytes)
+    };
+    let bytes = match tokio::time::timeout(HEADER_TIMEOUT, read).await {
+        Ok(Ok(bytes)) => bytes,
+        _ => return error(StatusCode::BAD_GATEWAY, "Invalid provider response"),
+    };
+    if attempt
+        .record_units(transcription_seconds(&bytes))
+        .await
+        .is_err()
+    {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Usage accounting unavailable",
+        );
+    }
+    let mut result = Response::new(Body::from(bytes));
+    *result.status_mut() = status;
+    if let Some(content_type) = content_type {
+        result
+            .headers_mut()
+            .insert(header::CONTENT_TYPE, content_type);
+    }
+    attach_served_model(&mut result, served_model);
+    model_alias_response::rewrite(result, alias).await
 }
 
 /// The answer to a failed rerank (legacy `handleRerank`): the provider's

@@ -12480,6 +12480,7 @@ include!("cases/files_api.rs");
 include!("cases/batches_api.rs");
 include!("cases/audio_transcription.rs");
 include!("cases/media_endpoints.rs");
+include!("cases/media_usage.rs");
 include!("cases/client_key_rotation.rs");
 include!("cases/tenant_lifecycle.rs");
 include!("cases/tenant_portal.rs");
