@@ -237,8 +237,15 @@ mod tests {
             throttle_delay_ms: 250,
             response_cache_bypass: true,
             compression_disabled: true,
+            rate_windows: vec![RateWindow {
+                window_secs: 3_600,
+                limit: 100,
+            }],
         };
         assert_eq!(KeyRuntimeLimits::decode(&limits.encode()).unwrap(), limits);
+        assert!(
+            KeyRuntimeLimits::decode(r#"{"rate_windows":[{"window_secs":0,"limit":1}]}"#).is_err()
+        );
         assert!(KeyRuntimeLimits::decode(r#"{"throttle_delay_ms":300001}"#).is_err());
         assert!(KeyRuntimeLimits::decode(r#"{"max_sessions":10001}"#).is_err());
         assert!(KeyRuntimeLimits::decode(r#"{"other":1}"#).is_err());
