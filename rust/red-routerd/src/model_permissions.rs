@@ -138,6 +138,17 @@ pub(crate) fn legacy_provider_id(provider: &str) -> Option<&str> {
     ALIASES.get(provider).map(|aliases| aliases[0].as_str())
 }
 
+/// The native provider type that a canonical legacy provider id adopts as:
+/// the legacy IDE-profile `antigravity` accounts adopt as the native `agy`
+/// provider (`legacy_providers::adopt_antigravity`); other ids keep their name.
+pub(crate) fn native_provider_type(canonical: &str) -> &str {
+    if canonical == "antigravity" {
+        "agy"
+    } else {
+        canonical
+    }
+}
+
 pub(crate) fn legacy_provider_spellings(provider: &str) -> Option<&[String; 2]> {
     ALIASES.get(provider)
 }
