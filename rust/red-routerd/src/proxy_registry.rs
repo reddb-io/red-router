@@ -550,14 +550,6 @@ async fn build_client(
     if !password.is_empty() {
         url.set_password(Some(password)).map_err(|_| ())?;
     }
-    let cache_key = format!("{url}#{family}");
-    if let Ok(cache) = client_cache().lock() {
-        if let Some((built, client)) = cache.get(&cache_key) {
-            if built.elapsed() < CLIENT_TTL {
-                return Ok(client.clone());
-            }
-        }
-    }
     let proxy = reqwest::Proxy::all(url.as_str()).map_err(|_| ())?;
     let mut builder = reqwest::Client::builder()
         .proxy(proxy)
@@ -589,7 +581,38 @@ async fn build_client(
             }
         }
     }
-    let client = builder.build().map_err(|_| ())?;
+    builder.build().map_err(|_| ())
+}
+
+/// A stored entry's client cache key: its id and every field the client is
+/// built from (the credential ciphertexts change with the credentials), so
+/// credentials are decrypted only when the client is built.
+fn client_key(proxy: &StoredProxy) -> String {
+    let mut digest = Sha256::new();
+    for part in [
+        proxy.id.as_str(),
+        proxy.kind.as_str(),
+        proxy.host.as_str(),
+        proxy.family.as_str(),
+        proxy.username_ciphertext.as_str(),
+        proxy.password_ciphertext.as_str(),
+    ] {
+        digest.update(part.as_bytes());
+        digest.update([0]);
+    }
+    digest.update(proxy.port.to_le_bytes());
+    hex::encode(digest.finalize())
+}
+
+fn cached_client(key: &str) -> Option<reqwest::Client> {
+    let cache = client_cache().lock().ok()?;
+    cache
+        .get(key)
+        .filter(|(built, _)| built.elapsed() < CLIENT_TTL)
+        .map(|(_, client)| client.clone())
+}
+
+fn cache_client(key: String, client: &reqwest::Client) {
     if let Ok(mut cache) = client_cache().lock() {
         if cache.len() >= CLIENT_CACHE_LIMIT {
             cache.retain(|_, (built, _)| built.elapsed() < CLIENT_TTL);
@@ -597,9 +620,8 @@ async fn build_client(
                 cache.clear();
             }
         }
-        cache.insert(cache_key, (Instant::now(), client.clone()));
+        cache.insert(key, (Instant::now(), client.clone()));
     }
-    Ok(client)
 }
 
 fn random_u64() -> u64 {
@@ -1307,6 +1329,10 @@ impl ControlPlane {
             Ok(Resolution::Direct) | Err(_) => return AccountProxy::Direct,
             Ok(Resolution::Blocked) => return AccountProxy::Blocked,
         };
+        let key = client_key(&proxy);
+        if let Some(client) = cached_client(&key) {
+            return AccountProxy::Via(client);
+        }
         let (Ok(username), Ok(password)) = (
             self.decrypt_credential(&proxy.username_ciphertext, &username_aad(&proxy.id))
                 .await,
@@ -1328,7 +1354,10 @@ impl ControlPlane {
         )
         .await
         {
-            Ok(client) => AccountProxy::Via(client),
+            Ok(client) => {
+                cache_client(key, &client);
+                AccountProxy::Via(client)
+            }
             Err(()) => AccountProxy::Blocked,
         }
     }

@@ -43,11 +43,29 @@ async fn the_proxy_registry_routes_account_attempts_through_its_pools() {
         .unwrap();
     let (base, gateway_task) = gateway(control).await;
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    // The account's own upstream is closed: only a proxy can answer.
-    let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let closed_port = closed.local_addr().unwrap().port();
-    drop(closed);
-    let upstream = format!("http://127.0.0.1:{closed_port}/v1/chat/completions");
+    // The account's own upstream lists the model but refuses every chat:
+    // only a proxy can answer one.
+    let direct_app = Router::new()
+        .route(
+            "/v1/chat/completions",
+            post(|| async {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({"error":{"message":"direct"}})),
+                )
+            }),
+        )
+        .route(
+            "/v1/models",
+            get(|| async { Json(serde_json::json!({"data":[{"id":"local-model"}]})) }),
+        );
+    let direct_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream = format!(
+        "http://{}/v1/chat/completions",
+        direct_listener.local_addr().unwrap()
+    );
+    let direct_task =
+        tokio::spawn(async move { axum::serve(direct_listener, direct_app).await.unwrap() });
     assert_eq!(
         client
             .put(format!("{base}/api/admin/providers/local-fixture"))
@@ -251,7 +269,7 @@ async fn the_proxy_registry_routes_account_attempts_through_its_pools() {
     assert_eq!(updated["password"], "");
     assert_eq!(updated["username"], "***");
 
-    // Switched off, the instance leaves directly (and the closed upstream fails).
+    // Switched off, the instance leaves directly (and the account's own upstream refuses).
     let (status, settings) = send(
         reqwest::Method::PUT,
         "/api/admin/proxy-settings",
@@ -289,6 +307,7 @@ async fn the_proxy_registry_routes_account_attempts_through_its_pools() {
     gateway_task.abort();
     task_a.abort();
     task_b.abort();
+    direct_task.abort();
 }
 
 // The cutover imports the legacy registry: credentials re-encrypted, scopes
