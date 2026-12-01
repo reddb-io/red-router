@@ -10288,7 +10288,8 @@ async fn proxy_attempts(
             }
         }
         // The attempt's own upstream request, kept for stream recovery.
-        let attempt_replay = stream_recovery.active().then(|| {
+        // A WebSocket answer is not replayed over HTTP.
+        let attempt_replay = (stream_recovery.active() && !codex_websocket_attempt).then(|| {
             (
                 build_upstream(include_antigravity_project, &payload),
                 payload.clone(),
