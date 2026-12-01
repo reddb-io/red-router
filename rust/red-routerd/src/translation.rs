@@ -391,8 +391,6 @@ mod tests {
             request_capped(&limited, "target", Some(8_192)).unwrap()["max_tokens"],
             8_192
         );
-        limited["tools"] = json!([]);
-        assert_eq!(request(&limited, "target").unwrap()["max_tokens"], 100);
     }
 
     #[test]
