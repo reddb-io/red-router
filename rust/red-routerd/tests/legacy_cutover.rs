@@ -115,6 +115,13 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         INSERT INTO tenant_routing_policy VALUES ('red', NULL, '["alpha-api"]', 0, NULL, '2026-01-02T03:04:05.678Z');
         CREATE TABLE tenant_users (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, email TEXT NOT NULL UNIQUE, display_name TEXT, role TEXT NOT NULL, password_hash TEXT, disabled INTEGER NOT NULL DEFAULT 0, last_login_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, session_version INTEGER NOT NULL DEFAULT 0);
         INSERT INTO tenant_users VALUES ('invited-user', 'red', 'bruno@red.example', NULL, 'user', NULL, 0, NULL, '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 0);
+        CREATE TABLE files (id TEXT PRIMARY KEY, bytes INTEGER NOT NULL, created_at INTEGER NOT NULL, filename TEXT NOT NULL, purpose TEXT NOT NULL, content BLOB, mime_type TEXT, api_key_id TEXT, deleted_at INTEGER, status TEXT DEFAULT 'validating', expires_at INTEGER);
+        INSERT INTO files (id, bytes, created_at, filename, purpose, content, mime_type, api_key_id, expires_at) VALUES ('file-in', 3, 1767323045, 'in.jsonl', 'batch', X'7B7D0A', 'application/jsonl', NULL, 1769915045);
+        INSERT INTO files (id, bytes, created_at, filename, purpose, content, mime_type, api_key_id) VALUES ('file-out', 2, 1767323100, 'batch_b1_output.jsonl', 'batch_output', X'7B7D', NULL, NULL);
+        CREATE TABLE batches (id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, completion_window TEXT NOT NULL, status TEXT NOT NULL, input_file_id TEXT NOT NULL, output_file_id TEXT, error_file_id TEXT, created_at INTEGER NOT NULL, in_progress_at INTEGER, expires_at INTEGER, finalizing_at INTEGER, completed_at INTEGER, failed_at INTEGER, expired_at INTEGER, cancelling_at INTEGER, cancelled_at INTEGER, request_counts_total INTEGER DEFAULT 0, request_counts_completed INTEGER DEFAULT 0, request_counts_failed INTEGER DEFAULT 0, metadata TEXT, api_key_id TEXT, errors TEXT, model TEXT, usage TEXT, output_expires_after_seconds INTEGER, output_expires_after_anchor TEXT);
+        INSERT INTO batches (id, endpoint, completion_window, status, input_file_id, output_file_id, created_at, completed_at, request_counts_total, request_counts_completed, metadata, model) VALUES ('batch_b1', '/v1/chat/completions', '24h', 'completed', 'file-in', 'file-out', 1767323045, 1767323100, 1, 1, '{"team":"red"}', 'gpt-x');
+        CREATE TABLE batch_item_checkpoints (batch_id TEXT NOT NULL, line_number INTEGER NOT NULL, custom_id TEXT, status TEXT NOT NULL, result_json TEXT, error_json TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (batch_id, line_number));
+        INSERT INTO batch_item_checkpoints VALUES ('batch_b1', 1, 'a', 'completed', '{"response":{"status_code":200}}', NULL, 1767323045, 1767323100);
         CREATE TABLE tenant_invites (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, accepted_at TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
         INSERT INTO tenant_invites VALUES ('invite-1', 'red', 'invited-user', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '2099-01-01T00:00:00.000Z', NULL, 'owner', '2026-01-02T03:04:05.678Z');
     "#).execute(&mut source_db).await.unwrap();
@@ -137,6 +144,14 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     assert_eq!(report.log_exports.imported, 1);
     assert_eq!(report.log_exports.disabled, 0);
     assert_eq!(report.routing.profiles, 1);
+    assert_eq!(
+        (
+            report.batches.files,
+            report.batches.batches,
+            report.batches.checkpoints
+        ),
+        (2, 1, 1)
+    );
     assert_eq!(
         (
             report.tenant_users.users,
