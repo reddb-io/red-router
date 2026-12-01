@@ -5462,19 +5462,32 @@ async fn images_edits(State(state): State<ProxyState>, request: Request) -> Resp
 /// scope, model, budget), the legacy `enforceApiKeyPolicy` that runs after
 /// the route's body validation, stays on the proxy path. A batch line (its
 /// key resolved in process) and product keys authenticate there too.
-async fn authenticate_before_body(
-    state: &ProxyState,
-    request: &Request,
+/// The request itself is not held across the await (its body is not
+/// `Sync`, so the handler future would not be `Send`), only its headers.
+fn authenticate_before_body<'a>(
+    state: &'a ProxyState,
+    request: &'a Request,
     protocol: ProviderProtocol,
-) -> Option<Response> {
-    if state.product_client_keys
+) -> impl std::future::Future<Output = Option<Response>> + Send + 'a {
+    let skip = state.product_client_keys
         || request
             .extensions()
             .get::<control_plane::batches_api::BatchPrincipal>()
-            .is_some()
-    {
-        return None;
+            .is_some();
+    let headers = request.headers();
+    async move {
+        if skip {
+            return None;
+        }
+        authenticate_headers(state, headers, protocol).await
     }
+}
+
+async fn authenticate_headers(
+    state: &ProxyState,
+    headers: &HeaderMap,
+    protocol: ProviderProtocol,
+) -> Option<Response> {
     let control_clients = match &state.control_plane {
         Some(control) => match control.client_policies().await {
             Ok(policies) => policies,
@@ -5488,7 +5501,7 @@ async fn authenticate_before_body(
         None => None,
     };
     let clients = control_clients.as_deref().unwrap_or(state.clients.as_ref());
-    if clients.authenticate(request.headers(), protocol).is_none() {
+    if clients.authenticate(headers, protocol).is_none() {
         return Some(error(StatusCode::UNAUTHORIZED, "Invalid API key"));
     }
     None
