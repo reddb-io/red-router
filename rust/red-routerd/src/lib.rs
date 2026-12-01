@@ -20,6 +20,7 @@ pub mod claude_classifier_compat;
 pub mod client_key_catalog;
 pub mod client_key_limits;
 mod codex_request;
+mod compression_body;
 mod compression_caveman;
 mod compression_lossless;
 mod compression_plan;
@@ -8296,18 +8297,15 @@ async fn proxy_attempts(
         }
     }
     // Legacy prompt compression (chatCore): with the setting on, a
-    // `messages[]` body runs the plan's engines before translation, after the
+    // `messages[]` body (or a Responses `input`, through the legacy body
+    // adaptation) runs the plan's engines before translation, after the
     // response cache read (which keys the original body). The key opt-out
     // and the model exclusions turn it off. A run is recorded in the
     // compression analytics under the request log id of this request.
     let mut compression_request_id = None;
     if let Some(control) = &state.control_plane {
         let settings = control.compression_settings().await;
-        if settings.enabled
-            && parsed
-                .get("messages")
-                .is_some_and(serde_json::Value::is_array)
-        {
+        if settings.enabled && compression_plan::compressible(&parsed) {
             let plan = if policy.runtime_limits().compression_disabled
                 || compression_plan::excluded(&settings, &requested_model)
             {
@@ -8318,7 +8316,7 @@ async fn proxy_attempts(
                     compression_plan::request_header(&original_headers).as_deref(),
                 )
             };
-            let outcome = compression_plan::apply(&settings, &plan, &mut parsed);
+            let outcome = compression_plan::apply_body(&settings, &plan, &mut parsed);
             if let Ok(mut meta) = compression_meta.lock() {
                 *meta = Some(outcome.header(&plan));
             }
