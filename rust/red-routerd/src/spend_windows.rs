@@ -106,14 +106,13 @@ pub(crate) fn exceeded(
 ) -> Option<Exceeded> {
     let check = |limit: Option<u64>, spend: WindowSpend, reset: Option<i64>, weekly: bool| {
         let limit = limit?;
-        (spend.unpriced || u64::try_from(spend.microusd).is_ok_and(|spent| spent >= limit)).then(
-            || Exceeded {
-                weekly,
-                spent_microusd: spend.microusd,
-                limit_microusd: limit,
-                reset_at_ms: reset,
-            },
-        )
+        let hit = spend.unpriced || u64::try_from(spend.microusd).is_ok_and(|spent| spent >= limit);
+        hit.then_some(Exceeded {
+            weekly,
+            spent_microusd: spend.microusd,
+            limit_microusd: limit,
+            reset_at_ms: reset,
+        })
     };
     check(limits.daily_microusd, daily.0, Some(daily.1), false)
         .or_else(|| check(limits.weekly_microusd, weekly.0, weekly.1, true))
