@@ -84,8 +84,14 @@ pub(crate) fn json_length(value: &Value, strip: bool) -> usize {
                     .sum::<usize>()
         }
         Value::Object(object) => {
-            2 + object.len().saturating_sub(1)
-                + object
+            // A key starting with NUL is internal bookkeeping (the legacy
+            // kept it under a symbol, which JSON.stringify skips).
+            let entries: Vec<(&String, &Value)> = object
+                .iter()
+                .filter(|(key, _)| !key.starts_with('\u{0}'))
+                .collect();
+            2 + entries.len().saturating_sub(1)
+                + entries
                     .iter()
                     .map(|(key, item)| string_length(key, false) + 1 + json_length(item, strip))
                     .sum::<usize>()
