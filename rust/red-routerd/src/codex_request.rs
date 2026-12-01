@@ -957,6 +957,9 @@ pub(crate) fn shape_passthrough(
 
     map_messages_to_input(body);
     normalize_input(body);
+    // Legacy sanitizeCodexResponsesInput for the native passthrough: commentary
+    // frames and agent messages stay, Grok Build reasoning goes.
+    crate::responses_input_sanitizer::sanitize_codex_input(body, true);
     strip_orphaned_function_call_outputs(body);
     repair_missing_tool_call_outputs(body);
     system_to_developer(body);
@@ -2010,6 +2013,33 @@ mod tests {
             .encode(br#"{"https://api.openai.com/auth":{"chatgpt_plan_type":"free"}}"#);
         assert!(
             CodexAccount::new(None, &json!({"id_token": format!("e30.{claims}.sig")})).free_plan
+        );
+    }
+
+    // Legacy CodexExecutor.transformRequest runs sanitizeCodexResponsesInput on
+    // the native passthrough between input normalization and the tool repair.
+    #[test]
+    fn passthrough_input_is_sanitized_for_codex() {
+        let mut body = json!({"input": [
+            {"type": "reasoning", "id": "rs_0f8fad5b-d9cb-469f-a165-70867728950e", "encrypted_content": "gAAA"},
+            {"type": "reasoning", "id": "rs_keep", "summary": []},
+            {"type": "message", "role": "assistant", "phase": "commentary", "id": "fc_wrong", "content": [{"type": "image_url", "image_url": {"url": "https://x/a.png"}}]},
+            {"type": "message", "role": "user", "content": [{"type": "image_url", "image_url": {"url": "https://x/b.png", "detail": "high"}}]},
+            {"type": "agent_message", "author": "parent", "content": "task"},
+            {"type": "function_call", "call_id": "c1", "name": "read.file", "arguments": "{}"},
+            {"type": "function_call_output", "call_id": "c1", "output": [{"type": "output_text", "text": "ok", "annotations": []}]}
+        ]});
+        shape(&mut body, "gpt-5.5", None).unwrap();
+        assert_eq!(
+            body["input"],
+            json!([
+                {"type": "reasoning", "id": "rs_keep", "summary": []},
+                {"type": "message", "role": "assistant", "phase": "commentary", "content": [{"type": "output_text", "text": "[Image: https://x/a.png]"}]},
+                {"type": "message", "role": "user", "content": [{"type": "input_image", "image_url": "https://x/b.png", "detail": "high"}]},
+                {"type": "agent_message", "author": "parent", "content": "task"},
+                {"type": "function_call", "call_id": "c1", "name": "read_file", "arguments": "{}"},
+                {"type": "function_call_output", "call_id": "c1", "output": [{"type": "input_text", "text": "ok"}]}
+            ])
         );
     }
 
