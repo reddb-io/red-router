@@ -42,6 +42,8 @@ mod cooldown_retry;
 mod credential_health;
 pub mod credential_masker;
 pub mod credential_patterns;
+mod cursor;
+mod cursor_proto;
 mod daily_quota_reset;
 pub mod data_paths;
 pub mod error_config;
@@ -10218,6 +10220,28 @@ async fn proxy_attempts(
                 Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
             };
         }
+        // Legacy CursorExecutor: the chat request becomes one agent.v1 run
+        // request over Cursor's bidirectional HTTP/2 Connect RPC, answered as
+        // OpenAI chunks or one completion.
+        let cursor_attempt = attempt_protocol == ProviderProtocol::OpenAi
+            && target
+                .and_then(|target| target.provider_name.as_deref())
+                .or_else(|| {
+                    live_provider
+                        .as_ref()
+                        .and_then(|provider| provider.provider_name.as_deref())
+                })
+                == Some("cursor");
+        let mut cursor_turn = None;
+        if cursor_attempt {
+            match cursor::prepare(
+                &payload,
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            ) {
+                Ok(turn) => cursor_turn = Some(turn),
+                Err(message) => return error(StatusCode::BAD_REQUEST, message),
+            }
+        }
         let kiro_headers = if kiro_attempt {
             match request_uuid_v4() {
                 Ok(invocation) => Some(kiro_account.headers(&invocation)),
@@ -10692,6 +10716,29 @@ async fn proxy_attempts(
                 HEADER_TIMEOUT,
             )
             .await)
+        } else if let Some(turn) = cursor_turn.take() {
+            let (cursor_client, built) =
+                build_upstream(include_antigravity_project, &payload).build_split();
+            match built {
+                Ok(request) => {
+                    let authorization = request
+                        .headers()
+                        .get(header::AUTHORIZATION)
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or_default()
+                        .to_owned();
+                    cursor::execute(
+                        &cursor_client,
+                        request.url(),
+                        attempt_provider_id.unwrap_or_default(),
+                        &authorization,
+                        turn,
+                        HEADER_TIMEOUT,
+                    )
+                    .await
+                }
+                Err(_) => Err(false),
+            }
         } else {
             match request_dedup::key(
                 policy.identity().map(|identity| identity.id.as_ref()),
@@ -10911,9 +10958,13 @@ async fn proxy_attempts(
         }
         // The attempt's own upstream request, kept for stream recovery.
         // A WebSocket answer is not replayed over HTTP.
-        // A Kiro replay would answer an untranslated event stream.
-        let attempt_replay =
-            (stream_recovery.active() && !codex_websocket_attempt && !kiro_attempt).then(|| {
+        // A Kiro replay would answer an untranslated event stream, and a
+        // Cursor turn is not an HTTP request.
+        let attempt_replay = (stream_recovery.active()
+            && !codex_websocket_attempt
+            && !kiro_attempt
+            && !cursor_attempt)
+            .then(|| {
                 (
                     build_upstream(include_antigravity_project, &payload),
                     payload.clone(),

@@ -666,6 +666,7 @@ fn api_key_provider(provider: &str) -> bool {
             | "openference"
             | "cline"
             | "kiro"
+            | "cursor"
     )
 }
 
