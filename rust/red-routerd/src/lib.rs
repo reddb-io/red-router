@@ -551,6 +551,19 @@ enum UsageAttempt {
 }
 
 impl UsageAttempt {
+    /// The attempt with the tier the answer reported, for native accounting.
+    fn with_reported_tier(mut self, reported: Option<&'static str>) -> Self {
+        if let Self::Native {
+            attribution,
+            provider,
+            ..
+        } = &mut self
+        {
+            native_usage::apply_reported_tier(attribution, provider, reported);
+        }
+        self
+    }
+
     fn event_id(&self) -> &str {
         match self {
             Self::Product { event_id, .. }
@@ -8289,9 +8302,12 @@ async fn proxy_attempts(
                     parsed.get("stream"),
                     None | Some(serde_json::Value::Bool(_))
                 ))
-            || parsed
-                .get("service_tier")
-                .is_some_and(|v| !v.is_null() && v.as_str() != Some("default")))
+            // Native accounting prices a non-default tier like the legacy
+            // router; product accounting stays on the default tier.
+            || (product_usage_accounting
+                && parsed
+                    .get("service_tier")
+                    .is_some_and(|v| !v.is_null() && v.as_str() != Some("default"))))
     {
         return error(
             StatusCode::BAD_REQUEST,
@@ -12098,14 +12114,18 @@ async fn proxy_attempts(
                         .await
                 }
                 token_attempt @ (UsageAttempt::Product { .. } | UsageAttempt::Native { .. }) => {
+                    let native = matches!(token_attempt, UsageAttempt::Native { .. });
+                    let mut reported_tier = None;
                     let usage = serde_json::from_slice::<serde_json::Value>(&bytes)
                         .ok()
                         .and_then(|v| {
                             if v.get("service_tier").is_some_and(|tier| {
                                 !tier.is_null() && tier.as_str() != Some("default")
-                            }) {
+                            }) && !native
+                            {
                                 return None;
                             }
+                            reported_tier = codex_request::reported_service_tier(&v);
                             match protocol {
                                 ProviderProtocol::OpenAiEmbeddings => {
                                     accounting::ChatUsage::from_embedding_response(&v).ok()
@@ -12134,7 +12154,10 @@ async fn proxy_attempts(
                             "Provider response is missing valid token usage",
                         );
                     };
-                    token_attempt.record(product_access.as_ref(), &usage).await
+                    token_attempt
+                        .with_reported_tier(reported_tier)
+                        .record(product_access.as_ref(), &usage)
+                        .await
                 }
             };
             if recorded.is_err() {

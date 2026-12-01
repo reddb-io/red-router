@@ -75,6 +75,22 @@ pub(crate) fn normalize_codex_service_tier(value: Option<&Value>) -> Option<&'st
     }
 }
 
+/// Legacy `resolveReportedServiceTier`: the tier a Codex answer reports, at
+/// its top level or in a nested `response` (three levels at most).
+pub(crate) fn reported_service_tier(payload: &Value) -> Option<&'static str> {
+    let mut current = payload;
+    for _ in 0..3 {
+        if !current.is_object() {
+            return None;
+        }
+        if let Some(tier) = normalize_codex_service_tier(current.get("service_tier")) {
+            return Some(tier);
+        }
+        current = current.get("response")?;
+    }
+    None
+}
+
 /// The tier a shaped Codex body runs at, as the usage ledger records it
 /// (legacy `resolveEffectiveServiceTier` then `normalizeServiceTier`).
 pub(crate) fn recorded_service_tier(body: &Value) -> &'static str {
