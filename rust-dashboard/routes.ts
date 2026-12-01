@@ -18,6 +18,7 @@ export type SpaPageId =
   | "organizations"
   | "audit"
   | "guardrails"
+  | "memory"
   | "oidc"
   | "access-tokens"
   | "proxies"
@@ -188,6 +189,11 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/guardrails",
     label: "Guardrails",
     aliases: ["/dashboard/settings/guardrails"],
+  },
+  {
+    id: "memory",
+    path: "/dashboard/memory",
+    label: "Memory",
   },
   {
     id: "oidc",
