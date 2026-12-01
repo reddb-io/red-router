@@ -39,6 +39,7 @@ const ORACLES = {
   "responses-stream": { script: "stream-oracle", arg: "root-path", hooks: FULL, out: `${src}/responses_stream_oracle.json` },
   "provider-error-rules": { script: "provider-rules-oracle", arg: "root-url", hooks: FULL, out: `${src}/provider_error_rules_oracle.json` },
   "quota-reset-parsing": { script: "quota-parse-oracle", arg: "root-url", hooks: FULL, out: `${src}/quota_reset_parsing_oracle.json` },
+  "quota-fair-share": { script: "quota-fair-share-oracle", arg: "module-url:src/lib/quota/fairShare.ts", hooks: FULL, out: `${src}/quota_fair_share_oracle.json` },
   "quota-text-cooldowns": { script: "quota-text-oracle", arg: "root-url", hooks: FULL, out: `${src}/quota_text_cooldowns_oracle.json` },
   "error-config": { script: "error-config-oracle", arg: "root-url", hooks: FULL, out: `${src}/error_config_oracle.json` },
   "error-text-classification": { script: "error-text-oracle", arg: "root-url", hooks: FULL, out: `${src}/error_text_classification_oracle.json` },
