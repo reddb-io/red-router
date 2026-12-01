@@ -8718,6 +8718,9 @@ async fn proxy_attempts(
     let mut combo_pass_dispatched = false;
     let mut combo_pass_retry_hint_ms: Option<u64> = None;
     let mut saw_queue_rejection: Option<request_queue::Rejection> = None;
+    // An Antigravity account skipped for lacking a Cloud Code project; true
+    // when Google asked for a manually entered project.
+    let mut saw_missing_agy_project: Option<bool> = None;
     // Legacy providerCooldown applies to combo targets only.
     let provider_cooldown_applies = provider_cooldown.enabled
         && state.product_combo.is_none()
@@ -9220,6 +9223,22 @@ async fn proxy_attempts(
             attempt_protocol,
             ProviderProtocol::Antigravity | ProviderProtocol::OpenAiToAntigravity
         );
+        // Legacy AntigravityExecutor.transformRequest: an account without a
+        // stored Cloud Code project (and no client project) discovers it now;
+        // one that still has none is skipped, and the legacy typed 422 answers
+        // when no other target does.
+        let attempt_agy_project = if attempt_antigravity {
+            match antigravity_request_project(state.control_plane.as_ref(), target, &parsed).await {
+                Ok(project) => project,
+                Err(requires_manual) => {
+                    saw_missing_agy_project =
+                        Some(requires_manual || saw_missing_agy_project == Some(true));
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
         let (client, url, provider_key, mut payload) = match target {
             Some(target) => {
                 let mut attempt_parsed = parsed.clone();
@@ -9243,7 +9262,10 @@ async fn proxy_attempts(
                     }
                 }
                 if attempt_protocol == ProviderProtocol::Antigravity {
-                    if let Some(project) = target.antigravity_project.as_deref() {
+                    if let Some(project) = attempt_agy_project
+                        .as_deref()
+                        .or(target.antigravity_project.as_deref())
+                    {
                         attempt_parsed["project"] = serde_json::Value::String(project.to_owned());
                     }
                 }
@@ -9251,7 +9273,9 @@ async fn proxy_attempts(
                     antigravity_translation::request(
                         &attempt_parsed,
                         &target.model,
-                        target.antigravity_project.as_deref(),
+                        attempt_agy_project
+                            .as_deref()
+                            .or(target.antigravity_project.as_deref()),
                         attempt_signatures.as_ref().map(|stored| {
                             antigravity_translation::Signatures {
                                 stored,
@@ -9623,8 +9647,9 @@ async fn proxy_attempts(
             });
         let antigravity_project = attempt_antigravity
             .then(|| {
-                target
-                    .and_then(|target| target.antigravity_project.as_deref())
+                attempt_agy_project
+                    .as_deref()
+                    .or_else(|| target.and_then(|target| target.antigravity_project.as_deref()))
                     .or_else(|| parsed.get("project").and_then(serde_json::Value::as_str))
                     .filter(|value| {
                         !value.is_empty()
@@ -10653,6 +10678,9 @@ async fn proxy_attempts(
                 "Provider credentials failed their health check",
             );
         }
+        if let Some(requires_manual) = saw_missing_agy_project {
+            return antigravity_missing_project_error(requires_manual);
+        }
         if let Some(rejection) = saw_queue_rejection {
             return request_queue_error(rejection);
         }
@@ -11449,6 +11477,55 @@ fn httpdate_to_system_time(value: &str) -> Option<SystemTime> {
     let parsed = chrono::DateTime::parse_from_rfc2822(value).ok()?;
     let millis = u64::try_from(parsed.timestamp_millis()).ok()?;
     Some(SystemTime::UNIX_EPOCH + Duration::from_millis(millis))
+}
+
+/// Legacy `AntigravityExecutor.transformRequest` project gate for one target:
+/// `Ok(Some)` a project discovered now, `Ok(None)` nothing to do (a stored or
+/// client project, or no control plane), `Err(requires_manual)` no project.
+async fn antigravity_request_project(
+    control: Option<&control_plane::ControlPlane>,
+    target: Option<&ModelTarget>,
+    parsed: &serde_json::Value,
+) -> Result<Option<String>, bool> {
+    let (Some(control), Some(target)) = (control, target) else {
+        return Ok(None);
+    };
+    let client_project = parsed
+        .get("project")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .is_some_and(|project| !project.is_empty() && project != "__REQUIRES_GCP_PROJECT__");
+    if target.antigravity_project.is_some() || client_project {
+        return Ok(None);
+    }
+    let Some(provider_id) = target.provider_id.as_deref() else {
+        return Ok(None);
+    };
+    match control.agy_request_project(provider_id).await {
+        control_plane::AgyRequestProject::Project(project) => Ok(Some(project)),
+        control_plane::AgyRequestProject::RequiresManualProject => Err(true),
+        control_plane::AgyRequestProject::Missing => Err(false),
+    }
+}
+
+/// The legacy typed 422 of an Antigravity account without a Cloud Code
+/// project: `gcp_project_required` when Google asked for a manually entered
+/// project, else `missing_project_id`.
+fn antigravity_missing_project_error(requires_manual: bool) -> Response {
+    let body = if requires_manual {
+        serde_json::json!({"error": {
+            "message": "GCP_PROJECT_REQUIRED: Google Antigravity now requires a free GCP Project ID. Create one at console.cloud.google.com and enter it in Providers → Antigravity (connection settings → Project ID). Automatic project creation is no longer available for personal accounts.",
+            "type": "gcp_project_required",
+            "code": "gcp_project_required",
+        }})
+    } else {
+        serde_json::json!({"error": {
+            "message": "Missing Google projectId for Antigravity account. Auto-discovery via loadCodeAssist found no Cloud Code project. Please reconnect OAuth in Providers → Antigravity (and ensure the Google account has completed Gemini Code Assist onboarding).",
+            "type": "oauth_missing_project_id",
+            "code": "missing_project_id",
+        }})
+    };
+    (StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response()
 }
 
 /// The error body of a failed provider answer as text (bounded in size and time;
