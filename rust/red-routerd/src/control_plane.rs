@@ -2,6 +2,7 @@
 pub use crate::policy::AccessScheduleConfig;
 #[path = "antigravity_bootstrap.rs"]
 mod antigravity_bootstrap;
+pub(crate) use antigravity_bootstrap::AgyRequestProject;
 #[path = "combo_pools.rs"]
 mod combo_pools;
 #[path = "credential_crypto.rs"]
@@ -715,6 +716,19 @@ pub struct ProviderView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oauth_error_code: Option<String>,
     pub reauth_required: bool,
+    /// Why an Antigravity account has no Cloud Code project and cannot serve.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub antigravity_project_issue: Option<AntigravityProjectIssue>,
+}
+
+/// Legacy `antigravityDegradedProjectState`: the typed error marker, the
+/// discovery outcome and the operator message of an Antigravity account
+/// without a Cloud Code project.
+#[derive(Clone, Debug, Serialize)]
+pub struct AntigravityProjectIssue {
+    pub error_code: &'static str,
+    pub reason: &'static str,
+    pub message: &'static str,
 }
 
 #[derive(Deserialize)]
@@ -859,6 +873,8 @@ pub(crate) struct ParsedAgyAuth {
 struct AgyBootstrapIdentity {
     email: Option<String>,
     project_id: Option<String>,
+    /// Why discovery found no project (legacy `projectDiscoveryOutcome`).
+    project_discovery: Option<&'static str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -6539,15 +6555,16 @@ impl ControlPlane {
         });
         let metadata = serde_json::from_str::<serde_json::Value>(parsed.session_metadata.as_str())
             .map_err(|_| "invalid Antigravity session metadata")?;
-        parsed.session_metadata = Zeroizing::new(
-            serde_json::json!({
-                "clientProfile": "cli",
-                "tokenType": metadata.get("tokenType").cloned().unwrap_or(serde_json::json!("Bearer")),
-                "authMethod": metadata.get("authMethod").cloned().unwrap_or(serde_json::Value::Null),
-                "projectId": bootstrap.project_id,
-            })
-            .to_string(),
-        );
+        let mut session = serde_json::json!({
+            "clientProfile": "cli",
+            "tokenType": metadata.get("tokenType").cloned().unwrap_or(serde_json::json!("Bearer")),
+            "authMethod": metadata.get("authMethod").cloned().unwrap_or(serde_json::Value::Null),
+            "projectId": bootstrap.project_id,
+        });
+        if let Some(reason) = bootstrap.project_discovery {
+            session["projectDiscovery"] = serde_json::json!(reason);
+        }
+        parsed.session_metadata = Zeroizing::new(session.to_string());
         let provider_id = provider_import_id("agy", tenant_id, &identity);
         if expected_connection_id.is_some_and(|expected| expected != provider_id) {
             return Err("invalid provider OAuth connection");
@@ -6834,10 +6851,11 @@ impl ControlPlane {
         }
         // Imported sessions are CLI sessions. A bring-your-own-project verdict or a failed
         // discovery leaves the project empty; the refresh tries again.
-        identity.project_id = match self
+        let discovery = self
             .agy_discover_project(access_token, crate::antigravity_headers::ClientProfile::Cli)
-            .await
-        {
+            .await;
+        identity.project_discovery = antigravity_bootstrap::discovery_reason(&discovery);
+        identity.project_id = match discovery {
             antigravity_bootstrap::Discovery::Project(project) => Some(project),
             antigravity_bootstrap::Discovery::RequiresManualProject
             | antigravity_bootstrap::Discovery::Unavailable => None,
@@ -11409,6 +11427,8 @@ impl ControlPlane {
         let auth = self.auth_settings().await?;
         let oauth = self.oauth_settings().await?;
         let oauth_status = self.oauth_status_settings().await?;
+        // An unreadable session hides the issue rather than the account list.
+        let project_issues = self.agy_project_issues().await.unwrap_or_default();
         self.0.database.providers().await.and_then(|rows| {
             rows.iter()
                 .filter(|record| tenant_id.is_none_or(|tenant| tenant == record.tenant_id))
@@ -11421,7 +11441,7 @@ impl ControlPlane {
                             provider_oauth.generation,
                         ))
                     });
-                    view(
+                    let mut provider_view = view(
                         record,
                         resilience
                             .get(&(record.id.clone(), record.updated_at))
@@ -11430,7 +11450,13 @@ impl ControlPlane {
                         auth.get(&(record.id.clone(), record.updated_at)),
                         provider_oauth,
                         status,
-                    )
+                    )?;
+                    if record.provider == "agy" {
+                        provider_view.antigravity_project_issue = project_issues
+                            .get(&(record.id.clone(), record.updated_at))
+                            .cloned();
+                    }
+                    Ok(provider_view)
                 })
                 .collect()
         })
@@ -13231,6 +13257,7 @@ fn view(
         }),
         oauth_error_code: oauth_status.map(|status| status.error_code.clone()),
         reauth_required: oauth_status.is_some(),
+        antigravity_project_issue: None,
     })
 }
 

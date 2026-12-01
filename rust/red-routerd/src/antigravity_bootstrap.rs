@@ -532,6 +532,54 @@ impl ControlPlane {
             return Err("invalid Antigravity session metadata");
         };
         object.insert("projectId".to_owned(), serde_json::json!(project));
+        // A discovered project clears the recorded discovery failure (legacy
+        // persistDiscoveredAntigravityProjectId resets the error markers).
+        object.remove(PROJECT_DISCOVERY_KEY);
+        self.write_agy_session(provider, &metadata).await
+    }
+
+    /// Records why the account has no project (legacy `errorCode`
+    /// `missing_project_id` with its reason), when it changed. A changed
+    /// revision or a project that appeared meanwhile is left alone. The caller
+    /// holds the control-plane mutation lock.
+    async fn record_agy_project_discovery(
+        &self,
+        provider: &StoredProvider,
+        reason: &'static str,
+    ) -> Result<(), &'static str> {
+        let current = self
+            .0
+            .database
+            .providers()
+            .await?
+            .into_iter()
+            .find(|candidate| candidate.id == provider.id);
+        if current.is_none_or(|current| current.updated_at != provider.updated_at) {
+            return Ok(());
+        }
+        let Some(mut metadata) = self.agy_session_metadata(provider).await? else {
+            return Ok(());
+        };
+        if usable_project_id(metadata.get("projectId")).is_some()
+            || metadata
+                .get(PROJECT_DISCOVERY_KEY)
+                .and_then(serde_json::Value::as_str)
+                == Some(reason)
+        {
+            return Ok(());
+        }
+        let Some(object) = metadata.as_object_mut() else {
+            return Err("invalid Antigravity session metadata");
+        };
+        object.insert(PROJECT_DISCOVERY_KEY.to_owned(), serde_json::json!(reason));
+        self.write_agy_session(provider, &metadata).await
+    }
+
+    async fn write_agy_session(
+        &self,
+        provider: &StoredProvider,
+        metadata: &serde_json::Value,
+    ) -> Result<(), &'static str> {
         let aad = format!("{}:oauth-session", provider.id);
         let session_ciphertext =
             encrypt_async(&metadata.to_string(), &aad, self.0.encryption_key.as_str()).await?;
@@ -544,6 +592,149 @@ impl ControlPlane {
                 revision: provider.updated_at,
             })
             .await
+    }
+
+    /// Legacy `AntigravityExecutor.transformRequest` for an account whose
+    /// routed snapshot has no Cloud Code project: the project stored since, a
+    /// project discovered now (kept in the session and the snapshots
+    /// reloaded), or why there is none (recorded for the operator).
+    pub(crate) async fn agy_request_project(&self, provider_id: &str) -> AgyRequestProject {
+        self.resolve_agy_request_project(provider_id)
+            .await
+            .unwrap_or(AgyRequestProject::Missing)
+    }
+
+    async fn resolve_agy_request_project(
+        &self,
+        provider_id: &str,
+    ) -> Result<AgyRequestProject, &'static str> {
+        let provider = self
+            .0
+            .database
+            .providers()
+            .await?
+            .into_iter()
+            .find(|candidate| candidate.id == provider_id && candidate.provider == "agy")
+            .ok_or("provider configuration not found")?;
+        let Some(metadata) = self.agy_session_metadata(&provider).await? else {
+            return Ok(AgyRequestProject::Missing);
+        };
+        if let Some(project) = usable_project_id(metadata.get("projectId")) {
+            return Ok(AgyRequestProject::Project(project.to_owned()));
+        }
+        let access_token = decrypt_async(
+            &provider.credential_ciphertext,
+            &provider.id,
+            self.0.encryption_key.as_str(),
+        )
+        .await?;
+        let discovery = self
+            .agy_discover_project(access_token.as_str(), agy_session_profile(&metadata))
+            .await;
+        let _mutation = self.0.mutation.lock().await;
+        match discovery {
+            Discovery::Project(project) => {
+                self.persist_agy_session_project(&provider, &project)
+                    .await?;
+                // Later requests route with the project; this one already has it.
+                if self.refresh().await.is_err() {
+                    *self.0.current.write().await = None;
+                } else if self.refresh_routes().await.is_err() {
+                    *self.0.routes.write().await = RouteSnapshot::Unavailable;
+                }
+                Ok(AgyRequestProject::Project(project))
+            }
+            Discovery::RequiresManualProject => {
+                self.record_agy_project_discovery(&provider, REQUIRES_MANUAL_PROJECT_REASON)
+                    .await?;
+                Ok(AgyRequestProject::RequiresManualProject)
+            }
+            Discovery::Unavailable => {
+                self.record_agy_project_discovery(&provider, DISCOVERY_FAILED_REASON)
+                    .await?;
+                Ok(AgyRequestProject::Missing)
+            }
+        }
+    }
+
+    /// The Antigravity accounts whose current session names no usable project,
+    /// with the reason the operator sees (legacy `antigravityDegradedProjectState`:
+    /// a recorded discovery failure, else bring your own project).
+    pub(super) async fn agy_project_issues(
+        &self,
+    ) -> Result<HashMap<(String, i64), AntigravityProjectIssue>, &'static str> {
+        let mut issues = HashMap::new();
+        for session in self.0.database.provider_sessions().await? {
+            if session.provider != "agy" {
+                continue;
+            }
+            let aad = format!("{}:oauth-session", session.provider_id);
+            let Ok(metadata) = decrypt_async(
+                &session.session_ciphertext,
+                &aad,
+                self.0.encryption_key.as_str(),
+            )
+            .await
+            else {
+                continue;
+            };
+            let Ok(metadata) = serde_json::from_str::<serde_json::Value>(metadata.as_str()) else {
+                continue;
+            };
+            if usable_project_id(metadata.get("projectId")).is_some() {
+                continue;
+            }
+            let failed = metadata
+                .get(PROJECT_DISCOVERY_KEY)
+                .and_then(serde_json::Value::as_str)
+                == Some(DISCOVERY_FAILED_REASON);
+            issues.insert(
+                (session.provider_id, session.revision),
+                AntigravityProjectIssue {
+                    error_code: "missing_project_id",
+                    reason: if failed {
+                        DISCOVERY_FAILED_REASON
+                    } else {
+                        REQUIRES_MANUAL_PROJECT_REASON
+                    },
+                    message: if failed {
+                        DISCOVERY_FAILED_WARNING
+                    } else {
+                        BYOP_WARNING
+                    },
+                },
+            );
+        }
+        Ok(issues)
+    }
+}
+
+/// Session metadata key holding why discovery found no project.
+const PROJECT_DISCOVERY_KEY: &str = "projectDiscovery";
+/// Legacy `projectDiscoveryOutcome` values.
+pub(super) const REQUIRES_MANUAL_PROJECT_REASON: &str = "requires_manual_project";
+pub(super) const DISCOVERY_FAILED_REASON: &str = "discovery_failed";
+/// Legacy `BYOP_WARNING` (`src/lib/oauth/antigravityProjectGate.ts`).
+const BYOP_WARNING: &str = "Connected, but Google did not assign a Cloud Code project to this account (BYOP). Create a GCP Project at console.cloud.google.com and complete Gemini Code Assist onboarding; the account is marked degraded until then and cannot serve requests.";
+/// Legacy `DISCOVERY_FAILED_WARNING`.
+const DISCOVERY_FAILED_WARNING: &str = "Connected, but the Google Cloud Code projectId could not be discovered during login (loadCodeAssist/onboardUser failed). The account is marked degraded; discovery retries automatically on the first request.";
+
+/// What a request routed to an Antigravity account without a project gets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AgyRequestProject {
+    Project(String),
+    /// Legacy 422 `gcp_project_required`.
+    RequiresManualProject,
+    /// Legacy 422 `missing_project_id`.
+    Missing,
+}
+
+/// The discovery reason recorded at import for a session without a project.
+pub(super) fn discovery_reason(discovery: &Discovery) -> Option<&'static str> {
+    match discovery {
+        Discovery::Project(_) => None,
+        Discovery::RequiresManualProject => Some(REQUIRES_MANUAL_PROJECT_REASON),
+        Discovery::Unavailable => Some(DISCOVERY_FAILED_REASON),
     }
 }
 

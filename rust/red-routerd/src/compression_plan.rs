@@ -544,6 +544,36 @@ fn run_session_dedup(settings: &CompressionSettings, body: &Value) -> Option<(Va
     (count > 0).then_some((next, count))
 }
 
+/// Run the plan on a client body: a `messages[]` body directly, a
+/// Responses `input` through the legacy body adaptation (the stats count
+/// the adapted body, and a compressed result goes back into the items).
+pub(crate) fn apply_body(settings: &CompressionSettings, plan: &Plan, body: &mut Value) -> Outcome {
+    if plan.mode == "off" {
+        return Outcome {
+            compressed: false,
+            stats: None,
+        };
+    }
+    match crate::compression_body::adapt(body) {
+        Some(adapted) => {
+            let mut messages = adapted.body.clone();
+            let outcome = apply(settings, plan, &mut messages);
+            if outcome.compressed {
+                *body = adapted.restore(&messages);
+            }
+            outcome
+        }
+        None => apply(settings, plan, body),
+    }
+}
+
+/// Whether a client body is one compression reads: `messages[]`, or a
+/// Responses `input` with compressible items.
+pub(crate) fn compressible(body: &Value) -> bool {
+    body.get("messages").is_some_and(Value::is_array)
+        || crate::compression_body::adapt(body).is_some()
+}
+
 /// Legacy `Math.round(milliseconds)` of an elapsed time.
 fn rounded_millis(started: std::time::Instant) -> i64 {
     (started.elapsed().as_secs_f64() * 1000.0 + 0.5).floor() as i64
@@ -936,5 +966,47 @@ mod tests {
         let outcome = apply(&on, &resolve(&on, None), &mut stacked);
         assert!(outcome.compressed);
         assert_eq!(stacked["messages"][0]["content"], compressed);
+    }
+
+    #[test]
+    fn responses_input_runs_through_the_body_adaptation() {
+        let lite = settings(serde_json::json!({"enabled": true, "defaultMode": "lite"}));
+        let plan = resolve(&lite, None);
+        let mut body = serde_json::json!({"model": "m", "input": [
+            {"type": "message", "role": "user", "content": "first line
+
+
+
+second line   "},
+            {"type": "function_call", "call_id": "c1", "name": "shell", "arguments": "{}"}
+        ]});
+        assert!(compressible(&body));
+        let outcome = apply_body(&lite, &plan, &mut body);
+        assert!(outcome.compressed);
+        assert_eq!(
+            body["input"][0]["content"],
+            "first line
+
+second line"
+        );
+        assert_eq!(body["input"][1]["type"], "function_call");
+        assert!(body.get("messages").is_none());
+        let mut text = serde_json::json!({"model": "m", "input": "a  
+b"});
+        assert!(apply_body(&lite, &plan, &mut text).compressed);
+        assert_eq!(
+            text["input"],
+            "a
+b"
+        );
+        // Nothing compressible: the body is left alone.
+        let gemini = serde_json::json!({"model": "m", "contents": [{"parts": [{"text": "x"}]}]});
+        assert!(!compressible(&gemini));
+        // The internal index key is not counted in the estimate.
+        let marked = serde_json::json!({"a": 1, "\u{0}compressionInputIndex": 3});
+        assert_eq!(
+            crate::compression_stats::estimate_tokens(&marked),
+            crate::compression_stats::estimate_tokens(&serde_json::json!({"a": 1}))
+        );
     }
 }

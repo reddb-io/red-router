@@ -337,8 +337,8 @@ impl ControlPlane {
             entry.tokens_cache_read += number(row, "tokens_cache_read")?;
             entry.tokens_cache_write += number(row, "tokens_cache_write")?;
             entry.latency_ms_sum += number(row, "latency_ms_sum")?;
-            for index in 0..REQUEST_DURATION_BUCKETS_SECONDS.len() {
-                entry.latency_buckets[index] += number(row, &format!("b{index}"))?;
+            for (index, bucket) in entry.latency_buckets.iter_mut().enumerate() {
+                *bucket += number(row, &format!("b{index}"))?;
             }
             if number(row, "priced")? > 0.0 {
                 *cost.entry((provider, model)).or_default() +=

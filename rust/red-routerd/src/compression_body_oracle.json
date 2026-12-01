@@ -1,0 +1,506 @@
+{
+ "cases": [
+  {
+   "body": {
+    "model": "m",
+    "input": "hello there"
+   },
+   "adapted": true,
+   "messages": [
+    {
+     "role": "user",
+     "content": "hello there"
+    }
+   ],
+   "restored": {
+    "model": "m",
+    "input": "HELLO THERE"
+   }
+  },
+  {
+   "body": {
+    "model": "m",
+    "input": ""
+   },
+   "adapted": false
+  },
+  {
+   "body": {
+    "model": "m",
+    "messages": [
+     {
+      "role": "user",
+      "content": "x"
+     }
+    ],
+    "input": "ignored"
+   },
+   "adapted": false
+  },
+  {
+   "body": {
+    "model": "m"
+   },
+   "adapted": false
+  },
+  {
+   "body": {
+    "model": "m",
+    "input": 42
+   },
+   "adapted": false
+  },
+  {
+   "body": {
+    "model": "m",
+    "conversationState": {},
+    "input": "kiro"
+   },
+   "adapted": false
+  },
+  {
+   "body": {
+    "model": "m",
+    "instructions": "be brief",
+    "input": [
+     {
+      "type": "message",
+      "role": "user",
+      "content": "plain text"
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "first"
+       },
+       {
+        "type": "output_text",
+        "text": "second"
+       }
+      ]
+     },
+     {
+      "type": "message",
+      "role": "",
+      "content": [
+       {
+        "type": "input_text",
+        "text": "no role"
+       },
+       {
+        "type": "input_image",
+        "image_url": "data:image/png;base64,iVBORw0KGgo="
+       }
+      ]
+     },
+     {
+      "type": "message",
+      "role": "user",
+      "content": [
+       {
+        "type": "input_image",
+        "image_url": "data:image/png;base64,iVBORw0KGgo="
+       }
+      ]
+     },
+     {
+      "type": "message",
+      "role": "user",
+      "content": [
+       {
+        "type": "input_image",
+        "image_url": "https://x.test/a.png"
+       }
+      ]
+     },
+     {
+      "type": "function_call",
+      "call_id": "c1",
+      "name": "shell",
+      "arguments": "{}"
+     },
+     {
+      "type": "function_call_output",
+      "call_id": "c1",
+      "output": "tool said hi"
+     },
+     {
+      "type": "function_call_output",
+      "call_id": "c2",
+      "output": {
+       "ok": true,
+       "value": "obj"
+      }
+     },
+     {
+      "type": "function_call_output",
+      "call_id": "c3",
+      "content": "via content"
+     },
+     {
+      "type": "custom_tool_call_output",
+      "call_id": "c4",
+      "output": "{\"output\":\"wrapped\",\"meta\":1}"
+     },
+     {
+      "type": "custom_tool_call_output",
+      "call_id": "c5",
+      "output": "plain custom"
+     },
+     {
+      "type": "custom_tool_call_output",
+      "call_id": "c6",
+      "output": {
+       "output": "object wrapped"
+      }
+     },
+     {
+      "type": "local_shell_call_output",
+      "call_id": "c7",
+      "output": "ls output"
+     },
+     {
+      "type": "apply_patch_call_output",
+      "call_id": "c8",
+      "output": [
+       {
+        "type": "output_text",
+        "text": "patched"
+       }
+      ]
+     },
+     {
+      "type": "reasoning",
+      "summary": []
+     },
+     {
+      "type": "message",
+      "role": "user",
+      "output": "from output"
+     },
+     {
+      "type": "message",
+      "role": "user",
+      "content": "drop me"
+     },
+     {
+      "type": "message",
+      "role": "user",
+      "content": null
+     },
+     "not an object",
+     {
+      "type": "message",
+      "role": "user",
+      "content": [
+       {
+        "type": "input_text",
+        "text": ""
+       }
+      ]
+     }
+    ]
+   },
+   "adapted": true,
+   "messages": [
+    {
+     "role": "user",
+     "content": "plain text"
+    },
+    {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "output_text",
+       "text": "first"
+      },
+      {
+       "type": "output_text",
+       "text": "second"
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "input_text",
+       "text": "no role"
+      },
+      {
+       "type": "input_image",
+       "image_url": "data:image/png;base64,iVBORw0KGgo="
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "input_image",
+       "image_url": "data:image/png;base64,iVBORw0KGgo="
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "tool said hi"
+    },
+    {
+     "role": "tool",
+     "content": "{\"ok\":true,\"value\":\"obj\"}"
+    },
+    {
+     "role": "tool",
+     "content": "via content"
+    },
+    {
+     "role": "tool",
+     "content": "wrapped"
+    },
+    {
+     "role": "tool",
+     "content": "plain custom"
+    },
+    {
+     "role": "tool",
+     "content": "object wrapped"
+    },
+    {
+     "role": "tool",
+     "content": "ls output"
+    },
+    {
+     "role": "tool",
+     "content": [
+      {
+       "type": "output_text",
+       "text": "patched"
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": "from output"
+    },
+    {
+     "role": "user",
+     "content": "drop me"
+    }
+   ],
+   "restored": {
+    "model": "m",
+    "instructions": "be brief",
+    "input": [
+     {
+      "type": "message",
+      "role": "user",
+      "content": "PLAIN TEXT"
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "FIRST"
+       },
+       {
+        "type": "output_text",
+        "text": "SECOND"
+       }
+      ]
+     },
+     {
+      "type": "message",
+      "role": "",
+      "content": [
+       {
+        "type": "input_text",
+        "text": "NO ROLE"
+       },
+       {
+        "type": "input_image",
+        "image_url": "data:image/png;base64,iVBORw0KGgo="
+       }
+      ]
+     },
+     {
+      "type": "message",
+      "role": "user",
+      "content": [
+       {
+        "type": "input_image",
+        "image_url": "data:image/png;base64,iVBORw0KGgo="
+       }
+      ]
+     },
+     {
+      "type": "message",
+      "role": "user",
+      "content": [
+       {
+        "type": "input_image",
+        "image_url": "https://x.test/a.png"
+       }
+      ]
+     },
+     {
+      "type": "function_call",
+      "call_id": "c1",
+      "name": "shell",
+      "arguments": "{}"
+     },
+     {
+      "type": "function_call_output",
+      "call_id": "c1",
+      "output": "TOOL SAID HI"
+     },
+     {
+      "type": "function_call_output",
+      "call_id": "c2",
+      "output": "{\"OK\":TRUE,\"VALUE\":\"OBJ\"}"
+     },
+     {
+      "type": "function_call_output",
+      "call_id": "c3",
+      "content": "VIA CONTENT"
+     },
+     {
+      "type": "custom_tool_call_output",
+      "call_id": "c4",
+      "output": "{\"output\":\"WRAPPED\",\"meta\":1}"
+     },
+     {
+      "type": "custom_tool_call_output",
+      "call_id": "c5",
+      "output": "PLAIN CUSTOM"
+     },
+     {
+      "type": "custom_tool_call_output",
+      "call_id": "c6",
+      "output": {
+       "output": "OBJECT WRAPPED"
+      }
+     },
+     {
+      "type": "local_shell_call_output",
+      "call_id": "c7",
+      "output": "LS OUTPUT"
+     },
+     {
+      "type": "apply_patch_call_output",
+      "call_id": "c8",
+      "output": [
+       {
+        "type": "output_text",
+        "text": "PATCHED"
+       }
+      ]
+     },
+     {
+      "type": "reasoning",
+      "summary": []
+     },
+     {
+      "type": "message",
+      "role": "user",
+      "output": "from output",
+      "content": "FROM OUTPUT"
+     },
+     {
+      "type": "message",
+      "role": "user",
+      "content": "drop me"
+     },
+     {
+      "type": "message",
+      "role": "user",
+      "content": null
+     },
+     "not an object",
+     {
+      "type": "message",
+      "role": "user",
+      "content": [
+       {
+        "type": "input_text",
+        "text": ""
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "model": "m",
+    "input": [
+     {
+      "type": "message",
+      "role": "user",
+      "content": [
+       {
+        "type": "input_image",
+        "image_url": "data:image/png;base64,iVBORw0KGgo="
+       },
+       {
+        "type": "input_text",
+        "text": "a"
+       },
+       {
+        "type": "input_text",
+        "text": "b"
+       }
+      ]
+     }
+    ]
+   },
+   "adapted": true,
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "input_image",
+       "image_url": "data:image/png;base64,iVBORw0KGgo="
+      },
+      {
+       "type": "input_text",
+       "text": "a"
+      },
+      {
+       "type": "input_text",
+       "text": "b"
+      }
+     ]
+    }
+   ],
+   "restored": {
+    "model": "m",
+    "input": [
+     {
+      "type": "message",
+      "role": "user",
+      "content": [
+       {
+        "type": "input_image",
+        "image_url": "data:image/png;base64,iVBORw0KGgo="
+       },
+       {
+        "type": "input_text",
+        "text": "joined"
+       },
+       {
+        "type": "input_text",
+        "text": ""
+       }
+      ]
+     }
+    ]
+   },
+   "joined": true
+  }
+ ]
+}
