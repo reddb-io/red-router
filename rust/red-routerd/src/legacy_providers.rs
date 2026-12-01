@@ -647,12 +647,17 @@ async fn adopt_oauth(
         } else {
             None
         };
+        // A Cursor IDE session staged without a refresh token stays an expiring bearer
+        // that cannot refresh (the legacy asks for re-authentication when it expires).
+        let cursor_bearer_only = provider == "cursor" && !cursor_api_key && text("refresh_token")?.filter(|value| !value.is_empty()).is_none();
         let refresh = if provider == "github" {
             Zeroizing::new(access.to_string())
         } else if kiro_api_key || qoder_family {
             Zeroizing::new(String::new())
         } else if cursor_api_key {
             Zeroizing::new(access.to_string())
+        } else if cursor_bearer_only {
+            Zeroizing::new(String::new())
         } else {
             token("refresh_token")?
         };
@@ -803,7 +808,8 @@ async fn adopt_oauth(
             // Legacy Cursor mapTokens keeps the machine id and login kind beside the session;
             // an IDE token may carry a `<user>::` prefix the legacy strips on every request.
             if specific.keys().any(|key| !matches!(key.as_str(), "machineId" | "authMethod" | "ghostMode")) { return Err("legacy Cursor configuration requires migration"); }
-            if specific.get("ghostMode").is_some_and(|value| value == &serde_json::Value::Bool(false)) { return Err("legacy Cursor privacy mode off requires migration"); }
+            // Privacy (ghost) mode off is kept in the session: its turns use the account's
+            // non-privacy agent host, as the legacy does.
             if specific.get("ghostMode").is_some_and(|value| !value.is_null() && !value.is_boolean()) { return Err("invalid legacy Cursor metadata"); }
             for key in ["machineId", "authMethod"] {
                 if specific.get(key).is_some_and(|value| !value.is_null() && !value.as_str().is_some_and(|value| value.len() <= 512 && !value.chars().any(char::is_control))) { return Err("invalid legacy Cursor metadata"); }
@@ -811,7 +817,7 @@ async fn adopt_oauth(
             if text("project_id")?.is_some_and(|value| !value.trim().is_empty()) || text("id_token")?.is_some_and(|value| !value.is_empty()) { return Err("legacy Cursor identity requires migration"); }
             if cursor_api_key && !crate::cursor::is_api_key(access.as_str()) { return Err("legacy Cursor API key is invalid"); }
             let access = Zeroizing::new(crate::cursor::strip_token_prefix(access.as_str()).to_owned());
-            if !(1..=8192).contains(&access.len()) || !(1..=8192).contains(&refresh.len()) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
+            if !(1..=8192).contains(&access.len()) || !(cursor_bearer_only || (1..=8192).contains(&refresh.len())) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
             // An API key has no session token yet: it is due for the exchange at once.
             let expiry = if cursor_api_key {
                 1
@@ -1022,7 +1028,7 @@ async fn adopt_oauth(
                 .bind(id).bind(tenant).bind(json).execute(&mut db).await.map_err(|_| "cannot preserve legacy model exclusions")?;
         }
         sqlx::query("INSERT INTO redrouter_control_provider_auth VALUES (?,?,'bearer',?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(label).bind(email).bind(expires).execute(&mut db).await.map_err(|_| "cannot write provider identity")?;
-        if !kiro_api_key && !qoder_family {
+        if !kiro_api_key && !qoder_family && !cursor_bearer_only {
             sqlx::query("INSERT INTO redrouter_control_provider_oauth VALUES (?,?,?,0,1)").bind(id).bind(provider).bind(refresh_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth refresh token")?;
         }
         sqlx::query("INSERT INTO redrouter_control_provider_sessions VALUES (?,?,?,1)").bind(id).bind(provider).bind(session_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth session")?;

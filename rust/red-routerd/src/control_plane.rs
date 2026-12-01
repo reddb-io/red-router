@@ -517,6 +517,7 @@ struct DirectAccount {
     claude_identity: Option<Arc<crate::ClaudeIdentity>>,
     codex_account: Option<Arc<crate::codex_request::CodexAccount>>,
     kiro_account: Option<Arc<crate::kiro::KiroAccount>>,
+    cursor_ghost_off: bool,
     quota: Arc<TargetQuota>,
     synced_models: Option<Arc<SyncedModelInventory>>,
     model_rules: Option<Arc<provider_rules::ModelRules>>,
@@ -3528,7 +3529,7 @@ impl ControlPlane {
                 return Ok(refresh);
             }
         }
-        let rotation_group = oauth_rotation_group(&oauth.oauth_provider)?;
+        let rotation_group = oauth_rotation_group(&oauth.oauth_provider, id)?;
         let owner = random_token(18)?;
         let now_ms = unix_time_ms()?;
         let lease_until = now_ms
@@ -3537,7 +3538,7 @@ impl ControlPlane {
         if !self
             .0
             .database
-            .acquire_oauth_refresh_lease(rotation_group, &owner, now_ms, lease_until)
+            .acquire_oauth_refresh_lease(&rotation_group, &owner, now_ms, lease_until)
             .await?
         {
             let refresh = oauth_refresh_view(
@@ -3592,7 +3593,7 @@ impl ControlPlane {
         let _ = self
             .0
             .database
-            .release_oauth_refresh_lease(rotation_group, &owner, next_allowed)
+            .release_oauth_refresh_lease(&rotation_group, &owner, next_allowed)
             .await;
         if let Ok(refresh) = &outcome {
             self.record_provider_oauth_refresh_audit(actor, &provider.tenant_id, id, refresh)
@@ -5502,6 +5503,7 @@ impl ControlPlane {
                 runtime.claude_identity = account.claude_identity.clone();
                 runtime.codex_account = account.codex_account.clone();
                 runtime.kiro_account = account.kiro_account.clone();
+                runtime.cursor_ghost_off = account.cursor_ghost_off;
                 let circuit = self.circuit_for(&provider.id, &provider.upstream_url).await;
                 runtime.in_flight = circuit.in_flight();
                 runtime.circuit = Some(circuit);
@@ -11201,6 +11203,7 @@ impl ControlPlane {
         let claude_identities = self.claude_identities().await?;
         let codex_accounts = self.codex_accounts().await?;
         let kiro_accounts = self.kiro_accounts().await?;
+        let cursor_ghost_off = self.cursor_ghost_off().await?;
         let live = match self.0.database.active_provider().await? {
             Some(record) => {
                 let rate_limit_scope = resilience
@@ -11252,6 +11255,8 @@ impl ControlPlane {
                 live.kiro_account = kiro_accounts
                     .get(&(record.id.clone(), record.updated_at))
                     .cloned();
+                live.cursor_ghost_off =
+                    cursor_ghost_off.contains(&(record.id.clone(), record.updated_at));
                 live.custom_headers = self.request_headers(&record).await?;
                 live.max_concurrent = record
                     .max_concurrent
@@ -11396,6 +11401,7 @@ impl ControlPlane {
         let claude_identities = self.claude_identities().await?;
         let codex_accounts = self.codex_accounts().await?;
         let kiro_accounts = self.kiro_accounts().await?;
+        let cursor_ghost_off = self.cursor_ghost_off().await?;
         let pins: HashMap<_, _> = self
             .0
             .database
@@ -11504,6 +11510,8 @@ impl ControlPlane {
                     runtime.kiro_account = kiro_accounts
                         .get(&(provider.id.clone(), provider.updated_at))
                         .cloned();
+                    runtime.cursor_ghost_off =
+                        cursor_ghost_off.contains(&(provider.id.clone(), provider.updated_at));
                     runtime.tenant_id = Arc::from(provider.tenant_id.clone());
                     runtime.rate_limit_scope = resilience
                         .get(&(provider.id.clone(), provider.updated_at))
@@ -11706,6 +11714,7 @@ impl ControlPlane {
                 claude_identity: claude_identities.get(&key).cloned(),
                 codex_account: codex_accounts.get(&key).cloned(),
                 kiro_account: kiro_accounts.get(&key).cloned(),
+                cursor_ghost_off: cursor_ghost_off.contains(&key),
                 quota: self.quota_state(&provider.id).await,
                 synced_models,
                 model_rules: model_rules.get(&provider.id).cloned(),
@@ -15660,19 +15669,23 @@ fn local_endpoint(value: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn oauth_rotation_group(provider: &str) -> Result<&'static str, &'static str> {
-    match provider {
-        "codex" => Ok("openai-auth0"),
-        "claude" => Ok("anthropic-oauth"),
-        "agy" => Ok("google-antigravity-oauth"),
-        "github" => Ok("github-copilot-oauth"),
-        "xai-oauth" => Ok("xai-oauth"),
-        "openference" => Ok("openference-oauth"),
-        "cline" => Ok("cline-workos"),
-        "kiro" => Ok("kiro-aws"),
-        "cursor" => Ok("cursor-session"),
-        _ => Err("unsupported OAuth provider"),
+/// The refresh lease a provider's refresh holds. Cursor is not a rotation
+/// group of the legacy `refreshSerializer` (only its per-connection mutex
+/// serializes a refresh), so each Cursor account has its own lease.
+fn oauth_rotation_group(provider: &str, provider_id: &str) -> Result<String, &'static str> {
+    Ok(match provider {
+        "codex" => "openai-auth0",
+        "claude" => "anthropic-oauth",
+        "agy" => "google-antigravity-oauth",
+        "github" => "github-copilot-oauth",
+        "xai-oauth" => "xai-oauth",
+        "openference" => "openference-oauth",
+        "cline" => "cline-workos",
+        "kiro" => "kiro-aws",
+        "cursor" => return Ok(format!("cursor-session:{provider_id}")),
+        _ => return Err("unsupported OAuth provider"),
     }
+    .to_owned())
 }
 
 fn oauth_refresh_view(
