@@ -131,7 +131,7 @@ const INVENTORY: &[(&str, TableClass)] = &[
     // Configuration and features without a native importer yet.
     ("redrouter_usage_sinks", Handled),
     ("files", Handled),
-    ("domain_fallback_chains", Refused("per-model fallback chains")),
+    ("domain_fallback_chains", Handled),
     ("batches", Handled),
     ("batch_item_checkpoints", Handled),
     ("video_jobs", Refused("video jobs")),
@@ -170,14 +170,8 @@ const INVENTORY: &[(&str, TableClass)] = &[
             seed: "source <> 'user_override'",
         },
     ),
-    (
-        "model_context_overrides",
-        Seeded {
-            feature: "model context overrides",
-            seed: "source LIKE 'auto:%'",
-        },
-    ),
-    ("model_capability_overrides", Refused("model capability overrides")),
+    ("model_context_overrides", Handled),
+    ("model_capability_overrides", Handled),
     ("reasoning_routing_rules", Refused("reasoning routing rules")),
     ("auto_candidate_overrides", Refused("auto-combo candidate overrides")),
     ("routing_profiles", Handled),

@@ -647,3 +647,45 @@ async fn combo_grants_migrate_independently_of_direct_model_access() {
         db.close().await.unwrap();
     }
 }
+
+/// Legacy daily and weekly USD limits are enforced only while the key's
+/// usage limits are on and the amount is positive. Enforced ones become the
+/// key's spend windows; dormant ones import as nothing; an amount beyond the
+/// native range still refuses every key.
+#[tokio::test]
+async fn enforced_spend_limits_import_as_spend_windows_and_dormant_ones_as_nothing() {
+    let (_dir, source, dest, url) = fixture().await;
+    let mut input = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "UPDATE api_keys SET usage_limit_enabled=1, daily_usage_limit_usd=2000000 WHERE id='first'",
+    )
+    .execute(&mut input)
+    .await
+    .unwrap();
+    assert_eq!(
+        legacy_keys::import(&source, &dest).await.err(),
+        Some("unsupported legacy spending limit; no keys imported")
+    );
+    sqlx::raw_sql("UPDATE api_keys SET usage_limit_enabled=1, daily_usage_limit_usd=2.5, weekly_usage_limit_usd=10 WHERE id='first'; UPDATE api_keys SET usage_limit_enabled=0, daily_usage_limit_usd=3, weekly_usage_limit_usd=0 WHERE id='second';")
+        .execute(&mut input)
+        .await
+        .unwrap();
+    input.close().await.unwrap();
+    legacy_keys::import(&source, &dest).await.unwrap();
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    let keys = db.client_keys().await.unwrap();
+    assert_eq!(keys.len(), 2);
+    let limits = |id: &str| {
+        let key = keys.iter().find(|key| key.id == id).unwrap();
+        serde_json::from_str::<serde_json::Value>(&key.limits_json).unwrap()
+    };
+    let first = limits("first");
+    assert_eq!(first["daily_spend_limit_microusd"], 2_500_000);
+    assert_eq!(first["weekly_spend_limit_microusd"], 10_000_000);
+    let second = limits("second");
+    assert!(second.get("daily_spend_limit_microusd").is_none());
+    assert!(second.get("weekly_spend_limit_microusd").is_none());
+    db.close().await.unwrap();
+}

@@ -136,6 +136,38 @@ fn compat_settings(
 }
 
 /// Keys of a legacy entry that [`compat_settings`] carries over.
+/// Whether a custom model's `apiFormat` and `targetFormat` dispatch as
+/// Chat Completions to the connection's own endpoint, as an unset field
+/// does. `chat_node` is a custom OpenAI-compatible connection in its Chat
+/// configuration: legacy `resolveChatCoreTargetFormat` skips apiFormat
+/// "responses" for those (`!customOpenAICompatible`) and their own format
+/// is "openai".
+fn legacy_wire_format_is_chat(
+    api_format: Option<&serde_json::Value>,
+    target_format: Option<&serde_json::Value>,
+    chat_node: bool,
+) -> bool {
+    let api = match api_format {
+        None | Some(serde_json::Value::Null) => true,
+        Some(value) => match value.as_str() {
+            Some("chat-completions") => true,
+            Some("responses") => chat_node,
+            _ => false,
+        },
+    };
+    let target = match target_format {
+        None | Some(serde_json::Value::Null) => true,
+        // The legacy dropdown's "Auto" stores no value; an empty string is
+        // falsy in the resolver and behaves the same.
+        Some(value) => match value.as_str() {
+            Some("") => true,
+            Some("openai") => chat_node,
+            _ => false,
+        },
+    };
+    api && target
+}
+
 fn is_compat_setting(key: &str) -> bool {
     matches!(
         key,
@@ -561,7 +593,7 @@ pub async fn import_with_key(
                 // A custom row's own headers replace any compatibility entry's
                 // (legacy getModelUpstreamExtraHeaders reads the row first).
                 let row_settings = compat_settings(object);
-                if object.keys().any(|key| !matches!(key.as_str(), "id" | "name" | "source" | "apiFormat" | "supportedEndpoints" | "inputTokenLimit" | "outputTokenLimit" | "supportsThinking" | "supportsVision" | "isFree" | "isHidden")
+                if object.keys().any(|key| !matches!(key.as_str(), "id" | "name" | "source" | "apiFormat" | "targetFormat" | "supportedEndpoints" | "inputTokenLimit" | "outputTokenLimit" | "supportsThinking" | "supportsVision" | "isFree" | "isHidden")
                     && !(row_settings.is_some() && is_compat_setting(key))) {
                     return Err("legacy model settings require migration");
                 }
@@ -572,8 +604,15 @@ pub async fn import_with_key(
                     ),
                     None => (None, None),
                 };
+                // Legacy resolveChatCoreTargetFormat ignores apiFormat "responses"
+                // on a custom OpenAI-compatible connection, and the cutover only
+                // takes those connections in their Chat configuration, whose wire
+                // format is "openai": on such a node both values dispatch exactly
+                // as an unset field, so they import without a setting. Any other
+                // format changes the upstream protocol and stays refused.
+                let chat_node = nodes.contains_key(&legacy_provider);
                 if object.get("source").is_some_and(|v| v.as_str() != Some("manual"))
-                    || object.get("apiFormat").is_some_and(|v| v.as_str() != Some("chat-completions"))
+                    || !legacy_wire_format_is_chat(object.get("apiFormat"), object.get("targetFormat"), chat_node)
                     || object.get("supportedEndpoints").is_some_and(|v| v != &serde_json::json!(["chat"])) {
                     return Err("legacy model routing or provenance requires migration");
                 }
@@ -768,4 +807,34 @@ pub async fn import_with_key(
         return Err("cannot close migration database");
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_formats_that_dispatch_as_chat_import() {
+        let json = |value: &str| serde_json::Value::String(value.to_owned());
+        let chat = json("chat-completions");
+        let responses = json("responses");
+        let openai = json("openai");
+        let claude = json("claude");
+        let blank = json("");
+        assert!(legacy_wire_format_is_chat(None, None, false));
+        assert!(legacy_wire_format_is_chat(Some(&chat), Some(&blank), false));
+        assert!(legacy_wire_format_is_chat(
+            Some(&responses),
+            Some(&openai),
+            true
+        ));
+        assert!(!legacy_wire_format_is_chat(Some(&responses), None, false));
+        assert!(!legacy_wire_format_is_chat(None, Some(&openai), false));
+        assert!(!legacy_wire_format_is_chat(None, Some(&claude), true));
+        assert!(!legacy_wire_format_is_chat(
+            Some(&json("embeddings")),
+            None,
+            true
+        ));
+    }
 }

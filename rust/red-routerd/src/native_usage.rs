@@ -278,6 +278,34 @@ impl NativeUsage {
         }
     }
 
+    /// The key's ledger spend since `since_ms`, and whether any request
+    /// in that window had no known price (the spend windows fail closed on
+    /// those, as legacy `getApiKeyUsdSpendSince` reports them).
+    pub(crate) async fn key_spend_since(
+        &self,
+        key_id: &str,
+        since_ms: i64,
+    ) -> Result<crate::spend_windows::WindowSpend, &'static str> {
+        let pool = self
+            .database
+            .sql_pool()
+            .ok_or("native usage requires SQLite storage")?;
+        let row = sqlx::query("SELECT COALESCE(SUM(amount_microusd),0) AS spent, COALESCE(SUM(CASE WHEN pricing_known = 0 THEN 1 ELSE 0 END),0) AS unpriced FROM redrouter_usage_ledger WHERE key_id = $1 AND created_at_unix_ms >= $2")
+            .bind(key_id)
+            .bind(since_ms)
+            .fetch_one(pool)
+            .await
+            .map_err(|_| "usage ledger unavailable")?;
+        let microusd: i64 = row.try_get("spent").map_err(|_| "invalid usage ledger")?;
+        let unpriced: i64 = row
+            .try_get("unpriced")
+            .map_err(|_| "invalid usage ledger")?;
+        Ok(crate::spend_windows::WindowSpend {
+            microusd,
+            unpriced: unpriced > 0,
+        })
+    }
+
     pub(crate) async fn admit_request(
         &self,
         key_id: &str,

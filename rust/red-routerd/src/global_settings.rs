@@ -68,9 +68,16 @@
 //!   compression plan (`compression_plan`); off unless enabled.
 //! - `response_cache`: the legacy `semanticCacheEnabled`, the exact-match
 //!   response cache (`response_cache_store`); off unless enabled.
+//! - `strip_model_prefix`: the legacy `stripModelPrefix` (off by default),
+//!   which drops the prefix of a `provider/model` request and resolves the
+//!   rest as a bare name (`strip_model_prefix`).
 //! - `routing_policy`: the legacy `transparentModels`, `providerPriority`
 //!   and `delegateRoutingToTenants`, the instance routing policy
 //!   (`routing_policy`); the provider order is stored normalized.
+//! - `context_window_checks_disabled`: the legacy `DISABLE_CONTEXT_WINDOW_CHECKS`
+//!   feature flag, which skips the local context window and input cap checks
+//!   of the output-token budget (`output_token_budget`); unset, the
+//!   environment variable decides.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -96,6 +103,7 @@ pub(crate) const PROVIDER_QUOTA_OVERRIDES: &str = "provider_quota_overrides";
 pub(crate) const CODEX_SERVICE_TIER: &str = "codex_service_tier";
 pub(crate) const MODEL_LOCKOUT_POLICY: &str = "model_lockout_policy";
 pub(crate) const COMBO_AUTO_PROMOTE: &str = "combo_auto_promote";
+pub(crate) const STRIP_MODEL_PREFIX: &str = "strip_model_prefix";
 pub(crate) const COMBO_CONNECTION_AWARE_EXPANSION: &str = "combo_connection_aware_expansion";
 pub(crate) const CREDENTIAL_REDACTION: &str = "credential_redaction";
 pub(crate) const CREDENTIAL_HEALTH_INTERVAL_MINUTES: &str = "credential_health_interval_minutes";
@@ -110,6 +118,7 @@ pub(crate) const RESPONSES_PREVIOUS_RESPONSE_ID_MODE: &str = "responses_previous
 pub(crate) const ROUTING_POLICY: &str = "routing_policy";
 pub(crate) const RESPONSE_CACHE: &str = "response_cache";
 pub(crate) const COMPRESSION: &str = "compression";
+pub(crate) const CONTEXT_WINDOW_CHECKS_DISABLED: &str = "context_window_checks_disabled";
 
 /// The `response_cache` setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -252,6 +261,7 @@ pub(crate) struct Snapshot {
     codex_service_tier: crate::codex_request::CodexServiceTier,
     model_lockout_policy: crate::availability::ModelLockoutPolicy,
     combo_auto_promote: bool,
+    strip_model_prefix: bool,
     combo_connection_aware_expansion: bool,
     credential_redaction: bool,
     credential_health_interval_minutes: Option<u64>,
@@ -272,6 +282,7 @@ pub(crate) struct Snapshot {
     routing_policy: crate::routing_policy::InstanceSettings,
     response_cache: ResponseCache,
     compression: crate::compression_plan::CompressionSettings,
+    context_window_checks_disabled: Option<bool>,
 }
 
 impl Snapshot {
@@ -406,6 +417,11 @@ impl Snapshot {
         self.claude_classifier_compat
     }
 
+    /// The stored switch of the context window checks, when set.
+    pub(crate) fn context_window_checks_disabled(&self) -> Option<bool> {
+        self.context_window_checks_disabled
+    }
+
     /// Whether the credential masker guardrail is on.
     pub(crate) fn credential_redaction(&self) -> bool {
         self.credential_redaction
@@ -426,6 +442,12 @@ impl Snapshot {
     /// `comboAutoPromoteEnabled`).
     pub(crate) fn combo_auto_promote(&self) -> bool {
         self.combo_auto_promote
+    }
+
+    /// Whether a `provider/model` request drops its prefix (legacy
+    /// `stripModelPrefix`).
+    pub(crate) fn strip_model_prefix(&self) -> bool {
+        self.strip_model_prefix
     }
 
     /// Whether provider-pool combo targets expand per account (legacy
@@ -504,6 +526,7 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
         }
         STREAM_RECOVERY => serde_json::from_value::<crate::stream_recovery::StreamRecovery>(value)
             .ok()
+            .filter(crate::stream_recovery::StreamRecovery::valid)
             .and_then(|recovery| serde_json::to_value(recovery).ok())
             .ok_or("invalid stream recovery"),
         COMBO_STICKY_ROUND_ROBIN_LIMIT => value
@@ -556,6 +579,14 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_boolean()
             .then_some(value)
             .ok_or("invalid combo auto promote"),
+        CONTEXT_WINDOW_CHECKS_DISABLED => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid context window checks switch"),
+        STRIP_MODEL_PREFIX => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid model prefix stripping"),
         COMBO_CONNECTION_AWARE_EXPANSION => value
             .is_boolean()
             .then_some(value)
@@ -741,6 +772,12 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             COMBO_AUTO_PROMOTE => {
                 snapshot.combo_auto_promote = value == Value::Bool(true);
+            }
+            CONTEXT_WINDOW_CHECKS_DISABLED => {
+                snapshot.context_window_checks_disabled = value.as_bool();
+            }
+            STRIP_MODEL_PREFIX => {
+                snapshot.strip_model_prefix = value == Value::Bool(true);
             }
             COMBO_CONNECTION_AWARE_EXPANSION => {
                 snapshot.combo_connection_aware_expansion = value == Value::Bool(true);
@@ -957,6 +994,15 @@ mod tests {
         assert!(Snapshot::default().prompt_cache_affinity());
         assert!(Snapshot::default().session_stickiness());
         assert!(validate(PROMPT_CACHE_AFFINITY, json!("off")).is_err());
+        assert!(validate(CONTEXT_WINDOW_CHECKS_DISABLED, json!("yes")).is_err());
+        assert_eq!(Snapshot::default().context_window_checks_disabled(), None);
+        let stored = BTreeMap::from([(CONTEXT_WINDOW_CHECKS_DISABLED.to_owned(), json!(false))]);
+        assert_eq!(
+            super::snapshot(&stored)
+                .unwrap()
+                .context_window_checks_disabled(),
+            Some(false)
+        );
         assert!(validate(COMBO_STICKY_ROUND_ROBIN_LIMIT, json!(1_001)).is_err());
         assert!(validate(COMBO_STICKY_ROUND_ROBIN_LIMIT, json!(0)).is_err());
         assert_eq!(

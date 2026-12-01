@@ -720,6 +720,11 @@ impl ClientPolicy {
         self.limits.clone()
     }
 
+    /// The key's daily and weekly spend limits.
+    pub(crate) fn spend_limits(&self) -> crate::spend_windows::SpendLimits {
+        self.limits.spend_limits()
+    }
+
     /// Whether the key reaches only published models.
     pub(crate) fn public_models_only(&self) -> bool {
         self.catalog.public_models_only
