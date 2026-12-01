@@ -1139,6 +1139,16 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
             };
         }
         // The marker of the legacy per-connection Codex defaults migration.
+        // Legacy persisted learned limits: the connection caps carry over.
+        "learnedRateLimits" => {
+            return if crate::control_plane::learned_queue_limits::legacy_caps(raw).is_empty() {
+                SettingClass::Equivalent {
+                    reason: "no learned connection cap to carry over",
+                }
+            } else {
+                SettingClass::Imported
+            };
+        }
         "codexConnectionDefaultsMigrationV1" => {
             return SettingClass::Equivalent {
                 reason:
@@ -1339,6 +1349,14 @@ pub async fn import(
         .any(|(key, value)| matches!(classify(key, value), SettingClass::Refused { .. }))
     {
         return Err("legacy settings require migration; nothing imported");
+    }
+    let learned_caps = rows
+        .iter()
+        .find(|(key, _)| key == "learnedRateLimits")
+        .map(|(_, raw)| crate::control_plane::learned_queue_limits::legacy_caps(raw))
+        .unwrap_or_default();
+    if !learned_caps.is_empty() {
+        crate::control_plane::learned_queue_limits::store(destination, &learned_caps).await?;
     }
     // An old providerProfiles row resolves the cooldown and breaker profiles
     // even without a stored resilienceSettings row.

@@ -16,7 +16,10 @@
 //! unless configured, and the cutover imports the legacy settings. Error
 //! bodies tune it too (legacy `updateFromResponseBody`): a wait the body asks
 //! for drains the reservoir until it passes, and a cap stated in a 429 body
-//! paces the connection. Learned limits are not persisted across restarts.
+//! paces the connection. A cap learned from a 429 body survives a restart
+//! (legacy `learnedRateLimits`, persisted at most every minute and restored
+//! when no older than a day): a restored cap paces the connection from its
+//! first request unless the connection overrides the rate.
 
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
@@ -197,12 +200,12 @@ impl AdmissionPlan {
         if let Some(gate) = self.global {
             admission
                 .slots
-                .push(limiter("\0global").acquire(&gate).await?);
+                .push(limiter("\0global").acquire(&gate, false).await?);
         }
         if let (Some(gate), Some(provider)) = (self.provider_shared, provider) {
             admission.slots.push(
                 limiter(&format!("\0provider:{provider}"))
-                    .acquire(&gate)
+                    .acquire(&gate, false)
                     .await?,
             );
         }
@@ -215,16 +218,18 @@ impl AdmissionPlan {
                 )
                 .await?;
             }
-            admission
-                .slots
-                .push(limiter(connection).acquire(&settings).await?);
+            admission.slots.push(
+                limiter(connection)
+                    .acquire(&settings, self.queue_rpm_overridden)
+                    .await?,
+            );
             admission.queue = Some(settings);
             admission.rpm_overridden = self.queue_rpm_overridden;
         }
         if let (Some(gate), Some(connection)) = (self.connection_cap, connection) {
             admission.slots.push(
                 limiter(&format!("\0nvidia:{connection}"))
-                    .acquire(&gate)
+                    .acquire(&gate, false)
                     .await?,
             );
         }
@@ -409,6 +414,10 @@ struct State {
     learned_min_time_ms: Option<u64>,
     /// A cap stated in a 429 body (legacy `learnedLimits` `capRequests`).
     learned_cap: Option<crate::request_cap::RequestCap>,
+    /// When the cap was learned (unix ms), for persistence.
+    learned_cap_at_ms: u64,
+    /// A persisted cap not yet applied: it paces the first configuration.
+    restored_cap: bool,
     in_flight: u32,
     queued: u32,
     /// The settings the limiter was configured for.
@@ -438,12 +447,97 @@ pub(crate) struct ConnectionLimiter {
 static LIMITERS: LazyLock<Mutex<HashMap<String, Arc<ConnectionLimiter>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Persisted caps of connections without a limiter yet (legacy
+/// `loadPersistedLimits`), with when each was learned.
+static RESTORED: LazyLock<Mutex<HashMap<String, (crate::request_cap::RequestCap, u64)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Legacy: persisted entries older than a day are skipped.
+pub(crate) const LEARNED_CAP_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1_000;
+
 /// The limiter of one connection.
 pub(crate) fn limiter(connection: &str) -> Arc<ConnectionLimiter> {
     let Ok(mut limiters) = LIMITERS.lock() else {
         return Arc::default();
     };
-    limiters.entry(connection.to_owned()).or_default().clone()
+    limiters
+        .entry(connection.to_owned())
+        .or_insert_with(|| {
+            let limiter = ConnectionLimiter::default();
+            let restored = RESTORED
+                .lock()
+                .ok()
+                .and_then(|mut restored| restored.remove(connection));
+            if let (Some((cap, at)), Ok(mut state)) = (restored, limiter.state.lock()) {
+                state.learned_cap = Some(cap);
+                state.learned_cap_at_ms = at;
+                state.restored_cap = true;
+            }
+            Arc::new(limiter)
+        })
+        .clone()
+}
+
+/// A learned cap to persist: connection, cap and when it was learned.
+pub(crate) type LearnedCap = (String, crate::request_cap::RequestCap, u64);
+
+/// Every learned cap, of live limiters and of restored ones not used yet.
+pub(crate) fn learned_caps() -> Vec<LearnedCap> {
+    let mut caps: Vec<LearnedCap> = Vec::new();
+    if let Ok(limiters) = LIMITERS.lock() {
+        for (connection, limiter) in limiters.iter() {
+            if let Ok(state) = limiter.state.lock() {
+                if let Some(cap) = state.learned_cap {
+                    caps.push((connection.clone(), cap, state.learned_cap_at_ms));
+                }
+            }
+        }
+    }
+    if let Ok(restored) = RESTORED.lock() {
+        for (connection, (cap, at)) in restored.iter() {
+            if !caps.iter().any(|(existing, _, _)| existing == connection) {
+                caps.push((connection.clone(), *cap, *at));
+            }
+        }
+    }
+    caps.sort_by(|a, b| a.0.cmp(&b.0));
+    caps
+}
+
+/// Restore persisted caps no older than a day (legacy `loadPersistedLimits`);
+/// a connection that already learned its own cap keeps it.
+pub(crate) fn restore_learned_caps(caps: Vec<LearnedCap>, now_ms: u64) -> usize {
+    let mut restored_count = 0;
+    for (connection, cap, at) in caps {
+        if now_ms.saturating_sub(at) > LEARNED_CAP_MAX_AGE_MS
+            || !crate::request_cap::is_valid_request_cap(cap)
+        {
+            continue;
+        }
+        let live = LIMITERS
+            .lock()
+            .ok()
+            .and_then(|limiters| limiters.get(&connection).cloned());
+        match live {
+            Some(limiter) => {
+                if let Ok(mut state) = limiter.state.lock() {
+                    if state.learned_cap.is_none() {
+                        state.learned_cap = Some(cap);
+                        state.learned_cap_at_ms = at;
+                        state.restored_cap = true;
+                        restored_count += 1;
+                    }
+                }
+            }
+            None => {
+                if let Ok(mut restored) = RESTORED.lock() {
+                    restored.insert(connection, (cap, at));
+                    restored_count += 1;
+                }
+            }
+        }
+    }
+    restored_count
 }
 
 /// A held concurrency slot; dropping it lets the next request start.
@@ -545,6 +639,7 @@ impl ConnectionLimiter {
     pub(crate) async fn acquire(
         self: &Arc<Self>,
         settings: &RequestQueue,
+        rpm_overridden: bool,
     ) -> Result<Slot, Rejection> {
         let entered = now_ms();
         let unbounded = settings.max_wait_ms == 0;
@@ -557,6 +652,24 @@ impl ConnectionLimiter {
             // reservoir and replace what was learned, but keep the next start.
             if state.settings != Some(*settings) {
                 state.configure(settings);
+                if std::mem::take(&mut state.restored_cap) && !rpm_overridden {
+                    // Legacy getLimiter: a persisted cap outranks the defaults
+                    // but not the connection's own rate.
+                    if let Some(cap) = state.learned_cap {
+                        let min_time = crate::request_cap::request_cap_min_time_ms(cap)
+                            .max(settings.min_time_between_requests_ms);
+                        if min_time <= settings.max_wait_ms || settings.max_wait_ms == 0 {
+                            state.learned_min_time_ms = Some(min_time);
+                            state.reservoir = Some(Reservoir {
+                                start_ms: entered,
+                                used: 0,
+                                capacity: Some(cap.requests),
+                                refill: cap.requests,
+                                interval_ms: cap.window_ms,
+                            });
+                        }
+                    }
+                }
             }
             if settings.max_queue_depth > 0 && state.queued >= settings.max_queue_depth {
                 return Err(Rejection::QueueFull);
@@ -718,6 +831,9 @@ fn learn(
         }
         state.learned_cap = Some(cap);
         let now = now_ms();
+        if stated.is_some() {
+            state.learned_cap_at_ms = now;
+        }
         if rpm_overridden {
             // The operator's rate keeps its pacing; the window is spent.
             if stated.is_some() {
@@ -1116,6 +1232,52 @@ mod tests {
         }
     }
 
+    // Legacy loadPersistedLimits and getLimiter: a persisted cap no older than
+    // a day paces the connection from its first request, unless the
+    // connection overrides the rate; an older one is dropped.
+    #[tokio::test]
+    async fn restored_caps_pace_the_first_requests() {
+        let now = now_ms();
+        let cap = crate::request_cap::RequestCap {
+            requests: 2,
+            window_ms: 60_000,
+        };
+        assert_eq!(
+            restore_learned_caps(
+                vec![
+                    ("restore-paced".to_owned(), cap, now),
+                    ("restore-overridden".to_owned(), cap, now),
+                    (
+                        "restore-stale".to_owned(),
+                        cap,
+                        now - LEARNED_CAP_MAX_AGE_MS - 1
+                    ),
+                ],
+                now,
+            ),
+            2
+        );
+        assert!(learned_caps()
+            .iter()
+            .any(|(connection, _, _)| connection == "restore-paced"));
+        let settings = RequestQueue {
+            min_time_between_requests_ms: 0,
+            max_wait_ms: 120_000,
+            ..settings()
+        };
+        let paced = limiter("restore-paced");
+        drop(paced.acquire(&settings, false).await.unwrap());
+        assert_eq!(
+            paced.state.lock().unwrap().learned_min_time_ms,
+            Some(30_000)
+        );
+        let overridden = limiter("restore-overridden");
+        drop(overridden.acquire(&settings, true).await.unwrap());
+        assert_eq!(overridden.state.lock().unwrap().learned_min_time_ms, None);
+        let stale = limiter("restore-stale");
+        assert_eq!(stale.state.lock().unwrap().learned_cap, None);
+    }
+
     #[tokio::test]
     async fn the_queue_bounds_concurrency_wait_and_depth() {
         let limiter = Arc::new(ConnectionLimiter::default());
@@ -1125,28 +1287,28 @@ mod tests {
             max_wait_ms: 50,
             ..settings()
         };
-        let held = limiter.acquire(&settings).await.unwrap();
+        let held = limiter.acquire(&settings, false).await.unwrap();
         // The only slot is taken: the next request waits out its budget.
         assert_eq!(
-            limiter.acquire(&settings).await.err(),
+            limiter.acquire(&settings, false).await.err(),
             Some(Rejection::QueueTimeout)
         );
         drop(held);
-        assert!(limiter.acquire(&settings).await.is_ok());
+        assert!(limiter.acquire(&settings, false).await.is_ok());
 
         let deep = RequestQueue {
             max_queue_depth: 1,
             max_wait_ms: 5_000,
             ..settings
         };
-        let held = limiter.acquire(&deep).await.unwrap();
+        let held = limiter.acquire(&deep, false).await.unwrap();
         let waiting = {
             let limiter = limiter.clone();
-            tokio::spawn(async move { limiter.acquire(&deep).await.map(|_| ()) })
+            tokio::spawn(async move { limiter.acquire(&deep, false).await.map(|_| ()) })
         };
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert_eq!(
-            limiter.acquire(&deep).await.err(),
+            limiter.acquire(&deep, false).await.err(),
             Some(Rejection::QueueFull)
         );
         drop(held);

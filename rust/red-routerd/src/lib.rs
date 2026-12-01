@@ -70,6 +70,7 @@ pub mod legacy_routing;
 pub mod legacy_settings;
 pub mod legacy_tables;
 pub mod legacy_tenant_users;
+pub mod legacy_usage_sinks;
 pub mod legacy_webhooks;
 mod log_redaction;
 mod login_guard;
@@ -3165,6 +3166,14 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/usage-sinks",
             get(control_plane::list_usage_exports).post(control_plane::create_usage_export),
+        )
+        .route(
+            "/api/admin/legacy-usage-sinks",
+            get(control_plane::legacy_usage_sink_adoption::list),
+        )
+        .route(
+            "/api/admin/legacy-usage-sinks/{id}/adopt",
+            post(control_plane::legacy_usage_sink_adoption::adopt),
         )
         .route(
             "/api/usage-sinks/{id}",

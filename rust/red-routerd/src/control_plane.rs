@@ -33,8 +33,12 @@ pub mod batches_api;
 pub mod compression_analytics;
 #[path = "files_api.rs"]
 pub mod files_api;
+#[path = "learned_queue_limits.rs"]
+pub mod learned_queue_limits;
 #[path = "legacy_combo_adoption.rs"]
 pub mod legacy_combo_adoption;
+#[path = "legacy_usage_sink_adoption.rs"]
+pub mod legacy_usage_sink_adoption;
 #[path = "log_export.rs"]
 pub mod log_export;
 #[path = "managed_model_aliases.rs"]
