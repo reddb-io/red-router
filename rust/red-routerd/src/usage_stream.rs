@@ -28,6 +28,7 @@ pub(crate) enum UsageContext {
         model: String,
         prices: Option<TokenPrices>,
         event_id: String,
+        connection_id: Option<String>,
     },
 }
 
@@ -74,6 +75,7 @@ impl UsageContext {
                 model,
                 prices,
                 event_id,
+                connection_id,
             } => {
                 control
                     .record_native_usage(
@@ -85,6 +87,7 @@ impl UsageContext {
                             usage,
                             prices: prices.as_ref(),
                             attribution: &attribution,
+                            connection_id: connection_id.as_deref(),
                         },
                     )
                     .await

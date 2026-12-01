@@ -1,6 +1,6 @@
-//! Offline import of the legacy tenant users and invitations
-//! (`src/lib/db/migrations/208_tenants.sql`, `215_tenant_users_session_version.sql`
-//! and `216_tenant_invites.sql`).
+//! Offline import of the legacy tenant users, invitations and profiles
+//! (`src/lib/db/migrations/208_tenants.sql`, `215_tenant_users_session_version.sql`,
+//! `216_tenant_invites.sql` and `218_tenant_access_profiles_usage.sql`).
 //!
 //! Each row is checked like the admin API would: the tenant must already
 //! exist in the destination, the address must pass `normalizeTenantEmail`
@@ -8,9 +8,13 @@
 //! at most 80 characters, and a password is either absent or a bcrypt hash,
 //! which the daemon verifies and replaces with scrypt at the next sign-in.
 //! An invitation keeps only its token hash and must name an imported user.
+//! A profile must pass the legacy `tenantProfileSchema` (stored as parsed).
+//! An owner that is not an enabled admin imported for the same tenant (as
+//! `saveTenantProfile` requires) is dropped with a warning: the profile is
+//! imported without an owner rather than refusing the cutover.
 //! The legacy second factor (`auth_mfa`) stays refused: no legacy route lets
 //! a tenant user enroll one.
-use crate::control_plane::tenant_users;
+use crate::control_plane::{tenant_profiles, tenant_users};
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -20,6 +24,9 @@ pub struct TenantUserImport {
     pub users: usize,
     pub with_password: usize,
     pub invites: usize,
+    pub profiles: usize,
+    /// Rows imported with a change the operator should review.
+    pub warnings: Vec<String>,
 }
 
 pub async fn import(source: &Path, destination: &Path) -> Result<TenantUserImport, &'static str> {
@@ -110,7 +117,15 @@ async fn copy(
     } else {
         Vec::new()
     };
-    if users.is_empty() && invites.is_empty() {
+    let profiles = if table_present(input, "tenant_profiles").await? {
+        sqlx::query("SELECT tenant_id, owner_user_id, owner_email, technical_email, billing_email, description, metadata, updated_at FROM tenant_profiles ORDER BY tenant_id")
+            .fetch_all(&mut *input)
+            .await
+            .map_err(|_| "cannot read legacy tenant profiles")?
+    } else {
+        Vec::new()
+    };
+    if users.is_empty() && invites.is_empty() && profiles.is_empty() {
         return Ok(report);
     }
     let mut target = output
@@ -122,13 +137,18 @@ async fn copy(
         tenant_users::CREATE_TENANT_INDEX,
         tenant_users::CREATE_INVITES,
         tenant_users::CREATE_INVITES_USER_INDEX,
+        tenant_profiles::CREATE,
     ] {
         sqlx::query(statement)
             .execute(&mut *target)
             .await
             .map_err(|_| "cannot initialize destination tenant users")?;
     }
-    for table in ["redrouter_tenant_users", "redrouter_tenant_invites"] {
+    for table in [
+        "redrouter_tenant_users",
+        "redrouter_tenant_invites",
+        "redrouter_tenant_profiles",
+    ] {
         let existing: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
             .fetch_one(&mut *target)
             .await
@@ -144,6 +164,7 @@ async fn copy(
         .into_iter()
         .collect();
     let mut imported: HashMap<String, String> = HashMap::new();
+    let mut owners_eligible = HashSet::new();
     let mut emails = HashSet::new();
     for row in &users {
         let invalid = |_| "invalid legacy tenant user";
@@ -217,6 +238,9 @@ async fn copy(
             .map_err(|_| "cannot write destination tenant user")?;
         report.users += 1;
         report.with_password += usize::from(password.is_some());
+        if role == "admin" && disabled == 0 {
+            owners_eligible.insert(id.clone());
+        }
         imported.insert(id, tenant);
     }
     for row in &invites {
@@ -260,6 +284,53 @@ async fn copy(
             .await
             .map_err(|_| "cannot write destination tenant invite")?;
         report.invites += 1;
+    }
+    for row in &profiles {
+        let invalid = |_| "invalid legacy tenant profile";
+        let tenant: String = row.try_get("tenant_id").map_err(invalid)?;
+        if !tenants.contains(&tenant) {
+            return Err("legacy tenant profile names a tenant the destination does not have");
+        }
+        let owner: Option<String> = row.try_get("owner_user_id").map_err(invalid)?;
+        let metadata: String = row.try_get("metadata").map_err(invalid)?;
+        let metadata: serde_json::Value = serde_json::from_str(&metadata)
+            .map_err(|_| "invalid legacy tenant profile metadata")?;
+        let mut profile = tenant_profiles::parse_profile(&serde_json::json!({
+            "ownerUserId": owner,
+            "ownerEmail": row.try_get::<String, _>("owner_email").map_err(invalid)?,
+            "technicalEmail": row.try_get::<String, _>("technical_email").map_err(invalid)?,
+            "billingEmail": row.try_get::<String, _>("billing_email").map_err(invalid)?,
+            "description": row.try_get::<String, _>("description").map_err(invalid)?,
+            "metadata": metadata,
+        }))
+        .ok_or("invalid legacy tenant profile")?;
+        if profile.owner_user_id.as_ref().is_some_and(|owner| {
+            imported.get(owner) != Some(&tenant) || !owners_eligible.contains(owner)
+        }) {
+            profile.owner_user_id = None;
+            report.warnings.push(format!(
+                "tenant {tenant}: the profile owner is not an enabled admin of the tenant; the profile was imported without an owner"
+            ));
+        }
+        let updated_at: String = row.try_get("updated_at").map_err(invalid)?;
+        if !valid_text(&updated_at) {
+            return Err("invalid legacy tenant profile timestamp");
+        }
+        let metadata = serde_json::to_string(&profile.metadata)
+            .map_err(|_| "invalid legacy tenant profile metadata")?;
+        sqlx::query("INSERT INTO redrouter_tenant_profiles (tenant_id, owner_user_id, owner_email, technical_email, billing_email, description, metadata, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&tenant)
+            .bind(&profile.owner_user_id)
+            .bind(&profile.owner_email)
+            .bind(&profile.technical_email)
+            .bind(&profile.billing_email)
+            .bind(&profile.description)
+            .bind(&metadata)
+            .bind(&updated_at)
+            .execute(&mut *target)
+            .await
+            .map_err(|_| "cannot write destination tenant profile")?;
+        report.profiles += 1;
     }
     target
         .commit()

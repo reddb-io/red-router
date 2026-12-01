@@ -12,8 +12,8 @@
 //! webhook after 10 failures in a row, test pings and the
 //! `connection.unavailable`, `provider.circuit_open`,
 //! `provider.circuit_closed`, `request.completed`, `request.failed`,
-//! `quota.low` and `budget.warning` events. Not yet ported: the
-//! `quota.exceeded` and proxy events.
+//! `quota.low`, `budget.warning` and `quota.exceeded` (from the quota pools)
+//! events. Not yet ported: the proxy events.
 //!
 //! Narrower than the legacy on purpose: the secret is stored encrypted and
 //! never read back (the legacy lists its first ten characters), and a
@@ -1361,6 +1361,38 @@ impl ControlPlane {
                 }
             });
         }
+    }
+
+    /// Legacy `quota.exceeded`: the quota pool gate refused an attempt.
+    /// Sent on every refusal, like the legacy `enforceQuotaShare`, with the
+    /// legacy data (the model of a model cap, the schedule of a window).
+    pub(crate) fn notify_quota_exceeded(
+        &self,
+        attempt: super::quota_pools::Attempt<'_>,
+        block: &super::quota_pools::PoolBlock,
+    ) {
+        let mut fields = vec![
+            ("apiKeyId", serde_json::Value::from(attempt.api_key_id)),
+            ("provider", serde_json::Value::from(attempt.provider)),
+            (
+                "connectionId",
+                serde_json::Value::from(attempt.connection_id),
+            ),
+            ("reason", serde_json::Value::from(block.reason)),
+        ];
+        if let Some(model) = &block.model {
+            fields.push(("model", serde_json::Value::from(model.as_str())));
+        }
+        if let Some(schedule_id) = &block.schedule_id {
+            fields.push(("scheduleId", serde_json::Value::from(schedule_id.as_str())));
+        }
+        let data = ordered_object(&fields);
+        let control = self.clone();
+        tokio::spawn(async move {
+            if control.webhook_subscribed("quota.exceeded").await {
+                control.dispatch_webhook_event("quota.exceeded", data).await;
+            }
+        });
     }
 
     /// Legacy `budget.warning` after settled spend: each shared budget of the

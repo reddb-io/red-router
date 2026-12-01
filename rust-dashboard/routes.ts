@@ -9,6 +9,7 @@ export type SpaPageId =
   | "compression"
   | "keys"
   | "budgets"
+  | "quota-share"
   | "usage-sinks"
   | "webhooks"
   | "usage"
@@ -118,12 +119,13 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     id: "budgets",
     path: "/dashboard/budgets",
     label: "Budgets",
-    aliases: [
-      "/dashboard/costs/budget",
-      "/dashboard/costs/quota-share",
-      "/observe/costs/budget",
-      "/observe/costs/quota-share",
-    ],
+    aliases: ["/dashboard/costs/budget", "/observe/costs/budget"],
+  },
+  {
+    id: "quota-share",
+    path: "/dashboard/costs/quota-share",
+    label: "Quota sharing",
+    aliases: ["/observe/costs/quota-share"],
   },
   {
     id: "usage-sinks",

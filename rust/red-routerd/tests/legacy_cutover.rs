@@ -1,5 +1,5 @@
 use red_routerd::{
-    legacy_cutover,
+    legacy_cutover, legacy_tenant_users,
     storage::{Backend, Database},
 };
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
@@ -7,6 +7,56 @@ use tempfile::{tempdir, TempDir};
 use url::Url;
 
 const STORAGE_KEY: &str = "0123456789abcdef0123456789abcdef";
+
+// A legacy profile whose owner is no longer an enabled admin of the tenant
+// is imported without an owner and reported as a warning, not refused.
+#[tokio::test]
+async fn a_profile_owner_that_is_no_longer_an_admin_is_dropped_with_a_warning() {
+    let directory = tempdir().unwrap();
+    let source = directory.path().join("legacy.sqlite");
+    let destination = directory.path().join("rust.sqlite");
+    let url = format!(
+        "{}?mode=rwc",
+        Url::from_file_path(&destination)
+            .unwrap()
+            .as_str()
+            .replacen("file:", "sqlite:", 1)
+    );
+    drop(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let mut db = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(r#"
+        CREATE TABLE tenant_users (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, email TEXT NOT NULL UNIQUE, display_name TEXT, role TEXT NOT NULL, password_hash TEXT, disabled INTEGER NOT NULL DEFAULT 0, last_login_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, session_version INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO tenant_users VALUES ('former-admin', 'red', 'bruno@red.example', NULL, 'admin', NULL, 1, NULL, '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 0);
+        CREATE TABLE tenant_profiles (tenant_id TEXT PRIMARY KEY, owner_user_id TEXT, owner_email TEXT NOT NULL DEFAULT '', technical_email TEXT NOT NULL DEFAULT '', billing_email TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', metadata TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL);
+        INSERT INTO tenant_profiles VALUES ('red', 'former-admin', '', '', '', 'Main', '{}', '2026-01-02T03:04:05.678Z');
+    "#).execute(&mut db).await.unwrap();
+    db.close().await.unwrap();
+    let report = legacy_tenant_users::import(&source, &destination)
+        .await
+        .unwrap();
+    assert_eq!((report.users, report.profiles), (1, 1));
+    assert_eq!(report.warnings.len(), 1);
+    assert!(report.warnings[0].starts_with("tenant red:"));
+    let mut saved =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
+            .await
+            .unwrap();
+    let profile = sqlx::query(
+        "SELECT owner_user_id, description FROM redrouter_tenant_profiles WHERE tenant_id = 'red'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(profile.get::<Option<String>, _>("owner_user_id"), None);
+    assert_eq!(profile.get::<String, _>("description"), "Main");
+    saved.close().await.unwrap();
+}
 
 async fn model_fixture(model: &str) -> (TempDir, std::path::PathBuf, std::path::PathBuf, String) {
     let directory = tempdir().unwrap();
@@ -124,6 +174,22 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         INSERT INTO batch_item_checkpoints VALUES ('batch_b1', 1, 'a', 'completed', '{"response":{"status_code":200}}', NULL, 1767323045, 1767323100);
         CREATE TABLE tenant_invites (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, accepted_at TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL);
         INSERT INTO tenant_invites VALUES ('invite-1', 'red', 'invited-user', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '2099-01-01T00:00:00.000Z', NULL, 'owner', '2026-01-02T03:04:05.678Z');
+        CREATE TABLE quota_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+        INSERT INTO quota_groups (id, name, created_at) VALUES ('group-demo', 'GroupDemo', '2026-01-01 00:00:00'), ('group-team', 'Team', '2026-01-02 00:00:00');
+        CREATE TABLE quota_pools (id TEXT PRIMARY KEY, connection_id TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, group_id TEXT);
+        INSERT INTO quota_pools VALUES ('pool-1', 'conn-b', 'Shared', '2026-01-02 03:04:05', 'group-team');
+        CREATE TABLE quota_pool_connections (pool_id TEXT NOT NULL, connection_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (pool_id, connection_id));
+        INSERT INTO quota_pool_connections VALUES ('pool-1', 'conn-b', '2026-01-02 03:04:05'), ('pool-1', 'conn-a', '2026-01-02 03:04:06');
+        CREATE TABLE quota_allocations (pool_id TEXT NOT NULL, api_key_id TEXT NOT NULL, weight REAL NOT NULL, cap_value REAL, cap_unit TEXT, policy TEXT NOT NULL DEFAULT 'hard', PRIMARY KEY (pool_id, api_key_id));
+        INSERT INTO quota_allocations VALUES ('pool-1', 'key-a', 60, NULL, NULL, 'soft'), ('pool-1', 'key-b', 40, 1000, 'tokens', 'hard'), ('pool-gone', 'key-c', 10, NULL, NULL, 'hard');
+        CREATE TABLE provider_plans (connection_id TEXT PRIMARY KEY, provider TEXT NOT NULL, dimensions_json TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        INSERT INTO provider_plans VALUES ('conn-b', 'kimi', '[{"unit":"requests","window":"hourly","limit":900}]', 'manual', '2026-01-02 03:04:05');
+        CREATE TABLE quota_allocation_model_caps (pool_id TEXT NOT NULL, api_key_id TEXT NOT NULL, model TEXT NOT NULL, cap_value REAL NOT NULL CHECK (cap_value > 0), cap_unit TEXT NOT NULL, PRIMARY KEY (pool_id, api_key_id, model));
+        CREATE TABLE quota_schedules (id TEXT PRIMARY KEY, pool_id TEXT NOT NULL, label TEXT, days TEXT NOT NULL, start_minute INTEGER NOT NULL, end_minute INTEGER NOT NULL, timezone TEXT, mode TEXT NOT NULL DEFAULT 'allow', reserves TEXT, budget_value REAL, budget_unit TEXT, budget_window TEXT NOT NULL DEFAULT 'daily', priority INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        INSERT INTO quota_schedules (id, pool_id, label, days, start_minute, end_minute, timezone, mode, reserves, budget_value, budget_unit, budget_window, priority, enabled) VALUES ('sched-a', 'pool-1', 'Office', '5,1,9,1', 540, 1080, 'America/Sao_Paulo', 'allow', '[{"window":"weekly","percent":30},{"window":"bogus","percent":5}]', 100, 'requests', 'daily', 2, 1), ('sched-gone', 'pool-gone', NULL, '1', 0, 60, NULL, 'block', NULL, NULL, NULL, 'daily', 0, 1);
+        INSERT INTO quota_allocation_model_caps VALUES ('pool-1', 'key-a', 'kimi-k2', 50, 'requests'), ('pool-gone', 'key-c', 'kimi-k2', 5, 'tokens');
+        CREATE TABLE tenant_profiles (tenant_id TEXT PRIMARY KEY, owner_user_id TEXT, owner_email TEXT NOT NULL DEFAULT '', technical_email TEXT NOT NULL DEFAULT '', billing_email TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', metadata TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL);
+        INSERT INTO tenant_profiles VALUES ('red', 'signed-user', ' ops@red.example ', '', '', ' Main tenant ', '{" region ":"eu"}', '2026-01-02T03:04:05.678Z');
     "#).execute(&mut source_db).await.unwrap();
     sqlx::query("INSERT INTO tenant_users VALUES ('signed-user', 'red', 'Ana@Red.Example', ' Ana ', 'admin', ?, 0, '2026-01-03T00:00:00.000Z', '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 3)")
         .bind(bcrypt::hash("correct horse battery staple", 4).unwrap())
@@ -143,6 +209,30 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     assert_eq!(report.webhooks.disabled, 1);
     assert_eq!(report.log_exports.imported, 1);
     assert_eq!(report.log_exports.disabled, 0);
+    assert_eq!(
+        (
+            report.quota_pools.groups,
+            report.quota_pools.pools,
+            report.quota_pools.allocations,
+            report.quota_pools.skipped_allocations,
+            report.quota_pools.plans
+        ),
+        (2, 1, 2, 1, 1)
+    );
+    assert_eq!(
+        (
+            report.quota_pools.model_caps,
+            report.quota_pools.skipped_model_caps
+        ),
+        (1, 1)
+    );
+    assert_eq!(
+        (
+            report.quota_pools.schedules,
+            report.quota_pools.skipped_schedules
+        ),
+        (1, 1)
+    );
     assert_eq!(report.routing.profiles, 1);
     assert_eq!(
         (
@@ -156,9 +246,10 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         (
             report.tenant_users.users,
             report.tenant_users.with_password,
-            report.tenant_users.invites
+            report.tenant_users.invites,
+            report.tenant_users.profiles
         ),
-        (2, 1, 1)
+        (2, 1, 1, 1)
     );
     assert_eq!(report.routing.bindings, 1);
     assert_eq!(report.routing.tenant_policies, 1);
@@ -200,6 +291,45 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     .await
     .unwrap();
     assert_eq!(staged, original_inventory);
+    let members: Vec<String> = sqlx::query_scalar(
+        "SELECT connection_id FROM redrouter_quota_pool_connections WHERE pool_id = 'pool-1' ORDER BY position",
+    )
+    .fetch_all(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(members, ["conn-b", "conn-a"]);
+    let schedule = sqlx::query(
+        "SELECT days, reserves, budget_value, timezone FROM redrouter_quota_schedules WHERE id = 'sched-a'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(schedule.get::<String, _>("days"), "1,5");
+    assert_eq!(
+        schedule.get::<String, _>("reserves"),
+        r#"[{"percent":30.0,"window":"weekly"}]"#
+    );
+    assert_eq!(schedule.get::<f64, _>("budget_value"), 100.0);
+    let allocations = sqlx::query(
+        "SELECT api_key_id, weight, cap_value, cap_unit, policy FROM redrouter_quota_allocations WHERE pool_id = 'pool-1' ORDER BY api_key_id",
+    )
+    .fetch_all(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(allocations.len(), 2);
+    assert_eq!(allocations[0].get::<String, _>("policy"), "soft");
+    assert_eq!(allocations[1].get::<f64, _>("cap_value"), 1000.0);
+    assert_eq!(allocations[1].get::<String, _>("cap_unit"), "tokens");
+    let plan: String = sqlx::query_scalar(
+        "SELECT dimensions_json FROM redrouter_quota_plans WHERE connection_id = 'conn-b'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(
+        plan,
+        r#"[{"unit":"requests","window":"hourly","limit":900.0}]"#
+    );
     let hooks = sqlx::query(
         "SELECT id, url, events_json, secret_ciphertext, enabled, created_at_unix_ms, last_triggered_at_unix_ms, failure_count FROM redrouter_webhooks ORDER BY id",
     )
@@ -285,6 +415,18 @@ async fn cutover_imports_models_after_their_provider_definitions() {
             .await
             .unwrap();
     assert_eq!(invite, "invited-user");
+    // The profile is stored as the legacy schema parses it, owner kept.
+    let profile = sqlx::query("SELECT owner_user_id, owner_email, description, metadata FROM redrouter_tenant_profiles WHERE tenant_id = 'red'")
+        .fetch_one(&mut saved)
+        .await
+        .unwrap();
+    assert_eq!(
+        profile.get::<Option<String>, _>("owner_user_id").as_deref(),
+        Some("signed-user")
+    );
+    assert_eq!(profile.get::<String, _>("owner_email"), "ops@red.example");
+    assert_eq!(profile.get::<String, _>("description"), "Main tenant");
+    assert_eq!(profile.get::<String, _>("metadata"), r#"{"region":"eu"}"#);
     let profile = sqlx::query("SELECT name, transparent, priority_json, updated_at_unix_ms FROM redrouter_routing_profiles WHERE id = 'night'")
         .fetch_one(&mut saved)
         .await

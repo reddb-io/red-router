@@ -1237,6 +1237,7 @@ impl Database {
                         crate::control_plane::tenant_users::CREATE_TENANT_INDEX,
                         crate::control_plane::tenant_users::CREATE_INVITES,
                         crate::control_plane::tenant_users::CREATE_INVITES_USER_INDEX,
+                        crate::control_plane::tenant_profiles::CREATE,
                         crate::control_plane::response_cache_store::CREATE,
                         crate::control_plane::response_cache_store::CREATE_EXPIRY_INDEX,
                         crate::control_plane::response_cache_store::CREATE_METRICS,
@@ -1251,6 +1252,20 @@ impl Database {
                         crate::control_plane::webhooks::CREATE_DELIVERIES_INDEX,
                         crate::control_plane::webhooks::CREATE_METADATA,
                         crate::control_plane::log_export::CREATE,
+                        crate::control_plane::quota_pools::CREATE_GROUPS,
+                        crate::control_plane::quota_pools::SEED_GROUP,
+                        crate::control_plane::quota_pools::CREATE_POOLS,
+                        crate::control_plane::quota_pools::CREATE_POOL_CONNECTIONS,
+                        crate::control_plane::quota_pools::CREATE_ALLOCATIONS,
+                        crate::control_plane::quota_pools::CREATE_ALLOCATIONS_KEY_INDEX,
+                        crate::control_plane::quota_pools::CREATE_PLANS,
+                        crate::control_plane::quota_pools::CREATE_CONSUMPTION,
+                        crate::control_plane::quota_pools::CREATE_CONSUMPTION_DIMENSION_INDEX,
+                        crate::control_plane::quota_pools::CREATE_CONSUMPTION_TIME_INDEX,
+                        crate::control_plane::quota_pools::CREATE_MODEL_CAPS,
+                        crate::control_plane::quota_schedules::CREATE,
+                        crate::control_plane::quota_schedules::CREATE_POOL_INDEX,
+                        crate::control_plane::quota_share::CREATE_KEY_SCOPES,
                     ] {
                         sqlx::query(statement)
                             .execute(&pool)
