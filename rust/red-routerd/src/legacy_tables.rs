@@ -177,7 +177,7 @@ const INVENTORY: &[(&str, TableClass)] = &[
             seed: "source LIKE 'auto:%'",
         },
     ),
-    ("model_capability_overrides", Refused("model capability overrides")),
+    ("model_capability_overrides", Handled),
     ("reasoning_routing_rules", Refused("reasoning routing rules")),
     ("auto_candidate_overrides", Refused("auto-combo candidate overrides")),
     ("routing_profiles", Handled),

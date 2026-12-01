@@ -54,6 +54,7 @@ mod kafka_export;
 pub mod legacy_aliases;
 pub mod legacy_archive;
 pub mod legacy_batches;
+pub mod legacy_capability_overrides;
 mod legacy_compression;
 pub mod legacy_cutover;
 pub mod legacy_keys;
@@ -3279,6 +3280,18 @@ pub fn router(state: ProxyState) -> Router {
                 .delete(control_plane::provider_models::remove),
         )
         .route(
+            "/api/admin/model-capability-overrides",
+            get(control_plane::model_capability_overrides::list)
+                .patch(control_plane::model_capability_overrides::upsert)
+                .delete(control_plane::model_capability_overrides::remove),
+        )
+        .route(
+            "/api/model-capability-overrides",
+            get(control_plane::model_capability_overrides::list)
+                .patch(control_plane::model_capability_overrides::upsert)
+                .delete(control_plane::model_capability_overrides::remove),
+        )
+        .route(
             "/api/admin/payload-rules",
             get(control_plane::payload_rules_api::get).put(control_plane::payload_rules_api::put),
         )
@@ -3996,7 +4009,7 @@ fn listed_models(
         let mut input_modalities = Vec::new();
         let mut output_modalities = Vec::new();
         for target in eligible {
-            let discovered = match target.provider_name.as_deref() {
+            let mut discovered = match target.provider_name.as_deref() {
                 Some(provider) => match overrides {
                     Some(overrides) => {
                         overrides.model(catalog, &route.tenant_id, provider, &target.model)?
@@ -4005,6 +4018,22 @@ fn listed_models(
                 },
                 None => None,
             };
+            // Operator capability overrides (legacy model_capability_overrides).
+            let capabilities =
+                overrides
+                    .zip(target.provider_name.as_deref())
+                    .and_then(|(overrides, provider)| {
+                        overrides.capabilities().get(provider, &target.model)
+                    });
+            if let (Some(entry), Some(overrides), Some(provider)) = (
+                discovered.as_mut(),
+                overrides,
+                target.provider_name.as_deref(),
+            ) {
+                overrides
+                    .capabilities()
+                    .advertise(provider, &target.model, entry);
+            }
             let catalog_context = discovered
                 .as_ref()
                 .and_then(|entry| entry.limit.as_ref())
@@ -4013,18 +4042,27 @@ fn listed_models(
             if let Some(value) = context {
                 context_lengths.push(value);
             }
-            if let Some(value) = discovered
-                .as_ref()
-                .and_then(|entry| entry.limit.as_ref())
-                .and_then(|limit| limit.input)
+            if let Some(value) = capabilities
+                .and_then(|capabilities| capabilities.max_input_tokens)
+                .map(|input| context.map_or(input, |context| input.min(context)))
+                .or_else(|| {
+                    discovered
+                        .as_ref()
+                        .and_then(|entry| entry.limit.as_ref())
+                        .and_then(|limit| limit.input)
+                })
                 .or(context)
             {
                 max_input_tokens.push(value);
             }
-            if let Some(value) = discovered
-                .as_ref()
-                .and_then(|entry| entry.limit.as_ref())
-                .and_then(|limit| limit.output)
+            if let Some(value) = capabilities
+                .and_then(|capabilities| capabilities.max_output_tokens)
+                .or_else(|| {
+                    discovered
+                        .as_ref()
+                        .and_then(|entry| entry.limit.as_ref())
+                        .and_then(|limit| limit.output)
+                })
             {
                 max_output_tokens.push(value);
             }
@@ -7422,13 +7460,19 @@ fn budget_model_limits(
     let limit = metadata
         .as_ref()
         .and_then(|metadata| metadata.limit.as_ref());
+    // Legacy getModelCapabilityOverride: the exact provider/model target.
+    let capabilities = catalog
+        .and_then(|catalog| catalog.models.as_ref())
+        .filter(|_| target.provider_name.is_some())
+        .and_then(|models| models.capabilities().get(provider, &target.model));
     output_token_budget::ModelLimits {
         catalog_context: target
             .context_window_tokens
             .or_else(|| limit.and_then(|limit| limit.context)),
         catalog_input: limit.and_then(|limit| limit.input),
         catalog_output: limit.and_then(|limit| limit.output),
-        ..output_token_budget::ModelLimits::default()
+        input_override: capabilities.and_then(|capabilities| capabilities.max_input_tokens),
+        output_override: capabilities.and_then(|capabilities| capabilities.max_output_tokens),
     }
 }
 

@@ -9,6 +9,8 @@ mod combo_pools;
 mod credential_crypto;
 #[path = "model_aliases.rs"]
 pub mod model_aliases;
+#[path = "model_capability_overrides.rs"]
+pub mod model_capability_overrides;
 #[path = "provider_discovery.rs"]
 pub mod provider_discovery;
 #[path = "provider_models.rs"]
@@ -5059,6 +5061,9 @@ impl ControlPlane {
                 if models.len() >= 10_000 {
                     return Err("provider model inventory exceeds its limit");
                 }
+                overrides
+                    .capabilities()
+                    .advertise(provider, id, &mut metadata);
                 models.push((public, metadata));
             }
         }
