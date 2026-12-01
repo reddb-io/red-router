@@ -9165,7 +9165,7 @@ async fn proxy_attempts(
                 }
             }
         }
-        let budget_adjustments = match (budget_input_tokens, target) {
+        let (budget_adjustments, budget_output_cap) = match (budget_input_tokens, target) {
             (Some(estimated), Some(target)) => {
                 let provider = target.provider_name.as_deref().unwrap_or("unknown");
                 let limits = budget_model_limits(
@@ -9197,7 +9197,9 @@ async fn proxy_attempts(
                     figures.output_cap,
                     figures.input_cap,
                 ) {
-                    output_token_budget::Budget::Accepted { adjustments, .. } => adjustments,
+                    output_token_budget::Budget::Accepted { adjustments, .. } => {
+                        (adjustments, figures.output_cap)
+                    }
                     output_token_budget::Budget::Rejected(rejection) => {
                         budget_rejection
                             .get_or_insert_with(|| rejection.message(provider, &target.model));
@@ -9205,7 +9207,7 @@ async fn proxy_attempts(
                     }
                 }
             }
-            _ => Vec::new(),
+            _ => (Vec::new(), None),
         };
         let target_model = target.map_or(model.as_str(), |target| target.model.as_str());
         let availability = target
@@ -9596,20 +9598,21 @@ async fn proxy_attempts(
                     );
                     serde_json::to_vec(&value).map_err(|_| ())
                 } else if translate_anthropic {
-                    translation::request(&attempt_parsed, &target.model).and_then(|mut value| {
-                        claude_adaptive_thinking::normalize_attempt_body(
-                            &mut value,
-                            &target.model,
-                            target.provider_name.as_deref(),
-                        );
-                        apply_target_payload_rules(
-                            &mut value,
-                            payload_rules.as_deref(),
-                            target,
-                            Some("claude"),
-                        );
-                        serde_json::to_vec(&value).map_err(|_| ())
-                    })
+                    translation::request_capped(&attempt_parsed, &target.model, budget_output_cap)
+                        .and_then(|mut value| {
+                            claude_adaptive_thinking::normalize_attempt_body(
+                                &mut value,
+                                &target.model,
+                                target.provider_name.as_deref(),
+                            );
+                            apply_target_payload_rules(
+                                &mut value,
+                                payload_rules.as_deref(),
+                                target,
+                                Some("claude"),
+                            );
+                            serde_json::to_vec(&value).map_err(|_| ())
+                        })
                 } else {
                     if protocol != ProviderProtocol::Gemini {
                         attempt_parsed["model"] = serde_json::Value::String(target.model.clone());

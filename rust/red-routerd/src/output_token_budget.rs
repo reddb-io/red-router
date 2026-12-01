@@ -26,10 +26,9 @@
 //! `DISABLE_CONTEXT_WINDOW_CHECKS` variable; the model's output cap still
 //! applies then, as in the legacy handler.
 //!
-//! Divergence: the legacy default output of an OpenAI request translated for
-//! a Claude target is the legacy translator default (64000); the native
-//! translator sends 4096 when the client sets no limit, so that is the
-//! default the budget reserves (`translation::DEFAULT_MAX_TOKENS`).
+//! An OpenAI request translated for a Claude target without a client limit
+//! reserves the translator default (64000, `translation::DEFAULT_MAX_TOKENS`),
+//! as the legacy handler does.
 
 use serde_json::{Map, Value};
 
