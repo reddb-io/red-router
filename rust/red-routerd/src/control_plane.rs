@@ -974,6 +974,9 @@ pub struct ClientKeyInput {
     pub response_cache_bypass: Option<bool>,
     /// Omitted keeps whether prompt compression is off for the key.
     pub compression_disabled: Option<bool>,
+    /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
+    /// beyond the minute and the day).
+    pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -1021,6 +1024,9 @@ pub struct ClientKeyIssueInput {
     pub response_cache_bypass: Option<bool>,
     /// Omitted keeps whether prompt compression is off for the key.
     pub compression_disabled: Option<bool>,
+    /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
+    /// beyond the minute and the day).
+    pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -1179,6 +1185,7 @@ impl ClientKeyIssueInput {
             throttle_delay_ms: self.throttle_delay_ms,
             response_cache_bypass: self.response_cache_bypass,
             compression_disabled: self.compression_disabled,
+            rate_windows: self.rate_windows,
             enabled: self.enabled,
             expires_at_unix: self.expires_at_unix,
             access_schedule: self.access_schedule,
@@ -1216,6 +1223,8 @@ pub struct ClientKeyView {
     pub throttle_delay_ms: u64,
     pub response_cache_bypass: bool,
     pub compression_disabled: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rate_windows: Vec<crate::client_key_limits::RateWindow>,
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
     pub access_schedule: Option<AccessScheduleConfig>,
@@ -8905,6 +8914,9 @@ impl ControlPlane {
                 if let Some(disabled) = input.compression_disabled {
                     limits.compression_disabled = disabled;
                 }
+                if let Some(windows) = input.rate_windows.clone() {
+                    limits.rate_windows = windows;
+                }
                 limits.validate()?;
                 limits.encode()
             },
@@ -13429,6 +13441,7 @@ fn client_view(record: &StoredClientKey) -> Result<ClientKeyView, &'static str> 
         throttle_delay_ms: limits.throttle_delay_ms,
         response_cache_bypass: limits.response_cache_bypass,
         compression_disabled: limits.compression_disabled,
+        rate_windows: limits.rate_windows.clone(),
         blocked_models: parse_list(&record.blocked_models_json)?,
         allowed_provider_ids: parse_list(&record.allowed_provider_ids_json)?,
         max_concurrent_requests: positive_u64(record.max_concurrent)?,
@@ -14389,6 +14402,7 @@ fn stored_policy(record: &StoredClientKey) -> Result<StoredPolicy, &'static str>
             throttle_delay_ms: view.throttle_delay_ms,
             response_cache_bypass: view.response_cache_bypass,
             compression_disabled: view.compression_disabled,
+            rate_windows: view.rate_windows.clone(),
         },
         key_hash,
         enabled: record.enabled,
