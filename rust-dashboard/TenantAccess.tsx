@@ -36,12 +36,12 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
 
   const load = useCallback(async (id: string) => {
     if (!id) return;
-    setError("");
     try {
       const [nextUsers, nextProfile] = await Promise.all([
         listAccessUsers(id),
         getTenantProfile(id),
       ]);
+      setError("");
       setUsers(nextUsers);
       setProfile(nextProfile);
       setFields(Object.entries(nextProfile.metadata).map(([name, value]) => ({ name, value })));
@@ -51,10 +51,14 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
   }, []);
 
   useEffect(() => {
-    setInvitation("");
-    setNotice("");
     void load(tenantId);
   }, [tenantId, load]);
+
+  function selectTenant(id: string) {
+    setInvitation("");
+    setNotice("");
+    setTenantId(id);
+  }
 
   async function run(action: () => Promise<string>) {
     setBusy(true);
@@ -111,7 +115,7 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
         <select
           className={fieldClass}
           value={tenantId}
-          onChange={(event) => setTenantId(event.target.value)}
+          onChange={(event) => selectTenant(event.target.value)}
         >
           {tenants.map((tenant) => (
             <option key={tenant.id} value={tenant.id}>
