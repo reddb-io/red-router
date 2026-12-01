@@ -24,11 +24,13 @@
 //! `quota_schedules`) close or limit it in time, and every refusal sends the
 //! legacy `quota.exceeded` webhook.
 //!
-//! Not yet ported: quota-exclusive keys (`allowed_quotas`) with the `qtSd/`
-//! combos, and the soft-policy deprioritization of a combo step (a soft
+//! Quota-exclusive keys and the virtual `qtSd/` models are in `quota_share`.
+//!
+//! Not yet ported: the soft-policy deprioritization of a combo step (a soft
 //! overage is admitted).
 
 use super::quota_schedules;
+use super::quota_share;
 use super::*;
 use sqlx::AnyPool;
 
@@ -505,6 +507,9 @@ pub(crate) struct PoolCreate {
 pub(crate) struct PoolUpdate {
     name: Option<String>,
     allocations: Option<Vec<Allocation>>,
+    /// Legacy `exclusive`: the allocated keys become quota-exclusive keys
+    /// of this pool (or stop being so).
+    exclusive: Option<bool>,
     group_id: Option<String>,
     connection_ids: Option<Vec<String>>,
 }
@@ -633,13 +638,10 @@ pub(crate) fn parse_create(body: &[u8]) -> Result<PoolCreate, ()> {
 pub(crate) fn parse_update(body: &[u8]) -> Result<PoolUpdate, ()> {
     let value: serde_json::Value = serde_json::from_slice(body).map_err(|_| ())?;
     let object = value.as_object().ok_or(())?;
-    // `exclusive` (quota-exclusive keys) is checked; it has no effect yet.
-    if object
-        .get("exclusive")
-        .is_some_and(|value| !value.is_boolean())
-    {
-        return Err(());
-    }
+    let exclusive = match object.get("exclusive") {
+        None => None,
+        Some(value) => Some(value.as_bool().ok_or(())?),
+    };
     let group_id = match object.get("groupId") {
         None => None,
         Some(value) => Some(value.as_str().ok_or(())?.to_owned()),
@@ -647,6 +649,7 @@ pub(crate) fn parse_update(body: &[u8]) -> Result<PoolUpdate, ()> {
     Ok(PoolUpdate {
         name: name_field(object.get("name"))?,
         allocations: allocations_field(object.get("allocations"))?,
+        exclusive,
         group_id,
         connection_ids: id_list(object.get("connectionIds"))?,
     })
@@ -1010,6 +1013,8 @@ pub(crate) async fn delete_pool(pool: &AnyPool, id: &str) -> Result<bool, &'stat
             .await
             .map_err(|_| STORAGE)?;
     }
+    // Legacy: the pool leaves every key's `allowed_quotas`.
+    quota_share::prune_pool(&mut transaction, id).await?;
     let deleted = sqlx::query("DELETE FROM redrouter_quota_pools WHERE id = $1")
         .bind(id)
         .execute(&mut *transaction)
@@ -2304,8 +2309,35 @@ pub async fn update_pool_route(
     let Ok(providers) = control.quota_pool_providers().await else {
         return storage_error();
     };
+    // Legacy: the keys allocated before the update, for the exclusivity.
+    let previous: Vec<String> = match (input.exclusive, get_pool(store, &id).await) {
+        (Some(_), Ok(Some(existing))) => existing
+            .allocations
+            .into_iter()
+            .map(|allocation| allocation.api_key_id)
+            .collect(),
+        (Some(_), Err(_)) => return storage_error(),
+        _ => Vec::new(),
+    };
     match update_pool(store, &id, &input, &providers).await {
         Ok(pool) => {
+            if let Some(exclusive) = input.exclusive {
+                // Legacy `reconcilePoolExclusivity` reads the submitted
+                // allocations (none when the update carries none).
+                let next: Vec<String> = input
+                    .allocations
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|allocation| allocation.api_key_id.clone())
+                    .collect();
+                if quota_share::reconcile_exclusivity(store, &id, &previous, &next, exclusive)
+                    .await
+                    .is_err()
+                {
+                    return storage_error();
+                }
+            }
             control
                 .quota_audit("quota.pool.updated", &actor, &id, Some(&pool))
                 .await;

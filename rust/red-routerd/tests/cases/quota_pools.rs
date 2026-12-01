@@ -312,6 +312,96 @@ async fn quota_pools_gate_pooled_keys_on_their_plan_window() {
     .await
     .unwrap();
     assert_eq!(renamed["pool"]["name"], "Renamed");
+
+    // An exclusive pool confines its keys to the pool's qtSd/ models, which
+    // resolve to the pool's connections; other keys cannot use them.
+    assert_eq!(
+        send(reqwest::Method::DELETE, "/api/quota/plans/pooled", None)
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let exclusive = send(
+        reqwest::Method::PATCH,
+        &format!("/api/quota/pools/{pool_id}"),
+        Some(serde_json::json!({
+            "exclusive": true,
+            "allocations": [{"apiKeyId":"pooled-key","weight":100,"policy":"hard"}]
+        })),
+    )
+    .await;
+    assert_eq!(exclusive.status(), StatusCode::OK);
+    let scopes: serde_json::Value = send(reqwest::Method::GET, "/api/quota/key-scopes", None)
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        scopes["scopes"],
+        serde_json::json!([{"apiKeyId":"pooled-key","allowedQuotas":[pool_id.as_str()]}])
+    );
+    let confined = chat_model(
+        &client,
+        &base,
+        "pooled-key-1234567890abcdef",
+        "gpt-3.5-turbo",
+    )
+    .await;
+    assert_eq!(confined.status(), StatusCode::FORBIDDEN);
+    let body: serde_json::Value = confined.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "QUOTA_ONLY");
+    assert_eq!(
+        body["error"]["message"],
+        "This quota-exclusive API key may only use quotaShared-* models"
+    );
+    let unallocated = chat_model(
+        &client,
+        &base,
+        "free-key-1234567890abcdef",
+        "qtSd/team/openai/gpt-3.5-turbo",
+    )
+    .await;
+    assert_eq!(unallocated.status(), StatusCode::FORBIDDEN);
+    let body: serde_json::Value = unallocated.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "QUOTA_NOT_ALLOCATED");
+    let other_group = chat_model(
+        &client,
+        &base,
+        "pooled-key-1234567890abcdef",
+        "qtSd/elsewhere/openai/gpt-3.5-turbo",
+    )
+    .await;
+    assert_eq!(other_group.status(), StatusCode::FORBIDDEN);
+    let served_before = requests.load(Ordering::SeqCst);
+    assert_eq!(
+        chat_model(
+            &client,
+            &base,
+            "pooled-key-1234567890abcdef",
+            "qtSd/team/openai/gpt-3.5-turbo"
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    assert_eq!(requests.load(Ordering::SeqCst), served_before + 1);
+    let listed: serde_json::Value = client
+        .get(format!("{base}/v1/models"))
+        .bearer_auth("pooled-key-1234567890abcdef")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|model| model["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("qtSd/team/openai/")));
     assert_eq!(
         send(
             reqwest::Method::DELETE,

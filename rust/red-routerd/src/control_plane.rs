@@ -53,6 +53,8 @@ pub mod managed_model_aliases;
 pub mod quota_pools;
 #[path = "quota_schedules.rs"]
 pub mod quota_schedules;
+#[path = "quota_share.rs"]
+pub mod quota_share;
 #[path = "response_cache_store.rs"]
 pub mod response_cache_store;
 #[path = "routing_api.rs"]

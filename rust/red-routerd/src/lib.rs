@@ -3289,6 +3289,10 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::quota_pools::preview_route),
         )
         .route(
+            "/api/quota/key-scopes",
+            get(control_plane::quota_share::list_key_scopes_route),
+        )
+        .route(
             "/api/quota/plans/{connection_id}",
             get(control_plane::quota_pools::get_plan_route)
                 .put(control_plane::quota_pools::put_plan_route)
@@ -3603,6 +3607,19 @@ async fn ready(State(state): State<ProxyState>) -> StatusCode {
         Some(control) if !control.ready().await => StatusCode::SERVICE_UNAVAILABLE,
         _ => StatusCode::OK,
     }
+}
+
+/// Legacy quota key refusal: `buildErrorBody(403, message, _, { code })`.
+fn quota_access_error(message: String, code: &'static str) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        Json(serde_json::json!({"error": {
+            "message": message,
+            "type": "permission_error",
+            "code": code,
+        }})),
+    )
+        .into_response()
 }
 
 /// Legacy quota share refusal: `buildErrorBody(429, reason)` with the
@@ -4446,7 +4463,71 @@ async fn authorized_models(
     let Some(policy) = clients.authenticate(headers, ProviderProtocol::OpenAi) else {
         return Err(Box::new(error(StatusCode::UNAUTHORIZED, "Invalid API key")));
     };
+    // A quota-exclusive key lists only its pools' `qtSd/` models.
+    if let (Some(control), Some(identity)) = (&state.control_plane, policy.identity()) {
+        match control.quota_key_listing(&identity.id).await {
+            Ok(Some(scope)) => return quota_listed_models(control, policy, &catalog, &scope).await,
+            Ok(None) => {}
+            Err(_) => {
+                return Err(Box::new(error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "API key quota policy unavailable",
+                )))
+            }
+        }
+    }
     listed_models_for(state, policy, &catalog, false).await
+}
+
+/// Legacy `buildQuotaExclusiveModels`: a `qtSd/<group>/<provider>/<model>`
+/// row, owned by `combo`, for each model the key can discover from a
+/// provider of each of its pool groups.
+async fn quota_listed_models(
+    control: &control_plane::ControlPlane,
+    policy: &policy::ClientPolicy,
+    catalog: &catalog::ModelCatalog,
+    scope: &control_plane::quota_share::KeyScope,
+) -> Result<Vec<ListedModel>, Box<Response>> {
+    let unavailable = || {
+        Box::new(error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Model catalog unavailable",
+        ))
+    };
+    let overrides = control
+        .provider_model_overrides()
+        .await
+        .map_err(|_| unavailable())?;
+    let direct = control
+        .direct_discovery_models(policy, catalog, &overrides)
+        .await
+        .map_err(|_| unavailable())?;
+    let created = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| unavailable())?
+        .as_secs();
+    let mut models = Vec::new();
+    for (id, metadata) in direct {
+        let Some((provider, model)) = id.split_once('/') else {
+            continue;
+        };
+        for (slug, _) in scope
+            .group_providers
+            .iter()
+            .filter(|(_, candidate)| candidate == provider)
+        {
+            let mut listed = listed_direct_model(
+                control_plane::quota_share::quota_model_name(slug, provider, model),
+                metadata.clone(),
+                created,
+            );
+            listed.owned_by = "combo".to_owned();
+            models.push(listed);
+        }
+    }
+    models.sort_unstable_by(|left, right| left.id.cmp(&right.id));
+    models.dedup_by(|left, right| left.id == right.id);
+    Ok(models)
 }
 
 /// The listing a key sees: its combos and aliases, then its direct provider
@@ -8424,6 +8505,7 @@ async fn proxy_attempts(
             if state.product_combo.is_none()
                 && !state.product_client_keys
                 && !has_route(&model)
+                && !control_plane::quota_share::is_quota_model(&model)
                 && !matches!(model.strip_prefix("combo/"), Some(name) if has_route(name)) =>
         {
             match control
@@ -8496,6 +8578,48 @@ async fn proxy_attempts(
     } else {
         model
     };
+    // Legacy validateQuotaAccess: a quota-exclusive key reaches only its
+    // pools' `qtSd/` models, resolved here from the pools, and a `qtSd/`
+    // model needs such a key.
+    let quota_route = match (&state.control_plane, policy.identity()) {
+        (Some(control), Some(identity))
+            if state.product_combo.is_none() && !state.product_client_keys =>
+        {
+            match control.quota_access(&identity.id, &requested_model).await {
+                Ok(control_plane::quota_share::QuotaAccess::Standard) => None,
+                Ok(control_plane::quota_share::QuotaAccess::Refused { message, code }) => {
+                    return quota_access_error(message, code);
+                }
+                Ok(control_plane::quota_share::QuotaAccess::Exclusive) => match control
+                    .quota_share_route(
+                        identity.tenant_id.as_ref(),
+                        &requested_model,
+                        protocol,
+                        policy,
+                    )
+                    .await
+                {
+                    Ok(route) => route,
+                    Err("provider route forbidden") => {
+                        return error(StatusCode::FORBIDDEN, "Provider route is not allowed");
+                    }
+                    Err(_) => {
+                        return error(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "Quota share route unavailable",
+                        )
+                    }
+                },
+                Err(_) => {
+                    return error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "API key quota policy unavailable",
+                    )
+                }
+            }
+        }
+        _ => None,
+    };
     let configured_route = control_routes
         .as_ref()
         .and_then(|routes| routes.get(&model))
@@ -8507,6 +8631,7 @@ async fn proxy_attempts(
     let priority_route = match &state.control_plane {
         Some(control)
             if configured_route.is_none()
+                && quota_route.is_none()
                 && !alias_was_resolved
                 && state.product_combo.is_none()
                 && !state.product_client_keys =>
@@ -8516,6 +8641,7 @@ async fn proxy_attempts(
         _ => None,
     };
     let direct_route = if configured_route.is_none()
+        && quota_route.is_none()
         && priority_route.is_none()
         && !alias_was_resolved
         && state.product_combo.is_none()
@@ -8556,7 +8682,9 @@ async fn proxy_attempts(
     } else {
         None
     };
-    let route = configured_route
+    let route = quota_route
+        .as_ref()
+        .or(configured_route)
         .or(priority_route.as_ref())
         .or(direct_route.as_ref());
     if !alias_by_pattern
@@ -8571,6 +8699,7 @@ async fn proxy_attempts(
     }
     if state.product_combo.is_none()
         && priority_route.is_none()
+        && quota_route.is_none()
         && !if route
             .is_some_and(|route| route.public_model_alias.is_some() || route.provider_direct)
         {

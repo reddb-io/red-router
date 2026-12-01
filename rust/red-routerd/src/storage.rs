@@ -1264,6 +1264,7 @@ impl Database {
                         crate::control_plane::quota_pools::CREATE_MODEL_CAPS,
                         crate::control_plane::quota_schedules::CREATE,
                         crate::control_plane::quota_schedules::CREATE_POOL_INDEX,
+                        crate::control_plane::quota_share::CREATE_KEY_SCOPES,
                     ] {
                         sqlx::query(statement)
                             .execute(&pool)

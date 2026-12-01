@@ -8,6 +8,7 @@ import {
   listRustClientKeys,
   listRustProviders,
   listRustQuotaGroups,
+  listRustQuotaKeyScopes,
   listRustQuotaPools,
   listRustQuotaSchedules,
   readRustQuotaPlan,
@@ -42,6 +43,7 @@ type Draft = {
   groupId: string;
   connectionIds: string[];
   allocations: Record<string, AllocationDraft>;
+  exclusive: boolean;
 };
 
 const emptyDraft: Draft = {
@@ -50,6 +52,7 @@ const emptyDraft: Draft = {
   groupId: "group-demo",
   connectionIds: [],
   allocations: {},
+  exclusive: false,
 };
 
 function allocations(draft: Draft): RustQuotaAllocation[] {
@@ -69,8 +72,9 @@ function allocations(draft: Draft): RustQuotaAllocation[] {
   });
 }
 
-function fromPool(pool: RustQuotaPool): Draft {
+function fromPool(pool: RustQuotaPool, exclusive: boolean): Draft {
   return {
+    exclusive,
     id: pool.id,
     name: pool.name,
     groupId: pool.groupId,
@@ -357,6 +361,7 @@ export default function QuotaShare() {
   const [pools, setPools] = useState<RustQuotaPool[]>([]);
   const [providers, setProviders] = useState<RustProvider[]>([]);
   const [keys, setKeys] = useState<RustClientKey[]>([]);
+  const [scopes, setScopes] = useState<Array<{ apiKeyId: string; allowedQuotas: string[] }>>([]);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [groupName, setGroupName] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -372,6 +377,7 @@ export default function QuotaShare() {
         listRustQuotaPools(),
         listRustProviders(),
         listRustClientKeys(),
+        listRustQuotaKeyScopes(),
       ]),
     []
   );
@@ -379,12 +385,13 @@ export default function QuotaShare() {
   useEffect(() => {
     let active = true;
     void fetchAll()
-      .then(([groupRows, poolRows, providerRows, keyRows]) => {
+      .then(([groupRows, poolRows, providerRows, keyRows, scopeRows]) => {
         if (!active) return;
         setGroups(groupRows);
         setPools(poolRows);
         setProviders(providerRows);
         setKeys(keyRows);
+        setScopes(scopeRows);
       })
       .catch((cause) => {
         if (active) setError(cause instanceof Error ? cause.message : "Cannot load quota pools");
@@ -398,12 +405,20 @@ export default function QuotaShare() {
   }, [fetchAll]);
 
   const load = async () => {
-    const [groupRows, poolRows, providerRows, keyRows] = await fetchAll();
+    const [groupRows, poolRows, providerRows, keyRows, scopeRows] = await fetchAll();
     setGroups(groupRows);
     setPools(poolRows);
     setProviders(providerRows);
     setKeys(keyRows);
+    setScopes(scopeRows);
   };
+
+  const isExclusive = (pool: RustQuotaPool) =>
+    pool.allocations.some((allocation) =>
+      scopes.some(
+        (scope) => scope.apiKeyId === allocation.apiKeyId && scope.allowedQuotas.includes(pool.id)
+      )
+    );
 
   const run = async (action: () => Promise<void>, done: string) => {
     setBusy(true);
@@ -433,8 +448,9 @@ export default function QuotaShare() {
         groupId: draft.groupId,
         allocations: allocations(draft),
       };
-      if (draft.id) await updateRustQuotaPool(draft.id, input);
-      else await createRustQuotaPool(input);
+      // Like the legacy wizard: create, then set the exclusivity.
+      const poolId = draft.id ?? (await createRustQuotaPool(input)).id;
+      await updateRustQuotaPool(poolId, { ...input, exclusive: draft.exclusive });
       setDraft(emptyDraft);
     }, "Quota pool saved.");
 
@@ -564,6 +580,14 @@ export default function QuotaShare() {
         </fieldset>
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Client keys</legend>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={draft.exclusive}
+              onChange={(event) => setDraft({ ...draft, exclusive: event.target.checked })}
+            />
+            Exclusive: these keys may only use this pool group&apos;s qtSd/&lt;group&gt;/&lt;provider&gt;/&lt;model&gt; models
+          </label>
           <p className="text-xs text-text-muted">
             Weights are percentages of the pool; when every weight is 0 the keys split it equally.
           </p>
@@ -661,7 +685,7 @@ export default function QuotaShare() {
                 <button type="button" onClick={() => setOpen(open === pool.id ? null : pool.id)}>
                   {open === pool.id ? "Hide plan" : "Plan and usage"}
                 </button>
-                <button type="button" onClick={() => setDraft(fromPool(pool))}>
+                <button type="button" onClick={() => setDraft(fromPool(pool, isExclusive(pool)))}>
                   Edit
                 </button>
                 <button
