@@ -1,4 +1,5 @@
 //! RedRouter's Rust proxy and production-backend migration target.
+mod account_health;
 pub mod account_rotation;
 pub mod accounting;
 mod anthropic_stream;
@@ -21,6 +22,7 @@ pub mod client_key_catalog;
 pub mod client_key_limits;
 mod codex_request;
 mod codex_stream_peek;
+mod compression_aggressive;
 mod compression_body;
 mod compression_caveman;
 mod compression_lossless;
@@ -879,6 +881,9 @@ pub(crate) struct ModelTarget {
     /// the step's accounts follow the provider's account strategy and the
     /// step is retried as a whole.
     pool_group: Option<u16>,
+    /// The account priority (0 unset), read by the health-ranked account
+    /// strategies.
+    priority: i64,
 }
 
 impl ModelTarget {
@@ -1627,6 +1632,65 @@ fn quota_headroom(target: &ModelTarget, now_unix_ms: i64) -> f64 {
     .unwrap_or(1.0)
 }
 
+/// What the health-ranked account strategies read about each target's
+/// account: its priority, backoff and last failure (availability), and the
+/// stored quota windows (legacy `getP2CConnectionScore` and the expiry-first
+/// quota view). `threshold_ppm` is the quota preflight cutoff, when on.
+pub(crate) async fn account_signals(
+    targets: &[&ModelTarget],
+    now_unix_ms: i64,
+    threshold_ppm: Option<i64>,
+) -> Vec<account_rotation::AccountSignals> {
+    let mut signals = Vec::with_capacity(targets.len());
+    for target in targets {
+        let (backoff_level, last_status) = match target.availability.as_ref() {
+            Some(availability) => availability.status().await.map_or((0, None), |status| {
+                (
+                    status.connection_backoff_level,
+                    status.connection_last_status,
+                )
+            }),
+            None => (0, None),
+        };
+        let mut signal = account_rotation::AccountSignals {
+            priority: target.priority,
+            backoff_level,
+            last_status,
+            ..account_rotation::AccountSignals::default()
+        };
+        if let Some(quota) = target_quota(target, now_unix_ms) {
+            for (remaining, reset) in [
+                (quota.session_remaining_ppm, quota.session_reset_unix_ms),
+                (quota.weekly_remaining_ppm, quota.weekly_reset_unix_ms),
+            ] {
+                let Some(fraction) = remaining_fraction(remaining) else {
+                    continue;
+                };
+                signal.quota_windows.push((fraction, reset.max(0)));
+                // Legacy collectCachedQuotaHeadroomPercentages skips windows
+                // whose reset is already past.
+                if reset <= 0 || reset > now_unix_ms {
+                    let percent = fraction * 100.0;
+                    signal.quota_headroom_percent = Some(
+                        signal
+                            .quota_headroom_percent
+                            .map_or(percent, |current| current.min(percent)),
+                    );
+                }
+            }
+            signal.quota_exhausted = quota.limit_reached
+                || signal
+                    .quota_windows
+                    .iter()
+                    .any(|(fraction, _)| *fraction <= 0.0);
+            signal.quota_blocked = threshold_ppm
+                .is_some_and(|threshold| !quota_preflight_allows(target, now_unix_ms, threshold));
+        }
+        signals.push(signal);
+    }
+    signals
+}
+
 fn quota_preflight_allows(target: &ModelTarget, now_unix_ms: i64, threshold_ppm: i64) -> bool {
     let Some(quota) = target_quota(target, now_unix_ms) else {
         return true;
@@ -2176,6 +2240,7 @@ impl ProxyState {
             preserve_developer_role: None,
             preserve_video_url: None,
             pool_group: None,
+            priority: 0,
         }
     }
 
@@ -2622,6 +2687,7 @@ impl ProxyState {
                     preserve_developer_role: None,
                     preserve_video_url: None,
                     pool_group: None,
+                    priority: 0,
                 });
             }
             if strategy == RouteStrategy::Weighted
@@ -12419,6 +12485,7 @@ mod address_tests {
             preserve_developer_role: None,
             preserve_video_url: None,
             pool_group: None,
+            priority: 0,
         };
         assert!(target_quota(&target, 2).unwrap().limit_reached);
         assert!(!quota_preflight_allows(&target, 2, 20_000));
