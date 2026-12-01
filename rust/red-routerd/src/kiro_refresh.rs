@@ -329,6 +329,33 @@ impl ControlPlane {
             .await
     }
 
+    /// The Cursor sessions whose account turned privacy (ghost) mode off
+    /// (legacy `providerSpecificData.ghostMode === false`): their turns go to
+    /// the non-privacy agent host.
+    pub(super) async fn cursor_ghost_off(
+        &self,
+    ) -> Result<std::collections::HashSet<(String, i64)>, &'static str> {
+        let mut accounts = std::collections::HashSet::new();
+        for record in self.0.database.provider_sessions().await? {
+            if record.provider != "cursor" {
+                continue;
+            }
+            let aad = format!("{}:oauth-session", record.provider_id);
+            let metadata = decrypt_async(
+                &record.session_ciphertext,
+                &aad,
+                self.0.encryption_key.as_str(),
+            )
+            .await?;
+            let session: serde_json::Value =
+                serde_json::from_str(metadata.as_str()).unwrap_or_default();
+            if session["cursor"]["ghostMode"] == serde_json::Value::Bool(false) {
+                accounts.insert((record.provider_id, record.revision));
+            }
+        }
+        Ok(accounts)
+    }
+
     /// The request settings of each Kiro session (auth method and profile ARN).
     pub(super) async fn kiro_accounts(
         &self,

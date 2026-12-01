@@ -396,7 +396,10 @@ where
                 }
                 let frame: Vec<u8> = pending.drain(..end).collect();
                 let mut forward = true;
-                match parser.classify(&frame) {
+                let event = parser.classify(&frame);
+                // Legacy filterUsageForFormat: internal usage fields never reach the client.
+                let frame = crate::usage_client_filter::sse_frame(&frame).unwrap_or(frame);
+                match event {
                     Ok(Event::Usage(found)) => {
                         if usage.as_ref().is_some_and(|existing| existing != &found) {
                             pending.resize(MAX_FRAME + 1, 0);

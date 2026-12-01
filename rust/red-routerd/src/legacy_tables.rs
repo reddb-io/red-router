@@ -276,6 +276,16 @@ pub enum NamespaceClass {
     },
 }
 
+/// The feature flag overrides with a native setting: the guardrail flags
+/// (`guardrails::LEGACY_FLAGS`) and `PROXY_SKIP_RECENTLY_FAILED`.
+const FEATURE_FLAG_KEYS: &[&str] = &[
+    "PII_REDACTION_ENABLED",
+    "PII_RESPONSE_SANITIZATION",
+    "PII_RESPONSE_SANITIZATION_MODE",
+    "INJECTION_GUARD_MODE",
+    "PROXY_SKIP_RECENTLY_FAILED",
+];
+
 const DATABASESETTINGS_SEED: &[(&str, &str)] = &[
     ("detailedLogsEnabled", "true"),
     ("callLogPipelineEnabled", "true"),
@@ -378,13 +388,14 @@ const NAMESPACES: &[(&str, NamespaceClass)] = &[
         "dbBackup",
         NamespaceClass::Refused("database backup settings"),
     ),
-    // Only the proxy set-aside override has a native setting
-    // (legacy_proxy_registry imports it); other flags stay refused.
+    // The guardrail flags import onto the `guardrails` global setting
+    // (legacy_settings) and the proxy set-aside switch onto the proxy
+    // settings (legacy_proxy_registry); every other flag override is refused.
     (
         "feature_flags",
         NamespaceClass::SeededKeys {
             feature: "feature flag overrides",
-            keys: &["PROXY_SKIP_RECENTLY_FAILED"],
+            keys: FEATURE_FLAG_KEYS,
         },
     ),
     (
@@ -568,6 +579,13 @@ pub async fn refusal(source: &Path) -> Result<Option<String>, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_imported_feature_flag_is_accepted() {
+        for flag in crate::guardrails::LEGACY_FLAGS {
+            assert!(FEATURE_FLAG_KEYS.contains(flag), "{flag}");
+        }
+    }
 
     #[test]
     fn every_table_has_one_decision() {
