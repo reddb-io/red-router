@@ -799,6 +799,7 @@ async fn the_legacy_proxy_registry_imports_at_cutover() {
         INSERT INTO proxy_scope_rotation VALUES ('global', '__global__', 'sticky', 7, 0, '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z');
         CREATE TABLE key_value (namespace TEXT NOT NULL, key TEXT NOT NULL, value TEXT, PRIMARY KEY (namespace, key));
         INSERT INTO key_value VALUES ('settings', 'proxyEnabled', 'false');
+        INSERT INTO key_value VALUES ('feature_flags', 'PROXY_SKIP_RECENTLY_FAILED', 'false');
         CREATE TABLE provider_connections (id TEXT PRIMARY KEY, provider TEXT, proxy_enabled INTEGER DEFAULT 1);
         INSERT INTO provider_connections VALUES ('acct-1', 'openai', 1), ('acct-2', 'openai', 0);
     "#).execute(&mut legacy).await.unwrap();
@@ -814,9 +815,10 @@ async fn the_legacy_proxy_registry_imports_at_cutover() {
             report.combo_assignments,
             report.direct_accounts,
             report.disabled,
-            report.subscriptions
+            report.subscriptions,
+            report.skip_recently_failed
         ),
-        (3, 4, 1, 1, 1, true, 1)
+        (3, 4, 1, 1, 1, true, 1, Some(false))
     );
     assert_eq!(
         red_routerd::legacy_proxy_registry::import(&source, &destination, STORAGE_KEY)
@@ -855,6 +857,7 @@ async fn the_legacy_proxy_registry_imports_at_cutover() {
     let settings = get("/api/admin/proxy-settings").await;
     assert_eq!(settings["enabled"], false);
     assert_eq!(settings["directAccounts"], serde_json::json!(["acct-2"]));
+    assert_eq!(settings["skipRecentlyFailed"], false);
     let subscriptions = get("/api/v1/management/proxy-subscriptions").await;
     let feed = &subscriptions["items"][0];
     assert_eq!(feed["url"], "https://feed.example/sub");

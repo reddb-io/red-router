@@ -1202,30 +1202,62 @@ impl ControlPlane {
         Ok(())
     }
 
-    async fn proxy_settings(&self) -> Result<(bool, Vec<String>), Fail> {
+    /// The settings view: the switch, the direct accounts and the stored
+    /// `PROXY_SKIP_RECENTLY_FAILED` override (null: the environment).
+    async fn proxy_settings(&self) -> Result<Value, Fail> {
         let pool = self.proxy_pool()?;
         let enabled: Option<String> =
             sqlx::query_scalar("SELECT value FROM redrouter_proxy_settings WHERE key = 'enabled'")
                 .fetch_optional(pool)
                 .await
                 .map_err(|_| unavailable())?;
+        let skip: Option<String> = sqlx::query_scalar(
+            "SELECT value FROM redrouter_proxy_settings WHERE key = 'skip_recently_failed'",
+        )
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| unavailable())?;
+        let skip = skip.map(|value| value == "true");
         let accounts: Vec<String> = sqlx::query_scalar(
             "SELECT account_id FROM redrouter_proxy_direct_accounts ORDER BY account_id",
         )
         .fetch_all(pool)
         .await
         .map_err(|_| unavailable())?;
-        Ok((enabled.as_deref() != Some("false"), accounts))
+        Ok(json!({
+            "enabled": enabled.as_deref() != Some("false"),
+            "directAccounts": accounts,
+            "skipRecentlyFailed": skip,
+        }))
     }
 
     async fn save_proxy_settings(
         &self,
         enabled: Option<bool>,
         accounts: Option<Vec<String>>,
+        skip: Option<Option<bool>>,
         actor: &str,
     ) -> Result<(), Fail> {
         let pool = self.proxy_pool()?;
         let _mutation = self.0.mutation.lock().await;
+        match skip {
+            None => {}
+            Some(None) => {
+                sqlx::query(
+                    "DELETE FROM redrouter_proxy_settings WHERE key = 'skip_recently_failed'",
+                )
+                .execute(pool)
+                .await
+                .map_err(|_| unavailable())?;
+            }
+            Some(Some(skip)) => {
+                sqlx::query("INSERT INTO redrouter_proxy_settings (key, value) VALUES ('skip_recently_failed', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
+                    .bind(if skip { "true" } else { "false" })
+                    .execute(pool)
+                    .await
+                    .map_err(|_| unavailable())?;
+            }
+        }
         if let Some(enabled) = enabled {
             sqlx::query("INSERT INTO redrouter_proxy_settings (key, value) VALUES ('enabled', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
                 .bind(if enabled { "true" } else { "false" })
@@ -1251,7 +1283,7 @@ impl ControlPlane {
             "proxy.settings",
             actor,
             "proxy-settings",
-            Some(&json!({"enabled": enabled, "directAccounts": accounts})),
+            Some(&json!({"enabled": enabled, "directAccounts": accounts, "skipRecentlyFailed": skip})),
         )
         .await;
         Ok(())
@@ -1552,11 +1584,21 @@ impl ControlPlane {
         let Some(pool) = self.0.database.sql_pool() else {
             return Ok(Resolution::Direct);
         };
-        let enabled: Option<String> =
-            sqlx::query_scalar("SELECT value FROM redrouter_proxy_settings WHERE key = 'enabled'")
-                .fetch_optional(pool)
-                .await?;
-        if enabled.as_deref() == Some("false") {
+        let settings: Vec<(String, String)> = sqlx::query_as(
+            "SELECT key, value FROM redrouter_proxy_settings WHERE key IN ('enabled', 'skip_recently_failed')",
+        )
+        .fetch_all(pool)
+        .await?;
+        let setting = |name: &str| {
+            settings
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        proxy_health::set_skip_override(
+            setting("skip_recently_failed").map(|value| value == "true"),
+        );
+        if setting("enabled") == Some("false") {
             return Ok(Resolution::Direct);
         }
         let direct: Option<String> = sqlx::query_scalar(
@@ -2315,9 +2357,7 @@ pub async fn get_settings(State(state): State<ProxyState>, headers: HeaderMap) -
         Err(fail) => return fail.response(),
     };
     match control.proxy_settings().await {
-        Ok((enabled, accounts)) => {
-            Json(json!({"enabled": enabled, "directAccounts": accounts})).into_response()
-        }
+        Ok(view) => Json(view).into_response(),
         Err(fail) => fail.response(),
     }
 }
@@ -2333,7 +2373,7 @@ pub async fn put_settings(
         Err(fail) => return fail.response(),
     };
     let parsed = object(&body).and_then(|body| {
-        strict_keys(&body, &["enabled", "directAccounts"])?;
+        strict_keys(&body, &["enabled", "directAccounts", "skipRecentlyFailed"])?;
         let enabled = match body.get("enabled") {
             None => None,
             Some(Value::Bool(enabled)) => Some(*enabled),
@@ -2353,20 +2393,29 @@ pub async fn put_settings(
             ),
             Some(_) => return Err(field_error("directAccounts must list account ids")),
         };
-        if enabled.is_none() && accounts.is_none() {
+        // Legacy PROXY_SKIP_RECENTLY_FAILED override: a boolean, or null to
+        // fall back to the environment.
+        let skip = match body.get("skipRecentlyFailed") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(Value::Bool(skip)) => Some(Some(*skip)),
+            Some(_) => return Err(field_error("skipRecentlyFailed must be a boolean or null")),
+        };
+        if enabled.is_none() && accounts.is_none() && skip.is_none() {
             return Err(field_error("No valid fields to update"));
         }
-        Ok((enabled, accounts))
+        Ok((enabled, accounts, skip))
     });
-    let (enabled, accounts) = match parsed {
+    let (enabled, accounts, skip) = match parsed {
         Ok(parsed) => parsed,
         Err(fail) => return fail.response(),
     };
-    match control.save_proxy_settings(enabled, accounts, &actor).await {
+    match control
+        .save_proxy_settings(enabled, accounts, skip, &actor)
+        .await
+    {
         Ok(()) => match control.proxy_settings().await {
-            Ok((enabled, accounts)) => {
-                Json(json!({"enabled": enabled, "directAccounts": accounts})).into_response()
-            }
+            Ok(view) => Json(view).into_response(),
             Err(fail) => fail.response(),
         },
         Err(fail) => fail.response(),

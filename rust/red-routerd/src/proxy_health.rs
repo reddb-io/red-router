@@ -23,6 +23,7 @@
 //! the probe's in-flight abort (an unreachable proxy fails the attempt at the
 //! client's connect timeout instead).
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 /// Legacy `ProxyRefusalKind`.
@@ -123,11 +124,31 @@ pub(crate) fn flag_enabled(raw: Option<&str>) -> bool {
     }
 }
 
-/// Legacy `PROXY_SKIP_RECENTLY_FAILED` (on by default; read from the
-/// environment, the legacy database override is not ported).
+/// The stored override of `PROXY_SKIP_RECENTLY_FAILED` (legacy
+/// `feature_flags` row): 0 unset, 1 on, 2 off. Every proxy resolution
+/// refreshes it from `redrouter_proxy_settings`.
+static SKIP_OVERRIDE: AtomicU8 = AtomicU8::new(0);
+
+pub(crate) fn set_skip_override(value: Option<bool>) {
+    let stored = match value {
+        None => 0,
+        Some(true) => 1,
+        Some(false) => 2,
+    };
+    SKIP_OVERRIDE.store(stored, Ordering::Relaxed);
+}
+
+/// Legacy `PROXY_SKIP_RECENTLY_FAILED`: the stored override, else the
+/// environment, else on.
 pub(crate) fn skip_recently_failed() -> bool {
     static FLAG: OnceLock<bool> = OnceLock::new();
-    *FLAG.get_or_init(|| flag_enabled(std::env::var("PROXY_SKIP_RECENTLY_FAILED").ok().as_deref()))
+    match SKIP_OVERRIDE.load(Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => *FLAG.get_or_init(|| {
+            flag_enabled(std::env::var("PROXY_SKIP_RECENTLY_FAILED").ok().as_deref())
+        }),
+    }
 }
 
 /// Legacy `proxyEgressKey` for a registry entry: scheme, username, lower-case

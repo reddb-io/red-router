@@ -41,6 +41,8 @@ pub struct ProxyRegistryImport {
     pub disabled: bool,
     /// Proxy subscriptions, whose synced entries stay theirs.
     pub subscriptions: usize,
+    /// The legacy `PROXY_SKIP_RECENTLY_FAILED` override, when one was stored.
+    pub skip_recently_failed: Option<bool>,
 }
 
 pub async fn import(
@@ -187,6 +189,19 @@ async fn copy(
         .await
         .map_err(|_| "cannot read legacy proxy setting")?
     };
+    // Legacy `isFeatureFlagEnabled` over the stored override (the only
+    // feature flag with a native setting; the inventory refuses the others).
+    report.skip_recently_failed = if columns(input, "key_value").await?.is_empty() {
+        None
+    } else {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT value FROM key_value WHERE namespace = 'feature_flags' AND key = 'PROXY_SKIP_RECENTLY_FAILED'",
+        )
+        .fetch_optional(&mut *input)
+        .await
+        .map_err(|_| "cannot read legacy feature flags")?
+        .map(|value| matches!(value.as_deref(), Some("true" | "1" | "yes")))
+    };
     // Legacy `JSON.parse(value) !== false`.
     report.disabled = enabled
         .as_deref()
@@ -211,6 +226,7 @@ async fn copy(
         && assignments.is_empty()
         && rotations.is_empty()
         && !report.disabled
+        && report.skip_recently_failed.is_none()
         && direct.is_empty()
     {
         return Ok(report);
@@ -506,6 +522,15 @@ async fn copy(
         sqlx::query(
             "INSERT INTO redrouter_proxy_settings (key, value) VALUES ('enabled', 'false')",
         )
+        .execute(&mut *target)
+        .await
+        .map_err(|_| "cannot write destination proxy setting")?;
+    }
+    if let Some(skip) = report.skip_recently_failed {
+        sqlx::query(
+            "INSERT INTO redrouter_proxy_settings (key, value) VALUES ('skip_recently_failed', ?)",
+        )
+        .bind(if skip { "true" } else { "false" })
         .execute(&mut *target)
         .await
         .map_err(|_| "cannot write destination proxy setting")?;

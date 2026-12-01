@@ -378,9 +378,14 @@ const NAMESPACES: &[(&str, NamespaceClass)] = &[
         "dbBackup",
         NamespaceClass::Refused("database backup settings"),
     ),
+    // Only the proxy set-aside override has a native setting
+    // (legacy_proxy_registry imports it); other flags stay refused.
     (
         "feature_flags",
-        NamespaceClass::Refused("feature flag overrides"),
+        NamespaceClass::SeededKeys {
+            feature: "feature flag overrides",
+            keys: &["PROXY_SKIP_RECENTLY_FAILED"],
+        },
     ),
     (
         "proxyConfig",
