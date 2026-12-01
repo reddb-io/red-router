@@ -55,6 +55,7 @@ pub mod error_text_classification;
 pub mod fastllm_control;
 pub mod fastllm_plan;
 pub mod fastllm_supervisor;
+mod gitlab_duo;
 mod global_settings;
 mod icon_url;
 mod idempotency;
@@ -10613,6 +10614,45 @@ async fn proxy_attempts(
                 Err(message) => return error(StatusCode::BAD_REQUEST, message),
             }
         }
+        // Legacy GitlabExecutor: the chat request becomes one Code Suggestions
+        // generation request (the messages flattened into one prompt), and the
+        // completion is answered as OpenAI chunks or one completion.
+        let gitlab_attempt = attempt_protocol == ProviderProtocol::OpenAi
+            && matches!(
+                target
+                    .and_then(|target| target.provider_name.as_deref())
+                    .or_else(|| {
+                        live_provider
+                            .as_ref()
+                            .and_then(|provider| provider.provider_name.as_deref())
+                    }),
+                Some("gitlab-duo" | "gitlab")
+            )
+            && url.path().ends_with(gitlab_duo::COMPLETIONS_PATH);
+        let mut gitlab_stream = false;
+        if gitlab_attempt {
+            let Ok(value) = serde_json::from_slice::<serde_json::Value>(&payload) else {
+                return error(StatusCode::BAD_REQUEST, "Invalid request body");
+            };
+            if let Some(message) = gitlab_duo::refusal(&value) {
+                return error(StatusCode::BAD_REQUEST, message);
+            }
+            gitlab_stream = value.get("stream").and_then(serde_json::Value::as_bool) == Some(true);
+            // The adopted account carries no file context: the legacy defaults apply.
+            payload = match serde_json::to_vec(&gitlab_duo::request_body(
+                &value,
+                &serde_json::Value::Null,
+            )) {
+                Ok(payload) => payload,
+                Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
+            };
+        }
+        // Legacy buildMonolithHeaders: a JSON answer, assigned over the client's Accept.
+        let gitlab_headers = gitlab_attempt.then(|| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+            headers
+        });
         let kiro_headers = if kiro_attempt {
             match request_uuid_v4() {
                 Ok(invocation) => Some(kiro_account.headers(&invocation)),
@@ -10939,6 +10979,9 @@ async fn proxy_attempts(
             if let Some(headers) = kiro_headers.as_ref() {
                 upstream = upstream.headers(headers.clone());
             }
+            if let Some(headers) = gitlab_headers.as_ref() {
+                upstream = upstream.headers(headers.clone());
+            }
             if let Some(headers) = target
                 .map(|t| &t.custom_headers)
                 .or_else(|| live_provider.as_ref().map(|p| &p.custom_headers))
@@ -11208,6 +11251,15 @@ async fn proxy_attempts(
             (response, _) => response,
         };
         let response = match response {
+            Ok(response) if gitlab_attempt && response.status().is_success() => {
+                Ok(gitlab_duo::translate_response(
+                    response,
+                    target.map_or(model.as_str(), |target| target.model.as_str()),
+                    gitlab_stream,
+                    HEADER_TIMEOUT,
+                )
+                .await)
+            }
             Ok(response) if kiro_attempt && response.status().is_success() => {
                 Ok(kiro_stream::translate_response(
                     response,

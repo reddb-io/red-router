@@ -473,6 +473,17 @@ pub async fn adopt_cursor(
     adopt_oauth(destination, id, storage_key, legacy_key, "cursor").await
 }
 
+/// Preserve a staged GitLab Duo OAuth session (provider `gitlab-duo`) or GitLab
+/// personal access token (`gitlab`) without contacting the instance.
+pub async fn adopt_gitlab_duo(
+    destination: &Path,
+    id: &str,
+    storage_key: &str,
+    legacy_key: &str,
+) -> Result<ProviderImport, &'static str> {
+    adopt_oauth(destination, id, storage_key, legacy_key, "gitlab-duo").await
+}
+
 /// Adopt GitHub sessions only when the GitHub token can refresh Copilot directly.
 pub async fn adopt_github(
     destination: &Path,
@@ -528,7 +539,9 @@ async fn adopt_oauth(
         let staged_provider = text("provider")?;
         // A Cursor user API key connection is the legacy `cursor-api` provider.
         let cursor_api_key = provider == "cursor" && staged_provider == Some("cursor-api");
-        let provider_matches = staged_provider == Some(provider) || (provider == "agy" && staged_provider == Some("antigravity")) || cursor_api_key;
+        // A GitLab personal access token connection is the legacy `gitlab` provider.
+        let gitlab_pat = provider == "gitlab-duo" && staged_provider == Some("gitlab");
+        let provider_matches = staged_provider == Some(provider) || (provider == "agy" && staged_provider == Some("antigravity")) || cursor_api_key || gitlab_pat;
         let ide_profile = provider == "agy" && staged_provider == Some("antigravity");
         // A Kiro API key login (legacy /api/oauth/kiro/api-key) is stored as an API key
         // connection, or as an OAuth one by older imports, with authMethod "api_key".
@@ -536,7 +549,7 @@ async fn adopt_oauth(
             && text("provider_specific_data")?
                 .and_then(|data| serde_json::from_str::<serde_json::Value>(data).ok())
                 .is_some_and(|data| data.get("authMethod").and_then(serde_json::Value::as_str) == Some("api_key"));
-        let auth_type_matches = if cursor_api_key { text("auth_type")? == Some("apikey") } else { text("auth_type")? == Some("oauth") || (kiro_api_key && text("auth_type")? == Some("apikey")) };
+        let auth_type_matches = if cursor_api_key || gitlab_pat { text("auth_type")? == Some("apikey") } else { text("auth_type")? == Some("oauth") || (kiro_api_key && text("auth_type")? == Some("apikey")) };
         if text("id")? != Some(id) || !provider_matches || !auth_type_matches { return Err("staged provider is not the expected OAuth session"); }
         let active = match object.get("is_active").and_then(serde_json::Value::as_i64) { Some(0) => false, Some(1) => true, _ => return Err("invalid staged provider status") };
         let priority = match object.get("priority") {
@@ -581,7 +594,7 @@ async fn adopt_oauth(
         // A transient cooldown (rate_limited_until) and the last error's
         // diagnostics are runtime health, not configuration: the adopted
         // connection starts with fresh availability state.
-        if !kiro_api_key && !cursor_api_key && text("api_key")?.is_some_and(|value| !value.trim().is_empty()) { return Err("legacy provider configuration requires migration"); }
+        if !kiro_api_key && !cursor_api_key && !gitlab_pat && text("api_key")?.is_some_and(|value| !value.trim().is_empty()) { return Err("legacy provider configuration requires migration"); }
         // The account group is a label with no routing effect (provider_groups).
         let group = legacy_group(text("group")?)?;
         let terminal = terminal_status_code(text("test_status")?)?;
@@ -601,7 +614,11 @@ async fn adopt_oauth(
         // never refreshes.
         // A Cursor API key is exchanged for its session token at every refresh
         // (legacy `exchangeCursorApiKey`): the key is the refresh credential.
-        let access = if cursor_api_key {
+        // A GitLab personal access token authenticates as itself and never refreshes.
+        let access = if gitlab_pat {
+            let stored = text("api_key")?.filter(|value| !value.is_empty()).ok_or("legacy GitLab access token is missing")?;
+            crate::product::decrypt(stored, Some(legacy_key))?
+        } else if cursor_api_key {
             let stored = text("api_key")?.filter(|value| !value.is_empty()).ok_or("legacy Cursor API key is missing")?;
             crate::product::decrypt(stored, Some(legacy_key))?
         } else if kiro_api_key {
@@ -625,7 +642,7 @@ async fn adopt_oauth(
         };
         let refresh = if provider == "github" {
             Zeroizing::new(access.to_string())
-        } else if kiro_api_key {
+        } else if kiro_api_key || gitlab_pat {
             Zeroizing::new(String::new())
         } else if cursor_api_key {
             Zeroizing::new(access.to_string())
@@ -641,6 +658,8 @@ async fn adopt_oauth(
         let auto_sync = crate::control_plane::provider_rules::take_model_sync_flags(specific)?;
         // A Kiro account's runtime host follows its profile region.
         let mut kiro_upstream: Option<String> = None;
+        // A GitLab account's completions endpoint follows its instance.
+        let mut gitlab_upstream: Option<String> = None;
         let (access, refresh, session, parsed_expiry, parsed_email, upstream) = if provider == "codex" {
             let id_token = token("id_token")?;
             let parsed = crate::control_plane::parse_codex_auth(serde_json::json!({"auth_mode":"chatgpt", "tokens": {"access_token":access.as_str(),"refresh_token":refresh.as_str(),"id_token":id_token.as_str()}}))?;
@@ -803,6 +822,39 @@ async fn adopt_oauth(
             let session = Zeroizing::new(serde_json::json!({"cursor":specific,"apiKey":cursor_api_key}).to_string());
             if session.len() > 65_536 { return Err("legacy Cursor identity is too large"); }
             (access, refresh, session, expiry, None, crate::cursor::API_URL)
+        } else if provider == "gitlab-duo" {
+            // Legacy gitlab-duo mapTokens keeps the instance, the GitLab user and the cached
+            // direct-access grant; refreshGitLabDuoToken reads the instance and an optional
+            // client id. A personal access token (`gitlab`) keeps its instance only.
+            if !(1..=8192).contains(&access.len()) || !(gitlab_pat || (1..=8192).contains(&refresh.len())) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
+            if specific.keys().any(|key| !matches!(key.as_str(), "baseUrl" | "gitlabUserId" | "gitlabUsername" | "gitlabName" | "gitlabDirectAccess" | "directAccessCache" | "clientId" | "projectPath" | "fileName")) { return Err("legacy GitLab Duo configuration requires migration"); }
+            if text("project_id")?.is_some_and(|value| !value.trim().is_empty()) || text("id_token")?.is_some_and(|value| !value.is_empty()) { return Err("legacy GitLab Duo identity requires migration"); }
+            // The Code Suggestions file context (project path, file name) has no native carrier.
+            let file_context = |key: &str, default: &str| specific.get(key).and_then(serde_json::Value::as_str).is_some_and(|value| !value.trim().is_empty() && value.trim() != default);
+            if file_context("projectPath", "") || file_context("fileName", "snippet.txt") { return Err("legacy GitLab Duo file context requires migration"); }
+            for key in ["baseUrl", "gitlabUsername", "gitlabName", "clientId"] {
+                if specific.get(key).is_some_and(|value| !value.is_null() && !value.as_str().is_some_and(|value| value.len() <= 2048 && !value.chars().any(char::is_control))) { return Err("invalid legacy GitLab Duo metadata"); }
+            }
+            if specific.get("gitlabUserId").is_some_and(|value| !value.is_null() && !value.is_number() && !value.as_str().is_some_and(|value| value.len() <= 256 && !value.chars().any(char::is_control))) { return Err("invalid legacy GitLab Duo metadata"); }
+            // The direct AI-gateway grant is a short-lived cache the native requests do not use.
+            specific.remove("gitlabDirectAccess");
+            specific.remove("directAccessCache");
+            // The instance is resolved once (legacy GITLAB_DUO_BASE_URL default) and kept.
+            let root = crate::gitlab_duo::normalize_base_url(specific.get("baseUrl"), &crate::gitlab_duo::default_base_url());
+            crate::gitlab_duo::validate_base_url(&root)?;
+            specific.insert("baseUrl".to_owned(), serde_json::Value::String(root.clone()));
+            // A personal access token does not expire.
+            let expiry = if gitlab_pat {
+                1
+            } else {
+                let expiry = text("token_expires_at")?.filter(|value| !value.is_empty()).or(text("expires_at")?.filter(|value| !value.is_empty())).ok_or("legacy OAuth expiry is missing")?;
+                let expiry = time::OffsetDateTime::parse(expiry, &time::format_description::well_known::Rfc3339).map_err(|_| "invalid legacy OAuth expiry")?.unix_timestamp();
+                u64::try_from(expiry).map_err(|_| "invalid legacy OAuth expiry")?
+            };
+            let session = Zeroizing::new(serde_json::json!({"gitlab":specific,"pat":gitlab_pat}).to_string());
+            if session.len() > 65_536 { return Err("legacy GitLab Duo identity is too large"); }
+            gitlab_upstream = Some(crate::gitlab_duo::completions_url(&root));
+            (access, refresh, session, expiry, None, crate::gitlab_duo::GITLAB_COM_COMPLETIONS_URL)
         } else if provider == "kiro" {
             // Legacy Kiro providerSpecificData: the login kind, the Q Developer profile and the
             // OIDC client or External IdP settings its refresh needs (an API key login has no
@@ -914,7 +966,7 @@ async fn adopt_oauth(
         let mut expires = i64::try_from(parsed_expiry).map_err(|_| "invalid legacy OAuth expiry")?;
         if expires <= 0 { return Err("invalid legacy OAuth expiry"); }
         for field in ["expires_at", "token_expires_at"] {
-            if kiro_api_key || cursor_api_key { break; }
+            if kiro_api_key || cursor_api_key || gitlab_pat { break; }
             if let Some(value) = text(field)?.filter(|value| !value.trim().is_empty()) {
                 let parsed = time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).map_err(|_| "invalid legacy OAuth expiry")?;
                 let candidate = parsed.unix_timestamp();
@@ -923,7 +975,7 @@ async fn adopt_oauth(
             }
         }
         // A Kiro API key's bearer never expires (0) and has no refresh token.
-        if kiro_api_key { expires = 0; }
+        if kiro_api_key || gitlab_pat { expires = 0; }
         let label = text("display_name")?.filter(|value| !value.trim().is_empty()).or(text("name")?.filter(|value| !value.trim().is_empty())).unwrap_or(id).trim();
         let email = text("email")?.filter(|value| !value.trim().is_empty()).or(parsed_email.as_deref()).unwrap_or("").trim();
         if crate::control_plane::validate_provider_label(label).is_err() || email.len() > 320 || email.chars().any(char::is_control) { return Err("invalid legacy provider identity"); }
@@ -932,11 +984,12 @@ async fn adopt_oauth(
         let session_cipher = crate::control_plane::encrypt(session.as_str(), &format!("{id}:oauth-session"), storage_key)?;
         sqlx::query("CREATE TABLE IF NOT EXISTS redrouter_legacy_provider_migration (provider_id TEXT PRIMARY KEY,source_enabled BIGINT NOT NULL)").execute(&mut db).await.map_err(|_| "cannot initialize provider migration state")?;
         sqlx::query("INSERT INTO redrouter_legacy_provider_migration VALUES (?,?)").bind(id).bind(i64::from(active)).execute(&mut db).await.map_err(|_| "provider migration state already exists")?;
-        let upstream = kiro_upstream.as_deref().unwrap_or(upstream);
-        sqlx::query("INSERT INTO redrouter_control_providers VALUES (?,?,?,?,0,1)").bind(id).bind(provider).bind(upstream).bind(access_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth provider")?;
-        if matches!(provider, "kiro" | "cursor") {
-            // generateAssistantResponse and the Cursor API host are not OpenAI paths: the chat
-            // protocol is explicit.
+        let upstream = kiro_upstream.as_deref().or(gitlab_upstream.as_deref()).unwrap_or(upstream);
+        let stored_provider = if gitlab_pat { "gitlab" } else { provider };
+        sqlx::query("INSERT INTO redrouter_control_providers VALUES (?,?,?,?,0,1)").bind(id).bind(stored_provider).bind(upstream).bind(access_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth provider")?;
+        if matches!(provider, "kiro" | "cursor" | "gitlab-duo") {
+            // generateAssistantResponse, the Cursor API host and GitLab Code Suggestions are not
+            // OpenAI paths: the chat protocol is explicit.
             sqlx::query("INSERT INTO redrouter_control_provider_protocols (record_id,provider_id,protocol,revision) VALUES (?,?,'openai',1)").bind(format!("{id}:1")).bind(id).execute(&mut db).await.map_err(|_| "cannot write provider protocol")?;
         }
         record_imported_availability(&mut db, id, terminal, cooldown_until, backoff_level).await?;
@@ -960,11 +1013,11 @@ async fn adopt_oauth(
                 .bind(id).bind(tenant).bind(json).execute(&mut db).await.map_err(|_| "cannot preserve legacy model exclusions")?;
         }
         sqlx::query("INSERT INTO redrouter_control_provider_auth VALUES (?,?,'bearer',?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(label).bind(email).bind(expires).execute(&mut db).await.map_err(|_| "cannot write provider identity")?;
-        if !kiro_api_key {
+        if !kiro_api_key && !gitlab_pat {
             sqlx::query("INSERT INTO redrouter_control_provider_oauth VALUES (?,?,?,0,1)").bind(id).bind(provider).bind(refresh_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth refresh token")?;
         }
-        sqlx::query("INSERT INTO redrouter_control_provider_sessions VALUES (?,?,?,1)").bind(id).bind(provider).bind(session_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth session")?;
-        let scope = if matches!(provider, "github" | "xai-oauth" | "openference" | "cline" | "kiro" | "cursor") { "model" } else { "connection" };
+        sqlx::query("INSERT INTO redrouter_control_provider_sessions VALUES (?,?,?,1)").bind(id).bind(stored_provider).bind(session_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth session")?;
+        let scope = if matches!(provider, "github" | "xai-oauth" | "openference" | "cline" | "kiro" | "cursor" | "gitlab-duo") { "model" } else { "connection" };
         sqlx::query("INSERT INTO redrouter_provider_resilience VALUES (?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(scope).execute(&mut db).await.map_err(|_| "cannot write provider resilience")?;
         Ok(ProviderImport { imported: 1, enabled: false, source_enabled: active })
     }.await;
