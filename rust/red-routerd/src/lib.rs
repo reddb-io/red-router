@@ -9677,6 +9677,25 @@ async fn proxy_attempts(
             }
             (target, _) => target,
         };
+        // A request served by the current account (no model target) goes
+        // through that account's proxy the same way.
+        let live_proxy_client = match (target, state.control_plane.as_ref(), live_provider.as_ref())
+        {
+            (None, Some(control), Some(live)) if live.provider_id.is_some() => {
+                match control
+                    .account_proxy(
+                        live.provider_id.as_deref().unwrap_or_default(),
+                        live.provider_name.as_deref(),
+                    )
+                    .await
+                {
+                    control_plane::proxy_registry::AccountProxy::Direct => None,
+                    control_plane::proxy_registry::AccountProxy::Via(client) => Some(client),
+                    control_plane::proxy_registry::AccountProxy::Blocked => continue,
+                }
+            }
+            _ => None,
+        };
         // Legacy executeTargetGates: skip a combo target whose connection
         // is in its provider cooldown.
         if let Some((provider, connection)) =
@@ -10359,7 +10378,12 @@ async fn proxy_attempts(
                     body.to_vec()
                 };
                 if let Some(live) = &live_provider {
-                    (&live.client, &live.upstream, &live.provider_key, payload)
+                    (
+                        live_proxy_client.as_ref().unwrap_or(&live.client),
+                        &live.upstream,
+                        &live.provider_key,
+                        payload,
+                    )
                 } else {
                     let provider_key = if product_access.is_some() && product_index > 0 {
                         &state.product_fallbacks[product_index - 1].provider_key
