@@ -521,7 +521,7 @@ pub(crate) enum Delta {
     Text(String),
     Thinking(String),
     ThinkingComplete,
-    TokenDelta(u64),
+    Tokens(u64),
     TurnEnded(Option<TurnUsage>),
     Heartbeat,
     ToolCallStarted,
@@ -542,7 +542,7 @@ pub(crate) fn decode_updates(payload: &[u8]) -> Result<Vec<Delta>, ()> {
                     out.push(match update {
                         Field::Len(1, bytes) => Delta::Text(string_of(bytes, 1)?),
                         Field::Len(4, bytes) => Delta::Thinking(string_of(bytes, 1)?),
-                        Field::Len(8, bytes) => Delta::TokenDelta(varint_of(bytes, 1)?),
+                        Field::Len(8, bytes) => Delta::Tokens(varint_of(bytes, 1)?),
                         Field::Varint(1 | 4 | 8, _) => continue,
                         field => match field.number() {
                             5 => Delta::ThinkingComplete,
@@ -1117,7 +1117,7 @@ mod tests {
                     Delta::Text(text) => serde_json::json!({"kind":"text","text":text}),
                     Delta::Thinking(text) => serde_json::json!({"kind":"thinking","text":text}),
                     Delta::ThinkingComplete => serde_json::json!({"kind":"thinking_complete"}),
-                    Delta::TokenDelta(tokens) => {
+                    Delta::Tokens(tokens) => {
                         serde_json::json!({"kind":"token_delta","tokens":tokens})
                     }
                     Delta::TurnEnded(usage) => {

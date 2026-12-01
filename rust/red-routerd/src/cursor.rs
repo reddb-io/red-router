@@ -788,7 +788,7 @@ enum End {
     TurnEnded,
     KvAfterText,
     ToolCalls,
-    ServerEnd,
+    ServerClosed,
 }
 
 /// Legacy `StreamCtx` for a turn without client tools.
@@ -907,7 +907,7 @@ impl Ctx {
             if self.total_text.is_empty() {
                 self.mid_stream_error = Some(error);
             }
-            self.end = Some(End::ServerEnd);
+            self.end = Some(End::ServerClosed);
             return Ok(());
         }
         if let Some(event) = proto::decode_kv(payload)? {
@@ -999,7 +999,7 @@ impl Ctx {
                     );
                 }
             }
-            Delta::TokenDelta(tokens) => self.token_delta += tokens,
+            Delta::Tokens(tokens) => self.token_delta += tokens,
             Delta::TurnEnded(usage) => {
                 if usage.is_some() {
                     self.usage = usage;
@@ -1012,10 +1012,12 @@ impl Ctx {
             Delta::ToolCallCompleted if !self.tool_calls.is_empty() => {
                 self.end = Some(End::ToolCalls);
             }
-            Delta::KvServerMessage if self.received_text && self.end != Some(End::ToolCalls) => {
-                if is_composer(&self.model) {
-                    self.end = Some(End::KvAfterText);
-                }
+            Delta::KvServerMessage
+                if self.received_text
+                    && self.end != Some(End::ToolCalls)
+                    && is_composer(&self.model) =>
+            {
+                self.end = Some(End::KvAfterText);
             }
             _ => {}
         }
@@ -1490,7 +1492,7 @@ async fn drive(stream: &mut Stream, ctx: &mut Ctx, chunks: Option<&Chunks>) -> R
                 Some(Err(error)) => return Err(h2_message(error)),
                 None => {
                     if ctx.end.is_none() {
-                        ctx.end = Some(End::ServerEnd);
+                        ctx.end = Some(End::ServerClosed);
                     }
                     return Ok(());
                 }
