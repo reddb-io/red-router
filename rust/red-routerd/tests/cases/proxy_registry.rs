@@ -1,0 +1,462 @@
+// A fake HTTP proxy: it answers the chat completion itself and records the
+// absolute-form request it was handed, with its proxy credentials.
+/// The requests a fake proxy saw: the absolute URI and its proxy credentials.
+type ProxyRegistryHits = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
+async fn fake_proxy(hits: ProxyRegistryHits) -> (u16, tokio::task::JoinHandle<()>) {
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(move |uri: axum::http::Uri, headers: HeaderMap| {
+            let hits = hits.clone();
+            async move {
+                hits.lock().unwrap().push((
+                    uri.to_string(),
+                    headers
+                        .get("proxy-authorization")
+                        .and_then(|value| value.to_str().ok())
+                        .map(str::to_owned),
+                ));
+                Json(serde_json::json!({"id":"proxied","object":"chat.completion","model":"local-model","choices":[{"index":0,"message":{"role":"assistant","content":"via proxy"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    (
+        port,
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }),
+    )
+}
+
+// Legacy `/api/v1/management/proxies*` and `/api/settings/proxies/pool`: the
+// registry stores entries with encrypted credentials, assigns them to scopes
+// and pools, and an account's upstream attempt goes through the proxy its
+// account or global pool resolves to (round-robin), is skipped when the
+// assigned pool is all dead, and goes direct when proxying is switched off.
+#[tokio::test]
+async fn the_proxy_registry_routes_account_attempts_through_its_pools() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("proxies.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, true)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    // The account's own upstream lists the model but refuses every chat:
+    // only a proxy can answer one.
+    let direct_app = Router::new()
+        .route(
+            "/v1/chat/completions",
+            post(|| async {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({"error":{"message":"direct"}})),
+                )
+            }),
+        )
+        .route(
+            "/v1/models",
+            get(|| async { Json(serde_json::json!({"data":[{"id":"local-model"}]})) }),
+        );
+    let direct_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream = format!(
+        "http://{}/v1/chat/completions",
+        direct_listener.local_addr().unwrap()
+    );
+    let direct_task =
+        tokio::spawn(async move { axum::serve(direct_listener, direct_app).await.unwrap() });
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/providers/local-fixture"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"provider":"local-compatible","upstream_url":upstream,"auth_scheme":"none","label":"Local API"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let hits_a = Arc::new(Mutex::new(Vec::new()));
+    let hits_b = Arc::new(Mutex::new(Vec::new()));
+    let (port_a, task_a) = fake_proxy(hits_a.clone()).await;
+    let (port_b, task_b) = fake_proxy(hits_b.clone()).await;
+    let send = |method: reqwest::Method, path: &str, body: Option<serde_json::Value>| {
+        let mut request = client
+            .request(method, format!("{base}{path}"))
+            .bearer_auth(ADMIN_KEY);
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        async move {
+            let response = request.send().await.unwrap();
+            let status = response.status();
+            let text = response.text().await.unwrap();
+            (
+                status,
+                serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default(),
+            )
+        }
+    };
+
+    // Creation validates like the legacy strict schema.
+    for body in [
+        serde_json::json!({"name":"x","host":"h","port":8080,"type":"vercel"}),
+        serde_json::json!({"name":"x","host":"h","port":0}),
+        serde_json::json!({"name":"","host":"h","port":8080}),
+        serde_json::json!({"name":"x","host":"h","port":8080,"color":"red"}),
+        serde_json::json!({"name":"x","host":"h","port":8080,"assignment":{"scope":"provider"}}),
+    ] {
+        let (status, _) = send(
+            reqwest::Method::POST,
+            "/api/v1/management/proxies",
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    let (status, proxy_a) = send(
+        reqwest::Method::POST,
+        "/api/v1/management/proxies",
+        Some(serde_json::json!({"name":" Proxy A ","type":"HTTP","host":"127.0.0.1","port":port_a.to_string(),"username":"user","password":"secret","assignment":{"scope":"key","scopeId":"local-fixture"}})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{proxy_a}");
+    assert_eq!(proxy_a["name"], "Proxy A");
+    assert_eq!(proxy_a["type"], "http");
+    assert_eq!(proxy_a["port"], port_a);
+    assert_eq!(proxy_a["username"], "***");
+    assert_eq!(proxy_a["password"], "***");
+    assert_eq!(proxy_a["family"], "auto");
+    assert_eq!(proxy_a["status"], "active");
+    assert_eq!(proxy_a["assignment"]["scope"], "account");
+    assert_eq!(proxy_a["assignment"]["scopeId"], "local-fixture");
+    let id_a = proxy_a["id"].as_str().unwrap().to_owned();
+    let (status, proxy_b) = send(
+        reqwest::Method::POST,
+        "/api/settings/proxies",
+        Some(serde_json::json!({"name":"Proxy B","host":"127.0.0.1","port":port_b})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(proxy_b["username"], "");
+    let id_b = proxy_b["id"].as_str().unwrap().to_owned();
+    let (_, listed) = send(reqwest::Method::GET, "/api/v1/management/proxies", None).await;
+    assert_eq!(listed["page"]["total"], 2);
+    assert!(!listed.to_string().contains("secret"));
+    let stored = tokio::fs::read(directory.path().join("proxies.sqlite"))
+        .await
+        .unwrap();
+    assert!(!stored.windows(6).any(|window| window == b"secret"));
+
+    // The account pool serves the account's attempt through proxy A, with
+    // its credentials, to the account's own upstream.
+    let (_, resolved) = send(
+        reqwest::Method::GET,
+        "/api/v1/management/proxies/assignments?resolve_connection_id=local-fixture",
+        None,
+    )
+    .await;
+    assert_eq!(resolved["level"], "account", "{resolved}");
+    let response = chat_model(&client, &base, CLIENT_KEY, "local-model").await;
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
+    {
+        let hits = hits_a.lock().unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].0, upstream);
+        assert_eq!(hits[0].1.as_deref(), Some("Basic dXNlcjpzZWNyZXQ="));
+    }
+    let (_, resolved) = send(
+        reqwest::Method::GET,
+        "/api/v1/management/proxies/assignments?resolve_connection_id=local-fixture",
+        None,
+    )
+    .await;
+    assert_eq!(resolved["level"], "account");
+    assert_eq!(resolved["proxy"]["password"], "***");
+
+    // An assigned proxy is not deleted without force.
+    let (status, body) = send(
+        reqwest::Method::DELETE,
+        &format!("/api/v1/management/proxies?id={id_a}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["code"], "proxy_in_use");
+    let (_, used) = send(
+        reqwest::Method::GET,
+        &format!("/api/v1/management/proxies?id={id_a}&where_used=1"),
+        None,
+    )
+    .await;
+    assert_eq!(used["count"], 1);
+
+    // Clearing the account scope and pooling A and B globally rotates
+    // round-robin from the first member.
+    let (status, cleared) = send(
+        reqwest::Method::PUT,
+        "/api/v1/management/proxies/assignments",
+        Some(serde_json::json!({"scope":"account","scopeId":"local-fixture","proxyId":null})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(cleared["assignment"].is_null());
+    for id in [&id_a, &id_b, &id_a] {
+        let (status, member) = send(
+            reqwest::Method::PUT,
+            "/api/settings/proxies/pool",
+            Some(serde_json::json!({"scope":"global","proxyId":id})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{member}");
+    }
+    let (_, pool) = send(
+        reqwest::Method::GET,
+        "/api/settings/proxies/pool?scope=global",
+        None,
+    )
+    .await;
+    assert_eq!(pool["total"], 2);
+    assert_eq!(pool["strategy"], "round-robin");
+    assert_eq!(pool["members"][1]["position"], 1);
+    assert!(pool["members"][0]["scopeId"].is_null());
+    for _ in 0..2 {
+        assert_eq!(
+            chat_model(&client, &base, CLIENT_KEY, "local-model")
+                .await
+                .status(),
+            StatusCode::OK
+        );
+    }
+    assert_eq!(hits_a.lock().unwrap().len(), 2);
+    assert_eq!(hits_b.lock().unwrap().len(), 1);
+    let (status, strategy) = send(
+        reqwest::Method::PATCH,
+        "/api/settings/proxies/pool",
+        Some(serde_json::json!({"scope":"global","strategy":"sticky","stickyWindowMinutes":5})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(strategy["strategy"], "sticky");
+
+    // A pool whose members are all dead skips the account instead of
+    // leaving directly.
+    for id in [&id_a, &id_b] {
+        let (status, _) = send(
+            reqwest::Method::PATCH,
+            "/api/v1/management/proxies",
+            Some(serde_json::json!({"id":id,"status":"dead"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    assert_ne!(
+        chat_model(&client, &base, CLIENT_KEY, "local-model")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        hits_a.lock().unwrap().len() + hits_b.lock().unwrap().len(),
+        3
+    );
+
+    // A blank password clears it; an omitted one is kept.
+    let (_, updated) = send(
+        reqwest::Method::PATCH,
+        "/api/v1/management/proxies",
+        Some(serde_json::json!({"id":id_a,"password":""})),
+    )
+    .await;
+    assert_eq!(updated["password"], "");
+    assert_eq!(updated["username"], "***");
+
+    // Switched off, the instance leaves directly (and the account's own upstream refuses).
+    let (status, settings) = send(
+        reqwest::Method::PUT,
+        "/api/admin/proxy-settings",
+        Some(serde_json::json!({"enabled":false,"directAccounts":["other"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(settings["enabled"], false);
+    assert_eq!(settings["directAccounts"][0], "other");
+    assert_ne!(
+        chat_model(&client, &base, CLIENT_KEY, "local-model")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        hits_a.lock().unwrap().len() + hits_b.lock().unwrap().len(),
+        3
+    );
+
+    let (status, deleted) = send(
+        reqwest::Method::DELETE,
+        &format!("/api/v1/management/proxies?id={id_b}&force=1"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{deleted}");
+    let (_, audit) = send(
+        reqwest::Method::GET,
+        "/api/admin/audit-log?action=proxy.create",
+        None,
+    )
+    .await;
+    assert!(audit.to_string().contains("proxy.create"));
+    gateway_task.abort();
+    task_a.abort();
+    task_b.abort();
+    direct_task.abort();
+}
+
+// The cutover imports the legacy registry: credentials re-encrypted, scopes
+// normalized, global rows joined into one pool, rotation kept, the instance
+// switch and opted-out connections carried over; relays refuse.
+#[tokio::test]
+async fn the_legacy_proxy_registry_imports_at_cutover() {
+    use sqlx::Connection as _;
+    let directory = TempDir::new().unwrap();
+    let source = directory.path().join("legacy.sqlite");
+    let destination = directory.path().join("rust.sqlite");
+    let file = Url::from_file_path(&destination).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    drop(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let mut legacy = sqlx::SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(r#"
+        CREATE TABLE proxy_registry (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'http', host TEXT NOT NULL, port INTEGER NOT NULL, username TEXT, password TEXT, region TEXT, notes TEXT, status TEXT DEFAULT 'active', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, source TEXT DEFAULT 'manual', family TEXT DEFAULT 'auto', subscription_id TEXT);
+        INSERT INTO proxy_registry VALUES ('p1', 'Office', 'http', 'proxy.example', 3128, 'alice', 'hunter2', 'eu', NULL, 'active', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 'manual', 'ipv4', NULL);
+        INSERT INTO proxy_registry VALUES ('p2', 'Backup', 'socks5', 'socks.example', 1080, '', '', NULL, NULL, 'dead', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', 'manual', 'auto', NULL);
+        CREATE TABLE proxy_assignments (id INTEGER PRIMARY KEY AUTOINCREMENT, proxy_id TEXT NOT NULL, scope TEXT NOT NULL, scope_id TEXT, position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        INSERT INTO proxy_assignments (proxy_id, scope, scope_id, position, created_at, updated_at) VALUES ('p1', 'key', 'acct-1', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+        INSERT INTO proxy_assignments (proxy_id, scope, scope_id, position, created_at, updated_at) VALUES ('p1', 'global', '__global__', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+        INSERT INTO proxy_assignments (proxy_id, scope, scope_id, position, created_at, updated_at) VALUES ('p2', 'global', NULL, 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+        INSERT INTO proxy_assignments (proxy_id, scope, scope_id, position, created_at, updated_at) VALUES ('p2', 'combo', 'nightly', 0, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+        CREATE TABLE proxy_scope_rotation (scope TEXT NOT NULL, scope_id TEXT NOT NULL, strategy TEXT NOT NULL DEFAULT 'round-robin', cursor INTEGER NOT NULL DEFAULT 0, sticky_window_minutes INTEGER NOT NULL DEFAULT 30, rotated_at TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (scope, scope_id));
+        INSERT INTO proxy_scope_rotation VALUES ('global', '__global__', 'sticky', 7, 0, '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z');
+        CREATE TABLE key_value (namespace TEXT NOT NULL, key TEXT NOT NULL, value TEXT, PRIMARY KEY (namespace, key));
+        INSERT INTO key_value VALUES ('settings', 'proxyEnabled', 'false');
+        CREATE TABLE provider_connections (id TEXT PRIMARY KEY, provider TEXT, proxy_enabled INTEGER DEFAULT 1);
+        INSERT INTO provider_connections VALUES ('acct-1', 'openai', 1), ('acct-2', 'openai', 0);
+    "#).execute(&mut legacy).await.unwrap();
+    legacy.close().await.unwrap();
+    let report = red_routerd::legacy_proxy_registry::import(&source, &destination, STORAGE_KEY)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            report.proxies,
+            report.assignments,
+            report.rotations,
+            report.combo_assignments,
+            report.direct_accounts,
+            report.disabled
+        ),
+        (2, 4, 1, 1, 1, true)
+    );
+    assert_eq!(
+        red_routerd::legacy_proxy_registry::import(&source, &destination, STORAGE_KEY)
+            .await
+            .unwrap_err(),
+        "destination proxy registry is already configured"
+    );
+
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, true)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let get = |path: &'static str| {
+        let request = client.get(format!("{base}{path}")).bearer_auth(ADMIN_KEY);
+        async move {
+            request
+                .send()
+                .await
+                .unwrap()
+                .json::<serde_json::Value>()
+                .await
+                .unwrap()
+        }
+    };
+    let office = get("/api/v1/management/proxies?id=p1").await;
+    assert_eq!(office["username"], "***");
+    assert_eq!(office["family"], "ipv4");
+    assert_eq!(office["region"], "eu");
+    let pool = get("/api/settings/proxies/pool?scope=global").await;
+    assert_eq!(pool["total"], 2);
+    assert_eq!(pool["strategy"], "sticky");
+    let account = get("/api/settings/proxies/pool?scope=account&scopeId=acct-1").await;
+    assert_eq!(account["total"], 1);
+    let settings = get("/api/admin/proxy-settings").await;
+    assert_eq!(settings["enabled"], false);
+    assert_eq!(settings["directAccounts"], serde_json::json!(["acct-2"]));
+    gateway_task.abort();
+    drop(database);
+    let mut saved = sqlx::SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new().filename(&destination),
+    )
+    .await
+    .unwrap();
+    let (sticky, cursor): (i64, i64) = sqlx::query_as(
+        "SELECT sticky_window_minutes, cursor FROM redrouter_proxy_scope_rotation WHERE scope = 'global'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!((sticky, cursor), (30, 7));
+    let password: String = sqlx::query_scalar(
+        "SELECT password_ciphertext FROM redrouter_proxy_registry WHERE id = 'p1'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert!(!password.is_empty() && !password.contains("hunter2"));
+    saved.close().await.unwrap();
+
+    // An edge relay refuses the cutover.
+    let relay = directory.path().join("relay.sqlite");
+    let mut legacy = sqlx::SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&relay)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(r#"
+        CREATE TABLE proxy_registry (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, username TEXT, password TEXT, region TEXT, notes TEXT, status TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+        INSERT INTO proxy_registry VALUES ('r1', 'Edge', 'vercel', 'https://relay.example', 443, '', '', NULL, NULL, 'active', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+    "#).execute(&mut legacy).await.unwrap();
+    legacy.close().await.unwrap();
+    let fresh = directory.path().join("fresh.sqlite");
+    let fresh_url = format!(
+        "{}?mode=rwc",
+        Url::from_file_path(&fresh)
+            .unwrap()
+            .as_str()
+            .replacen("file:", "sqlite:", 1)
+    );
+    drop(
+        Database::connect(Backend::Sqlite, &fresh_url)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(
+        red_routerd::legacy_proxy_registry::import(&relay, &fresh, STORAGE_KEY)
+            .await
+            .unwrap_err(),
+        "legacy edge relay proxies are not supported"
+    );
+}

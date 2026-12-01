@@ -46,6 +46,10 @@ mod cooldown_retry;
 mod credential_health;
 pub mod credential_masker;
 pub mod credential_patterns;
+mod cursor;
+mod cursor_proto;
+mod cursor_text;
+mod cursor_tools;
 mod daily_quota_reset;
 pub mod data_paths;
 pub mod error_config;
@@ -56,6 +60,9 @@ pub mod fastllm_control;
 pub mod fastllm_plan;
 pub mod fastllm_supervisor;
 mod global_settings;
+mod guardrail_filters;
+mod guardrail_pii;
+mod guardrails;
 mod icon_url;
 mod idempotency;
 mod image_edit;
@@ -71,6 +78,7 @@ pub mod legacy_aliases;
 pub mod legacy_archive;
 pub mod legacy_batches;
 pub mod legacy_capability_overrides;
+pub mod legacy_cli_tokens;
 mod legacy_compression;
 pub mod legacy_cutover;
 pub mod legacy_fallback_chains;
@@ -84,6 +92,7 @@ pub mod legacy_preflight;
 pub mod legacy_prometheus;
 pub mod legacy_provider_nodes;
 pub mod legacy_providers;
+pub mod legacy_proxy_registry;
 pub mod legacy_quota;
 pub mod legacy_quota_pools;
 pub mod legacy_routing;
@@ -409,6 +418,9 @@ pub(crate) struct LiveProvider {
     codex_account: Option<Arc<codex_request::CodexAccount>>,
     /// A Kiro account's auth method and profile ARN.
     kiro_account: Option<Arc<kiro::KiroAccount>>,
+    /// A Cursor account with privacy (ghost) mode off (legacy
+    /// `providerSpecificData.ghostMode === false`).
+    cursor_ghost_off: bool,
     tenant_id: Arc<str>,
     protocol: ProviderProtocol,
     auth_scheme: ProviderAuthScheme,
@@ -944,6 +956,7 @@ pub(crate) enum ProviderAuthScheme {
     XGoogApiKey,
 }
 
+#[derive(Clone)]
 pub(crate) struct ModelTarget {
     client: reqwest::Client,
     upstream: reqwest::Url,
@@ -963,6 +976,9 @@ pub(crate) struct ModelTarget {
     claude_identity: Option<Arc<ClaudeIdentity>>,
     codex_account: Option<Arc<codex_request::CodexAccount>>,
     kiro_account: Option<Arc<kiro::KiroAccount>>,
+    /// A Cursor account with privacy (ghost) mode off (legacy
+    /// `providerSpecificData.ghostMode === false`).
+    cursor_ghost_off: bool,
     rate_limit_scope: resilience::RateLimitScope,
     weight: u32,
     input_cost_per_million: Option<f64>,
@@ -2225,6 +2241,7 @@ impl ProxyState {
             claude_identity: None,
             codex_account: None,
             kiro_account: None,
+            cursor_ghost_off: false,
             tenant_id: Arc::from("red"),
             protocol,
             auth_scheme: auth_scheme.resolve(protocol)?,
@@ -2347,6 +2364,7 @@ impl ProxyState {
             claude_identity: provider.claude_identity.clone(),
             codex_account: provider.codex_account.clone(),
             kiro_account: provider.kiro_account.clone(),
+            cursor_ghost_off: provider.cursor_ghost_off,
             rate_limit_scope: provider.rate_limit_scope,
             weight: config.weight,
             input_cost_per_million: config.input_cost_per_million,
@@ -2807,6 +2825,7 @@ impl ProxyState {
                     claude_identity: None,
                     codex_account: None,
                     kiro_account: None,
+                    cursor_ghost_off: false,
                     rate_limit_scope: resilience::RateLimitScope::Auto,
                     weight,
                     input_cost_per_million,
@@ -3112,6 +3131,61 @@ pub fn router(state: ProxyState) -> Router {
         .route("/api/auth/oidc/login", get(control_plane::oidc_login))
         .route("/api/auth/oidc/callback", get(control_plane::oidc_callback))
         .route("/api/auth/logout", post(control_plane::oidc_logout))
+        .route("/api/cli/connect", post(control_plane::cli_tokens::connect))
+        .route(
+            "/api/cli/tokens",
+            get(control_plane::cli_tokens::list).post(control_plane::cli_tokens::create),
+        )
+        .route(
+            "/api/cli/tokens/{id}",
+            delete(control_plane::cli_tokens::revoke),
+        )
+        .route("/api/cli/whoami", get(control_plane::cli_tokens::whoami))
+        // Outbound proxy registry (legacy management and settings routes).
+        .route(
+            "/api/v1/management/proxies",
+            get(control_plane::proxy_registry::list)
+                .post(control_plane::proxy_registry::create)
+                .patch(control_plane::proxy_registry::update)
+                .delete(control_plane::proxy_registry::remove),
+        )
+        .route(
+            "/api/v1/management/proxies/assignments",
+            get(control_plane::proxy_registry::list_assignments)
+                .put(control_plane::proxy_registry::put_assignment),
+        )
+        .route(
+            "/api/v1/management/proxies/bulk-assign",
+            put(control_plane::proxy_registry::bulk_assign),
+        )
+        .route(
+            "/api/settings/proxies",
+            get(control_plane::proxy_registry::list)
+                .post(control_plane::proxy_registry::create)
+                .patch(control_plane::proxy_registry::update)
+                .delete(control_plane::proxy_registry::remove),
+        )
+        .route(
+            "/api/settings/proxies/assignments",
+            get(control_plane::proxy_registry::list_assignments)
+                .put(control_plane::proxy_registry::put_assignment),
+        )
+        .route(
+            "/api/settings/proxies/bulk-assign",
+            put(control_plane::proxy_registry::bulk_assign),
+        )
+        .route(
+            "/api/settings/proxies/pool",
+            get(control_plane::proxy_registry::get_pool)
+                .put(control_plane::proxy_registry::put_pool_member)
+                .delete(control_plane::proxy_registry::delete_pool_member)
+                .patch(control_plane::proxy_registry::patch_pool_strategy),
+        )
+        .route(
+            "/api/admin/proxy-settings",
+            get(control_plane::proxy_registry::get_settings)
+                .put(control_plane::proxy_registry::put_settings),
+        )
         .route(
             "/api/oauth/{provider}/authorize",
             get(control_plane::authorize_provider_oauth),
@@ -3612,6 +3686,23 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::compression_analytics::get_compression_analytics),
         )
         .route(
+            "/api/guardrails",
+            get(control_plane::guardrail_events::get_guardrails),
+        )
+        .route(
+            "/api/guardrails/events",
+            get(control_plane::guardrail_events::get_guardrail_events),
+        )
+        // The same views under the admin prefix the dashboard calls.
+        .route(
+            "/api/admin/guardrails",
+            get(control_plane::guardrail_events::get_guardrails),
+        )
+        .route(
+            "/api/admin/guardrails/events",
+            get(control_plane::guardrail_events::get_guardrail_events),
+        )
+        .route(
             "/api/context/analytics/engine",
             get(control_plane::compression_analytics::get_engine_analytics),
         )
@@ -3764,6 +3855,12 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/me/status", get(self_service::me_status))
         .route("/v1/antigravity", post(antigravity))
         .route("/v1beta/models/{model_action}", post(gemini))
+        // CLI access tokens: verified and scope-checked per route before any
+        // management handler sees the request.
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            control_plane::cli_tokens::gate,
+        ))
         .with_state(state)
 }
 
@@ -8350,6 +8447,41 @@ async fn store_cached_response(
     Response::from_parts(parts, Body::from(bytes))
 }
 
+/// The 400 a guardrail block answers with (legacy `errorResponse` /
+/// `createErrorResult`; the content filter carries `content_policy_violation`).
+fn guardrail_block_response(blocked: &guardrails::Blocked) -> Response {
+    let classification = if blocked.guardrail == guardrails::CONTENT_FILTER {
+        public_error::Classification {
+            error_type: Some("invalid_request_error"),
+            code: Some("content_policy_violation"),
+            ..Default::default()
+        }
+    } else {
+        public_error::Classification::default()
+    };
+    (
+        StatusCode::BAD_REQUEST,
+        Json(public_error::build_error_body(
+            400,
+            blocked.message,
+            None,
+            &classification,
+        )),
+    )
+        .into_response()
+}
+
+/// Store a request's guardrail events off the request path.
+fn record_guardrail_events(
+    control: Option<&control_plane::ControlPlane>,
+    events: Vec<guardrails::Event>,
+    key_id: Option<&str>,
+) {
+    if let Some(control) = control {
+        control.record_guardrail_events(events, key_id.map(str::to_owned), None);
+    }
+}
+
 async fn proxy_attempts(
     state: ProxyState,
     request: Request,
@@ -8647,13 +8779,65 @@ async fn proxy_attempts(
         Some(control) => control.previous_response_id_mode().await,
         None => responses_state::PreviousResponseIdMode::default(),
     };
-    // Legacy CredentialMaskerGuardrail.preCall: credentials in the request
-    // never reach the upstream.
+    // Legacy guardrail registry pre-call (runPreCallHooks): the guardrails
+    // the plan and the caller leave on run in order; a credential masked by
+    // CredentialMaskerGuardrail never reaches the upstream.
     let credential_redaction = credential_masker::enabled(match &state.control_plane {
         Some(control) => control.credential_redaction().await,
         None => false,
     });
-    let body_redacted = credential_redaction && credential_masker::redact_value(&mut parsed) > 0;
+    let guardrail_settings = match &state.control_plane {
+        Some(control) => control.guardrail_settings().await,
+        None => guardrails::GuardrailSettings::default(),
+    };
+    let guardrail_key_id = policy.identity().map(|identity| identity.id.to_string());
+    let guardrail_recorder = state.control_plane.clone();
+    let guardrail_context = guardrails::Context::new(
+        &guardrail_settings,
+        guardrail_key_id.as_deref(),
+        &parsed,
+        &original_headers,
+        credential_redaction,
+    );
+    // Legacy createInjectionGuard on the chat, completions and Responses
+    // routes: evaluated before the registry, never opted out by the caller.
+    if matches!(
+        protocol,
+        ProviderProtocol::OpenAi | ProviderProtocol::OpenAiResponses
+    ) {
+        let decision = guardrail_filters::evaluate_injection(
+            &parsed,
+            guardrail_settings.injection_guard_mode(),
+            guardrail_filters::block_threshold(),
+        );
+        if decision.blocked {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": {
+                    "message": "Request blocked: potential prompt injection detected",
+                    "type": "injection_detected",
+                    "code": "SECURITY_001",
+                    "detections": decision.detections.len(),
+                }})),
+            )
+                .into_response();
+        }
+    }
+    let pre_guardrails = guardrails::check_request(&mut parsed, &guardrail_context);
+    // Legacy streaming pipeline: with PII_RESPONSE_SANITIZATION every
+    // streamed answer passes the PII stream masker.
+    let pii_stream_mode = guardrail_settings
+        .pii_response_sanitization()
+        .then(|| guardrail_settings.pii_response_mode());
+    let body_redacted = pre_guardrails.modified;
+    record_guardrail_events(
+        guardrail_recorder.as_ref(),
+        pre_guardrails.events,
+        guardrail_key_id.as_deref(),
+    );
+    if let Some(blocked) = &pre_guardrails.blocked {
+        return guardrail_block_response(blocked);
+    }
     if previous_response_id_mode
         .rejects_continuation(protocol == ProviderProtocol::OpenAiResponses, &parsed)
     {
@@ -9977,6 +10161,51 @@ async fn proxy_attempts(
             }
         }
         let target = target_at(offset);
+        // The outbound proxy registry: an account's attempt goes through the
+        // proxy its account, provider or global pool resolves to, and is
+        // skipped when an assigned pool is entirely dead.
+        let proxied_target;
+        let target = match (target, state.control_plane.as_ref()) {
+            (Some(candidate), Some(control)) if candidate.provider_id.is_some() => {
+                match control
+                    .account_proxy(
+                        candidate.provider_id.as_deref().unwrap_or_default(),
+                        candidate.provider_name.as_deref(),
+                    )
+                    .await
+                {
+                    control_plane::proxy_registry::AccountProxy::Direct => Some(candidate),
+                    control_plane::proxy_registry::AccountProxy::Via(client) => {
+                        proxied_target = ModelTarget {
+                            client,
+                            ..candidate.clone()
+                        };
+                        Some(&proxied_target)
+                    }
+                    control_plane::proxy_registry::AccountProxy::Blocked => continue,
+                }
+            }
+            (target, _) => target,
+        };
+        // A request served by the current account (no model target) goes
+        // through that account's proxy the same way.
+        let live_proxy_client = match (target, state.control_plane.as_ref(), live_provider.as_ref())
+        {
+            (None, Some(control), Some(live)) if live.provider_id.is_some() => {
+                match control
+                    .account_proxy(
+                        live.provider_id.as_deref().unwrap_or_default(),
+                        live.provider_name.as_deref(),
+                    )
+                    .await
+                {
+                    control_plane::proxy_registry::AccountProxy::Direct => None,
+                    control_plane::proxy_registry::AccountProxy::Via(client) => Some(client),
+                    control_plane::proxy_registry::AccountProxy::Blocked => continue,
+                }
+            }
+            _ => None,
+        };
         // Legacy executeTargetGates: skip a combo target whose connection
         // is in its provider cooldown.
         if let Some((provider, connection)) =
@@ -10673,7 +10902,12 @@ async fn proxy_attempts(
                     body.to_vec()
                 };
                 if let Some(live) = &live_provider {
-                    (&live.client, &live.upstream, &live.provider_key, payload)
+                    (
+                        live_proxy_client.as_ref().unwrap_or(&live.client),
+                        &live.upstream,
+                        &live.provider_key,
+                        payload,
+                    )
                 } else {
                     let provider_key = if product_access.is_some() && product_index > 0 {
                         &state.product_fallbacks[product_index - 1].provider_key
@@ -10880,6 +11114,36 @@ async fn proxy_attempts(
                 Ok(payload) => payload,
                 Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
             };
+        }
+        // Legacy CursorExecutor: the chat request becomes one agent.v1 run
+        // request over Cursor's bidirectional HTTP/2 Connect RPC, answered as
+        // OpenAI chunks or one completion.
+        let cursor_attempt = attempt_protocol == ProviderProtocol::OpenAi
+            && target
+                .and_then(|target| target.provider_name.as_deref())
+                .or_else(|| {
+                    live_provider
+                        .as_ref()
+                        .and_then(|provider| provider.provider_name.as_deref())
+                })
+                == Some("cursor");
+        let mut cursor_turn = None;
+        let cursor_ghost_off = target.map_or_else(
+            || {
+                live_provider
+                    .as_ref()
+                    .is_some_and(|provider| provider.cursor_ghost_off)
+            },
+            |target| target.cursor_ghost_off,
+        );
+        if cursor_attempt {
+            match cursor::prepare(
+                &payload,
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            ) {
+                Ok(turn) => cursor_turn = Some(turn),
+                Err(message) => return error(StatusCode::BAD_REQUEST, message),
+            }
         }
         let kiro_headers = if kiro_attempt {
             match request_uuid_v4() {
@@ -11372,6 +11636,30 @@ async fn proxy_attempts(
                 HEADER_TIMEOUT,
             )
             .await)
+        } else if let Some(turn) = cursor_turn.take() {
+            let (cursor_client, built) =
+                build_upstream(include_antigravity_project, &payload).build_split();
+            match built {
+                Ok(request) => {
+                    let authorization = request
+                        .headers()
+                        .get(header::AUTHORIZATION)
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or_default()
+                        .to_owned();
+                    cursor::execute(
+                        &cursor_client,
+                        request.url(),
+                        attempt_provider_id.unwrap_or_default(),
+                        &authorization,
+                        turn,
+                        HEADER_TIMEOUT,
+                        !cursor_ghost_off,
+                    )
+                    .await
+                }
+                Err(_) => Err(false),
+            }
         } else {
             match request_dedup::key(
                 policy.identity().map(|identity| identity.id.as_ref()),
@@ -11591,9 +11879,13 @@ async fn proxy_attempts(
         }
         // The attempt's own upstream request, kept for stream recovery.
         // A WebSocket answer is not replayed over HTTP.
-        // A Kiro replay would answer an untranslated event stream.
-        let attempt_replay =
-            (stream_recovery.active() && !codex_websocket_attempt && !kiro_attempt).then(|| {
+        // A Kiro replay would answer an untranslated event stream, and a
+        // Cursor turn is not an HTTP request.
+        let attempt_replay = (stream_recovery.active()
+            && !codex_websocket_attempt
+            && !kiro_attempt
+            && !cursor_attempt)
+            .then(|| {
                 (
                     build_upstream(include_antigravity_project, &payload),
                     payload.clone(),
@@ -12416,8 +12708,8 @@ async fn proxy_attempts(
     } else {
         response
     };
-    // Legacy CredentialMaskerGuardrail.postCall on a passthrough JSON answer.
-    let response = if credential_redaction
+    // Legacy runPostCallHooks on a passthrough JSON answer.
+    let response = if guardrail_context.response_guardrails_active()
         && response.status().is_success()
         && !final_translated
         && !final_antigravity_translated
@@ -12451,7 +12743,16 @@ async fn proxy_attempts(
         };
         let bytes = match serde_json::from_slice::<serde_json::Value>(&bytes) {
             Ok(mut value) => {
-                if credential_masker::redact_value(&mut value) > 0 {
+                let post_guardrails = guardrails::check_response(&mut value, &guardrail_context);
+                record_guardrail_events(
+                    guardrail_recorder.as_ref(),
+                    post_guardrails.events,
+                    guardrail_key_id.as_deref(),
+                );
+                if let Some(blocked) = &post_guardrails.blocked {
+                    return guardrail_block_response(blocked);
+                }
+                if post_guardrails.modified {
                     serde_json::to_vec(&value).unwrap_or(bytes)
                 } else {
                     bytes
@@ -12546,7 +12847,11 @@ async fn proxy_attempts(
                 .headers_mut()
                 .insert("x-accel-buffering", HeaderValue::from_static("no"));
             attach_served_model(&mut result, final_served_model.as_ref());
-            return model_alias_response::rewrite(result, response_alias).await;
+            return model_alias_response::rewrite(
+                guardrail_pii::wrap_stream(result, pii_stream_mode),
+                response_alias,
+            )
+            .await;
         }
         let read = async {
             let mut bytes = Vec::new();
@@ -12565,9 +12870,12 @@ async fn proxy_attempts(
             Ok(Ok(value)) => value,
             _ => return error(StatusCode::BAD_GATEWAY, "Invalid Antigravity response"),
         };
-        if credential_redaction {
-            credential_masker::redact_value(&mut value);
-        }
+        let post_guardrails = guardrails::check_response(&mut value, &guardrail_context);
+        record_guardrail_events(
+            guardrail_recorder.as_ref(),
+            post_guardrails.events,
+            guardrail_key_id.as_deref(),
+        );
         if let Some(accounting) = final_accounting {
             let usage = match accounting::ChatUsage::from_response(&value) {
                 Ok(usage) => usage,
@@ -12589,9 +12897,16 @@ async fn proxy_attempts(
                 );
             }
         }
-        let mut result = (StatusCode::OK, Json(value)).into_response();
+        let mut result = match &post_guardrails.blocked {
+            Some(blocked) => guardrail_block_response(blocked),
+            None => (StatusCode::OK, Json(value)).into_response(),
+        };
         attach_served_model(&mut result, final_served_model.as_ref());
-        return model_alias_response::rewrite(result, response_alias).await;
+        return model_alias_response::rewrite(
+            guardrail_pii::wrap_stream(result, pii_stream_mode),
+            response_alias,
+        )
+        .await;
     }
     if final_responses_translated && response.status().is_success() {
         let Some(response) = response.into_streaming() else {
@@ -12634,7 +12949,11 @@ async fn proxy_attempts(
             )
                 .into_response();
             attach_served_model(&mut result, final_served_model.as_ref());
-            return model_alias_response::rewrite(result, response_alias).await;
+            return model_alias_response::rewrite(
+                guardrail_pii::wrap_stream(result, pii_stream_mode),
+                response_alias,
+            )
+            .await;
         }
         let read = async {
             let mut bytes = Vec::new();
@@ -12650,9 +12969,12 @@ async fn proxy_attempts(
         };
         return match tokio::time::timeout(HEADER_TIMEOUT, read).await {
             Ok(Ok(mut value)) => {
-                if credential_redaction {
-                    credential_masker::redact_value(&mut value);
-                }
+                let post_guardrails = guardrails::check_response(&mut value, &guardrail_context);
+                record_guardrail_events(
+                    guardrail_recorder.as_ref(),
+                    post_guardrails.events,
+                    guardrail_key_id.as_deref(),
+                );
                 if let Some(accounting) = final_accounting {
                     let Ok(usage) = accounting::ChatUsage::from_response(&value) else {
                         return error(
@@ -12671,9 +12993,16 @@ async fn proxy_attempts(
                         );
                     }
                 }
-                let mut result = (StatusCode::OK, Json(value)).into_response();
+                let mut result = match &post_guardrails.blocked {
+                    Some(blocked) => guardrail_block_response(blocked),
+                    None => (StatusCode::OK, Json(value)).into_response(),
+                };
                 attach_served_model(&mut result, final_served_model.as_ref());
-                model_alias_response::rewrite(result, response_alias).await
+                model_alias_response::rewrite(
+                    guardrail_pii::wrap_stream(result, pii_stream_mode),
+                    response_alias,
+                )
+                .await
             }
             _ => error(StatusCode::BAD_GATEWAY, "Invalid Responses stream"),
         };
@@ -12741,7 +13070,11 @@ async fn proxy_attempts(
             )
                 .into_response();
             attach_served_model(&mut result, final_served_model.as_ref());
-            return model_alias_response::rewrite(result, response_alias).await;
+            return model_alias_response::rewrite(
+                guardrail_pii::wrap_stream(result, pii_stream_mode),
+                response_alias,
+            )
+            .await;
         }
         let read = async {
             let mut bytes = Vec::new();
@@ -12758,9 +13091,12 @@ async fn proxy_attempts(
         };
         return match tokio::time::timeout(HEADER_TIMEOUT, read).await {
             Ok(Ok(mut value)) => {
-                if credential_redaction {
-                    credential_masker::redact_value(&mut value);
-                }
+                let post_guardrails = guardrails::check_response(&mut value, &guardrail_context);
+                record_guardrail_events(
+                    guardrail_recorder.as_ref(),
+                    post_guardrails.events,
+                    guardrail_key_id.as_deref(),
+                );
                 if let Some(accounting) = final_accounting {
                     let Ok(usage) = accounting::ChatUsage::from_response(&value) else {
                         return error(
@@ -12779,9 +13115,16 @@ async fn proxy_attempts(
                         );
                     }
                 }
-                let mut result = (StatusCode::OK, Json(value)).into_response();
+                let mut result = match &post_guardrails.blocked {
+                    Some(blocked) => guardrail_block_response(blocked),
+                    None => (StatusCode::OK, Json(value)).into_response(),
+                };
                 attach_served_model(&mut result, final_served_model.as_ref());
-                model_alias_response::rewrite(result, response_alias).await
+                model_alias_response::rewrite(
+                    guardrail_pii::wrap_stream(result, pii_stream_mode),
+                    response_alias,
+                )
+                .await
             }
             _ => error(StatusCode::BAD_GATEWAY, "Invalid Anthropic response"),
         };
@@ -12914,7 +13257,11 @@ async fn proxy_attempts(
                     .headers_mut()
                     .insert("x-accel-buffering", HeaderValue::from_static("no"));
                 attach_served_model(&mut result, final_served_model.as_ref());
-                return model_alias_response::rewrite(result, response_alias).await;
+                return model_alias_response::rewrite(
+                    guardrail_pii::wrap_stream(result, pii_stream_mode),
+                    response_alias,
+                )
+                .await;
             }
             let Some(mut stream) = response.into_body_stream() else {
                 return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
@@ -13022,7 +13369,11 @@ async fn proxy_attempts(
                     .insert(header::CONTENT_TYPE, content_type);
             }
             attach_served_model(&mut result, final_served_model.as_ref());
-            return model_alias_response::rewrite(result, response_alias).await;
+            return model_alias_response::rewrite(
+                guardrail_pii::wrap_stream(result, pii_stream_mode),
+                response_alias,
+            )
+            .await;
         }
     }
     // Legacy fetchImageEndpoint: an image answer is reduced to {created, data}, and
@@ -13078,7 +13429,11 @@ async fn proxy_attempts(
                 }
                 let mut result = (StatusCode::OK, Json(value)).into_response();
                 attach_served_model(&mut result, final_served_model.as_ref());
-                model_alias_response::rewrite(result, response_alias).await
+                model_alias_response::rewrite(
+                    guardrail_pii::wrap_stream(result, pii_stream_mode),
+                    response_alias,
+                )
+                .await
             }
             Err(message) => error(StatusCode::BAD_GATEWAY, message),
         };
@@ -13172,7 +13527,11 @@ async fn proxy_attempts(
     *result.status_mut() = status;
     *result.headers_mut() = headers;
     attach_served_model(&mut result, final_served_model.as_ref());
-    model_alias_response::rewrite(result, response_alias).await
+    model_alias_response::rewrite(
+        guardrail_pii::wrap_stream(result, pii_stream_mode),
+        response_alias,
+    )
+    .await
 }
 
 /// The upstream Retry-After header in milliseconds (legacy
@@ -14173,6 +14532,7 @@ mod address_tests {
             claude_identity: None,
             codex_account: None,
             kiro_account: None,
+            cursor_ghost_off: false,
             rate_limit_scope: resilience::RateLimitScope::Model,
             weight: 1,
             input_cost_per_million: None,
