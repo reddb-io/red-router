@@ -881,7 +881,7 @@ const CONSUMED: &[(&str, &str)] = &[
     ("excludeTosAvoid", "legacy_keys"),
     ("hideAutoCombos", "legacy_keys"),
     ("freeAccessPolicy", "legacy_keys"),
-    ("proxyEnabled", "legacy_keys"),
+    ("proxyEnabled", "legacy_proxy_registry"),
     ("disabledModels", "legacy_keys"),
     ("modelVisibilityAllowlist", "legacy_keys"),
     ("modelVisibilityDenylist", "legacy_keys"),
