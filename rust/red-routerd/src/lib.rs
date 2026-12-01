@@ -29,10 +29,13 @@ mod codex_websocket;
 mod compression_aggressive;
 mod compression_body;
 mod compression_caveman;
+mod compression_headroom;
 mod compression_lossless;
 mod compression_plan;
+mod compression_relevance;
 mod compression_rtk;
 mod compression_stats;
+mod compression_ultra;
 mod context_compaction;
 pub mod control_plane;
 mod cooldown_retry;
@@ -53,6 +56,7 @@ mod icon_url;
 mod idempotency;
 mod image_edit;
 mod image_generation;
+mod in_flight;
 pub mod ip_utils;
 pub mod json_hash;
 mod kafka_export;
@@ -548,6 +552,19 @@ enum UsageAttempt {
 }
 
 impl UsageAttempt {
+    /// The attempt with the tier the answer reported, for native accounting.
+    fn with_reported_tier(mut self, reported: Option<&'static str>) -> Self {
+        if let Self::Native {
+            attribution,
+            provider,
+            ..
+        } = &mut self
+        {
+            native_usage::apply_reported_tier(attribution, provider, reported);
+        }
+        self
+    }
+
     fn event_id(&self) -> &str {
         match self {
             Self::Product { event_id, .. }
@@ -609,12 +626,22 @@ impl UsageAttempt {
 
 pub(crate) struct ProviderLoadGuard {
     counter: Arc<AtomicUsize>,
+    /// The attempt's row in the in-flight view, released with the slot.
+    _in_flight: Option<in_flight::InFlightGuard>,
 }
 
 impl ProviderLoadGuard {
     fn new(counter: Arc<AtomicUsize>) -> Self {
         counter.fetch_add(1, Ordering::AcqRel);
-        Self { counter }
+        Self {
+            counter,
+            _in_flight: None,
+        }
+    }
+
+    fn tracked(mut self, entry: Option<in_flight::InFlightGuard>) -> Self {
+        self._in_flight = entry;
+        self
     }
 }
 
@@ -3159,6 +3186,10 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::get_request_explanation),
         )
         .route(
+            "/api/admin/request-log/in-flight",
+            get(control_plane::get_in_flight_requests),
+        )
+        .route(
             "/api/admin/budgets",
             get(control_plane::list_shared_budgets).post(control_plane::create_shared_budget),
         )
@@ -3176,6 +3207,22 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/admin/usage/breakdown",
             get(control_plane::get_usage_breakdown),
+        )
+        .route(
+            "/api/admin/usage/analytics",
+            get(control_plane::get_usage_analytics),
+        )
+        .route(
+            "/api/usage/analytics",
+            get(control_plane::get_usage_analytics),
+        )
+        .route(
+            "/api/usage/model-latency-stats",
+            get(control_plane::get_model_latency_stats),
+        )
+        .route(
+            "/api/admin/usage/model-latency-stats",
+            get(control_plane::get_model_latency_stats),
         )
         .route(
             "/api/admin/legacy-usage",
@@ -7458,7 +7505,11 @@ fn usage_attribution(
             }
         }
     }
-    Ok(native_usage::UsageAttribution { end_user, tags })
+    Ok(native_usage::UsageAttribution {
+        end_user,
+        tags,
+        service_tier: None,
+    })
 }
 
 /// A request log id (`rq_` and 24 hex digits).
@@ -8252,9 +8303,12 @@ async fn proxy_attempts(
                     parsed.get("stream"),
                     None | Some(serde_json::Value::Bool(_))
                 ))
-            || parsed
-                .get("service_tier")
-                .is_some_and(|v| !v.is_null() && v.as_str() != Some("default")))
+            // Native accounting prices a non-default tier like the legacy
+            // router; product accounting stays on the default tier.
+            || (product_usage_accounting
+                && parsed
+                    .get("service_tier")
+                    .is_some_and(|v| !v.is_null() && v.as_str() != Some("default"))))
     {
         return error(
             StatusCode::BAD_REQUEST,
@@ -9536,7 +9590,7 @@ async fn proxy_attempts(
         } else {
             None
         };
-        let accounting_attempt = if product_usage_accounting {
+        let mut accounting_attempt = if product_usage_accounting {
             let connection = if let Some(target) = target {
                 target.product_connection.as_ref()
             } else if product_index > 0 {
@@ -10045,6 +10099,7 @@ async fn proxy_attempts(
             && !responses_compact
             && parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true);
         if codex_attempt {
+            let mut recorded_tier = "standard";
             let shaped = serde_json::from_slice::<serde_json::Value>(&payload)
                 .map_err(|_| ())
                 .and_then(|mut value| {
@@ -10057,6 +10112,7 @@ async fn proxy_attempts(
                         codex_request::shape_passthrough
                     };
                     shape(&mut value, routed, codex_account, &codex_service_tier)?;
+                    recorded_tier = codex_request::recorded_service_tier(&value);
                     if let (Some(body), Some(identity)) =
                         (value.as_object_mut(), attempt_identity.as_ref())
                     {
@@ -10068,6 +10124,11 @@ async fn proxy_attempts(
                 Ok(payload) => payload,
                 Err(()) => return error(StatusCode::BAD_REQUEST, "Invalid Codex request body"),
             };
+            // Legacy resolveEffectiveServiceTier: the outbound Codex tier is
+            // what the usage ledger records.
+            if let Some(UsageAttempt::Native { attribution, .. }) = accounting_attempt.as_mut() {
+                attribution.service_tier = Some(recorded_tier);
+            }
         }
         // Legacy registry forceStream: the Cline API only streams, so a client
         // that asked for one object is sent streaming and folded back.
@@ -10498,6 +10559,29 @@ async fn proxy_attempts(
         } else {
             None
         };
+        // Legacy pendingRequests: the attempt shows in the in-flight view
+        // while it holds its provider slot.
+        let in_flight_entry = request_logger.as_ref().and_then(|logger| {
+            let (provider_id, provider_name) = match target {
+                Some(target) => (
+                    target.provider_id.as_deref()?,
+                    target.provider_name.as_deref(),
+                ),
+                None => {
+                    let provider = live_provider.as_ref()?;
+                    (
+                        provider.provider_id.as_deref()?,
+                        provider.provider_name.as_deref(),
+                    )
+                }
+            };
+            Some(logger.control.enter_in_flight(
+                &logger.tenant_id,
+                provider_id,
+                provider_name,
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            ))
+        });
         let load_guard = target
             .map(|target| target.in_flight.clone())
             .or_else(|| {
@@ -10505,7 +10589,7 @@ async fn proxy_attempts(
                     .as_ref()
                     .map(|provider| provider.in_flight.clone())
             })
-            .map(ProviderLoadGuard::new);
+            .map(|counter| ProviderLoadGuard::new(counter).tracked(in_flight_entry));
         let mut include_antigravity_project = true;
         let attempt_started = std::time::Instant::now();
         // Legacy codexTransport = "websocket": the shaped request goes over the
@@ -12031,14 +12115,18 @@ async fn proxy_attempts(
                         .await
                 }
                 token_attempt @ (UsageAttempt::Product { .. } | UsageAttempt::Native { .. }) => {
+                    let native = matches!(token_attempt, UsageAttempt::Native { .. });
+                    let mut reported_tier = None;
                     let usage = serde_json::from_slice::<serde_json::Value>(&bytes)
                         .ok()
                         .and_then(|v| {
                             if v.get("service_tier").is_some_and(|tier| {
                                 !tier.is_null() && tier.as_str() != Some("default")
-                            }) {
+                            }) && !native
+                            {
                                 return None;
                             }
+                            reported_tier = codex_request::reported_service_tier(&v);
                             match protocol {
                                 ProviderProtocol::OpenAiEmbeddings => {
                                     accounting::ChatUsage::from_embedding_response(&v).ok()
@@ -12067,7 +12155,10 @@ async fn proxy_attempts(
                             "Provider response is missing valid token usage",
                         );
                     };
-                    token_attempt.record(product_access.as_ref(), &usage).await
+                    token_attempt
+                        .with_reported_tier(reported_tier)
+                        .record(product_access.as_ref(), &usage)
+                        .await
                 }
             };
             if recorded.is_err() {

@@ -740,8 +740,8 @@ async fn legacy_compression_settings_import_onto_the_native_setting() {
 
     for (setup, expected) in [
         (
-            "UPDATE key_value SET value = '\"ultra\"' WHERE namespace = 'compression' AND key = 'defaultMode'",
-            "compression mode ultra (defaultMode) is not ported",
+            "UPDATE key_value SET value = '\"omniglyph\"' WHERE namespace = 'compression' AND key = 'defaultMode'",
+            "compression mode omniglyph (defaultMode) is not ported",
         ),
         (
             "INSERT INTO key_value VALUES ('compression', 'liveZone', '{\"enabled\":true}')",
