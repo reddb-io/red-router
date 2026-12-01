@@ -1352,7 +1352,7 @@ impl ExecEvent {
                 Field::Varint(n, value) if n == number => Some(value),
                 _ => None,
             })
-            .last()
+            .next_back()
     }
 
     /// `ReadArgs` line range: `offset` (int32) and `limit` (uint32).

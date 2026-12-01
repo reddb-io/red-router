@@ -274,7 +274,9 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                     return Err("invalid legacy key IP allowlist; no keys imported");
                 }
             }
-            if !empty_list(get("allowed_quotas")?.as_deref())? { return Err("legacy key policy is unsupported; no keys imported"); }
+            // A quota-exclusive key's pools import with the quota pools
+            // (legacy_quota_pools); the list only has to be valid here.
+            empty_list(get("allowed_quotas")?.as_deref())?;
             // The self-service and management scopes import; any other
             // legacy scope has no native client-key equivalent yet.
             let scopes = import_self_service_scopes(

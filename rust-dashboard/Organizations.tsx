@@ -9,6 +9,7 @@ import {
   type RustIdentityRole,
   type RustTenant,
 } from "./api/browserClient";
+import TenantAccess from "./TenantAccess";
 
 type TenantDraft = { id: string; slug: string; name: string; enabled: boolean };
 type BindingDraft = {
@@ -390,6 +391,8 @@ export default function Organizations() {
               </div>
             )}
           </div>
+
+          <TenantAccess tenants={tenants} />
 
           <div className="space-y-3">
             <h2 className="text-lg font-semibold">OIDC identity bindings</h2>

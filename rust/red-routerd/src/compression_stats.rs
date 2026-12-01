@@ -428,16 +428,32 @@ fn blank_images(body: &serde_json::Map<String, Value>) -> Option<(Value, i64)> {
     Some((Value::Object(clone), tokens))
 }
 
-/// Legacy `estimateCompressionTokens`.
+/// Legacy `estimateCompressionTokens`: a Codex body (by its `provider` or
+/// `model`) is counted exactly with the o200k tokenizer while it is short
+/// enough, anything else by its length.
 pub(crate) fn estimate_tokens(body: &Value) -> i64 {
+    let max = crate::codex_tokens::MAX_EXACT_TOKEN_COUNT_CHARS;
+    let exact = |value: &Value| {
+        crate::codex_tokens::count_text_tokens(&crate::codex_tokens::js_stringify(value))
+    };
     match body {
         Value::Null | Value::Bool(false) => 0,
         Value::String(text) if text.is_empty() => 0,
         Value::Number(number) if number.as_f64() == Some(0.0) => 0,
-        Value::Object(object) => match blank_images(object) {
-            Some((clone, tokens)) if tokens > 0 => char_tokens(&clone) + tokens,
-            _ => char_tokens(body),
-        },
+        Value::Object(object) => {
+            let codex = crate::codex_tokens::codex_context(object);
+            match blank_images(object) {
+                Some((clone, tokens)) if tokens > 0 => {
+                    if codex && json_length(&clone, false) <= max {
+                        exact(&clone) + tokens
+                    } else {
+                        char_tokens(&clone) + tokens
+                    }
+                }
+                _ if codex && json_length(body, false) <= max => exact(body),
+                _ => char_tokens(body),
+            }
+        }
         body => char_tokens(body),
     }
 }

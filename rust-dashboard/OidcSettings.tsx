@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { rustAdminFetch } from "./api/browserClient";
+import LegacyOidcAdoption from "./LegacyOidcAdoption";
+import SignInPolicies from "./SignInPolicies";
 
 type Browser = {
   public_origin: string;
@@ -204,6 +206,9 @@ export default function OidcSettings() {
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
+      <LegacyOidcAdoption
+        onAdopted={() => setNotice("Legacy OIDC settings adopted. Reload the page to edit them.")}
+      />
       {loading ? (
         <p>Loading…</p>
       ) : (
@@ -259,6 +264,7 @@ export default function OidcSettings() {
           </form>
         )
       )}
+      <SignInPolicies />
     </section>
   );
 }

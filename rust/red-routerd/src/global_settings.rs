@@ -78,6 +78,14 @@
 //!   feature flag, which skips the local context window and input cap checks
 //!   of the output-token budget (`output_token_budget`); unset, the
 //!   environment variable decides.
+//! - `require_login`: the legacy `requireLogin`. Explicitly false, tenant
+//!   sign-in and invitation acceptance are unavailable, as in the legacy
+//!   router; the management API and the dashboard stay authenticated.
+//! - `oidc_jit_admin`: off unless enabled. On, a browser OIDC sign-in whose
+//!   identity passes a non-empty claim policy (required claims or allowed
+//!   subjects) and has no identity binding gets an `admin` binding for the
+//!   default tenant at once, as the legacy router admits every such identity
+//!   as the instance admin.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -119,6 +127,8 @@ pub(crate) const ROUTING_POLICY: &str = "routing_policy";
 pub(crate) const RESPONSE_CACHE: &str = "response_cache";
 pub(crate) const COMPRESSION: &str = "compression";
 pub(crate) const CONTEXT_WINDOW_CHECKS_DISABLED: &str = "context_window_checks_disabled";
+pub(crate) const REQUIRE_LOGIN: &str = "require_login";
+pub(crate) const OIDC_JIT_ADMIN: &str = "oidc_jit_admin";
 
 /// The `response_cache` setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -283,6 +293,8 @@ pub(crate) struct Snapshot {
     response_cache: ResponseCache,
     compression: crate::compression_plan::CompressionSettings,
     context_window_checks_disabled: Option<bool>,
+    login_not_required: bool,
+    oidc_jit_admin: bool,
 }
 
 impl Snapshot {
@@ -420,6 +432,17 @@ impl Snapshot {
     /// The stored switch of the context window checks, when set.
     pub(crate) fn context_window_checks_disabled(&self) -> Option<bool> {
         self.context_window_checks_disabled
+    }
+
+    /// Legacy `requireLogin !== false`: whether tenant sign-in is offered.
+    pub(crate) fn require_login(&self) -> bool {
+        !self.login_not_required
+    }
+
+    /// Whether a browser OIDC identity that passes the claim policy is bound
+    /// as an instance admin at its first sign-in.
+    pub(crate) fn oidc_jit_admin(&self) -> bool {
+        self.oidc_jit_admin
     }
 
     /// Whether the credential masker guardrail is on.
@@ -583,6 +606,14 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_boolean()
             .then_some(value)
             .ok_or("invalid context window checks switch"),
+        REQUIRE_LOGIN => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid require login switch"),
+        OIDC_JIT_ADMIN => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid OIDC just-in-time admin switch"),
         STRIP_MODEL_PREFIX => value
             .is_boolean()
             .then_some(value)
@@ -775,6 +806,12 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             CONTEXT_WINDOW_CHECKS_DISABLED => {
                 snapshot.context_window_checks_disabled = value.as_bool();
+            }
+            REQUIRE_LOGIN => {
+                snapshot.login_not_required = value == Value::Bool(false);
+            }
+            OIDC_JIT_ADMIN => {
+                snapshot.oidc_jit_admin = value == Value::Bool(true);
             }
             STRIP_MODEL_PREFIX => {
                 snapshot.strip_model_prefix = value == Value::Bool(true);
@@ -995,6 +1032,15 @@ mod tests {
         assert!(Snapshot::default().session_stickiness());
         assert!(validate(PROMPT_CACHE_AFFINITY, json!("off")).is_err());
         assert!(validate(CONTEXT_WINDOW_CHECKS_DISABLED, json!("yes")).is_err());
+        assert!(validate(REQUIRE_LOGIN, json!("false")).is_err());
+        assert!(validate(OIDC_JIT_ADMIN, json!(1)).is_err());
+        assert!(Snapshot::default().require_login() && !Snapshot::default().oidc_jit_admin());
+        let stored = BTreeMap::from([
+            (REQUIRE_LOGIN.to_owned(), json!(false)),
+            (OIDC_JIT_ADMIN.to_owned(), json!(true)),
+        ]);
+        let login = super::snapshot(&stored).unwrap();
+        assert!(!login.require_login() && login.oidc_jit_admin());
         assert_eq!(Snapshot::default().context_window_checks_disabled(), None);
         let stored = BTreeMap::from([(CONTEXT_WINDOW_CHECKS_DISABLED.to_owned(), json!(false))]);
         assert_eq!(
