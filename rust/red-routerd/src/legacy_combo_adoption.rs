@@ -128,6 +128,12 @@ impl LegacyComboPlan {
             context_relay: None,
             fusion: None,
             pipeline: None,
+            // The legacy default (`maxRetries` 1, `retryDelayMs` 2000): the
+            // adoption refuses any other value.
+            retry: Some(ComboRetryConfig {
+                max_retries: 1,
+                retry_delay_ms: 2000,
+            }),
             enabled,
         }
     }
@@ -1148,6 +1154,13 @@ mod tests {
         assert_eq!(input.strategy, "priority");
         assert!(input.fallback);
         assert!(!input.enabled);
+        assert_eq!(
+            input.retry,
+            Some(ComboRetryConfig {
+                max_retries: 1,
+                retry_delay_ms: 2000
+            })
+        );
         assert_eq!(input.tenant_id.as_deref(), Some(LEGACY_COMBO_TENANT));
     }
 

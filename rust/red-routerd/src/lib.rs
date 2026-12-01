@@ -724,6 +724,8 @@ pub(crate) struct ModelRoute {
     context_relay: control_plane::ComboContextRelayConfig,
     fusion: control_plane::ComboFusionConfig,
     pipeline: control_plane::ComboPipelineConfig,
+    /// Legacy per-combo same-step retry (`maxRetries`, `retryDelayMs`).
+    retry: control_plane::ComboRetryConfig,
     fallback: bool,
     cursor: AtomicUsize,
     seed: usize,
@@ -870,6 +872,10 @@ pub(crate) struct ModelTarget {
     preserve_developer_role: Option<bool>,
     /// The model's `preserveVideoUrl` flag; unset uses the provider default.
     preserve_video_url: Option<bool>,
+    /// The provider-pool step of a combo this account was expanded from;
+    /// the step's accounts follow the provider's account strategy and the
+    /// step is retried as a whole.
+    pool_group: Option<u16>,
 }
 
 impl ModelTarget {
@@ -2166,6 +2172,7 @@ impl ProxyState {
             normalize_tool_call_id: false,
             preserve_developer_role: None,
             preserve_video_url: None,
+            pool_group: None,
         }
     }
 
@@ -2611,6 +2618,7 @@ impl ProxyState {
                     normalize_tool_call_id: false,
                     preserve_developer_role: None,
                     preserve_video_url: None,
+                    pool_group: None,
                 });
             }
             if strategy == RouteStrategy::Weighted
@@ -2632,6 +2640,7 @@ impl ProxyState {
                         context_relay: control_plane::ComboContextRelayConfig::default(),
                         fusion: control_plane::ComboFusionConfig::default(),
                         pipeline: control_plane::ComboPipelineConfig::default(),
+                        retry: control_plane::ComboRetryConfig::default(),
                         fallback,
                         cursor: AtomicUsize::new(0),
                         seed: if strategy == RouteStrategy::StrictRandom {
@@ -8625,6 +8634,17 @@ async fn proxy_attempts(
     if let Some(preparation) = pipeline_preparation {
         attempt_order = Some(preparation.attempt_order);
     }
+    // Legacy getProviderCredentials inside a combo step: the accounts of a
+    // provider-pool step follow the provider's account strategy.
+    if let (Some(order), Some(route), Some(control)) = (
+        attempt_order.as_mut(),
+        route.filter(|route| route.strategy == RouteStrategy::Priority),
+        state.control_plane.as_ref(),
+    ) {
+        control
+            .order_pool_steps(&route.tenant_id, &eligible, &mut order[..eligible.len()])
+            .await;
+    }
     let context_relay_previous = match (
         route.filter(|route| route.strategy == RouteStrategy::ContextRelay),
         context_relay_session_id.as_deref(),
@@ -8746,7 +8766,9 @@ async fn proxy_attempts(
             "No active provider configuration",
         );
     }
-    let mut offsets = 0..attempts;
+    let mut offsets: std::collections::VecDeque<usize> = (0..attempts).collect();
+    // Same-step retries spent per combo step (pool step or single target).
+    let mut step_retries: HashMap<(Option<u16>, usize), u32> = HashMap::new();
     let request_logger = state.control_plane.as_ref().and_then(|control| {
         let request_id = compression_request_id.take().or_else(new_request_log_id)?;
         let identity = policy.identity();
@@ -8784,10 +8806,10 @@ async fn proxy_attempts(
             combo_pass_dispatched = false;
             combo_pass_retry_hint_ms = None;
             saw_queue_rejection = None;
-            offsets = 0..attempts;
+            offsets = (0..attempts).collect();
         };
     }
-    while let Some(offset) = offsets.next() {
+    while let Some(offset) = offsets.pop_front() {
         let product_index = selected_product + offset;
         if state.product_combo.is_none() && product_access.is_some() && offset > 0 {
             let Some(primary) = &state.product_connection else {
@@ -10552,6 +10574,44 @@ async fn proxy_attempts(
                 );
             }
         }
+        // Legacy executeTargetAttempt: a combo step whose attempts all failed
+        // transiently (408, 429 or 5xx) runs again after `retryDelayMs`, up
+        // to `maxRetries` times, before the combo falls back.
+        if let Some(retry) = route
+            .map(|route| route.retry)
+            .filter(|retry| retry.max_retries > 0)
+        {
+            let step_key = |candidate: usize| {
+                target_at(candidate).map(|target| match target.pool_group {
+                    Some(group) => (Some(group), 0),
+                    None => (None, candidate),
+                })
+            };
+            let current = step_key(offset);
+            let transient = retryable
+                && failure_class == resilience::ProviderFailureClass::Transient
+                && matches!(
+                    response.status().as_u16(),
+                    408 | 429 | 500 | 502 | 503 | 504
+                );
+            let step_done = offsets.front().copied().and_then(step_key) != current;
+            if let Some(key) = current.filter(|_| transient && step_done) {
+                let spent = step_retries.entry(key).or_insert(0);
+                if *spent < retry.max_retries {
+                    *spent += 1;
+                    tokio::time::sleep(Duration::from_millis(retry.retry_delay_ms)).await;
+                    for again in (0..attempts)
+                        .rev()
+                        .filter(|candidate| step_key(*candidate) == Some(key))
+                    {
+                        offsets.push_front(again);
+                    }
+                    last_retry_response = Some(response);
+                    last_retry_load_guard = load_guard;
+                    continue;
+                }
+            }
+        }
         if retryable && offset + 1 == attempts && combo_wait_eligible {
             if let Some(wait_ms) = combo_cooldown_wait_ms(
                 combo_cooldown_wait,
@@ -10600,7 +10660,7 @@ async fn proxy_attempts(
                         cooldown_wait_restarts += 1;
                         last_retry_response = Some(response);
                         last_retry_load_guard = load_guard;
-                        offsets = 0..attempts;
+                        offsets = (0..attempts).collect();
                         continue;
                     }
                 }
@@ -12341,6 +12401,7 @@ mod address_tests {
             normalize_tool_call_id: false,
             preserve_developer_role: None,
             preserve_video_url: None,
+            pool_group: None,
         };
         assert!(target_quota(&target, 2).unwrap().limit_reached);
         assert!(!quota_preflight_allows(&target, 2, 20_000));
