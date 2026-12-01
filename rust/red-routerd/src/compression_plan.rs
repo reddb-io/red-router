@@ -2,7 +2,8 @@
 //! `planFromHeader`, `deriveDefaultPlanFromConfig`, `deriveDefaultPlan`,
 //! `isCompressionExcluded` and `resolveCompressionHeader`, for the engines
 //! ported so far (`lite`, `session-dedup`, `rtk`, `headroom`, `relevance`,
-//! `caveman`, `aggressive` and `ultra`).
+//! `caveman`, `aggressive`, `llmlingua` (its fallback without a model) and
+//! `ultra`).
 //!
 //! Compression is the `compression` global setting, off unless enabled; on,
 //! a plan still has to come from a per-request header
@@ -23,8 +24,8 @@ use std::collections::BTreeMap;
 
 /// The engines ported so far, in the legacy catalog order (which is also
 /// their stack order: session-dedup 3, lite 5, rtk 10, headroom 15,
-/// relevance 18, caveman 20, aggressive 30, ultra 40).
-const ENGINES: [&str; 8] = [
+/// relevance 18, caveman 20, aggressive 30, llmlingua 35, ultra 40).
+const ENGINES: [&str; 9] = [
     "session-dedup",
     "lite",
     "rtk",
@@ -32,6 +33,7 @@ const ENGINES: [&str; 8] = [
     "relevance",
     "caveman",
     "aggressive",
+    "llmlingua",
     "ultra",
 ];
 /// The seeded legacy default combo, `[session-dedup, lite]`.
@@ -531,7 +533,7 @@ impl CompressionSettings {
             }
             None if id == "ultra" => self.ultra.enabled || self.default_mode == DefaultMode::Ultra,
             // Structural: on when in the default combo, which never holds it.
-            None if id == "headroom" || id == "relevance" => false,
+            None if id == "headroom" || id == "relevance" || id == "llmlingua" => false,
             None => ENGINES.contains(&id),
         }
     }
@@ -632,6 +634,7 @@ pub(crate) enum Engine {
     Ultra,
     Headroom,
     Relevance,
+    Llmlingua,
 }
 
 /// A resolved plan (legacy `DerivedPlan` with its source).
@@ -685,6 +688,7 @@ fn engine_of(settings: &CompressionSettings, id: &str) -> Option<Engine> {
         "ultra" => Some(Engine::Ultra),
         "headroom" => Some(Engine::Headroom),
         "relevance" => Some(Engine::Relevance),
+        "llmlingua" => Some(Engine::Llmlingua),
         _ => None,
     }
 }
@@ -1245,6 +1249,19 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                         }
                         continue;
                     }
+                    Engine::Llmlingua => {
+                        // Legacy `llmlinguaEngine.applyAsync` without its local
+                        // ONNX model: the worker backend fails open to the
+                        // original text, so nothing is compressed and the
+                        // step leaves an empty breakdown entry.
+                        breakdown.push(Step {
+                            engine: "llmlingua",
+                            original_tokens: 0,
+                            compressed_tokens: 0,
+                            duration_ms: None,
+                        });
+                        continue;
+                    }
                     Engine::Relevance => {
                         match run_relevance(&current) {
                             Some(next) => {
@@ -1796,6 +1813,23 @@ b"
         .unwrap()
         .normalized()
         .is_err());
+    }
+
+    #[test]
+    fn llmlingua_without_its_model_leaves_the_body_alone() {
+        let panel = settings(serde_json::json!({
+            "enabled": true,
+            "engines": {"lite": {"enabled": true}, "llmlingua": {"enabled": true}}
+        }));
+        let plan = resolve(&panel, None);
+        assert_eq!(plan.pipeline, vec![Engine::Lite, Engine::Llmlingua]);
+        let body = serde_json::json!({"model": "m", "messages": [
+            {"role": "user", "content": "plain words"}
+        ]});
+        let mut untouched = body.clone();
+        let outcome = apply(&panel, &plan, &mut untouched);
+        assert!(!outcome.compressed);
+        assert_eq!(untouched, body);
     }
 
     #[test]

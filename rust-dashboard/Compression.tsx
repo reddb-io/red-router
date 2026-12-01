@@ -10,6 +10,7 @@ type EngineId =
   | "relevance"
   | "caveman"
   | "aggressive"
+  | "llmlingua"
   | "ultra";
 type Intensity = "lite" | "full" | "ultra";
 type RtkIntensity = "minimal" | "standard" | "aggressive";
@@ -57,6 +58,7 @@ type Draft = {
   ultra: boolean;
   headroom: boolean;
   relevance: boolean;
+  llmlingua: boolean;
   rtk: boolean;
   rtkLevel: RtkIntensity | "";
   rtkIntensity: RtkIntensity;
@@ -166,6 +168,7 @@ function draftOf(settings: Settings): Draft {
     ultra: settings.engines?.ultra?.enabled ?? false,
     headroom: settings.engines?.headroom?.enabled ?? false,
     relevance: settings.engines?.relevance?.enabled ?? false,
+    llmlingua: settings.engines?.llmlingua?.enabled ?? false,
     rtk: settings.engines?.rtk?.enabled ?? false,
     rtkLevel: (settings.engines?.rtk?.level as RtkIntensity | undefined) ?? "",
     rtkIntensity: settings.rtk.intensity,
@@ -218,6 +221,7 @@ function settingsOf(draft: Draft, base: Settings): Settings {
           rtk: draft.rtkLevel ? { enabled: draft.rtk, level: draft.rtkLevel } : { enabled: draft.rtk },
           headroom: { enabled: draft.headroom },
           relevance: { enabled: draft.relevance },
+          llmlingua: { enabled: draft.llmlingua },
           aggressive: { enabled: draft.aggressive },
           ultra: { enabled: draft.ultra },
           caveman: draft.cavemanLevel
@@ -503,6 +507,16 @@ export default function Compression() {
                   onChange={(event) => update({ relevance: event.target.checked })}
                 />{" "}
                 Relevance: keeps the user-message sentences about the last question (lossy)
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.llmlingua}
+                  disabled={!draft.explicitEngines}
+                  onChange={(event) => update({ llmlingua: event.target.checked })}
+                />{" "}
+                LLMLingua: semantic pruning by a local model (no model is loaded, so it passes text
+                through)
               </label>
               <label className="block">
                 <input

@@ -6,8 +6,8 @@
 //! The rows the native plan honors are imported: `enabled`, `defaultMode`
 //! (`off`, `lite`, `standard`, `rtk`, `aggressive`, `ultra` or `stacked`), a
 //! stored `engines` map of the ported engines (`session-dedup`, `lite`, `rtk`,
-//! `headroom`, `relevance`, `caveman`, `aggressive` and `ultra`, with the rtk
-//! and caveman levels),
+//! `headroom`, `relevance`, `caveman`, `aggressive`, `llmlingua` and `ultra`,
+//! with the rtk and caveman levels),
 //! `preserveSystemPrompt` with its mode, `lite`, `sessionDedup`,
 //! `cavemanConfig`, `rtkConfig`, `aggressive`, `ultra`, `headroom`,
 //! `languageConfig` and
@@ -552,7 +552,7 @@ fn convert(
                         .and_then(Value::as_str);
                     match id {
                         "session-dedup" | "lite" | "aggressive" | "ultra" | "headroom"
-                        | "relevance" => {
+                        | "relevance" | "llmlingua" => {
                             map.insert(
                                 id.to_owned(),
                                 EngineToggle {
