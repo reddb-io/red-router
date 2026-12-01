@@ -9513,14 +9513,22 @@ async fn proxy_attempts(
         let target_model = target.map_or(model.as_str(), |target| target.model.as_str());
         // Legacy enforceQuotaShare: a key allocated to a quota pool with this
         // connection as a member is checked against its share first; a
-        // refused attempt moves on to the next target.
-        if let (Some(control), Some(identity), Some(target)) =
-            (state.control_plane.as_ref(), policy.identity(), target)
-        {
-            if let (Some(connection_id), Some(provider)) = (
+        // refused attempt moves on to the next target. A request without a
+        // route target is served by the live provider.
+        let attempt_connection = match target {
+            Some(target) => (
                 target.provider_id.as_deref(),
                 target.provider_name.as_deref(),
-            ) {
+            ),
+            None => live_provider.as_ref().map_or((None, None), |provider| {
+                (
+                    provider.provider_id.as_deref(),
+                    provider.provider_name.as_deref(),
+                )
+            }),
+        };
+        if let (Some(control), Some(identity)) = (state.control_plane.as_ref(), policy.identity()) {
+            if let (Some(connection_id), Some(provider)) = attempt_connection {
                 if let Some(block) = control
                     .quota_pool_check(&identity.id, connection_id, provider)
                     .await
@@ -9775,9 +9783,7 @@ async fn proxy_attempts(
                     model: target_model.to_owned(),
                     prices,
                     event_id,
-                    connection_id: target
-                        .and_then(|target| target.provider_id.as_deref())
-                        .map(str::to_owned),
+                    connection_id: attempt_connection.0.map(str::to_owned),
                 })
             }
         } else {
