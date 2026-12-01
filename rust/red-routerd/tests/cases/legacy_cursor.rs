@@ -66,7 +66,7 @@ async fn cursor_test_agent(listener: tokio::net::TcpListener, seen: CursorTestSe
                     let (parts, mut body) = request.into_parts();
                     let mut buffer = Vec::new();
                     let run = cursor_test_read_frame(&mut body, &mut buffer).await;
-                    seen.lock().unwrap().push((parts.headers, run));
+                    seen.lock().unwrap().push((parts.headers, run.clone()));
                     let response = http::Response::builder()
                         .status(200)
                         .header("content-type", "application/connect+proto")
