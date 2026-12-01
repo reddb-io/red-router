@@ -6577,7 +6577,7 @@ fn read_sql_usage_export_event(
         .map_err(|_| "invalid usage export event")?;
     let usage_kind: String = text("usage_kind")?;
     let search_units: i64 = integer("search_units")?;
-    if !matches!(usage_kind.as_str(), "tokens" | "rerank")
+    if !crate::native_usage::USAGE_KINDS.contains(&usage_kind.as_str())
         || search_units < 0
         || (usage_kind == "tokens" && search_units != 0)
     {

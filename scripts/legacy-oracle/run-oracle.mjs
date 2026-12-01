@@ -57,6 +57,7 @@ const ORACLES = {
   "guardrail-filters": { script: "guardrail-filters-oracle", arg: "root-url", hooks: FULL, out: `${src}/guardrail_filters_oracle.json` },
   "stream-recovery": { script: "stream-recovery-oracle", arg: "source:open-sse/services", hooks: [], out: `${src}/stream_recovery_oracle.json` },
   "upstream-error-payload": { script: "upstream-error-oracle", arg: "module-url:src/shared/utils/upstreamError.ts", hooks: [], out: `${src}/upstream_error_payload_oracle.json` },
+  "media-endpoints": { script: "media-endpoints-oracle", arg: "root-url", hooks: FULL, out: `${src}/media_endpoints_oracle.json` },
   "fallback-cooldown": { script: "af-cooldown", arg: "root-url", hooks: FULL, out: `${src}/fallback_cooldown_oracle.json` },
   // The matrix is large; only a subset is committed (see provider-failure).
   "failure-matrix": { script: "af-matrix", arg: "root-url", hooks: FULL, out: join(here, ".cache", "af-matrix.json"), internal: true },

@@ -131,7 +131,7 @@ pub(crate) struct UsageEvent<'a> {
     pub(crate) prices: Option<&'a TokenPrices>,
     pub(crate) kind: UsageKind,
     pub(crate) search_units: u64,
-    pub(crate) rerank_price: Option<&'a RerankPrice>,
+    pub(crate) unit_price: Option<&'a UnitPrice>,
     pub(crate) now_ms: i64,
     pub(crate) reserved: bool,
 }
@@ -148,20 +148,60 @@ struct Settlement<'a> {
 pub(crate) enum UsageKind {
     Tokens,
     Rerank,
+    /// Generated or edited images; the image count is kept in `search_units`.
+    Image,
+    /// Text to speech; the UTF-16 input length is kept in `search_units`.
+    Speech,
+    /// Transcriptions and translations; the audio seconds are kept in
+    /// `search_units`.
+    Transcription,
 }
+
+/// The ledger kinds; a token row carries no units.
+pub(crate) const USAGE_KINDS: [&str; 5] = ["tokens", "rerank", "image", "speech", "transcription"];
 
 impl UsageKind {
     fn as_str(self) -> &'static str {
         match self {
             Self::Tokens => "tokens",
             Self::Rerank => "rerank",
+            Self::Image => "image",
+            Self::Speech => "speech",
+            Self::Transcription => "transcription",
+        }
+    }
+
+    /// The unit a unit price is quoted in, for the pricing snapshot.
+    fn unit(self) -> &'static str {
+        match self {
+            Self::Tokens => "million-tokens",
+            Self::Rerank => "search-unit",
+            Self::Image => "image",
+            Self::Speech => "character",
+            Self::Transcription => "second",
         }
     }
 }
 
+/// The legacy computeImageCost, computeAudioCost and computeRerankCost in
+/// micro dollars: a unit price times the units, rounded to 10 decimals of a
+/// dollar like the legacy audio cost (so binary floating point noise such as
+/// 0.000015 * 15 never rounds a cost up a micro dollar), then up like every
+/// native cost.
+fn unit_cost_micros(price: &UnitPrice, units: u64) -> Result<i64, &'static str> {
+    if !price.per_unit.is_finite() || price.per_unit < 0.0 {
+        return Err("invalid unit price");
+    }
+    let micros = (price.per_unit * units as f64 * 1_000_000.0 * 10_000.0).round() / 10_000.0;
+    if !micros.is_finite() || micros > MAX_SAFE_INTEGER as f64 {
+        return Err("invalid usage cost");
+    }
+    Ok(micros.ceil() as i64)
+}
+
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct RerankPrice {
-    pub(crate) per_search_unit: f64,
+pub(crate) struct UnitPrice {
+    pub(crate) per_unit: f64,
     pub(crate) source: &'static str,
 }
 
@@ -475,7 +515,7 @@ impl NativeUsage {
         let cursor_event_id = cursor
             .as_ref()
             .map_or("", |(_, event_id)| event_id.as_str());
-        let mut totals = QueryBuilder::<Any>::new("SELECT COUNT(*) AS request_count, COALESCE(SUM(pricing_known),0) AS priced_request_count, COALESCE(SUM(tokens_input),0) AS tokens_input, COALESCE(SUM(tokens_output),0) AS tokens_output, COALESCE(SUM(tokens_cache_read),0) AS tokens_cache_read, COALESCE(SUM(tokens_cache_creation),0) AS tokens_cache_creation, COALESCE(SUM(tokens_reasoning),0) AS tokens_reasoning, COALESCE(SUM(search_units),0) AS search_units, COALESCE(SUM(amount_microusd),0) AS amount_microusd FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ");
+        let mut totals = QueryBuilder::<Any>::new("SELECT COUNT(*) AS request_count, COALESCE(SUM(pricing_known),0) AS priced_request_count, COALESCE(SUM(tokens_input),0) AS tokens_input, COALESCE(SUM(tokens_output),0) AS tokens_output, COALESCE(SUM(tokens_cache_read),0) AS tokens_cache_read, COALESCE(SUM(tokens_cache_creation),0) AS tokens_cache_creation, COALESCE(SUM(tokens_reasoning),0) AS tokens_reasoning, COALESCE(SUM(CASE WHEN usage_kind = 'rerank' THEN search_units ELSE 0 END),0) AS search_units, COALESCE(SUM(amount_microusd),0) AS amount_microusd FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ");
         totals
             .push_bind(from_unix_ms)
             .push(" AND created_at_unix_ms < ")
@@ -547,7 +587,7 @@ impl NativeUsage {
                 }
                 let usage_kind = text(row, "usage_kind")?;
                 let search_units = integer(row, "search_units")?;
-                if !matches!(usage_kind.as_str(), "tokens" | "rerank")
+                if !USAGE_KINDS.contains(&usage_kind.as_str())
                     || search_units < 0
                     || (usage_kind == "tokens" && search_units != 0)
                 {
@@ -921,20 +961,20 @@ impl NativeUsage {
         }
         let tokens = match event.kind {
             UsageKind::Tokens => {
-                if event.search_units != 0 || event.rerank_price.is_some() {
+                if event.search_units != 0 || event.unit_price.is_some() {
                     return Err("invalid token usage event");
                 }
                 i64::try_from(event.usage.billable_tokens()?).map_err(|_| "invalid token usage")?
             }
-            UsageKind::Rerank => {
+            UsageKind::Rerank | UsageKind::Image | UsageKind::Speech | UsageKind::Transcription => {
                 if event.usage.billable_tokens()? != 0 || event.prices.is_some() {
-                    return Err("invalid rerank usage event");
+                    return Err("invalid unit usage event");
                 }
                 0
             }
         };
-        let search_units = i64::try_from(event.search_units).map_err(|_| "invalid rerank usage")?;
-        let amount_microusd = match (event.kind, event.prices, event.rerank_price) {
+        let search_units = i64::try_from(event.search_units).map_err(|_| "invalid unit usage")?;
+        let amount_microusd = match (event.kind, event.prices, event.unit_price) {
             (UsageKind::Tokens, Some(prices), None) => {
                 // Legacy calculateCost: the Codex tier multiplier applies to
                 // the catalog price (flex half price, fast up to 2.5 times).
@@ -945,17 +985,12 @@ impl NativeUsage {
                 );
                 usd_to_micros(prices.cost_usd(event.usage)? * factor)?
             }
-            (UsageKind::Rerank, None, Some(price)) => {
-                if !price.per_search_unit.is_finite() || price.per_search_unit < 0.0 {
-                    return Err("invalid rerank price");
-                }
-                usd_to_micros(price.per_search_unit * event.search_units as f64)?
-            }
-            (UsageKind::Tokens, None, None) | (UsageKind::Rerank, None, None) => 0,
-            _ => return Err("invalid usage pricing"),
+            (_, None, None) => 0,
+            (UsageKind::Tokens, _, _) | (_, Some(_), _) => return Err("invalid usage pricing"),
+            (_, None, Some(price)) => unit_cost_micros(price, event.search_units)?,
         };
         let pricing_snapshot =
-            native_pricing_snapshot(event.kind, event.prices, event.rerank_price, event.now_ms)?;
+            native_pricing_snapshot(event.kind, event.prices, event.unit_price, event.now_ms)?;
         let mut connection = self.begin().await?;
         let result = self
             .settle_in(
@@ -1094,7 +1129,7 @@ impl NativeUsage {
             .bind(cache_creation)
             .bind(reasoning)
             .bind(settlement.amount_microusd)
-            .bind(i64::from(event.prices.is_some() || event.rerank_price.is_some()))
+            .bind(i64::from(event.prices.is_some() || event.unit_price.is_some()))
             .bind(settlement.pricing_snapshot)
             .bind(event.now_ms)
             .bind(settlement.attribution.end_user.as_deref())
@@ -1199,7 +1234,7 @@ impl NativeUsage {
             Breakdown::Day => ("CAST(created_at_unix_ms / 86400000 AS TEXT)", "''"),
         };
         let mut rows = QueryBuilder::<Any>::new(format!(
-            "SELECT {group} AS bucket, {label} AS label, COUNT(*) AS request_count, COALESCE(SUM(pricing_known),0) AS priced_request_count, COALESCE(SUM(tokens_input),0) AS tokens_input, COALESCE(SUM(tokens_output),0) AS tokens_output, COALESCE(SUM(tokens_cache_read),0) AS tokens_cache_read, COALESCE(SUM(tokens_cache_creation),0) AS tokens_cache_creation, COALESCE(SUM(tokens_reasoning),0) AS tokens_reasoning, COALESCE(SUM(search_units),0) AS search_units, COALESCE(SUM(amount_microusd),0) AS amount_microusd FROM redrouter_usage_ledger WHERE created_at_unix_ms >= "
+            "SELECT {group} AS bucket, {label} AS label, COUNT(*) AS request_count, COALESCE(SUM(pricing_known),0) AS priced_request_count, COALESCE(SUM(tokens_input),0) AS tokens_input, COALESCE(SUM(tokens_output),0) AS tokens_output, COALESCE(SUM(tokens_cache_read),0) AS tokens_cache_read, COALESCE(SUM(tokens_cache_creation),0) AS tokens_cache_creation, COALESCE(SUM(tokens_reasoning),0) AS tokens_reasoning, COALESCE(SUM(CASE WHEN usage_kind = 'rerank' THEN search_units ELSE 0 END),0) AS search_units, COALESCE(SUM(amount_microusd),0) AS amount_microusd FROM redrouter_usage_ledger WHERE created_at_unix_ms >= "
         ));
         rows.push_bind(from_unix_ms)
             .push(" AND created_at_unix_ms < ")
@@ -1712,13 +1747,13 @@ fn usd_to_micros(usd: f64) -> Result<i64, &'static str> {
 fn native_pricing_snapshot(
     kind: UsageKind,
     prices: Option<&TokenPrices>,
-    rerank_price: Option<&RerankPrice>,
+    unit_price: Option<&UnitPrice>,
     captured_at_unix_ms: i64,
 ) -> Result<Option<String>, &'static str> {
     if !(MIN_USAGE_TIMESTAMP_MS..MAX_USAGE_TIMESTAMP_MS).contains(&captured_at_unix_ms) {
         return Err("invalid usage price snapshot");
     }
-    let snapshot = match (kind, prices, rerank_price) {
+    let snapshot = match (kind, prices, unit_price) {
         (UsageKind::Tokens, Some(prices), None) => {
             if [
                 prices.input,
@@ -1745,7 +1780,7 @@ fn native_pricing_snapshot(
             })
         }
         (UsageKind::Rerank, None, Some(price)) => {
-            if !price.per_search_unit.is_finite() || price.per_search_unit < 0.0 {
+            if !price.per_unit.is_finite() || price.per_unit < 0.0 {
                 return Err("invalid usage price snapshot");
             }
             serde_json::json!({
@@ -1753,11 +1788,26 @@ fn native_pricing_snapshot(
                 "unit": "search-unit",
                 "source": price.source,
                 "capturedAtUnixMs": captured_at_unix_ms,
-                "searchUnit": price.per_search_unit,
+                "searchUnit": price.per_unit,
             })
         }
-        (UsageKind::Tokens, None, None) | (UsageKind::Rerank, None, None) => return Ok(None),
-        _ => return Err("invalid usage price snapshot"),
+        (UsageKind::Tokens, _, Some(_)) | (_, Some(_), Some(_)) => {
+            return Err("invalid usage price snapshot")
+        }
+        (kind, None, Some(price)) => {
+            if !price.per_unit.is_finite() || price.per_unit < 0.0 {
+                return Err("invalid usage price snapshot");
+            }
+            serde_json::json!({
+                "currency": "USD",
+                "unit": kind.unit(),
+                "source": price.source,
+                "capturedAtUnixMs": captured_at_unix_ms,
+                "perUnit": price.per_unit,
+            })
+        }
+        (_, None, None) => return Ok(None),
+        (_, Some(_), None) => return Err("invalid usage price snapshot"),
     };
     serde_json::to_string(&snapshot)
         .map(Some)
@@ -1933,7 +1983,7 @@ mod tests {
                 prices: None,
                 kind: UsageKind::Tokens,
                 search_units: 0,
-                rerank_price: None,
+                unit_price: None,
                 now_ms: first.now_ms,
                 reserved: true,
             })
@@ -2024,7 +2074,7 @@ mod tests {
                 prices: None,
                 kind: UsageKind::Tokens,
                 search_units: 0,
-                rerank_price: None,
+                unit_price: None,
                 now_ms: direct.now_ms,
                 reserved: true,
             })
@@ -2068,7 +2118,7 @@ mod tests {
                 prices: None,
                 kind: UsageKind::Tokens,
                 search_units: 0,
-                rerank_price: None,
+                unit_price: None,
                 now_ms: alias_first.now_ms,
                 reserved: true,
             })
@@ -2456,7 +2506,7 @@ mod tests {
             prices: None,
             kind: UsageKind::Tokens,
             search_units: 0,
-            rerank_price: None,
+            unit_price: None,
             now_ms: reservation.now_ms,
             reserved: true,
         };
@@ -2529,7 +2579,7 @@ mod tests {
                 prices: Some(&prices),
                 kind: UsageKind::Tokens,
                 search_units: 0,
-                rerank_price: None,
+                unit_price: None,
                 now_ms: 1_700_000_000_100,
                 reserved: true,
             })
@@ -2614,7 +2664,7 @@ mod tests {
                 prices: None,
                 kind: UsageKind::Tokens,
                 search_units: 0,
-                rerank_price: None,
+                unit_price: None,
                 now_ms: 1_700_000_000_100,
                 reserved: false,
             })
@@ -2691,7 +2741,7 @@ mod tests {
                 prices: Some(&prices),
                 kind: UsageKind::Tokens,
                 search_units: 0,
-                rerank_price: None,
+                unit_price: None,
                 now_ms: 1_700_000_000_100,
                 reserved: true,
             })
@@ -2704,6 +2754,115 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(ledger, (4, 80));
+    }
+
+    #[test]
+    fn unit_costs_drop_floating_point_noise_before_rounding_up() {
+        let price = |per_unit| UnitPrice {
+            per_unit,
+            source: "dashboard-user",
+        };
+        // 0.000015 * 15 is 0.00022500000000000002 in binary floating point.
+        assert_eq!(unit_cost_micros(&price(0.000015), 15), Ok(225));
+        assert_eq!(unit_cost_micros(&price(0.04), 3), Ok(120_000));
+        assert_eq!(unit_cost_micros(&price(0.0000001), 3), Ok(1));
+        assert_eq!(unit_cost_micros(&price(0.0), 90), Ok(0));
+        assert!(unit_cost_micros(&price(-1.0), 1).is_err());
+        assert!(unit_cost_micros(&price(f64::NAN), 1).is_err());
+    }
+
+    #[tokio::test]
+    async fn media_usage_records_units_with_a_unit_snapshot() {
+        let folder = TempDir::new().unwrap();
+        let database = Arc::new(
+            Database::connect(Backend::Sqlite, &sqlite_url(&folder))
+                .await
+                .unwrap(),
+        );
+        let usage = NativeUsage::new(database.clone()).unwrap();
+        let zero = ChatUsage {
+            input: 0,
+            output: 0,
+            reasoning: 0,
+            cache_read: 0,
+            cache_creation: 0,
+        };
+        let image = UnitPrice {
+            per_unit: 0.04,
+            source: "dashboard-user",
+        };
+        let free = UnitPrice {
+            per_unit: 0.0,
+            source: "legacy-free",
+        };
+        for (event_id, kind, units, price) in [
+            ("image-one", UsageKind::Image, 2, Some(&image)),
+            ("speech-one", UsageKind::Speech, 15, None),
+            ("seconds-one", UsageKind::Transcription, 9, Some(&free)),
+        ] {
+            assert!(usage
+                .settle(&UsageEvent {
+                    event_id,
+                    key_id: "agent-key",
+                    key_name: "Media fleet",
+                    tenant_id: "tenant",
+                    provider: "openai",
+                    model: "media-model",
+                    usage: &zero,
+                    prices: None,
+                    kind,
+                    search_units: units,
+                    unit_price: price,
+                    now_ms: 1_700_000_000_100,
+                    reserved: false,
+                })
+                .await
+                .unwrap());
+        }
+        let rows: Vec<(String, String, i64, i64, i64, Option<String>)> = sqlx::query_as("SELECT event_id,usage_kind,search_units,amount_microusd,pricing_known,pricing_snapshot FROM redrouter_usage_ledger ORDER BY event_id")
+            .fetch_all(database.sql_pool().unwrap())
+            .await
+            .unwrap();
+        let summary: Vec<_> = rows
+            .iter()
+            .map(|row| (row.0.as_str(), row.1.as_str(), row.2, row.3, row.4))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("image-one", "image", 2, 80_000, 1),
+                ("seconds-one", "transcription", 9, 0, 1),
+                ("speech-one", "speech", 15, 0, 0),
+            ]
+        );
+        let snapshot: serde_json::Value =
+            serde_json::from_str(rows[0].5.as_deref().unwrap()).unwrap();
+        assert_eq!(snapshot["unit"], "image");
+        assert_eq!(snapshot["perUnit"], 0.04);
+        let snapshot: serde_json::Value =
+            serde_json::from_str(rows[1].5.as_deref().unwrap()).unwrap();
+        assert_eq!(snapshot["unit"], "second");
+        assert_eq!(snapshot["source"], "legacy-free");
+        assert!(rows[2].5.is_none());
+        // A token row never carries units, and a unit row never token prices.
+        assert!(usage
+            .settle(&UsageEvent {
+                event_id: "bad-one",
+                key_id: "agent-key",
+                key_name: "Media fleet",
+                tenant_id: "tenant",
+                provider: "openai",
+                model: "media-model",
+                usage: &zero,
+                prices: None,
+                kind: UsageKind::Tokens,
+                search_units: 0,
+                unit_price: Some(&image),
+                now_ms: 1_700_000_000_100,
+                reserved: false,
+            })
+            .await
+            .is_err());
     }
 
     #[tokio::test]
@@ -2722,8 +2881,8 @@ mod tests {
             cache_read: 0,
             cache_creation: 0,
         };
-        let price = RerankPrice {
-            per_search_unit: 0.002,
+        let price = UnitPrice {
+            per_unit: 0.002,
             source: "dashboard-user",
         };
         assert!(usage
@@ -2738,7 +2897,7 @@ mod tests {
                 prices: None,
                 kind: UsageKind::Rerank,
                 search_units: 3,
-                rerank_price: Some(&price),
+                unit_price: Some(&price),
                 now_ms: 1_700_000_000_100,
                 reserved: false,
             })
