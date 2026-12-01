@@ -12556,3 +12556,4 @@ include!("cases/managed_model_aliases.rs");
 include!("cases/agy_project_bootstrap.rs");
 include!("cases/embedding_upstream_failure.rs");
 include!("cases/agy_missing_project.rs");
+include!("cases/stream_and_native_failures.rs");
