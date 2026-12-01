@@ -134,6 +134,8 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         INSERT INTO quota_allocations VALUES ('pool-1', 'key-a', 60, NULL, NULL, 'soft'), ('pool-1', 'key-b', 40, 1000, 'tokens', 'hard'), ('pool-gone', 'key-c', 10, NULL, NULL, 'hard');
         CREATE TABLE provider_plans (connection_id TEXT PRIMARY KEY, provider TEXT NOT NULL, dimensions_json TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         INSERT INTO provider_plans VALUES ('conn-b', 'kimi', '[{"unit":"requests","window":"hourly","limit":900}]', 'manual', '2026-01-02 03:04:05');
+        CREATE TABLE quota_allocation_model_caps (pool_id TEXT NOT NULL, api_key_id TEXT NOT NULL, model TEXT NOT NULL, cap_value REAL NOT NULL CHECK (cap_value > 0), cap_unit TEXT NOT NULL, PRIMARY KEY (pool_id, api_key_id, model));
+        INSERT INTO quota_allocation_model_caps VALUES ('pool-1', 'key-a', 'kimi-k2', 50, 'requests'), ('pool-gone', 'key-c', 'kimi-k2', 5, 'tokens');
     "#).execute(&mut source_db).await.unwrap();
     sqlx::query("INSERT INTO tenant_users VALUES ('signed-user', 'red', 'Ana@Red.Example', ' Ana ', 'admin', ?, 0, '2026-01-03T00:00:00.000Z', '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 3)")
         .bind(bcrypt::hash("correct horse battery staple", 4).unwrap())
@@ -162,6 +164,13 @@ async fn cutover_imports_models_after_their_provider_definitions() {
             report.quota_pools.plans
         ),
         (2, 1, 2, 1, 1)
+    );
+    assert_eq!(
+        (
+            report.quota_pools.model_caps,
+            report.quota_pools.skipped_model_caps
+        ),
+        (1, 1)
     );
     assert_eq!(report.routing.profiles, 1);
     assert_eq!(

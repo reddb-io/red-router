@@ -4740,8 +4740,13 @@ impl ControlPlane {
                 usd,
                 requests: 1.0,
             };
-            self.quota_pool_record(&identity.id, connection_id, record.provider, cost)
-                .await;
+            let attempt = quota_pools::Attempt {
+                api_key_id: &identity.id,
+                connection_id,
+                provider: record.provider,
+                model: Some(record.model),
+            };
+            self.quota_pool_record(attempt, cost).await;
         }
         Ok(())
     }

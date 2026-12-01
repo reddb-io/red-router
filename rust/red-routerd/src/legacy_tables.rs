@@ -160,7 +160,7 @@ const INVENTORY: &[(&str, TableClass)] = &[
     ("quota_allocations", Handled),
     ("quota_pool_connections", Handled),
     ("quota_groups", Handled),
-    ("quota_allocation_model_caps", Refused("quota pool model caps")),
+    ("quota_allocation_model_caps", Handled),
     ("quota_schedules", Refused("quota schedules")),
     ("tier_config", Refused("tiers")),
     ("tier_assignments", Refused("tiers")),

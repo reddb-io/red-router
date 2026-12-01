@@ -147,6 +147,31 @@ async fn quota_pools_gate_pooled_keys_on_their_plan_window() {
     assert_eq!(plan["plan"]["source"], "manual");
     assert_eq!(plan["plan"]["dimensions"][0]["limit"], 2.0);
 
+    // The dry run admits the key on the pool's primary connection.
+    assert_eq!(
+        send(
+            reqwest::Method::GET,
+            "/api/quota/preview?apiKeyId=pooled-key",
+            None
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let preview: serde_json::Value = send(
+        reqwest::Method::GET,
+        &format!("/api/quota/preview?apiKeyId=pooled-key&poolId={pool_id}&estimatedTokens=10"),
+        None,
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(
+        preview["decision"],
+        serde_json::json!({"kind":"allow","deprioritize":false})
+    );
+
     // Two requests fit the window; the third is refused before dispatch.
     for _ in 0..2 {
         assert_eq!(
@@ -176,6 +201,17 @@ async fn quota_pools_gate_pooled_keys_on_their_plan_window() {
     );
     assert_eq!(body["error"]["type"], "rate_limit_error");
     assert_eq!(requests.load(Ordering::SeqCst), 2);
+    let preview: serde_json::Value = send(
+        reqwest::Method::GET,
+        &format!("/api/quota/preview?apiKeyId=pooled-key&poolId={pool_id}"),
+        None,
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(preview["decision"]["kind"], "block");
+    assert_eq!(preview["decision"]["httpStatus"], 429);
     assert_eq!(
         chat_model(&client, &base, "free-key-1234567890abcdef", "gpt-3.5-turbo")
             .await

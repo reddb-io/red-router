@@ -3280,6 +3280,10 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::quota_pools::list_plans_route),
         )
         .route(
+            "/api/quota/preview",
+            get(control_plane::quota_pools::preview_route),
+        )
+        .route(
             "/api/quota/plans/{connection_id}",
             get(control_plane::quota_pools::get_plan_route)
                 .put(control_plane::quota_pools::put_plan_route)
@@ -9529,10 +9533,13 @@ async fn proxy_attempts(
         };
         if let (Some(control), Some(identity)) = (state.control_plane.as_ref(), policy.identity()) {
             if let (Some(connection_id), Some(provider)) = attempt_connection {
-                if let Some(block) = control
-                    .quota_pool_check(&identity.id, connection_id, provider)
-                    .await
-                {
+                let attempt = control_plane::quota_pools::Attempt {
+                    api_key_id: &identity.id,
+                    connection_id,
+                    provider,
+                    model: Some(target_model),
+                };
+                if let Some(block) = control.quota_pool_check(attempt).await {
                     quota_pool_block = Some(block);
                     continue;
                 }

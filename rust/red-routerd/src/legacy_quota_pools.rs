@@ -13,7 +13,8 @@
 //! cutover.
 use crate::control_plane::quota_pools::{
     validate_dimensions, QuotaUnit, CREATE_ALLOCATIONS, CREATE_ALLOCATIONS_KEY_INDEX,
-    CREATE_GROUPS, CREATE_PLANS, CREATE_POOLS, CREATE_POOL_CONNECTIONS, DEFAULT_GROUP,
+    CREATE_GROUPS, CREATE_MODEL_CAPS, CREATE_PLANS, CREATE_POOLS, CREATE_POOL_CONNECTIONS,
+    DEFAULT_GROUP,
 };
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
 use std::collections::{HashMap, HashSet};
@@ -26,6 +27,8 @@ pub struct QuotaPoolImport {
     pub allocations: usize,
     pub plans: usize,
     pub skipped_allocations: usize,
+    pub model_caps: usize,
+    pub skipped_model_caps: usize,
 }
 
 pub async fn import(source: &Path, destination: &Path) -> Result<QuotaPoolImport, &'static str> {
@@ -270,6 +273,39 @@ async fn copy(
         }
     }
 
+    // Per-(pool, key, model) caps (legacy `quota_allocation_model_caps`);
+    // the caps of a deleted pool were never read.
+    let mut caps: Vec<(String, String, String, f64, String)> = Vec::new();
+    if !table_columns(input, "quota_allocation_model_caps")
+        .await?
+        .is_empty()
+    {
+        for row in sqlx::query("SELECT pool_id, api_key_id, model, CAST(cap_value AS REAL) AS cap_value, cap_unit FROM quota_allocation_model_caps ORDER BY rowid")
+            .fetch_all(&mut *input)
+            .await
+            .map_err(|_| "cannot read legacy quota model caps")?
+        {
+            let pool_id: String = row.try_get("pool_id").map_err(invalid)?;
+            if !pool_ids.contains(pool_id.as_str()) {
+                report.skipped_model_caps += 1;
+                continue;
+            }
+            let api_key_id: String = row.try_get("api_key_id").map_err(invalid)?;
+            let model: String = row.try_get("model").map_err(invalid)?;
+            let cap_value: f64 = row.try_get("cap_value").map_err(invalid)?;
+            let cap_unit: String = row.try_get("cap_unit").map_err(invalid)?;
+            if !valid_id(&api_key_id)
+                || !valid_id(&model)
+                || !cap_value.is_finite()
+                || cap_value <= 0.0
+                || QuotaUnit::parse(&cap_unit).is_none()
+            {
+                return Err("invalid legacy quota model cap");
+            }
+            caps.push((pool_id, api_key_id, model, cap_value, cap_unit));
+        }
+    }
+
     if groups.is_empty() && pools.is_empty() && plans.is_empty() {
         return Ok(report);
     }
@@ -284,6 +320,7 @@ async fn copy(
         CREATE_ALLOCATIONS,
         CREATE_ALLOCATIONS_KEY_INDEX,
         CREATE_PLANS,
+        CREATE_MODEL_CAPS,
     ] {
         sqlx::query(statement)
             .execute(&mut *target)
@@ -348,6 +385,18 @@ async fn copy(
             .await
             .map_err(|_| "provider plan already exists")?;
         report.plans += 1;
+    }
+    for (pool_id, api_key_id, model, cap_value, cap_unit) in &caps {
+        sqlx::query("INSERT INTO redrouter_quota_model_caps (pool_id, api_key_id, model, cap_value, cap_unit) VALUES (?, ?, ?, ?, ?)")
+            .bind(pool_id)
+            .bind(api_key_id)
+            .bind(model)
+            .bind(cap_value)
+            .bind(cap_unit)
+            .execute(&mut *target)
+            .await
+            .map_err(|_| "quota model cap already exists")?;
+        report.model_caps += 1;
     }
     target
         .commit()
