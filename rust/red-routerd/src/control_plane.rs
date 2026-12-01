@@ -47,18 +47,28 @@ mod kiro_refresh;
 pub mod learned_queue_limits;
 #[path = "legacy_combo_adoption.rs"]
 pub mod legacy_combo_adoption;
+#[path = "legacy_oidc_adoption.rs"]
+pub mod legacy_oidc_adoption;
 #[path = "legacy_usage_sink_adoption.rs"]
 pub mod legacy_usage_sink_adoption;
 #[path = "log_export.rs"]
 pub mod log_export;
 #[path = "managed_model_aliases.rs"]
 pub mod managed_model_aliases;
+#[path = "quota_pools.rs"]
+pub mod quota_pools;
+#[path = "quota_schedules.rs"]
+pub mod quota_schedules;
+#[path = "quota_share.rs"]
+pub mod quota_share;
 #[path = "response_cache_store.rs"]
 pub mod response_cache_store;
 #[path = "routing_api.rs"]
 pub mod routing_api;
 #[path = "tenant_portal.rs"]
 pub mod tenant_portal;
+#[path = "tenant_profiles.rs"]
+pub mod tenant_profiles;
 #[path = "tenant_users.rs"]
 pub mod tenant_users;
 
@@ -643,6 +653,8 @@ pub(crate) struct NativeUsageRecord<'a> {
     pub(crate) usage: &'a crate::accounting::ChatUsage,
     pub(crate) prices: Option<&'a crate::accounting::TokenPrices>,
     pub(crate) attribution: &'a crate::native_usage::UsageAttribution,
+    /// The provider connection that served the attempt, for quota pools.
+    pub(crate) connection_id: Option<&'a str>,
 }
 
 pub(crate) struct NativeRerankUsageRecord<'a> {
@@ -4987,6 +4999,27 @@ impl ControlPlane {
             )
             .await?;
         self.notify_budget_spend(&identity.tenant_id, &identity.id, record.attribution);
+        if let Some(connection_id) = record.connection_id {
+            // Legacy buildConsumptionCost: prompt plus completion tokens, the
+            // priced cost (0 when unpriced) and one request.
+            let usd = record
+                .prices
+                .and_then(|prices| prices.cost_usd(record.usage).ok())
+                .filter(|usd| *usd > 0.0)
+                .unwrap_or(0.0);
+            let cost = quota_pools::PoolCost {
+                tokens: record.usage.input.saturating_add(record.usage.output) as f64,
+                usd,
+                requests: 1.0,
+            };
+            let attempt = quota_pools::Attempt {
+                api_key_id: &identity.id,
+                connection_id,
+                provider: record.provider,
+                model: Some(record.model),
+            };
+            self.quota_pool_record(attempt, cost).await;
+        }
         Ok(())
     }
 
@@ -8241,7 +8274,14 @@ impl ControlPlane {
                 secure: browser.secure_cookies(),
             });
         }
-        let bindings = self.0.database.identity_bindings().await?;
+        let mut bindings = self.0.database.identity_bindings().await?;
+        if self
+            .oidc_jit_admin_applies(&identity, verifier.policy(), &bindings)
+            .await
+        {
+            self.bind_oidc_jit_admin(&identity).await?;
+            bindings = self.0.database.identity_bindings().await?;
+        }
         let binding = identity
             .binding_subjects()
             .find_map(|subject| {
@@ -8288,6 +8328,59 @@ impl ControlPlane {
             csrf,
             secure: browser.secure_cookies(),
         })
+    }
+
+    /// The `oidc_jit_admin` setting: an identity that passed a non-empty
+    /// claim policy (legacy `hasOidcAccessPolicy`) and has no binding at
+    /// all, enabled or not, under any of its subjects. An existing binding,
+    /// disabled or of another role, is never replaced.
+    async fn oidc_jit_admin_applies(
+        &self,
+        identity: &crate::oidc::VerifiedOidcIdentity,
+        policy: &crate::oidc::OidcPolicy,
+        bindings: &[StoredIdentityBinding],
+    ) -> bool {
+        let has_policy = !policy.required_claims.is_empty()
+            || policy
+                .allowed_subjects
+                .iter()
+                .any(|subject| !subject.trim().is_empty());
+        has_policy
+            && self.0.global_settings.read().await.oidc_jit_admin()
+            && !identity
+                .binding_subjects()
+                .any(|subject| bindings.iter().any(|binding| binding.subject == subject))
+    }
+
+    /// Bind a verified identity as an instance admin of the default tenant,
+    /// audited as a binding it created for itself.
+    async fn bind_oidc_jit_admin(
+        &self,
+        identity: &crate::oidc::VerifiedOidcIdentity,
+    ) -> Result<(), &'static str> {
+        let subject = identity
+            .binding_subjects()
+            .next()
+            .ok_or("OIDC subject is missing")?
+            .to_owned();
+        let id = format!(
+            "oidc-jit-{}",
+            &hex::encode(Sha256::digest(subject.as_bytes()))[..24]
+        );
+        self.configure_identity_binding_as(
+            &id,
+            IdentityBindingInput {
+                subject: Some(subject.clone()),
+                oidc_issuer: None,
+                oidc_subject: None,
+                tenant_id: "red".to_owned(),
+                role: "admin".to_owned(),
+                enabled: true,
+            },
+            &subject,
+        )
+        .await
+        .map(|_| ())
     }
 
     async fn create_local_admin_session(

@@ -25,6 +25,7 @@ const Combos = lazy(() => import("./pages/RustCombosPageClient"));
 const Compression = lazy(() => import("./Compression"));
 const Keys = lazy(() => import("./pages/RustApiManagerPageClient"));
 const SharedBudgets = lazy(() => import("./SharedBudgets"));
+const QuotaShare = lazy(() => import("./QuotaShare"));
 const UsageSinks = lazy(() => import("./UsageSinks"));
 const Webhooks = lazy(() => import("./Webhooks"));
 const UsageReport = lazy(() => import("./UsageReport"));
@@ -47,6 +48,7 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   compression: Compression,
   keys: Keys,
   budgets: SharedBudgets,
+  "quota-share": QuotaShare,
   "usage-sinks": UsageSinks,
   webhooks: Webhooks,
   usage: UsageReport,
@@ -85,7 +87,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Access",
     description: "Clients, budgets and tenants",
     icon: "vpn_key",
-    pages: ["keys", "budgets", "organizations"],
+    pages: ["keys", "budgets", "quota-share", "organizations"],
   },
   {
     id: "observe",
@@ -121,6 +123,7 @@ const pageIcons: Record<SpaPageId, string> = {
   compression: "compress",
   keys: "vpn_key",
   budgets: "payments",
+  "quota-share": "pie_chart",
   "usage-sinks": "output",
   webhooks: "webhook",
   usage: "monitoring",

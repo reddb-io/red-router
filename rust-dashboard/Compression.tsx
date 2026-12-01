@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { rustAdminFetch } from "./api/browserClient";
 
-type DefaultMode = "off" | "lite" | "standard" | "rtk" | "aggressive" | "ultra" | "stacked";
+type DefaultMode = "off" | "lite" | "standard" | "rtk" | "aggressive" | "ultra" | "codex-responses" | "stacked";
 type EngineId =
   | "session-dedup"
   | "lite"
   | "rtk"
+  | "codex-responses"
   | "headroom"
   | "relevance"
   | "caveman"
@@ -59,6 +60,7 @@ type Draft = {
   headroom: boolean;
   relevance: boolean;
   llmlingua: boolean;
+  codexResponses: boolean;
   rtk: boolean;
   rtkLevel: RtkIntensity | "";
   rtkIntensity: RtkIntensity;
@@ -169,6 +171,7 @@ function draftOf(settings: Settings): Draft {
     headroom: settings.engines?.headroom?.enabled ?? false,
     relevance: settings.engines?.relevance?.enabled ?? false,
     llmlingua: settings.engines?.llmlingua?.enabled ?? false,
+    codexResponses: settings.engines?.["codex-responses"]?.enabled ?? false,
     rtk: settings.engines?.rtk?.enabled ?? false,
     rtkLevel: (settings.engines?.rtk?.level as RtkIntensity | undefined) ?? "",
     rtkIntensity: settings.rtk.intensity,
@@ -222,6 +225,7 @@ function settingsOf(draft: Draft, base: Settings): Settings {
           headroom: { enabled: draft.headroom },
           relevance: { enabled: draft.relevance },
           llmlingua: { enabled: draft.llmlingua },
+          "codex-responses": { enabled: draft.codexResponses },
           aggressive: { enabled: draft.aggressive },
           ultra: { enabled: draft.ultra },
           caveman: draft.cavemanLevel
@@ -414,6 +418,7 @@ export default function Compression() {
                 <option value="rtk">RTK</option>
                 <option value="aggressive">Aggressive</option>
                 <option value="ultra">Ultra</option>
+                <option value="codex-responses">Responses tool outputs</option>
                 <option value="stacked">Stacked (the default combo)</option>
               </select>
             </label>
@@ -489,6 +494,16 @@ export default function Compression() {
                   <option value="standard">Standard</option>
                   <option value="aggressive">Aggressive</option>
                 </select>
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.codexResponses}
+                  disabled={!draft.explicitEngines}
+                  onChange={(event) => update({ codexResponses: event.target.checked })}
+                />{" "}
+                Responses tool outputs: compacts eligible Codex shell, patch, search, build and JSON
+                outputs
               </label>
               <label className="block">
                 <input
