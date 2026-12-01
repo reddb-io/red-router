@@ -31,6 +31,8 @@ pub mod webhooks;
 pub mod batches_api;
 #[path = "compression_analytics.rs"]
 pub mod compression_analytics;
+#[path = "fallback_chains.rs"]
+pub mod fallback_chains;
 #[path = "files_api.rs"]
 pub mod files_api;
 #[path = "legacy_combo_adoption.rs"]

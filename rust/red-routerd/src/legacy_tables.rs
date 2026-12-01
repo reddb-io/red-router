@@ -131,7 +131,7 @@ const INVENTORY: &[(&str, TableClass)] = &[
     // Configuration and features without a native importer yet.
     ("redrouter_usage_sinks", Refused("usage sinks")),
     ("files", Handled),
-    ("domain_fallback_chains", Refused("per-model fallback chains")),
+    ("domain_fallback_chains", Handled),
     ("batches", Handled),
     ("batch_item_checkpoints", Handled),
     ("video_jobs", Refused("video jobs")),
