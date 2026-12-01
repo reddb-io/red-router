@@ -33,6 +33,8 @@ pub mod webhooks;
 
 #[path = "batches_api.rs"]
 pub mod batches_api;
+#[path = "cli_tokens.rs"]
+pub mod cli_tokens;
 #[path = "compression_analytics.rs"]
 pub mod compression_analytics;
 #[path = "fallback_chains.rs"]
@@ -55,6 +57,8 @@ pub mod legacy_usage_sink_adoption;
 pub mod log_export;
 #[path = "managed_model_aliases.rs"]
 pub mod managed_model_aliases;
+#[path = "proxy_registry.rs"]
+pub mod proxy_registry;
 #[path = "quota_pools.rs"]
 pub mod quota_pools;
 #[path = "quota_schedules.rs"]
@@ -13455,6 +13459,13 @@ impl ControlPlane {
     }
 
     async fn management_scope(&self, headers: &HeaderMap) -> Option<ManagementScope> {
+        // A CLI access token the scope gate admitted for this route.
+        if let Some(id) = cli_tokens::granted_token(headers) {
+            return Some(ManagementScope {
+                actor: format!("cli-token:{id}"),
+                tenant_id: None,
+            });
+        }
         if let Some(scope) = self.management_key_scope(headers).await {
             return Some(scope);
         }
@@ -13516,6 +13527,9 @@ impl ControlPlane {
         headers: &HeaderMap,
         tenant_id: &str,
     ) -> Option<String> {
+        if let Some(id) = cli_tokens::granted_token(headers) {
+            return Some(format!("cli-token:{id}"));
+        }
         let actor = self.authorized_actor(headers).await?;
         if actor.matches("bootstrap-admin") {
             return Some("bootstrap-admin".to_owned());

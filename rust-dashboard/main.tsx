@@ -36,6 +36,8 @@ const LegacyUsage = lazy(() => import("./LegacyUsage"));
 const Organizations = lazy(() => import("./Organizations"));
 const AuditLog = lazy(() => import("./AuditLog"));
 const ProviderResilience = lazy(() => import("./ProviderResilience"));
+const AccessTokens = lazy(() => import("./AccessTokens"));
+const Proxies = lazy(() => import("./Proxies"));
 
 const pageComponents: Record<SpaPageId, ComponentType> = {
   overview: Overview,
@@ -57,6 +59,8 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   organizations: Organizations,
   audit: AuditLog,
   oidc: OidcSettings,
+  "access-tokens": AccessTokens,
+  proxies: Proxies,
 };
 
 interface NavigationArea {
@@ -108,7 +112,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "System",
     description: "Authentication and security",
     icon: "settings",
-    pages: ["oidc"],
+    pages: ["oidc", "access-tokens", "proxies"],
   },
 ] as const;
 
@@ -131,6 +135,8 @@ const pageIcons: Record<SpaPageId, string> = {
   organizations: "business",
   audit: "policy",
   oidc: "settings_account_box",
+  "access-tokens": "terminal",
+  proxies: "lan",
 };
 
 function NavIcon({ name, className = "" }: { name: string; className?: string }) {

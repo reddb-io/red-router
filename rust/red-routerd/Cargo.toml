@@ -22,7 +22,7 @@ tokio-rustls = { version = "0.26", default-features = false }
 webpki-roots = "1"
 fs2 = { version = "0.4", optional = true }
 getrandom = "=0.3.4"
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "socks", "stream", "rustls-tls"] }
 regex = "1"
 # ECMAScript regular expressions: the legacy compression rules are
 # JavaScript patterns (lookbehind, word boundaries, case folding).
