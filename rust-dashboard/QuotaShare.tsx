@@ -9,10 +9,12 @@ import {
   listRustProviders,
   listRustQuotaGroups,
   listRustQuotaPools,
+  listRustQuotaSchedules,
   readRustQuotaPlan,
   readRustQuotaPoolUsage,
   renameRustQuotaGroup,
   replaceRustQuotaPlan,
+  replaceRustQuotaSchedules,
   updateRustQuotaPool,
   type RustClientKey,
   type RustProvider,
@@ -89,6 +91,88 @@ function fromPool(pool: RustQuotaPool): Draft {
 
 function formatAmount(value: number): string {
   return value <= Number.EPSILON ? "unset" : value.toLocaleString(undefined, { maximumFractionDigits: 4 });
+}
+
+const scheduleExample = `[
+  {
+    "label": "Office hours",
+    "days": [1, 2, 3, 4, 5],
+    "startMinute": 540,
+    "endMinute": 1080,
+    "timezone": "America/Sao_Paulo",
+    "mode": "allow",
+    "reserves": [{ "window": "weekly", "percent": 30 }],
+    "budgetValue": 500,
+    "budgetUnit": "requests",
+    "budgetWindow": "daily"
+  }
+]`;
+
+function PoolSchedules({ poolId }: { poolId: string }) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void listRustQuotaSchedules(poolId)
+      .then((schedules) => {
+        if (active) setText(JSON.stringify(schedules, null, 2));
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : "Cannot load schedules");
+      });
+    return () => {
+      active = false;
+    };
+  }, [poolId]);
+
+  const save = async () => {
+    setError("");
+    setNotice("");
+    try {
+      const parsed: unknown = JSON.parse(text.trim() === "" ? "[]" : text);
+      if (!Array.isArray(parsed)) throw new Error("Schedules must be a JSON array.");
+      const saved = await replaceRustQuotaSchedules(poolId, parsed);
+      setText(JSON.stringify(saved, null, 2));
+      setNotice("Schedules saved.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Cannot save schedules");
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <h3 className="font-medium">Schedules</h3>
+      <p className="text-xs text-text-muted">
+        When the pool may be used: days 0 (Sunday) to 6, minutes from midnight in the zone (an end at
+        or before the start wraps past midnight). A block window wins over allow windows; with allow
+        windows the pool is closed outside them. Reserves keep a share of the account free; a budget
+        caps the gateway&apos;s own use inside the window. Changing the pool&apos;s connections clears them.
+      </p>
+      {error && (
+        <p role="alert" className="text-error">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="text-success">
+          {notice}
+        </p>
+      )}
+      <textarea
+        className={`${inputClass} font-mono text-xs`}
+        rows={8}
+        aria-label="Schedules (JSON)"
+        placeholder={scheduleExample}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+      <button type="button" onClick={() => void save()}>
+        Save schedules
+      </button>
+    </div>
+  );
 }
 
 function PoolDetails({ pool, keys }: { pool: RustQuotaPool; keys: RustClientKey[] }) {
@@ -231,6 +315,7 @@ function PoolDetails({ pool, keys }: { pool: RustQuotaPool; keys: RustClientKey[
           Save plan
         </button>
       </div>
+      <PoolSchedules poolId={pool.id} />
       {usage && usage.dimensions.length > 0 && (
         <table className="w-full text-left text-sm">
           <thead>

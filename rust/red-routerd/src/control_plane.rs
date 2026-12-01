@@ -51,6 +51,8 @@ pub mod log_export;
 pub mod managed_model_aliases;
 #[path = "quota_pools.rs"]
 pub mod quota_pools;
+#[path = "quota_schedules.rs"]
+pub mod quota_schedules;
 #[path = "response_cache_store.rs"]
 pub mod response_cache_store;
 #[path = "routing_api.rs"]

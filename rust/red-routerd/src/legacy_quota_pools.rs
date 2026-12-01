@@ -12,10 +12,11 @@
 //! pools start their windows empty. Anything else out of range refuses the
 //! cutover.
 use crate::control_plane::quota_pools::{
-    validate_dimensions, QuotaUnit, CREATE_ALLOCATIONS, CREATE_ALLOCATIONS_KEY_INDEX,
+    validate_dimensions, QuotaUnit, QuotaWindow, CREATE_ALLOCATIONS, CREATE_ALLOCATIONS_KEY_INDEX,
     CREATE_GROUPS, CREATE_MODEL_CAPS, CREATE_PLANS, CREATE_POOLS, CREATE_POOL_CONNECTIONS,
     DEFAULT_GROUP,
 };
+use crate::control_plane::quota_schedules;
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -29,6 +30,8 @@ pub struct QuotaPoolImport {
     pub skipped_allocations: usize,
     pub model_caps: usize,
     pub skipped_model_caps: usize,
+    pub schedules: usize,
+    pub skipped_schedules: usize,
 }
 
 pub async fn import(source: &Path, destination: &Path) -> Result<QuotaPoolImport, &'static str> {
@@ -95,6 +98,23 @@ struct Allocation {
     cap_value: Option<f64>,
     cap_unit: Option<String>,
     policy: &'static str,
+}
+
+struct ScheduleRow {
+    id: String,
+    pool_id: String,
+    label: Option<String>,
+    days: String,
+    start_minute: i64,
+    end_minute: i64,
+    timezone: Option<String>,
+    mode: String,
+    reserves: Option<String>,
+    budget_value: Option<f64>,
+    budget_unit: Option<String>,
+    budget_window: String,
+    priority: i64,
+    enabled: i64,
 }
 
 struct Plan {
@@ -306,6 +326,72 @@ async fn copy(
         }
     }
 
+    // Time-aware windows (legacy `quota_schedules`), with the legacy read
+    // normalization of their day lists and reserves.
+    let mut schedules: Vec<ScheduleRow> = Vec::new();
+    if !table_columns(input, "quota_schedules").await?.is_empty() {
+        for row in sqlx::query("SELECT id, pool_id, label, days, start_minute, end_minute, timezone, mode, reserves, CAST(budget_value AS REAL) AS budget_value, budget_unit, budget_window, priority, enabled FROM quota_schedules ORDER BY rowid")
+            .fetch_all(&mut *input)
+            .await
+            .map_err(|_| "cannot read legacy quota schedules")?
+        {
+            let pool_id: String = row.try_get("pool_id").map_err(invalid)?;
+            if !pool_ids.contains(pool_id.as_str()) {
+                report.skipped_schedules += 1;
+                continue;
+            }
+            let id: String = row.try_get("id").map_err(invalid)?;
+            let label: Option<String> = row.try_get("label").map_err(invalid)?;
+            let days: String = row.try_get("days").map_err(invalid)?;
+            let start_minute: i64 = row.try_get("start_minute").map_err(invalid)?;
+            let end_minute: i64 = row.try_get("end_minute").map_err(invalid)?;
+            let timezone: Option<String> = row.try_get("timezone").map_err(invalid)?;
+            let mode: String = row.try_get("mode").map_err(invalid)?;
+            let reserves: Option<String> = row.try_get("reserves").map_err(invalid)?;
+            let budget_value: Option<f64> = row.try_get("budget_value").map_err(invalid)?;
+            let budget_unit: Option<String> = row.try_get("budget_unit").map_err(invalid)?;
+            let budget_window: String = row.try_get("budget_window").map_err(invalid)?;
+            let priority: i64 = row.try_get("priority").map_err(invalid)?;
+            let enabled: i64 = row.try_get("enabled").map_err(invalid)?;
+            if !valid_id(&id)
+                || label.as_ref().is_some_and(|label| label.chars().count() > 120)
+                || !(0..1440).contains(&start_minute)
+                || !(1..=1440).contains(&end_minute)
+                || timezone.as_ref().is_some_and(|zone| zone.chars().count() > 64)
+                || !matches!(mode.as_str(), "allow" | "block")
+                || budget_value.is_some_and(|value| !value.is_finite() || value <= 0.0)
+                || budget_unit
+                    .as_deref()
+                    .is_some_and(|unit| !matches!(unit, "requests" | "tokens" | "usd"))
+                || QuotaWindow::parse(&budget_window).is_none()
+                || !matches!(enabled, 0 | 1)
+            {
+                return Err("invalid legacy quota schedule");
+            }
+            // The legacy read keeps a budget only with both its parts.
+            let (budget_value, budget_unit) = match (budget_value, budget_unit) {
+                (Some(value), Some(unit)) => (Some(value), Some(unit)),
+                _ => (None, None),
+            };
+            schedules.push(ScheduleRow {
+                id,
+                pool_id,
+                label,
+                days: quota_schedules::normalize_days(&days),
+                start_minute,
+                end_minute,
+                timezone,
+                mode,
+                reserves: quota_schedules::normalize_reserves(reserves.as_deref()),
+                budget_value,
+                budget_unit,
+                budget_window,
+                priority,
+                enabled,
+            });
+        }
+    }
+
     if groups.is_empty() && pools.is_empty() && plans.is_empty() {
         return Ok(report);
     }
@@ -321,6 +407,8 @@ async fn copy(
         CREATE_ALLOCATIONS_KEY_INDEX,
         CREATE_PLANS,
         CREATE_MODEL_CAPS,
+        quota_schedules::CREATE,
+        quota_schedules::CREATE_POOL_INDEX,
     ] {
         sqlx::query(statement)
             .execute(&mut *target)
@@ -397,6 +485,37 @@ async fn copy(
             .await
             .map_err(|_| "quota model cap already exists")?;
         report.model_caps += 1;
+    }
+    let now = crate::control_plane::webhooks::iso_timestamp(
+        i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| "system clock is before the Unix epoch")?
+                .as_millis(),
+        )
+        .map_err(|_| "system clock is out of range")?,
+    );
+    for schedule in &schedules {
+        sqlx::query("INSERT INTO redrouter_quota_schedules (id, pool_id, label, days, start_minute, end_minute, timezone, mode, reserves, budget_value, budget_unit, budget_window, priority, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(&schedule.id)
+            .bind(&schedule.pool_id)
+            .bind(schedule.label.as_deref())
+            .bind(&schedule.days)
+            .bind(schedule.start_minute)
+            .bind(schedule.end_minute)
+            .bind(schedule.timezone.as_deref())
+            .bind(&schedule.mode)
+            .bind(schedule.reserves.as_deref())
+            .bind(schedule.budget_value)
+            .bind(schedule.budget_unit.as_deref())
+            .bind(&schedule.budget_window)
+            .bind(schedule.priority)
+            .bind(schedule.enabled)
+            .bind(&now)
+            .execute(&mut *target)
+            .await
+            .map_err(|_| "quota schedule already exists")?;
+        report.schedules += 1;
     }
     target
         .commit()

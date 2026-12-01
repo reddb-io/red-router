@@ -1262,6 +1262,8 @@ impl Database {
                         crate::control_plane::quota_pools::CREATE_CONSUMPTION_DIMENSION_INDEX,
                         crate::control_plane::quota_pools::CREATE_CONSUMPTION_TIME_INDEX,
                         crate::control_plane::quota_pools::CREATE_MODEL_CAPS,
+                        crate::control_plane::quota_schedules::CREATE,
+                        crate::control_plane::quota_schedules::CREATE_POOL_INDEX,
                     ] {
                         sqlx::query(statement)
                             .execute(&pool)

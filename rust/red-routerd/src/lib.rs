@@ -3276,6 +3276,11 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::quota_pools::pool_log_route),
         )
         .route(
+            "/api/quota/pools/{id}/schedules",
+            get(control_plane::quota_pools::list_schedules_route)
+                .put(control_plane::quota_pools::replace_schedules_route),
+        )
+        .route(
             "/api/quota/plans",
             get(control_plane::quota_pools::list_plans_route),
         )

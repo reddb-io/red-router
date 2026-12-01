@@ -1991,6 +1991,26 @@ export async function replaceRustQuotaPlan(
   );
 }
 
+export async function listRustQuotaSchedules(poolId: string): Promise<unknown[]> {
+  const value = (await rustAdminJson(
+    `/api/quota/pools/${encodeURIComponent(poolId)}/schedules`
+  )) as { schedules?: unknown[] };
+  if (!Array.isArray(value.schedules)) throw new Error("Invalid quota schedule response");
+  return value.schedules;
+}
+
+export async function replaceRustQuotaSchedules(
+  poolId: string,
+  schedules: unknown[]
+): Promise<unknown[]> {
+  const value = (await rustAdminJson(
+    `/api/quota/pools/${encodeURIComponent(poolId)}/schedules`,
+    jsonRequest("PUT", { schedules })
+  )) as { schedules?: unknown[] };
+  if (!Array.isArray(value.schedules)) throw new Error("Invalid quota schedule response");
+  return value.schedules;
+}
+
 export async function deleteRustQuotaPlan(connectionId: string): Promise<void> {
   await rustAdminJson(`/api/quota/plans/${encodeURIComponent(connectionId)}`, {
     method: "DELETE",

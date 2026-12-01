@@ -23,6 +23,7 @@
 //! `qtSd/` combos, the `quota.exceeded` webhook and the soft-policy
 //! deprioritization of a combo step (a soft overage is admitted).
 
+use super::quota_schedules;
 use super::*;
 use sqlx::AnyPool;
 
@@ -910,6 +911,8 @@ pub(crate) async fn update_pool(
             .execute(&mut *transaction)
             .await
             .map_err(|_| STORAGE)?;
+        // Legacy `updatePool`: new members drop the pool's schedules.
+        quota_schedules::delete_for_pool(&mut transaction, id).await?;
         write_members(&mut transaction, id, members).await?;
         sqlx::query("UPDATE redrouter_quota_pools SET connection_id = $1 WHERE id = $2")
             .bind(&members[0])
@@ -994,6 +997,7 @@ pub(crate) async fn delete_pool(pool: &AnyPool, id: &str) -> Result<bool, &'stat
         "DELETE FROM redrouter_quota_pool_connections WHERE pool_id = $1",
         "DELETE FROM redrouter_quota_allocations WHERE pool_id = $1",
         "DELETE FROM redrouter_quota_model_caps WHERE pool_id = $1",
+        "DELETE FROM redrouter_quota_schedules WHERE pool_id = $1",
     ] {
         sqlx::query(statement)
             .bind(id)
@@ -1704,6 +1708,87 @@ pub(crate) async fn check(
     };
     // The plan of the pool's primary connection, whichever member serves.
     let plan = resolve_plan(get_plan(pool, &view.connection_id).await?, provider);
+    // A closed window is the cheapest refusal (legacy `checkSchedules`): a
+    // pool without schedules is not affected.
+    let schedules = quota_schedules::list_enabled(pool, &view.id)
+        .await
+        .unwrap_or_default();
+    match quota_schedules::resolve(&schedules, now_ms) {
+        quota_schedules::Verdict::Unscheduled => {}
+        quota_schedules::Verdict::Closed {
+            reason,
+            retry_after_seconds,
+            ..
+        } => {
+            return Ok(PoolDecision::Block(PoolBlock {
+                message: if reason == "blackout" {
+                    format!("Provider {provider} is in a scheduled blackout window [schedule]")
+                } else {
+                    format!("Provider {provider} is outside its permitted quota window [schedule]")
+                },
+                reason,
+                retry_after_seconds,
+            }));
+        }
+        quota_schedules::Verdict::Active(schedule) => {
+            // What must stay unspent, on the whole account's saturation, one
+            // value per plan window the reserves name.
+            if !schedule.reserves.is_empty() {
+                let wanted = quota_schedules::reserved_windows(schedule);
+                let every = wanted
+                    .iter()
+                    .any(|window| matches!(window, quota_schedules::ReserveWindow::Any(_)));
+                let mut saturation: Vec<(QuotaWindow, f64)> = Vec::new();
+                for dimension in &plan.dimensions {
+                    if dimension.limit.is_nan() || dimension.limit <= f64::EPSILON {
+                        continue;
+                    }
+                    if !every
+                        && !wanted
+                            .contains(&quota_schedules::ReserveWindow::Window(dimension.window))
+                    {
+                        continue;
+                    }
+                    let used = saturation_for(provider, dimension.window, account);
+                    match saturation
+                        .iter_mut()
+                        .find(|(window, _)| *window == dimension.window)
+                    {
+                        Some(entry) => entry.1 = entry.1.max(used),
+                        None => saturation.push((dimension.window, used)),
+                    }
+                }
+                if let Some(rule) = quota_schedules::failing_reserve(schedule, &saturation) {
+                    return Ok(PoolDecision::Block(PoolBlock {
+                        message: quota_schedules::reserve_message(provider, &rule),
+                        reason: "schedule-reserve",
+                        retry_after_seconds: None,
+                    }));
+                }
+            }
+            // What the gateway itself may use, on its own consumption only.
+            if let Some((value, unit)) = schedule.budget() {
+                let key = dimension_key(
+                    &quota_schedules::bucket(&view.id, &schedule.id),
+                    unit,
+                    schedule.budget_window,
+                );
+                let consumed = pool_total(pool, &key, schedule.budget_window, now_ms)
+                    .await
+                    .unwrap_or(0.0);
+                if consumed >= value {
+                    return Ok(PoolDecision::Block(PoolBlock {
+                        message: format!(
+                            "Scheduled {} budget for {provider} is spent for this window [schedule-budget]",
+                            unit.as_str()
+                        ),
+                        reason: "schedule-budget",
+                        retry_after_seconds: None,
+                    }));
+                }
+            }
+        }
+    }
     // A cap on this key's use of one model blocks only that model.
     if let Some(model) = model {
         let cap = get_model_cap(pool, &view.id, api_key_id, model)
@@ -1820,6 +1905,31 @@ pub(crate) async fn record(
             if amount > 0.0 {
                 let key = model_bucket(&view.id, model, cap.unit);
                 consume(pool, api_key_id, &key, QuotaWindow::Hourly, amount, now_ms).await?;
+            }
+        }
+    }
+    // The open window's own-consumption budget (legacy
+    // `activeBudgetSchedule`).
+    let schedules = quota_schedules::list_enabled(pool, &view.id).await?;
+    if let quota_schedules::Verdict::Active(schedule) = quota_schedules::resolve(&schedules, now_ms)
+    {
+        if let Some((_, unit)) = schedule.budget() {
+            let amount = cost.for_unit(unit);
+            if amount > 0.0 {
+                let key = dimension_key(
+                    &quota_schedules::bucket(&view.id, &schedule.id),
+                    unit,
+                    schedule.budget_window,
+                );
+                consume(
+                    pool,
+                    api_key_id,
+                    &key,
+                    schedule.budget_window,
+                    amount,
+                    now_ms,
+                )
+                .await?;
             }
         }
     }
@@ -2342,6 +2452,62 @@ pub async fn put_plan_route(
     }
 }
 
+/// `GET /api/quota/pools/{id}/schedules`.
+pub async fn list_schedules_route(
+    State(state): State<ProxyState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let (_, _, store) = quota_admin!(state, headers);
+    match get_pool(store, &id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "Pool not found"),
+        Err(_) => return storage_error(),
+    }
+    match quota_schedules::list(store, &id).await {
+        Ok(schedules) => Json(serde_json::json!({"schedules": schedules})).into_response(),
+        Err(_) => storage_error(),
+    }
+}
+
+/// `PUT /api/quota/pools/{id}/schedules`: the pool's schedules, replaced.
+pub async fn replace_schedules_route(
+    State(state): State<ProxyState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let (control, actor, store) = quota_admin!(state, headers);
+    match get_pool(store, &id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return api_error(StatusCode::NOT_FOUND, "Pool not found"),
+        Err(_) => return storage_error(),
+    }
+    let Some(schedules) = quota_schedules::parse_replace(&body, &id) else {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid quota schedules");
+    };
+    let Ok(now_ms) = unix_time_ms() else {
+        return storage_error();
+    };
+    match quota_schedules::replace(store, &id, schedules, now_ms).await {
+        Ok(schedules) => {
+            control
+                .quota_audit(
+                    "quota.schedules.updated",
+                    &actor,
+                    &id,
+                    Some(&serde_json::json!({"count": schedules.len()})),
+                )
+                .await;
+            Json(serde_json::json!({"schedules": schedules})).into_response()
+        }
+        Err("quota schedule already exists") => {
+            api_error(StatusCode::BAD_REQUEST, "Duplicate quota schedule id")
+        }
+        Err(_) => storage_error(),
+    }
+}
+
 /// Legacy `QuotaPreviewQuerySchema` estimates: non-negative numbers, the
 /// request count an integer. They are validated and, as in the legacy
 /// route, do not change the decision.
@@ -2791,6 +2957,114 @@ mod tests {
             get_model_cap(pool, "p1", "burst", "gpt-5").await.unwrap(),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn schedules_close_the_pool_and_count_their_budget() {
+        let folder = TempDir::new().unwrap();
+        let database = store(&folder).await;
+        let pool = database.sql_pool().unwrap();
+        let providers = HashMap::from([("acct".to_owned(), "codex".to_owned())]);
+        let input = parse_create(br#"{"connectionId":"acct","name":"Codex","allocations":[{"apiKeyId":"k","weight":100,"policy":"burst"}]}"#).unwrap();
+        create_pool(pool, &input, &providers, "p1", "t")
+            .await
+            .unwrap();
+        let dims = [
+            Dimension {
+                unit: QuotaUnit::Requests,
+                window: QuotaWindow::Hourly,
+                limit: 100.0,
+            },
+            Dimension {
+                unit: QuotaUnit::Percent,
+                window: QuotaWindow::Weekly,
+                limit: 100.0,
+            },
+        ];
+        upsert_plan(pool, "acct", "codex", &dims, "t")
+            .await
+            .unwrap();
+        let now = 1_800_000_000_000_i64 - 1_800_000_000_000_i64 % QuotaWindow::Hourly.millis();
+        let attempt = Attempt {
+            api_key_id: "k",
+            connection_id: "acct",
+            provider: "codex",
+            model: None,
+        };
+        let calm = AccountSaturation::from_remaining_ppm(900_000, 900_000);
+        let drained = AccountSaturation::from_remaining_ppm(900_000, 200_000);
+        let set = |body: &str| quota_schedules::parse_replace(body.as_bytes(), "p1").unwrap();
+
+        let blackout = set(
+            r#"{"schedules":[{"id":"night","days":[0,1,2,3,4,5,6],"startMinute":0,"endMinute":1440,"mode":"block"}]}"#,
+        );
+        quota_schedules::replace(pool, "p1", blackout, now)
+            .await
+            .unwrap();
+        let PoolDecision::Block(block) = check(pool, attempt, calm, now).await.unwrap() else {
+            panic!("a blackout closes the pool");
+        };
+        assert_eq!(block.reason, "blackout");
+        assert_eq!(
+            block.message,
+            "Provider codex is in a scheduled blackout window [schedule]"
+        );
+
+        let (today, minute) = quota_schedules::local_day_and_minute(now, None);
+        let tomorrow = set(&format!(
+            r#"{{"schedules":[{{"id":"later","days":[{}],"startMinute":0,"endMinute":60}}]}}"#,
+            (today + 1) % 7
+        ));
+        quota_schedules::replace(pool, "p1", tomorrow, now)
+            .await
+            .unwrap();
+        let PoolDecision::Block(block) = check(pool, attempt, calm, now).await.unwrap() else {
+            panic!("outside every allow window the pool is closed");
+        };
+        assert_eq!(block.reason, "outside-window");
+        assert_eq!(
+            block.retry_after_seconds,
+            Some(u64::try_from((1440 - minute) * 60).unwrap())
+        );
+
+        let budget = set(
+            r#"{"schedules":[{"id":"day","days":[0,1,2,3,4,5,6],"startMinute":0,"endMinute":1440,"budgetValue":2,"budgetUnit":"requests","reserves":[{"window":"weekly","percent":30}]}]}"#,
+        );
+        quota_schedules::replace(pool, "p1", budget, now)
+            .await
+            .unwrap();
+        let PoolDecision::Block(block) = check(pool, attempt, drained, now).await.unwrap() else {
+            panic!("the weekly reserve is breached");
+        };
+        assert_eq!(block.reason, "schedule-reserve");
+        assert_eq!(
+            block.message,
+            "Provider codex is below the 30% weekly quota reserve this window protects [schedule-reserve]"
+        );
+        let cost = PoolCost {
+            tokens: 0.0,
+            usd: 0.0,
+            requests: 1.0,
+        };
+        for _ in 0..2 {
+            assert!(matches!(
+                check(pool, attempt, calm, now).await.unwrap(),
+                PoolDecision::Allow { .. }
+            ));
+            record(pool, attempt, cost, now).await.unwrap();
+        }
+        let PoolDecision::Block(block) = check(pool, attempt, calm, now).await.unwrap() else {
+            panic!("the window budget is spent");
+        };
+        assert_eq!(block.reason, "schedule-budget");
+        assert_eq!(
+            block.message,
+            "Scheduled requests budget for codex is spent for this window [schedule-budget]"
+        );
+        // New members drop the schedules, like the legacy update.
+        let grow = parse_update(br#"{"connectionIds":["acct"]}"#).unwrap();
+        update_pool(pool, "p1", &grow, &providers).await.unwrap();
+        assert!(quota_schedules::list(pool, "p1").await.unwrap().is_empty());
     }
 
     async fn store(folder: &TempDir) -> Arc<Database> {
