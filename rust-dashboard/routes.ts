@@ -20,7 +20,9 @@ export type SpaPageId =
   | "guardrails"
   | "oidc"
   | "access-tokens"
-  | "proxies";
+  | "proxies"
+  | "settings"
+  | "setup";
 
 export interface SpaPageRoute {
   id: SpaPageId;
@@ -204,6 +206,30 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/system/proxy",
     label: "Outbound proxies",
     aliases: ["/system/proxy", "/dashboard/settings/proxy", "/system/settings/proxy"],
+  },
+  {
+    id: "settings",
+    path: "/dashboard/settings",
+    label: "Settings",
+    aliases: [
+      "/system/settings",
+      "/dashboard/settings/prompts",
+      "/dashboard/settings/cache",
+      "/dashboard/settings/advanced",
+      "/dashboard/settings/ai",
+      "/dashboard/settings/routing",
+      "/system/settings/prompts",
+      "/system/settings/cache",
+      "/system/settings/advanced",
+      "/system/settings/ai",
+      "/system/settings/routing",
+    ],
+  },
+  {
+    id: "setup",
+    path: "/dashboard/setup",
+    label: "Setup",
+    aliases: ["/dashboard/onboarding", "/home/setup"],
   },
 ] as const;
 
