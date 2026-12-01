@@ -177,7 +177,7 @@ const INVENTORY: &[(&str, TableClass)] = &[
     ("routing_profiles", Handled),
     ("routing_profile_bindings", Handled),
     ("tenant_routing_policy", Handled),
-    ("tenant_profiles", Refused("tenant profiles")),
+    ("tenant_profiles", Handled),
     ("tenant_users", Handled),
     ("tenant_invites", Handled),
     ("tenant_shared_resources", Refused("tenant shared resources")),

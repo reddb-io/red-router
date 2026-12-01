@@ -1237,6 +1237,7 @@ impl Database {
                         crate::control_plane::tenant_users::CREATE_TENANT_INDEX,
                         crate::control_plane::tenant_users::CREATE_INVITES,
                         crate::control_plane::tenant_users::CREATE_INVITES_USER_INDEX,
+                        crate::control_plane::tenant_profiles::CREATE,
                         crate::control_plane::response_cache_store::CREATE,
                         crate::control_plane::response_cache_store::CREATE_EXPIRY_INDEX,
                         crate::control_plane::response_cache_store::CREATE_METRICS,
