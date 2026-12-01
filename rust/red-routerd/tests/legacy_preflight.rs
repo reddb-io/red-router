@@ -1086,3 +1086,73 @@ async fn custom_node_models_import_formats_that_dispatch_as_chat() {
         Some("legacy model routing or provenance requires migration")
     );
 }
+
+/// The legacy per-model fallback chains import as stored; a malformed chain
+/// refuses the import.
+#[tokio::test]
+async fn legacy_fallback_chains_import_as_stored() {
+    use red_routerd::{
+        legacy_fallback_chains,
+        storage::{Backend, Database},
+    };
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("legacy-chains.sqlite");
+    let destination = dir.path().join("native-chains.sqlite");
+    let mut input = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(r#"CREATE TABLE domain_fallback_chains (model TEXT PRIMARY KEY, chain TEXT NOT NULL);
+        INSERT INTO domain_fallback_chains VALUES ('gpt-4o','[{"provider":"groq","priority":0,"enabled":true},{"provider":"openai","priority":2,"enabled":false}]');"#)
+        .execute(&mut input)
+        .await
+        .unwrap();
+    input.close().await.unwrap();
+    let file = Url::from_file_path(&destination).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    let report = legacy_fallback_chains::import(&source, &destination)
+        .await
+        .unwrap();
+    assert_eq!(report.chains, 1);
+    let mut output =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
+            .await
+            .unwrap();
+    let stored: (String, String) =
+        sqlx::query_as("SELECT model, chain_json FROM redrouter_fallback_chains")
+            .fetch_one(&mut output)
+            .await
+            .unwrap();
+    output.close().await.unwrap();
+    assert_eq!(stored.0, "gpt-4o");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&stored.1).unwrap(),
+        serde_json::json!([
+            {"provider": "groq", "priority": 0, "enabled": true},
+            {"provider": "openai", "priority": 2, "enabled": false}
+        ])
+    );
+    let mut input = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE domain_fallback_chains SET chain='not json'")
+        .execute(&mut input)
+        .await
+        .unwrap();
+    input.close().await.unwrap();
+    assert_eq!(
+        legacy_fallback_chains::import(&source, &destination)
+            .await
+            .err(),
+        Some("invalid legacy fallback chain")
+    );
+}
