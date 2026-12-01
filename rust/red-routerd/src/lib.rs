@@ -8464,7 +8464,7 @@ struct AnswerHooks {
 
 /// A non-streaming chat answer whose skill calls run server-side.
 struct SkillCalls {
-    control: ControlPlane,
+    control: control_plane::ControlPlane,
     api_key_id: String,
     session_id: String,
     provider: skill_injection::ToolProvider,
@@ -9928,7 +9928,11 @@ async fn proxy_attempts(
                 && parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true)
                 && !memory::no_memory_requested(&original_headers)
             {
-                if let Some(skills) = control.offered_skills(identity.id.as_ref()).await {
+                if let Some(skills) = control
+                    .offered_skills(identity.id.as_ref())
+                    .await
+                    .filter(|skills| !skills.is_empty())
+                {
                     let format = if protocol == ProviderProtocol::Anthropic {
                         "claude"
                     } else {
