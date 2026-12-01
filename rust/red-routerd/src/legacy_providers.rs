@@ -473,6 +473,28 @@ pub async fn adopt_cursor(
     adopt_oauth(destination, id, storage_key, legacy_key, "cursor").await
 }
 
+/// Preserve a staged Tencent CodeBuddy CN (`codebuddy-cn`, alias `cbcn`) device
+/// session without contacting the provider.
+pub async fn adopt_codebuddy_cn(
+    destination: &Path,
+    id: &str,
+    storage_key: &str,
+    legacy_key: &str,
+) -> Result<ProviderImport, &'static str> {
+    adopt_oauth(destination, id, storage_key, legacy_key, "codebuddy-cn").await
+}
+
+/// Preserve a staged CodeBuddy international (`codebuddy-intl`, alias `cbai`)
+/// device session without contacting the provider.
+pub async fn adopt_codebuddy_intl(
+    destination: &Path,
+    id: &str,
+    storage_key: &str,
+    legacy_key: &str,
+) -> Result<ProviderImport, &'static str> {
+    adopt_oauth(destination, id, storage_key, legacy_key, "codebuddy-intl").await
+}
+
 /// Adopt GitHub sessions only when the GitHub token can refresh Copilot directly.
 pub async fn adopt_github(
     destination: &Path,
@@ -844,6 +866,19 @@ async fn adopt_oauth(
             if session.len() > 65_536 { return Err("legacy Kiro identity is too large"); }
             kiro_upstream = Some(upstream);
             (access, refresh, session, expiry, None, crate::kiro::US_EAST_1_URL)
+        } else if let Some(edition) = crate::codebuddy::Edition::of(Some(provider)) {
+            // Legacy CodeBuddy mapTokens keeps no metadata beside the device session; the token
+            // health check's retry bookkeeping (expiredRetry) is runtime state. The refresh token
+            // travels in a header, so both tokens must be header values.
+            if !(1..=8192).contains(&access.len()) || !(1..=8192).contains(&refresh.len()) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() || reqwest::header::HeaderValue::from_str(refresh.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
+            specific.remove("expiredRetry");
+            if !specific.is_empty() { return Err("legacy CodeBuddy configuration requires migration"); }
+            if text("project_id")?.is_some_and(|value| !value.trim().is_empty()) || text("id_token")?.is_some_and(|value| !value.is_empty()) { return Err("legacy CodeBuddy identity requires migration"); }
+            let expiry = text("token_expires_at")?.filter(|value| !value.is_empty()).or(text("expires_at")?.filter(|value| !value.is_empty())).ok_or("legacy OAuth expiry is missing")?;
+            let expiry = time::OffsetDateTime::parse(expiry, &time::format_description::well_known::Rfc3339).map_err(|_| "invalid legacy OAuth expiry")?.unix_timestamp();
+            let expiry = u64::try_from(expiry).map_err(|_| "invalid legacy OAuth expiry")?;
+            let session = Zeroizing::new(serde_json::json!({"codebuddy":{}}).to_string());
+            (access, refresh, session, expiry, None, edition.provider_url())
         } else if matches!(provider, "xai-oauth" | "openference") {
             if !(1..=8192).contains(&access.len()) || !(1..=8192).contains(&refresh.len()) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
             if specific.keys().any(|key| !matches!(key.as_str(), "scope" | "tokenType")) { return Err("legacy OAuth configuration requires migration"); }
@@ -964,7 +999,7 @@ async fn adopt_oauth(
             sqlx::query("INSERT INTO redrouter_control_provider_oauth VALUES (?,?,?,0,1)").bind(id).bind(provider).bind(refresh_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth refresh token")?;
         }
         sqlx::query("INSERT INTO redrouter_control_provider_sessions VALUES (?,?,?,1)").bind(id).bind(provider).bind(session_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth session")?;
-        let scope = if matches!(provider, "github" | "xai-oauth" | "openference" | "cline" | "kiro" | "cursor") { "model" } else { "connection" };
+        let scope = if matches!(provider, "github" | "xai-oauth" | "openference" | "cline" | "kiro" | "cursor" | "codebuddy-cn" | "codebuddy-intl") { "model" } else { "connection" };
         sqlx::query("INSERT INTO redrouter_provider_resilience VALUES (?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(scope).execute(&mut db).await.map_err(|_| "cannot write provider resilience")?;
         Ok(ProviderImport { imported: 1, enabled: false, source_enabled: active })
     }.await;

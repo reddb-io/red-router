@@ -117,12 +117,14 @@ async fn run(
                 | "adopt-legacy-cline"
                 | "adopt-legacy-cursor"
                 | "adopt-legacy-kiro"
+                | "adopt-legacy-codebuddy-cn"
+                | "adopt-legacy-codebuddy-intl"
         )
     ) {
         let flag = args.next();
         let id = args.next();
         if flag.as_deref() != Some("--offline-confirmed") || id.is_none() || args.next().is_some() {
-            return Err("usage: red-routerd adopt-legacy-codex|adopt-legacy-claude|adopt-legacy-antigravity|adopt-legacy-xai|adopt-legacy-openference|adopt-legacy-github|adopt-legacy-cline|adopt-legacy-kiro|adopt-legacy-cursor --offline-confirmed PROVIDER_ID (set RED_ROUTER_MIGRATION_DEST_PATH, STORAGE_ENCRYPTION_KEY and optionally RED_ROUTER_LEGACY_STORAGE_ENCRYPTION_KEY; stop all servers first)".into());
+            return Err("usage: red-routerd adopt-legacy-codex|adopt-legacy-claude|adopt-legacy-antigravity|adopt-legacy-xai|adopt-legacy-openference|adopt-legacy-github|adopt-legacy-cline|adopt-legacy-kiro|adopt-legacy-cursor|adopt-legacy-codebuddy-cn|adopt-legacy-codebuddy-intl --offline-confirmed PROVIDER_ID (set RED_ROUTER_MIGRATION_DEST_PATH, STORAGE_ENCRYPTION_KEY and optionally RED_ROUTER_LEGACY_STORAGE_ENCRYPTION_KEY; stop all servers first)".into());
         }
         let destination = env::var_os("RED_ROUTER_MIGRATION_DEST_PATH")
             .ok_or("RED_ROUTER_MIGRATION_DEST_PATH is required")?;
@@ -188,6 +190,24 @@ async fn run(
             }
             Some("adopt-legacy-kiro") => {
                 red_routerd::legacy_providers::adopt_kiro(
+                    std::path::Path::new(&destination),
+                    id.as_deref().unwrap_or_default(),
+                    &secret,
+                    &legacy_secret,
+                )
+                .await?
+            }
+            Some("adopt-legacy-codebuddy-cn") => {
+                red_routerd::legacy_providers::adopt_codebuddy_cn(
+                    std::path::Path::new(&destination),
+                    id.as_deref().unwrap_or_default(),
+                    &secret,
+                    &legacy_secret,
+                )
+                .await?
+            }
+            Some("adopt-legacy-codebuddy-intl") => {
+                red_routerd::legacy_providers::adopt_codebuddy_intl(
                     std::path::Path::new(&destination),
                     id.as_deref().unwrap_or_default(),
                     &secret,
@@ -546,7 +566,7 @@ async fn run(
         return Ok(());
     }
     if args.next().is_some() || !matches!(command.as_deref(), None | Some("set-upstream")) {
-        return Err("usage: red-routerd [set-upstream|fastllm-route-plan|inspect-legacy-sqlite|migrate-legacy|import-legacy-pricing|import-legacy-keys|import-legacy-models|import-legacy-aliases|import-legacy-provider|archive-legacy-usage|stage-legacy-provider-records|adopt-legacy-quota-state|adopt-legacy-codex|adopt-legacy-claude|adopt-legacy-antigravity|adopt-legacy-xai|adopt-legacy-openference|adopt-legacy-github|adopt-legacy-cline|adopt-legacy-kiro|adopt-legacy-cursor|list-usage-reservations|reconcile-usage|cancel-undispatched]".into());
+        return Err("usage: red-routerd [set-upstream|fastllm-route-plan|inspect-legacy-sqlite|migrate-legacy|import-legacy-pricing|import-legacy-keys|import-legacy-models|import-legacy-aliases|import-legacy-provider|archive-legacy-usage|stage-legacy-provider-records|adopt-legacy-quota-state|adopt-legacy-codex|adopt-legacy-claude|adopt-legacy-antigravity|adopt-legacy-xai|adopt-legacy-openference|adopt-legacy-github|adopt-legacy-cline|adopt-legacy-kiro|adopt-legacy-cursor|adopt-legacy-codebuddy-cn|adopt-legacy-codebuddy-intl|list-usage-reservations|reconcile-usage|cancel-undispatched]".into());
     }
     let address: SocketAddr = env::var("RED_ROUTER_LISTEN")
         .unwrap_or_else(|_| "127.0.0.1:19091".into())
