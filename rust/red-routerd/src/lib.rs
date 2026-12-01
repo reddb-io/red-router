@@ -20,6 +20,7 @@ pub mod claude_classifier_compat;
 pub mod client_key_catalog;
 pub mod client_key_limits;
 mod codex_request;
+mod compression_aggressive;
 mod compression_body;
 mod compression_caveman;
 mod compression_lossless;
