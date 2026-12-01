@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { composeUserContent, pendingToolCalls } from "../../../rust-dashboard/Playground";
+import {
+  composeUserContent,
+  pendingToolCalls,
+  playgroundModeFromPath,
+} from "../../../rust-dashboard/Playground";
 import { compareModels } from "../../../rust-dashboard/PlaygroundCompare";
 import { embeddingSummaries, imageUrls } from "../../../rust-dashboard/PlaygroundMedia";
 import {
@@ -205,6 +209,15 @@ describe("playground sessions", () => {
 });
 
 describe("playground media answers", () => {
+  it("opens the media mode of a legacy media-providers link", () => {
+    expect(playgroundModeFromPath("/dashboard/media-providers/image/openai")).toBe("image");
+    expect(playgroundModeFromPath("/dashboard/media-providers/tts")).toBe("speech");
+    expect(playgroundModeFromPath("/dashboard/media-providers/stt/groq")).toBe("transcription");
+    expect(playgroundModeFromPath("/dashboard/media-providers/embedding")).toBe("embeddings");
+    expect(playgroundModeFromPath("/dashboard/media-providers/video")).toBe("chat");
+    expect(playgroundModeFromPath("/dashboard/playground")).toBe("chat");
+  });
+
   it("reads generated images and embeddings", () => {
     expect(
       imageUrls({ data: [{ b64_json: "QUJD" }, { url: "https://cdn.example/x.png" }, { url: "javascript:alert(1)" }] })

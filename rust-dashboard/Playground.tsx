@@ -27,7 +27,7 @@ export { readChatStream } from "./playgroundStream";
 const PlaygroundCompare = lazy(() => import("./PlaygroundCompare"));
 const PlaygroundMedia = lazy(() => import("./PlaygroundMedia"));
 
-type Mode = "chat" | "compare" | MediaKind;
+export type Mode = "chat" | "compare" | MediaKind;
 
 const modes: readonly { id: Mode; label: string }[] = [
   { id: "chat", label: "Chat" },
@@ -37,6 +37,20 @@ const modes: readonly { id: Mode; label: string }[] = [
   { id: "transcription", label: "Transcription" },
   { id: "embeddings", label: "Embeddings" },
 ];
+
+const mediaProviderKinds: Record<string, MediaKind> = {
+  image: "image",
+  tts: "speech",
+  stt: "transcription",
+  transcription: "transcription",
+  embedding: "embeddings",
+};
+
+/** The mode a legacy media-providers deep link opens (chat otherwise). */
+export function playgroundModeFromPath(path: string): Mode {
+  const match = /\/media-providers\/([^/?#]+)/.exec(path);
+  return (match && mediaProviderKinds[match[1]]) || "chat";
+}
 
 const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 const MAX_IMAGES = 4;
@@ -178,7 +192,9 @@ export default function Playground() {
   const [models, setModels] = useState<string[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsMessage, setModelsMessage] = useState("");
-  const [mode, setMode] = useState<Mode>("chat");
+  const [mode, setMode] = useState<Mode>(() =>
+    playgroundModeFromPath(typeof window === "undefined" ? "" : window.location.pathname)
+  );
   const [stream, setStream] = useState(true);
   const [system, setSystem] = useState("");
   const [params, setParams] = useState<PlaygroundParams>(defaultParams);

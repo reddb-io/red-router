@@ -59,7 +59,8 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     id: "playground",
     path: "/dashboard/playground",
     label: "Playground",
-    aliases: ["/tools/playground"],
+    aliases: ["/tools/playground", "/dashboard/media-providers"],
+    prefixes: ["/dashboard/media-providers/"],
   },
   {
     id: "providers",

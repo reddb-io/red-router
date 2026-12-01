@@ -48,6 +48,8 @@ describe("Rust SPA route compatibility", () => {
     ["/home/setup", "setup"],
     ["/dashboard/translator", "translator"],
     ["/tools/translator", "translator"],
+    ["/dashboard/media-providers", "playground"],
+    ["/dashboard/media-providers/image/openai", "playground"],
   ])("resolves %s to the consolidated %s surface", (path, expected) => {
     expect(resolveSpaPage(path)?.id).toBe(expected);
   });
