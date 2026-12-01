@@ -1,0 +1,4833 @@
+{
+ "commandPrefixes": [
+  "git",
+  "make",
+  "gradle",
+  "gradlew",
+  "dotnet",
+  "terraform",
+  "tofu",
+  "opentofu",
+  "systemctl",
+  "npm",
+  "pnpm",
+  "yarn",
+  "vitest",
+  "jest",
+  "pytest",
+  "python",
+  "go",
+  "cargo",
+  "tsc",
+  "eslint",
+  "webpack",
+  "vite",
+  "biome",
+  "prettier",
+  "turbo",
+  "nx",
+  "playwright",
+  "ruff",
+  "mypy",
+  "pip",
+  "uv",
+  "poetry",
+  "golangci-lint",
+  "bundle",
+  "rubocop",
+  "kubectl",
+  "composer",
+  "gh",
+  "docker",
+  "aws",
+  "gcloud",
+  "ssh",
+  "rsync",
+  "curl",
+  "wget",
+  "ls",
+  "find",
+  "grep",
+  "rg",
+  "ag",
+  "ps",
+  "df",
+  "du"
+ ],
+ "detectors": [
+  {
+   "type": "git-status",
+   "commandPatterns": [
+    {
+     "source": "^git\\s+status\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^On branch ",
+     "flags": "m"
+    },
+    {
+     "source": "^Changes (?:not staged|to be committed)",
+     "flags": "m"
+    },
+    {
+     "source": "^Untracked files:",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "git-branch",
+   "commandPatterns": [
+    {
+     "source": "^git\\s+branch\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^git\\s+checkout\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^git\\s+switch\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^\\*\\s+\\S+",
+     "flags": "m"
+    },
+    {
+     "source": "Switched to (?:a new )?branch",
+     "flags": "i"
+    },
+    {
+     "source": "Already on ['\"][^'\"]+['\"]",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "git-diff",
+   "commandPatterns": [
+    {
+     "source": "^git\\s+diff\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^git\\s+show\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^diff --git ",
+     "flags": "m"
+    },
+    {
+     "source": "^@@\\s+-\\d+,\\d+\\s+\\+\\d+,\\d+\\s+@@",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "git-log",
+   "commandPatterns": [
+    {
+     "source": "^git\\s+log\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^commit [0-9a-f]{7,40}",
+     "flags": "m"
+    },
+    {
+     "source": "^Author: ",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "make",
+   "commandPatterns": [
+    {
+     "source": "^make\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^make\\[\\d+\\]: (?:Entering|Leaving) directory",
+     "flags": "m"
+    },
+    {
+     "source": "make: \\*\\*\\* ",
+     "flags": ""
+    }
+   ]
+  },
+  {
+   "type": "gradle",
+   "commandPatterns": [
+    {
+     "source": "^(?:gradle|gradlew|\\.\\/gradlew)\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^> Task :",
+     "flags": "m"
+    },
+    {
+     "source": "^BUILD (?:SUCCESSFUL|FAILED)\\b",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "dotnet",
+   "commandPatterns": [
+    {
+     "source": "^dotnet\\s+(?:build|test|run|restore|publish|pack|msbuild)\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^dotnet\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^Build (?:succeeded|FAILED)\\b",
+     "flags": "m"
+    },
+    {
+     "source": "\\b(?:error|warning) CS\\d+\\b",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "terraform-plan",
+   "commandPatterns": [
+    {
+     "source": "^terraform\\s+plan\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "Terraform will perform the following actions:",
+     "flags": ""
+    },
+    {
+     "source": "Plan: \\d+ to add",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "tofu-plan",
+   "commandPatterns": [
+    {
+     "source": "^(?:tofu|opentofu)\\s+plan\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "OpenTofu will perform the following actions:",
+     "flags": ""
+    },
+    {
+     "source": "Plan: \\d+ to add",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "systemctl-status",
+   "commandPatterns": [
+    {
+     "source": "^systemctl\\s+status\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^\\s*Loaded:\\s+",
+     "flags": "m"
+    },
+    {
+     "source": "^\\s*Active:\\s+",
+     "flags": "m"
+    },
+    {
+     "source": "^●\\s+\\S+\\.service",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "test-vitest",
+   "commandPatterns": [
+    {
+     "source": "^vitest\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^npm\\s+(?:run\\s+)?test:vitest\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "\\bvitest\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^ ✓ ",
+     "flags": "m"
+    },
+    {
+     "source": "^ ❯ ",
+     "flags": "m"
+    },
+    {
+     "source": "Test Files\\s+\\d+\\s+(?:passed|failed)",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "test-jest",
+   "commandPatterns": [
+    {
+     "source": "^jest\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^npm\\s+(?:run\\s+)?test\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "Test Suites:\\s+\\d+",
+     "flags": "i"
+    },
+    {
+     "source": "Tests:\\s+\\d+",
+     "flags": "i"
+    },
+    {
+     "source": "^PASS\\s+",
+     "flags": "m"
+    },
+    {
+     "source": "^FAIL\\s+",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "test-pytest",
+   "commandPatterns": [
+    {
+     "source": "^pytest\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^python\\s+-m\\s+pytest\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "=+\\s+(?:\\d+\\s+)?(?:passed|failed|errors?)",
+     "flags": "i"
+    },
+    {
+     "source": "^E\\s+",
+     "flags": "m"
+    },
+    {
+     "source": "^FAILED ",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "test-cargo",
+   "commandPatterns": [
+    {
+     "source": "^cargo\\s+test\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^cargo\\s+nextest\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^running \\d+ tests?",
+     "flags": "m"
+    },
+    {
+     "source": "^test\\s+[\\w:.-]+\\s+\\.\\.\\.\\s+(?:ok|FAILED|ignored)",
+     "flags": "m"
+    },
+    {
+     "source": "test result:\\s+(?:ok|FAILED)",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "test-go",
+   "commandPatterns": [
+    {
+     "source": "^go\\s+test\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^(?:ok|FAIL)\\s+[\\w./-]+\\s+[\\d.]+s",
+     "flags": "m"
+    },
+    {
+     "source": "^--- FAIL: ",
+     "flags": "m"
+    },
+    {
+     "source": "^panic: ",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "build-typescript",
+   "commandPatterns": [
+    {
+     "source": "^tsc\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^npm\\s+run\\s+typecheck\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "TS\\d{4}:",
+     "flags": ""
+    },
+    {
+     "source": "error TS\\d{4}",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "build-eslint",
+   "commandPatterns": [
+    {
+     "source": "^eslint\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^npm\\s+run\\s+lint\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "\\s+\\d+:\\d+\\s+(?:error|warning)\\s+",
+     "flags": ""
+    },
+    {
+     "source": "✖\\s+\\d+\\s+problems?",
+     "flags": ""
+    }
+   ]
+  },
+  {
+   "type": "build-webpack",
+   "commandPatterns": [
+    {
+     "source": "^webpack\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^npx\\s+webpack\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^npm\\s+run\\s+build:webpack\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "webpack\\s+\\d",
+     "flags": "i"
+    },
+    {
+     "source": "compiled (?:successfully|with \\d+ errors?)",
+     "flags": "i"
+    },
+    {
+     "source": "asset .+\\.js",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "build-vite",
+   "commandPatterns": [
+    {
+     "source": "^vite\\s+build\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^npm\\s+run\\s+build\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^pnpm\\s+build\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "vite v[\\d.]+",
+     "flags": "i"
+    },
+    {
+     "source": "✓ built in",
+     "flags": "i"
+    },
+    {
+     "source": "transforming \\(\\d+\\)",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "biome",
+   "commandPatterns": [
+    {
+     "source": "^biome\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^npx\\s+biome\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "lint\\/[A-Za-z0-9/.-]+",
+     "flags": ""
+    },
+    {
+     "source": "Checked \\d+ files? in",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "prettier",
+   "commandPatterns": [
+    {
+     "source": "^prettier\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^npx\\s+prettier\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^Checking formatting\\.\\.\\.",
+     "flags": "m"
+    },
+    {
+     "source": "Code style issues found",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "turbo",
+   "commandPatterns": [
+    {
+     "source": "^turbo\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^npx\\s+turbo\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^• Packages in scope:",
+     "flags": "m"
+    },
+    {
+     "source": "^Tasks:\\s+\\d+\\s+successful",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "nx",
+   "commandPatterns": [
+    {
+     "source": "^nx\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^npx\\s+nx\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^NX\\s+",
+     "flags": "m"
+    },
+    {
+     "source": "^> nx run ",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "playwright",
+   "commandPatterns": [
+    {
+     "source": "^playwright\\s+test\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^npx\\s+playwright\\s+test\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "Running \\d+ tests? using \\d+ workers?",
+     "flags": "i"
+    },
+    {
+     "source": "^\\s+\\d+ failed",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "npm-install",
+   "commandPatterns": [
+    {
+     "source": "^(?:npm|pnpm|yarn)\\s+(?:install|add|update)\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "added \\d+ packages",
+     "flags": "i"
+    },
+    {
+     "source": "packages are looking for funding",
+     "flags": "i"
+    },
+    {
+     "source": "audited \\d+ packages",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "npm-audit",
+   "commandPatterns": [
+    {
+     "source": "^(?:npm|pnpm|yarn)\\s+audit\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "found \\d+ vulnerabilities",
+     "flags": "i"
+    },
+    {
+     "source": "\\b(?:low|moderate|high|critical)\\b",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "ruff",
+   "commandPatterns": [
+    {
+     "source": "^ruff\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^uv\\s+run\\s+ruff\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^[\\w./-]+\\.py:\\d+:\\d+:\\s+[A-Z]\\d+",
+     "flags": "m"
+    },
+    {
+     "source": "Found \\d+ errors?\\.",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "mypy",
+   "commandPatterns": [
+    {
+     "source": "^mypy\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^python\\s+-m\\s+mypy\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^[\\w./-]+\\.py:\\d+:\\s+error:",
+     "flags": "m"
+    },
+    {
+     "source": "Found \\d+ errors? in \\d+ files?",
+     "flags": "i"
+    }
+   ]
+  },
+  {
+   "type": "pip",
+   "commandPatterns": [
+    {
+     "source": "^pip\\s+(?:install|download|uninstall)\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^python\\s+-m\\s+pip\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^Collecting ",
+     "flags": "m"
+    },
+    {
+     "source": "^Successfully installed ",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "uv-sync",
+   "commandPatterns": [
+    {
+     "source": "^uv\\s+sync\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^uv\\s+pip\\s+install\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^Resolved \\d+ packages?",
+     "flags": "m"
+    },
+    {
+     "source": "^Installed \\d+ packages?",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "poetry-install",
+   "commandPatterns": [
+    {
+     "source": "^poetry\\s+install\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^Installing dependencies from lock file",
+     "flags": "m"
+    },
+    {
+     "source": "^Package operations:",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "golangci-lint",
+   "commandPatterns": [
+    {
+     "source": "^golangci-lint\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^[\\w./-]+\\.go:\\d+:\\d+:",
+     "flags": "m"
+    },
+    {
+     "source": "^\\d+ issues?:",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "bundle-install",
+   "commandPatterns": [
+    {
+     "source": "^bundle\\s+install\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^Fetching gem metadata from ",
+     "flags": "m"
+    },
+    {
+     "source": "^Bundle complete!",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "rubocop",
+   "commandPatterns": [
+    {
+     "source": "^rubocop\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^bundle\\s+exec\\s+rubocop\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^Inspecting \\d+ files",
+     "flags": "m"
+    },
+    {
+     "source": "^[\\w./-]+\\.rb:\\d+:\\d+:\\s+[A-Z]:",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "docker-ps",
+   "commandPatterns": [
+    {
+     "source": "^docker\\s+ps\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^CONTAINER ID\\s+IMAGE\\s+COMMAND",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "docker-logs",
+   "commandPatterns": [
+    {
+     "source": "^docker\\s+logs\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^docker\\s+compose\\s+logs\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}",
+     "flags": "m"
+    },
+    {
+     "source": "\\b(?:ERROR|WARN|INFO)\\b",
+     "flags": ""
+    },
+    {
+     "source": "^Attaching to ",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "aws",
+   "commandPatterns": [
+    {
+     "source": "^aws\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "An error occurred \\([A-Za-z0-9]+\\) when calling",
+     "flags": ""
+    },
+    {
+     "source": "^(?:upload|download): ",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "gcloud",
+   "commandPatterns": [
+    {
+     "source": "^gcloud\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^ERROR: \\(gcloud\\.",
+     "flags": "m"
+    },
+    {
+     "source": "^Updated property \\[",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "ssh",
+   "commandPatterns": [
+    {
+     "source": "^ssh\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "Permission denied \\(",
+     "flags": ""
+    },
+    {
+     "source": "Host key verification failed",
+     "flags": ""
+    },
+    {
+     "source": "Connection timed out",
+     "flags": ""
+    }
+   ]
+  },
+  {
+   "type": "rsync",
+   "commandPatterns": [
+    {
+     "source": "^rsync\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^sending incremental file list",
+     "flags": "m"
+    },
+    {
+     "source": "^rsync error:",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "curl",
+   "commandPatterns": [
+    {
+     "source": "^curl\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "curl: \\(\\d+\\)",
+     "flags": ""
+    },
+    {
+     "source": "^HTTP\\/\\d(?:\\.\\d)? \\d{3}",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "wget",
+   "commandPatterns": [
+    {
+     "source": "^wget\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^--\\d{4}-\\d{2}-\\d{2}",
+     "flags": "m"
+    },
+    {
+     "source": "^ERROR \\d{3}:",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "json-output",
+   "commandPatterns": [
+    {
+     "source": "^jq\\b",
+     "flags": "i"
+    },
+    {
+     "source": "^cat\\s+.*\\.json\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^\\s*[\\[{][\\s\\S]*[\\]}]\\s*$",
+     "flags": ""
+    }
+   ]
+  },
+  {
+   "type": "shell-ls",
+   "commandPatterns": [
+    {
+     "source": "^ls(?:\\s+-[A-Za-z]+)?\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^total \\d+",
+     "flags": "m"
+    },
+    {
+     "source": "^\\S+\\s+\\S+\\s+\\d+\\s+\\w+\\s+\\d{1,2}\\s+",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "shell-find",
+   "commandPatterns": [
+    {
+     "source": "^find\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^(?:\\.{1,2}|\\/|[\\w.-]+\\/).+",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "shell-grep",
+   "commandPatterns": [
+    {
+     "source": "^(?:grep|rg|ag)\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^[\\w./-]+\\.(?:ts|tsx|js|jsx|py|go|rs|java|rb|md|json|ya?ml|txt):\\d*:",
+     "flags": "m"
+    },
+    {
+     "source": "^[\\w./-]+\\/[\\w./-]+:\\d*:",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "shell-ps",
+   "commandPatterns": [
+    {
+     "source": "^ps\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^(?:USER\\s+PID|\\s*PID\\s+)",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "shell-df",
+   "commandPatterns": [
+    {
+     "source": "^df\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^Filesystem\\s+.*Use%",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "shell-du",
+   "commandPatterns": [
+    {
+     "source": "^du\\b",
+     "flags": "i"
+    }
+   ],
+   "contentPatterns": [
+    {
+     "source": "^\\d+(?:\\.\\d+)?[KMGTP]?\\s+\\S+",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "error-stacktrace",
+   "commandPatterns": [],
+   "contentPatterns": [
+    {
+     "source": "Traceback \\(most recent call last\\):",
+     "flags": ""
+    },
+    {
+     "source": "^\\s+at\\s+\\S+\\s+\\(.+:\\d+:\\d+\\)",
+     "flags": "m"
+    },
+    {
+     "source": "^panic: ",
+     "flags": "m"
+    },
+    {
+     "source": "^thread '[^']+' panicked at",
+     "flags": "m"
+    }
+   ]
+  },
+  {
+   "type": "generic-error",
+   "commandPatterns": [],
+   "contentPatterns": [
+    {
+     "source": "Error:",
+     "flags": ""
+    },
+    {
+     "source": "Exception:",
+     "flags": ""
+    },
+    {
+     "source": "Traceback \\(most recent call last\\):",
+     "flags": ""
+    }
+   ]
+  }
+ ],
+ "filters": [
+  {
+   "id": "git-status",
+   "commandTypes": [
+    "git-status"
+   ],
+   "commandPatterns": [
+    "^git\\s+status\\b"
+   ],
+   "matchPatterns": [
+    "^On branch ",
+    "^Changes (?:not staged|to be committed)",
+    "^Untracked files:"
+   ],
+   "stripPatterns": [
+    "^\\s*$",
+    "^\\s*\\(use .*\\)$"
+   ],
+   "keepPatterns": [
+    "^On branch ",
+    "^Your branch ",
+    "^Changes ",
+    "^Untracked files:",
+    "^\\s*(modified|new file|deleted|renamed|both modified):",
+    "^\\s*[MADRCU?!]{1,2}\\s+"
+   ],
+   "priorityPatterns": [
+    "^Changes ",
+    "^Untracked files:",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": false,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 80,
+   "preserveHead": 12,
+   "preserveTail": 20,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "git-branch",
+   "commandTypes": [
+    "git-branch"
+   ],
+   "commandPatterns": [
+    "^git\\s+(?:branch|checkout|switch)\\b"
+   ],
+   "matchPatterns": [
+    "^\\*\\s+\\S+",
+    "Switched to (?:a new )?branch",
+    "Already on"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^\\*\\s+\\S+",
+    "^\\s{2}\\S+",
+    "Switched to",
+    "Already on"
+   ],
+   "priorityPatterns": [
+    "error",
+    "failed",
+    "Switched to",
+    "Already on",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [
+    {
+     "pattern": "Switched to (?:a new )?branch",
+     "message": "git: switched branch",
+     "unless": "error|failed"
+    },
+    {
+     "pattern": "Already on",
+     "message": "git: already on branch"
+    }
+   ],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 60,
+   "preserveHead": 20,
+   "preserveTail": 20,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "git-diff",
+   "commandTypes": [
+    "git-diff"
+   ],
+   "commandPatterns": [
+    "^git\\s+(?:diff|show)\\b"
+   ],
+   "matchPatterns": [
+    "^diff --git ",
+    "^@@\\s+-\\d+,\\d+\\s+\\+\\d+,\\d+\\s+@@"
+   ],
+   "stripPatterns": [
+    "^index [0-9a-f]+\\.\\.[0-9a-f]+.*$",
+    "^--- a/",
+    "^\\+\\+\\+ b/"
+   ],
+   "keepPatterns": [],
+   "priorityPatterns": [
+    "^diff --git ",
+    "^@@ ",
+    "^[+-](?![+-]{2})",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^\\s*$"
+   ],
+   "stripAnsi": false,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 180,
+   "preserveHead": 40,
+   "preserveTail": 50,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "build-typescript",
+   "commandTypes": [
+    "build-typescript"
+   ],
+   "commandPatterns": [
+    "^(?:tsc|npm\\s+run\\s+typecheck)\\b"
+   ],
+   "matchPatterns": [
+    "TS\\d{4}:",
+    "error TS\\d{4}"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "TS\\d{4}:",
+    "error TS\\d{4}",
+    "^Found \\d+ errors?"
+   ],
+   "priorityPatterns": [
+    "TS\\d{4}",
+    "Found \\d+",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": false,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 120,
+   "preserveHead": 20,
+   "preserveTail": 40,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "test-vitest",
+   "commandTypes": [
+    "test-vitest"
+   ],
+   "commandPatterns": [
+    "^(?:vitest|npm\\s+(?:run\\s+)?test:vitest)\\b"
+   ],
+   "matchPatterns": [
+    "\\bvitest\\b",
+    "^ ✓ ",
+    "^ ❯ ",
+    "Test Files\\s+\\d+\\s+(?:passed|failed)"
+   ],
+   "stripPatterns": [
+    "^\\s*✓\\s+",
+    "^\\s*stdout \\|",
+    "^\\s*stderr \\|"
+   ],
+   "keepPatterns": [
+    "^\\s*FAIL\\s+",
+    "^\\s*❯\\s+",
+    "^\\s*×\\s+",
+    "Test Files\\s+",
+    "Tests\\s+",
+    "Duration\\s+",
+    "Error:",
+    "AssertionError",
+    "\\s+at\\s+"
+   ],
+   "priorityPatterns": [
+    "FAIL",
+    "Error:",
+    "AssertionError",
+    "Test Files",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^\\s*at "
+   ],
+   "stripAnsi": false,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 140,
+   "preserveHead": 24,
+   "preserveTail": 50,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "test-cargo",
+   "commandTypes": [
+    "test-cargo"
+   ],
+   "commandPatterns": [
+    "^cargo\\s+(?:test|nextest)\\b"
+   ],
+   "matchPatterns": [
+    "^running \\d+ tests?",
+    "test result:"
+   ],
+   "stripPatterns": [
+    "^test .* \\.\\.\\. ok$",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^running \\d+ tests?",
+    "^test .* \\.\\.\\. FAILED",
+    "^failures:",
+    "^---- ",
+    "^thread ",
+    "^test result:",
+    "^error:"
+   ],
+   "priorityPatterns": [
+    "FAILED",
+    "^error:",
+    "^thread ",
+    "test result:",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^\\s+at "
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 180,
+   "preserveHead": 40,
+   "preserveTail": 70,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "test-go",
+   "commandTypes": [
+    "test-go"
+   ],
+   "commandPatterns": [
+    "^go\\s+test\\b"
+   ],
+   "matchPatterns": [
+    "^--- FAIL:",
+    "^(?:ok|FAIL)\\s+"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^--- FAIL:",
+    "^FAIL",
+    "^ok\\s+",
+    "^panic:",
+    "^\\s+.*_test\\.go:\\d+",
+    "^\\s*Error"
+   ],
+   "priorityPatterns": [
+    "^--- FAIL:",
+    "^panic:",
+    "^FAIL",
+    "^ok\\s+",
+    "^FAIL\\s+",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^=== RUN"
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 160,
+   "preserveHead": 35,
+   "preserveTail": 60,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "test-jest",
+   "commandTypes": [
+    "test-jest"
+   ],
+   "commandPatterns": [
+    "^(?:jest|npm\\s+(?:run\\s+)?test)\\b"
+   ],
+   "matchPatterns": [
+    "Test Suites:\\s+\\d+",
+    "Tests:\\s+\\d+",
+    "^PASS\\s+",
+    "^FAIL\\s+"
+   ],
+   "stripPatterns": [
+    "^PASS\\s+",
+    "^\\s*✓\\s+"
+   ],
+   "keepPatterns": [
+    "^FAIL\\s+",
+    "^\\s*●\\s+",
+    "Expected:",
+    "Received:",
+    "Test Suites:",
+    "Tests:",
+    "Snapshots:",
+    "Time:",
+    "\\s+at\\s+"
+   ],
+   "priorityPatterns": [
+    "FAIL",
+    "Expected:",
+    "Received:",
+    "Test Suites:",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^\\s*at "
+   ],
+   "stripAnsi": false,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 140,
+   "preserveHead": 24,
+   "preserveTail": 50,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "test-pytest",
+   "commandTypes": [
+    "test-pytest"
+   ],
+   "commandPatterns": [
+    "^(?:pytest|python\\s+-m\\s+pytest)\\b"
+   ],
+   "matchPatterns": [
+    "=+\\s+(?:\\d+\\s+)?(?:passed|failed|errors?)",
+    "^E\\s+",
+    "^FAILED "
+   ],
+   "stripPatterns": [
+    "^\\.",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^FAILED ",
+    "^ERROR ",
+    "^E\\s+",
+    "Traceback \\(most recent call last\\):",
+    "=+ short test summary info =+",
+    "=+ .*failed",
+    "AssertionError"
+   ],
+   "priorityPatterns": [
+    "FAILED",
+    "ERROR",
+    "Traceback",
+    "AssertionError",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^E\\s+"
+   ],
+   "stripAnsi": false,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 160,
+   "preserveHead": 28,
+   "preserveTail": 60,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "build-eslint",
+   "commandTypes": [
+    "build-eslint"
+   ],
+   "commandPatterns": [
+    "^(?:eslint|npm\\s+run\\s+lint)\\b"
+   ],
+   "matchPatterns": [
+    "\\s+\\d+:\\d+\\s+(?:error|warning)\\s+",
+    "✖\\s+\\d+\\s+problems?"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "\\s+\\d+:\\d+\\s+(error|warning)\\s+",
+    "✖\\s+\\d+\\s+problems?",
+    "^/.*\\.(ts|tsx|js|jsx)$"
+   ],
+   "priorityPatterns": [
+    "error",
+    "warning",
+    "problems?",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": false,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 120,
+   "preserveHead": 20,
+   "preserveTail": 40,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "terraform-plan",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^terraform\\s+plan\\b"
+   ],
+   "matchPatterns": [
+    "Terraform will perform the following actions",
+    "Plan: \\d+ to add"
+   ],
+   "stripPatterns": [
+    "Refreshing state",
+    "Acquiring state lock",
+    "Releasing state lock",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "Terraform will perform",
+    "^[ ]*[#~+\\-/]",
+    "Plan: \\d+",
+    "Error:"
+   ],
+   "priorityPatterns": [
+    "Error:",
+    "failed",
+    "Plan: \\d+",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 160,
+   "preserveHead": 35,
+   "preserveTail": 50,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "tofu-plan",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^tofu\\s+plan\\b"
+   ],
+   "matchPatterns": [
+    "OpenTofu will perform the following actions",
+    "Plan: \\d+ to add"
+   ],
+   "stripPatterns": [
+    "Refreshing state",
+    "Acquiring state lock",
+    "Releasing state lock",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "OpenTofu will perform",
+    "^[ ]*[#~+\\-/]",
+    "Plan: \\d+",
+    "Error:"
+   ],
+   "priorityPatterns": [
+    "Error:",
+    "failed",
+    "Plan: \\d+",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 160,
+   "preserveHead": 35,
+   "preserveTail": 50,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "playwright",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^playwright\\s+test\\b",
+    "^npx\\s+playwright\\s+test\\b"
+   ],
+   "matchPatterns": [
+    "Running \\d+ tests?",
+    "Error Context:",
+    "failed"
+   ],
+   "stripPatterns": [
+    "^\\s*$",
+    "^Running \\d+ tests? using"
+   ],
+   "keepPatterns": [
+    "✘",
+    "Error:",
+    "Error Context:",
+    "failed",
+    "passed",
+    "Slow test file",
+    "^\\s*\\d+\\)"
+   ],
+   "priorityPatterns": [
+    "Error:",
+    "✘",
+    "failed",
+    "passed",
+    "failed",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^\\s+at "
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 160,
+   "preserveHead": 35,
+   "preserveTail": 60,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "build-webpack",
+   "commandTypes": [
+    "build-webpack"
+   ],
+   "commandPatterns": [
+    "^webpack\\b",
+    "^npx\\s+webpack\\b"
+   ],
+   "matchPatterns": [
+    "webpack \\d",
+    "compiled (?:successfully|with)"
+   ],
+   "stripPatterns": [
+    "^\\s*$",
+    "^cacheable modules"
+   ],
+   "keepPatterns": [
+    "ERROR in",
+    "WARNING in",
+    "compiled ",
+    "asset ",
+    "Entrypoint"
+   ],
+   "priorityPatterns": [
+    "ERROR in",
+    "compiled ",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^asset "
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 140,
+   "preserveHead": 35,
+   "preserveTail": 50,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "docker-logs",
+   "commandTypes": [
+    "docker-logs"
+   ],
+   "commandPatterns": [
+    "^docker\\s+(?:compose\\s+)?logs\\b"
+   ],
+   "matchPatterns": [
+    "\\b(?:ERROR|WARN|INFO)\\b",
+    "^Attaching to "
+   ],
+   "stripPatterns": [
+    "^Attaching to ",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "ERROR",
+    "WARN",
+    "Exception",
+    "Traceback",
+    "failed",
+    "listening",
+    "started"
+   ],
+   "priorityPatterns": [
+    "ERROR",
+    "Exception",
+    "failed",
+    "started",
+    "listening",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "INFO"
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 120,
+   "preserveHead": 20,
+   "preserveTail": 60,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "npm-audit",
+   "commandTypes": [
+    "npm-audit"
+   ],
+   "commandPatterns": [
+    "^(?:npm|pnpm|yarn)\\s+audit\\b"
+   ],
+   "matchPatterns": [
+    "found \\d+ vulnerabilities",
+    "\\bcritical\\b"
+   ],
+   "stripPatterns": [
+    "^\\s*$",
+    "^# npm audit report"
+   ],
+   "keepPatterns": [
+    "vulnerabilities",
+    "critical",
+    "high",
+    "moderate",
+    "low",
+    "fix available",
+    "npm audit fix",
+    "No vulnerabilities"
+   ],
+   "priorityPatterns": [
+    "critical",
+    "high",
+    "vulnerabilities",
+    "No vulnerabilities",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 120,
+   "preserveHead": 30,
+   "preserveTail": 45,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "build-vite",
+   "commandTypes": [
+    "build-vite"
+   ],
+   "commandPatterns": [
+    "^vite\\s+build\\b",
+    "^npm\\s+run\\s+build\\b",
+    "^pnpm\\s+build\\b"
+   ],
+   "matchPatterns": [
+    "vite v[\\d.]+",
+    "✓ built in"
+   ],
+   "stripPatterns": [
+    "^transforming ",
+    "^✓ \\d+ modules transformed",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "error",
+    "failed",
+    "✓ built in",
+    "dist/",
+    "rendering chunks"
+   ],
+   "priorityPatterns": [
+    "error",
+    "failed",
+    "✓ built in",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^dist/"
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [
+    {
+     "pattern": "✓ built in",
+     "message": "vite: build ok",
+     "unless": "error|failed"
+    }
+   ],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 120,
+   "preserveHead": 30,
+   "preserveTail": 45,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "docker-build",
+   "commandTypes": [
+    "docker-build"
+   ],
+   "commandPatterns": [
+    "^docker\\s+(?:build|buildx\\s+build)\\b",
+    "^(?:docker\\s+compose|docker-compose)\\s+build\\b"
+   ],
+   "matchPatterns": [
+    "Successfully built \\w+",
+    "Successfully tagged \\S+",
+    "writing image sha256:",
+    "ERROR \\[",
+    "exit code: \\d+"
+   ],
+   "stripPatterns": [
+    "^#\\d+\\s+sha256:",
+    "^\\s*$",
+    "^\\s+\\d+\\.\\d+s$",
+    "^\\s*-+>\\s*Running in",
+    "^\\s*Removing intermediate container",
+    "^\\s*-+>\\s*[a-f0-9]{12}$"
+   ],
+   "keepPatterns": [
+    "ERROR",
+    "ERR!",
+    "exit code: \\d+",
+    "failed to solve",
+    "failed to compute cache key",
+    "Cannot connect to the Docker daemon",
+    "no such file or directory",
+    "Successfully built \\w+",
+    "Successfully tagged \\S+",
+    "writing image sha256:",
+    "naming to docker\\.io/\\S+",
+    "DONE",
+    "^Step \\d+/\\d+ :",
+    "Sending build context",
+    "WARN\\s*\\["
+   ],
+   "priorityPatterns": [
+    "ERROR",
+    "exit code: \\d+",
+    "failed to solve",
+    "Cannot connect",
+    "Successfully built",
+    "Successfully tagged",
+    "writing image",
+    "DONE",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^#\\d+\\s+CACHED",
+    "^\\s*Pulling fs layer"
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 100,
+   "preserveHead": 15,
+   "preserveTail": 50,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "golangci-lint",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^golangci-lint\\b"
+   ],
+   "matchPatterns": [
+    "issues:",
+    "level=error",
+    ":\\d+:\\d+:"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    ":\\d+:\\d+:",
+    "level=error",
+    "issues:",
+    "Error:"
+   ],
+   "priorityPatterns": [
+    "level=error",
+    "Error:",
+    "issues:",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 140,
+   "preserveHead": 35,
+   "preserveTail": 50,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "mypy",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^mypy\\b",
+    "^python\\s+-m\\s+mypy\\b"
+   ],
+   "matchPatterns": [
+    ": error:",
+    "Found \\d+ errors? in"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    ": error:",
+    ": note:",
+    "Found \\d+ errors?",
+    "Success: no issues found"
+   ],
+   "priorityPatterns": [
+    ": error:",
+    "Found \\d+ errors?",
+    "Success:",
+    "Found \\d+",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 160,
+   "preserveHead": 40,
+   "preserveTail": 60,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "ruff",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^ruff\\b",
+    "^uv\\s+run\\s+ruff\\b"
+   ],
+   "matchPatterns": [
+    "Found \\d+ errors?",
+    "All checks passed"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^[A-Z]\\d{3}",
+    "Found \\d+",
+    "error:",
+    "warning:",
+    "-->"
+   ],
+   "priorityPatterns": [
+    "^[A-Z]\\d{3}",
+    "error:",
+    "Found \\d+",
+    "All checks passed",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [
+    {
+     "pattern": "All checks passed",
+     "message": "ruff: ok"
+    }
+   ],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 120,
+   "preserveHead": 30,
+   "preserveTail": 40,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "shell-grep",
+   "commandTypes": [
+    "shell-grep"
+   ],
+   "commandPatterns": [
+    "^(?:grep|rg|ag)\\b"
+   ],
+   "matchPatterns": [
+    "^[\\w./-]+\\.(?:ts|tsx|js|jsx|py|go|rs|java|rb|md|json|ya?ml|txt):\\d*:",
+    "^[\\w./-]+/[\\w./-]+:\\d*:"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^[\\w./-]+(?::\\d+)?:"
+   ],
+   "priorityPatterns": [
+    "No such file",
+    "Permission denied",
+    "^[^:\\n]+(?::\\d+)?:",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 160,
+   "preserveHead": 40,
+   "preserveTail": 60,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "biome",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^biome\\b",
+    "^npx\\s+biome\\b"
+   ],
+   "matchPatterns": [
+    "Checked \\d+ files?",
+    "biome"
+   ],
+   "stripPatterns": [
+    "^\\s*$",
+    "^Checked \\d+ files? in"
+   ],
+   "keepPatterns": [
+    "error",
+    "warning",
+    "✖",
+    "Checked",
+    "Fixed",
+    "^\\s*>"
+   ],
+   "priorityPatterns": [
+    "error",
+    "✖",
+    "Checked",
+    "Fixed",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "biome: ok",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 100,
+   "preserveHead": 25,
+   "preserveTail": 40,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "shell-find",
+   "commandTypes": [
+    "shell-find"
+   ],
+   "commandPatterns": [
+    "^find\\b"
+   ],
+   "matchPatterns": [
+    "^(?:\\./|/|[A-Za-z0-9_.-]+/)"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [],
+   "priorityPatterns": [
+    "Permission denied",
+    "No such file",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 120,
+   "preserveHead": 40,
+   "preserveTail": 40,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "prettier",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^prettier\\b",
+    "^npx\\s+prettier\\b"
+   ],
+   "matchPatterns": [
+    "\\[warn\\]",
+    "All matched files use Prettier"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "\\[warn\\]",
+    "Code style issues",
+    "All matched files"
+   ],
+   "priorityPatterns": [
+    "\\[error\\]",
+    "Code style issues",
+    "All matched files",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [
+    {
+     "pattern": "All matched files use Prettier",
+     "message": "prettier: ok"
+    }
+   ],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 80,
+   "preserveHead": 20,
+   "preserveTail": 30,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "dotnet",
+   "commandTypes": [
+    "dotnet"
+   ],
+   "commandPatterns": [
+    "^dotnet\\b"
+   ],
+   "matchPatterns": [
+    "^Build (?:succeeded|FAILED)\\b",
+    "\\b(?:error|warning) CS\\d+\\b"
+   ],
+   "stripPatterns": [
+    "^Microsoft \\(R\\)",
+    "^Copyright \\(C\\) Microsoft",
+    "Determining projects to restore",
+    "^\\s*Restored ",
+    "^\\s*$",
+    "^Time Elapsed "
+   ],
+   "keepPatterns": [],
+   "priorityPatterns": [
+    "Build FAILED",
+    "FAILED",
+    "\\berror CS\\d+\\b",
+    "\\bwarning CS\\d+\\b",
+    "Failed!",
+    "Build succeeded",
+    "Passed!",
+    "Total tests:",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^\\s*Restored "
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "dotnet: ok",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 160,
+   "preserveHead": 40,
+   "preserveTail": 60,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "gradle",
+   "commandTypes": [
+    "gradle"
+   ],
+   "commandPatterns": [
+    "^(?:gradle|gradlew|\\./gradlew)\\b"
+   ],
+   "matchPatterns": [
+    "^> Task :",
+    "^BUILD (?:SUCCESSFUL|FAILED)\\b"
+   ],
+   "stripPatterns": [
+    "^Welcome to Gradle",
+    "^Starting a Gradle Daemon",
+    "^> Task :\\S+ (?:UP-TO-DATE|SKIPPED|NO-SOURCE|FROM-CACHE)$",
+    "^Download https?://",
+    "^\\s*$"
+   ],
+   "keepPatterns": [],
+   "priorityPatterns": [
+    "BUILD FAILED",
+    "FAILED",
+    "What went wrong",
+    "Caused by:",
+    "error:",
+    "> Task :\\S+ FAILED",
+    "BUILD SUCCESSFUL",
+    "actionable task",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^> Task :\\S+$"
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "gradle: ok",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 160,
+   "preserveHead": 40,
+   "preserveTail": 60,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "kubectl",
+   "commandTypes": [
+    "kubectl"
+   ],
+   "commandPatterns": [
+    "^kubectl\\s+(?:get|describe|apply|delete|rollout|events?)(?!.*(?:-o|--output)(?:\\s+|=)(?:json|yaml|go-template|jsonpath|template|name))\\b"
+   ],
+   "matchPatterns": [
+    "NAME\\s+READY\\s+STATUS",
+    "NAME\\s+TYPE\\s+CLUSTER-IP",
+    "CrashLoopBackOff",
+    "ImagePullBackOff",
+    "ErrImagePull",
+    "FailedScheduling",
+    "OOMKilled",
+    "Error from server"
+   ],
+   "stripPatterns": [
+    "^\\s*$",
+    "^\\s*creationTimestamp:",
+    "^\\s*resourceVersion:",
+    "^\\s*uid:",
+    "^\\s*managedFields:",
+    "^\\s*selfLink:",
+    "^\\s*generation:"
+   ],
+   "keepPatterns": [
+    "Error from server",
+    "CrashLoopBackOff",
+    "ImagePullBackOff",
+    "ErrImagePull",
+    "FailedScheduling",
+    "OOMKilled",
+    "Evicted",
+    "ContainerCannotRun",
+    "BackOff",
+    "Unhealthy",
+    "Killing",
+    "Restarting",
+    "NAME\\s+READY\\s+STATUS",
+    "NAME\\s+TYPE\\s+CLUSTER-IP",
+    "Warning\\s+",
+    "deployment\\.apps/\\S+\\s+(?:created|configured|unchanged)",
+    "service/\\S+\\s+(?:created|configured)",
+    "pod/\\S+\\s+(?:created|deleted)",
+    "rollout (?:status|history)",
+    "successfully rolled out"
+   ],
+   "priorityPatterns": [
+    "Error from server",
+    "CrashLoopBackOff",
+    "ImagePullBackOff",
+    "OOMKilled",
+    "FailedScheduling",
+    "Evicted",
+    "successfully rolled out",
+    "deployment\\.apps/\\S+\\s+\\w+",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "Normal\\s+",
+    "^\\s*-\\s+lastTransitionTime:"
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 120,
+   "preserveHead": 20,
+   "preserveTail": 60,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "make",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^make\\b"
+   ],
+   "matchPatterns": [
+    "make\\[\\d+\\]: (?:Entering|Leaving) directory"
+   ],
+   "stripPatterns": [
+    "^make\\[\\d+\\]: (?:Entering|Leaving) directory",
+    "^\\s*$",
+    "Nothing to be done for"
+   ],
+   "keepPatterns": [],
+   "priorityPatterns": [
+    "error:",
+    "failed",
+    "\\*\\*\\*",
+    "built",
+    "linking",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^(?:cc|gcc|clang|g\\+\\+)\\b"
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "make: ok",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 120,
+   "preserveHead": 30,
+   "preserveTail": 40,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "systemctl-status",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^systemctl\\s+status\\b"
+   ],
+   "matchPatterns": [
+    "Loaded:",
+    "Active:",
+    "Main PID:"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "Loaded:",
+    "Active:",
+    "Main PID:",
+    "CGroup:",
+    "error",
+    "failed",
+    "Started",
+    "Stopped"
+   ],
+   "priorityPatterns": [
+    "failed",
+    "error",
+    "Active:",
+    "Loaded:",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^\\s+Docs:"
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 100,
+   "preserveHead": 30,
+   "preserveTail": 40,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "aws",
+   "commandTypes": [
+    "aws"
+   ],
+   "commandPatterns": [
+    "^aws\\b"
+   ],
+   "matchPatterns": [
+    "An error occurred \\([A-Za-z0-9]+\\) when calling",
+    "^(?:upload|download): "
+   ],
+   "stripPatterns": [
+    "^Completed \\d",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^(?:upload|download): ",
+    "An error occurred \\("
+   ],
+   "priorityPatterns": [
+    "An error occurred",
+    "AccessDenied",
+    "Throttling",
+    "ValidationError",
+    "^(?:upload|download): ",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 120,
+   "preserveHead": 30,
+   "preserveTail": 40,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "nx",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^nx\\b",
+    "^npx\\s+nx\\b"
+   ],
+   "matchPatterns": [
+    "NX   ",
+    "Successfully ran target"
+   ],
+   "stripPatterns": [
+    "^\\s*$",
+    "^> nx run"
+   ],
+   "keepPatterns": [
+    "NX   ",
+    "ERROR",
+    "Failed",
+    "Successfully ran",
+    "Running target"
+   ],
+   "priorityPatterns": [
+    "ERROR",
+    "Failed",
+    "Successfully ran",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 120,
+   "preserveHead": 25,
+   "preserveTail": 50,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "turbo",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^turbo\\b",
+    "^npx\\s+turbo\\b"
+   ],
+   "matchPatterns": [
+    "Tasks:",
+    "Remote caching"
+   ],
+   "stripPatterns": [
+    "cache hit",
+    "cache miss",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "failed",
+    "error",
+    "Tasks:",
+    "Cached:",
+    "Time:",
+    "successful"
+   ],
+   "priorityPatterns": [
+    "failed",
+    "error",
+    "Tasks:",
+    "Cached:",
+    "Time:",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^• Packages in scope"
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 120,
+   "preserveHead": 25,
+   "preserveTail": 50,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "gcloud",
+   "commandTypes": [
+    "gcloud"
+   ],
+   "commandPatterns": [
+    "^gcloud\\b"
+   ],
+   "matchPatterns": [
+    "^ERROR: \\(gcloud\\.",
+    "^Updated property \\["
+   ],
+   "stripPatterns": [
+    "^Waiting for operation",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^ERROR: \\(gcloud\\.",
+    "^Updated property \\[",
+    "^Created \\["
+   ],
+   "priorityPatterns": [
+    "^ERROR: \\(gcloud\\.",
+    "PERMISSION_DENIED",
+    "NOT_FOUND",
+    "^Updated property \\[",
+    "^Created \\[",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 120,
+   "preserveHead": 30,
+   "preserveTail": 40,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "rubocop",
+   "commandTypes": [
+    "rubocop"
+   ],
+   "commandPatterns": [
+    "^rubocop\\b",
+    "^bundle\\s+exec\\s+rubocop\\b"
+   ],
+   "matchPatterns": [
+    "^Inspecting \\d+ files",
+    "^\\S+\\.rb:\\d+:\\d+: [A-Z]:"
+   ],
+   "stripPatterns": [
+    "^Inspecting \\d+ files",
+    "^\\.+$",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^\\S+\\.rb:\\d+:\\d+: [A-Z]:",
+    "^\\d+ files inspected"
+   ],
+   "priorityPatterns": [
+    " [EF]: ",
+    "Offenses:",
+    "^\\d+ files inspected",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 120,
+   "preserveHead": 30,
+   "preserveTail": 45,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "rsync",
+   "commandTypes": [
+    "rsync"
+   ],
+   "commandPatterns": [
+    "^rsync\\b"
+   ],
+   "matchPatterns": [
+    "^sending incremental file list",
+    "^rsync error:"
+   ],
+   "stripPatterns": [
+    "^sending incremental file list",
+    "^sent \\d",
+    "^total size is",
+    "^\\s*$"
+   ],
+   "keepPatterns": [],
+   "priorityPatterns": [
+    "^rsync error:",
+    "Permission denied",
+    "No such file",
+    "^sent \\d",
+    "^total size is",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 140,
+   "preserveHead": 35,
+   "preserveTail": 50,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "pip",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^pip\\s+(?:install|sync|download)\\b",
+    "^python\\s+-m\\s+pip\\s+install\\b"
+   ],
+   "matchPatterns": [
+    "Successfully installed",
+    "Requirement already satisfied"
+   ],
+   "stripPatterns": [
+    "^Collecting ",
+    "^Downloading ",
+    "^Installing collected packages:",
+    "^Requirement already satisfied",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "Successfully installed",
+    "ERROR:",
+    "WARNING:",
+    "failed",
+    "Could not find"
+   ],
+   "priorityPatterns": [
+    "ERROR:",
+    "failed",
+    "Could not find",
+    "Successfully installed",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "pip: ok",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 100,
+   "preserveHead": 25,
+   "preserveTail": 35,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "poetry-install",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^poetry\\s+(?:install|update)\\b"
+   ],
+   "matchPatterns": [
+    "Package operations:",
+    "Installing dependencies"
+   ],
+   "stripPatterns": [
+    "^  - Installing ",
+    "^  - Updating ",
+    "^Installing dependencies",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "Package operations:",
+    "Writing lock file",
+    "Error",
+    "failed"
+   ],
+   "priorityPatterns": [
+    "Error",
+    "failed",
+    "Package operations:",
+    "Writing lock file",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "poetry: ok",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 100,
+   "preserveHead": 25,
+   "preserveTail": 35,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "ssh",
+   "commandTypes": [
+    "ssh"
+   ],
+   "commandPatterns": [
+    "^ssh\\b"
+   ],
+   "matchPatterns": [
+    "Permission denied \\(",
+    "Host key verification failed",
+    "Connection (?:closed|timed out)"
+   ],
+   "stripPatterns": [
+    "^debug\\d:",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "Permission denied",
+    "Host key verification failed",
+    "Connection (?:closed|timed out)",
+    "^Welcome "
+   ],
+   "priorityPatterns": [
+    "Permission denied",
+    "Host key verification failed",
+    "Connection timed out",
+    "^Welcome ",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 100,
+   "preserveHead": 25,
+   "preserveTail": 40,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "uv-sync",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^uv\\s+sync\\b",
+    "^uv\\s+pip\\s+install\\b"
+   ],
+   "matchPatterns": [
+    "Resolved \\d+ packages?",
+    "Prepared \\d+ packages?"
+   ],
+   "stripPatterns": [
+    "^Resolved ",
+    "^Prepared ",
+    "^Installed ",
+    "^ \\+",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "error",
+    "failed",
+    "Installed",
+    "Uninstalled",
+    "Resolved"
+   ],
+   "priorityPatterns": [
+    "error",
+    "failed",
+    "Installed",
+    "Resolved",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "uv: ok",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 100,
+   "preserveHead": 25,
+   "preserveTail": 35,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "bundle-install",
+   "commandTypes": [],
+   "commandPatterns": [
+    "^bundle\\s+install\\b"
+   ],
+   "matchPatterns": [
+    "Bundle complete",
+    "Using "
+   ],
+   "stripPatterns": [
+    "^Using ",
+    "^Fetching ",
+    "^Installing ",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "Bundle complete",
+    "Your bundle is complete",
+    "ERROR",
+    "Gem::"
+   ],
+   "priorityPatterns": [
+    "ERROR",
+    "Gem::",
+    "Bundle complete",
+    "Your bundle is complete",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "bundle: ok",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 100,
+   "preserveHead": 25,
+   "preserveTail": 35,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "curl",
+   "commandTypes": [
+    "curl"
+   ],
+   "commandPatterns": [
+    "^curl\\b"
+   ],
+   "matchPatterns": [
+    "curl: \\(\\d+\\)",
+    "^HTTP/\\d(?:\\.\\d)? \\d{3}"
+   ],
+   "stripPatterns": [
+    "^\\s*% Total\\s+% Received",
+    "^\\s*\\d+\\s+\\d+",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^HTTP/\\d(?:\\.\\d)? \\d{3}",
+    "^curl: \\(\\d+\\)",
+    "^[<{]"
+   ],
+   "priorityPatterns": [
+    "curl: \\(\\d+\\)",
+    "^HTTP/\\d(?:\\.\\d)? [45]\\d\\d",
+    "^HTTP/\\d(?:\\.\\d)? \\d{3}",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 100,
+   "preserveHead": 30,
+   "preserveTail": 40,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "error-stacktrace",
+   "commandTypes": [
+    "error-stacktrace"
+   ],
+   "commandPatterns": [],
+   "matchPatterns": [
+    "Traceback \\(most recent call last\\):",
+    "^\\s+at\\s+",
+    "^panic: "
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "Error:",
+    "Exception:",
+    "Traceback",
+    "^\\s+at ",
+    "^panic:",
+    "^thread ",
+    "^Caused by:"
+   ],
+   "priorityPatterns": [
+    "Error:",
+    "Exception:",
+    "^panic:",
+    "Traceback",
+    "Caused by:",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^\\s+at "
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 80,
+   "preserveHead": 25,
+   "preserveTail": 30,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "gh",
+   "commandTypes": [
+    "gh"
+   ],
+   "commandPatterns": [
+    "^gh\\s+(?:pr|issue|repo|run|workflow|release|auth|browse|gist|secret|label|search|status)(?!.*--json)\\b"
+   ],
+   "matchPatterns": [
+    "^https?://github\\.com/",
+    "Created pull request",
+    "Created issue",
+    "✓\\s+Logged in",
+    "X\\s+\\S+",
+    "GraphQL error",
+    "HTTP \\d{3}:"
+   ],
+   "stripPatterns": [
+    "^\\s*$",
+    "^Showing \\d+ of \\d+",
+    "^For more information on output formatting"
+   ],
+   "keepPatterns": [
+    "^https?://github\\.com/",
+    "Creat(?:ed|ing) pull request",
+    "Creat(?:ed|ing) issue",
+    "Merged pull request",
+    "Closed (?:pull request|issue)",
+    "Reopened",
+    "✓\\s+",
+    "X\\s+\\S+",
+    "FAIL",
+    "GraphQL error",
+    "HTTP \\d{3}:",
+    "error:",
+    "not found",
+    "must be authenticated",
+    "rate limit",
+    "completed\\s+\\w+",
+    "queued\\s+\\w+",
+    "in_progress\\s+\\w+",
+    "#\\d+\\s+\\S"
+   ],
+   "priorityPatterns": [
+    "GraphQL error",
+    "HTTP \\d{3}:",
+    "error:",
+    "not found",
+    "must be authenticated",
+    "rate limit",
+    "Creat(?:ed|ing) pull request",
+    "Creat(?:ed|ing) issue",
+    "Merged pull request",
+    "^https?://github\\.com/",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 80,
+   "preserveHead": 20,
+   "preserveTail": 40,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "git-log",
+   "commandTypes": [
+    "git-log"
+   ],
+   "commandPatterns": [
+    "^git\\s+log\\b"
+   ],
+   "matchPatterns": [
+    "^commit [0-9a-f]{7,40}",
+    "^Author: "
+   ],
+   "stripPatterns": [
+    "^Author: ",
+    "^Date: ",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^commit [0-9a-f]{7,40}",
+    "^\\s{4}\\S"
+   ],
+   "priorityPatterns": [
+    "^commit ",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": false,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 120,
+   "preserveHead": 40,
+   "preserveTail": 20,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "json-output",
+   "commandTypes": [
+    "json-output"
+   ],
+   "commandPatterns": [
+    "^(?:jq\\b|cat\\s+.*\\.json\\b)"
+   ],
+   "matchPatterns": [
+    "^\\s*[\\[{][\\s\\S]*[\\]}]\\s*$"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "\"status\"\\s*:",
+    "\"error\"\\s*:",
+    "\"errors\"\\s*:",
+    "\"code\"\\s*:",
+    "\"message\"\\s*:",
+    "[{}\\[\\],]"
+   ],
+   "priorityPatterns": [
+    "\"error\"",
+    "\"errors\"",
+    "\"message\"",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": false,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 120,
+   "preserveHead": 20,
+   "preserveTail": 30,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "wget",
+   "commandTypes": [
+    "wget"
+   ],
+   "commandPatterns": [
+    "^wget\\b"
+   ],
+   "matchPatterns": [
+    "^--\\d{4}-\\d{2}-\\d{2}",
+    "^ERROR \\d{3}:"
+   ],
+   "stripPatterns": [
+    "^\\s*\\d+K",
+    "^Saving to:",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^ERROR \\d{3}:",
+    "saved \\[\\d",
+    "^HTTP request sent"
+   ],
+   "priorityPatterns": [
+    "^ERROR \\d{3}:",
+    "failed",
+    "unable to resolve",
+    "saved \\[\\d",
+    "^HTTP request sent",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 100,
+   "preserveHead": 25,
+   "preserveTail": 40,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "ps",
+   "commandTypes": [
+    "shell-ps"
+   ],
+   "commandPatterns": [
+    "^ps\\b"
+   ],
+   "matchPatterns": [
+    "^(?:USER\\s+PID|\\s*PID\\s+)"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^(?:USER\\s+PID|\\s*PID\\s+)",
+    "^\\S+\\s+\\d+\\s+",
+    "^\\s*\\d+\\s+"
+   ],
+   "priorityPatterns": [
+    "defunct",
+    "Permission denied",
+    "^(?:USER\\s+PID|\\s*PID\\s+)",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 120,
+   "preserveHead": 30,
+   "preserveTail": 50,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "df",
+   "commandTypes": [
+    "shell-df"
+   ],
+   "commandPatterns": [
+    "^df\\b"
+   ],
+   "matchPatterns": [
+    "^Filesystem\\s+.*Use%"
+   ],
+   "stripPatterns": [
+    "^tmpfs\\s",
+    "^udev\\s",
+    "^\\s*$"
+   ],
+   "keepPatterns": [
+    "^Filesystem\\s+",
+    "^/dev/\\S+\\s+"
+   ],
+   "priorityPatterns": [
+    "No such file",
+    "Permission denied",
+    "Use%",
+    "^/dev/",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 80,
+   "preserveHead": 25,
+   "preserveTail": 25,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "du",
+   "commandTypes": [
+    "shell-du"
+   ],
+   "commandPatterns": [
+    "^du\\b"
+   ],
+   "matchPatterns": [
+    "^\\d+(?:\\.\\d+)?[KMGTP]?\\s+\\S+"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [],
+   "priorityPatterns": [
+    "Permission denied",
+    "No such file",
+    "\\s+\\.$",
+    "\\s+total$",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 80,
+   "preserveHead": 20,
+   "preserveTail": 30,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "composer",
+   "commandTypes": [
+    "composer"
+   ],
+   "commandPatterns": [
+    "^composer\\s+(?:install|update|require|remove|dump-autoload|outdated)\\b",
+    "^php\\s+composer(?:\\.phar)?\\s+(?:install|update|require)\\b"
+   ],
+   "matchPatterns": [
+    "Package operations: \\d+ install",
+    "Generating (?:optimized )?autoload files",
+    "Your requirements could not be resolved",
+    "Problem \\d+",
+    "vulnerabilities found"
+   ],
+   "stripPatterns": [
+    "^\\s*$",
+    "^Loading composer repositories",
+    "^Updating dependencies",
+    "^Writing lock file",
+    "^Installing dependencies from lock file",
+    "^Downloading \\(\\d+%\\)",
+    "^\\s*-\\s+Downloading"
+   ],
+   "keepPatterns": [
+    "Package operations: \\d+",
+    "Generating (?:optimized )?autoload files",
+    "Your requirements could not be resolved",
+    "Problem \\d+",
+    "vulnerabilities found",
+    "WARNING",
+    "ERROR",
+    "Could not (?:find|resolve|delete)",
+    "conflicts with",
+    "requires .+ but",
+    "- (?:Installing|Updating|Removing) \\S+",
+    "PHP Fatal error",
+    "Class .+ not found"
+   ],
+   "priorityPatterns": [
+    "Your requirements could not be resolved",
+    "Problem \\d+",
+    "ERROR",
+    "PHP Fatal error",
+    "Class .+ not found",
+    "Package operations: \\d+",
+    "Generating (?:optimized )?autoload files",
+    "vulnerabilities found",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [
+    "^\\s*-\\s+Installing"
+   ],
+   "stripAnsi": true,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": true,
+   "maxLines": 100,
+   "preserveHead": 20,
+   "preserveTail": 50,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "npm-install",
+   "commandTypes": [
+    "npm-install"
+   ],
+   "commandPatterns": [
+    "^(?:npm|pnpm|yarn)\\s+(?:install|add|update)\\b"
+   ],
+   "matchPatterns": [
+    "added \\d+ packages",
+    "packages are looking for funding",
+    "audited \\d+ packages"
+   ],
+   "stripPatterns": [
+    "^\\s*$",
+    "^\\s*\\|",
+    "^Progress:"
+   ],
+   "keepPatterns": [
+    "added \\d+ packages",
+    "removed \\d+ packages",
+    "changed \\d+ packages",
+    "audited \\d+ packages",
+    "vulnerabilities",
+    "WARN",
+    "ERR!"
+   ],
+   "priorityPatterns": [
+    "WARN",
+    "ERR",
+    "vulnerabilities",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": false,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 80,
+   "preserveHead": 20,
+   "preserveTail": 30,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "docker-ps",
+   "commandTypes": [
+    "docker-ps"
+   ],
+   "commandPatterns": [
+    "^docker\\s+ps\\b"
+   ],
+   "matchPatterns": [
+    "^CONTAINER ID\\s+IMAGE\\s+COMMAND"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [],
+   "priorityPatterns": [
+    "^CONTAINER ID",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": false,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 80,
+   "preserveHead": 30,
+   "preserveTail": 20,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "shell-ls",
+   "commandTypes": [
+    "shell-ls"
+   ],
+   "commandPatterns": [
+    "^(?:ls(?:\\s+-[A-Za-z]+)?|find)\\b"
+   ],
+   "matchPatterns": [
+    "^total \\d+",
+    "^\\S+\\s+\\S+\\s+\\d+\\s+\\w+\\s+\\d{1,2}\\s+"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [],
+   "priorityPatterns": [
+    "^total \\d+",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": false,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 100,
+   "preserveHead": 40,
+   "preserveTail": 30,
+   "sourceFormat": "omniroute-json"
+  },
+  {
+   "id": "generic-output",
+   "commandTypes": [
+    "generic-output",
+    "generic-error"
+   ],
+   "commandPatterns": [],
+   "matchPatterns": [
+    "Error:",
+    "Exception:",
+    "Traceback \\(most recent call last\\):"
+   ],
+   "stripPatterns": [
+    "^\\s*$"
+   ],
+   "keepPatterns": [],
+   "priorityPatterns": [
+    "error",
+    "failed",
+    "exception",
+    "traceback",
+    "error",
+    "failed",
+    "failure",
+    "exception",
+    "traceback",
+    "fail",
+    "ts\\d{4}",
+    "✖",
+    "panic",
+    "fatal",
+    "critical",
+    "severe",
+    "oomkilled",
+    "out of memory",
+    "denied",
+    "timeout",
+    "timed out",
+    "unreachable",
+    "refused",
+    "aborted",
+    "rollback",
+    "corrupt",
+    "deadlock"
+   ],
+   "collapsePatterns": [],
+   "stripAnsi": false,
+   "replace": [],
+   "matchOutput": [],
+   "truncateLineAt": 0,
+   "onEmpty": "",
+   "filterStderr": false,
+   "deduplicate": false,
+   "maxLines": 120,
+   "preserveHead": 35,
+   "preserveTail": 45,
+   "sourceFormat": "omniroute-json"
+  }
+ ]
+}

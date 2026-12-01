@@ -24,6 +24,7 @@ mod compression_body;
 mod compression_caveman;
 mod compression_lossless;
 mod compression_plan;
+mod compression_rtk;
 mod compression_stats;
 pub mod control_plane;
 mod cooldown_retry;
@@ -58,6 +59,7 @@ mod legacy_model_index;
 pub mod legacy_models;
 pub mod legacy_payload_rules;
 pub mod legacy_preflight;
+pub mod legacy_prometheus;
 pub mod legacy_provider_nodes;
 pub mod legacy_providers;
 pub mod legacy_quota;
@@ -2854,8 +2856,25 @@ pub(crate) fn allowed_address(ip: IpAddr, allow_private: bool) -> bool {
 }
 
 pub fn router(state: ProxyState) -> Router {
+    control_plane::prometheus_metrics::mark_process_start();
     Router::new()
         .route("/healthz", get(|| async { StatusCode::OK }))
+        // Legacy opt-in Prometheus scrape endpoint and its token.
+        .route(
+            "/api/metrics",
+            get(control_plane::prometheus_metrics::scrape),
+        )
+        .route(
+            "/api/metrics/token",
+            get(control_plane::prometheus_metrics::token_state)
+                .post(control_plane::prometheus_metrics::mint_token)
+                .delete(control_plane::prometheus_metrics::revoke_token),
+        )
+        .route(
+            "/api/admin/prometheus",
+            get(control_plane::prometheus_metrics::get_settings)
+                .put(control_plane::prometheus_metrics::put_settings),
+        )
         // Compatibility for the existing CLI/tray readiness probe. The Rust
         // server owns this route now; no Next.js handler is involved.
         .route(

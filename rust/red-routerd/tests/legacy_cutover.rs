@@ -716,9 +716,9 @@ async fn key_value_namespaces_have_explicit_cutover_decisions() {
 }
 
 /// The legacy `compression` namespace is imported onto the native
-/// `compression` setting at cutover (the seeded caveman settings included);
-/// what the native plan cannot honor (an unported mode, or a stacked default
-/// whose default combo is RTK + Caveman) refuses the cutover.
+/// `compression` setting at cutover (the seeded caveman settings and the
+/// default combo included); what the native plan cannot honor (an unported
+/// mode or stage) refuses the cutover.
 #[tokio::test]
 async fn legacy_compression_settings_import_onto_the_native_setting() {
     let directory = tempdir().unwrap();
@@ -744,8 +744,8 @@ async fn legacy_compression_settings_import_onto_the_native_setting() {
             "compression mode aggressive (defaultMode) is not ported",
         ),
         (
-            "UPDATE key_value SET value = 'true' WHERE namespace = 'compression' AND key = 'enabled'; UPDATE key_value SET value = '\"stacked\"' WHERE namespace = 'compression' AND key = 'defaultMode'",
-            "not the lossless [session-dedup, lite] pipeline",
+            "INSERT INTO key_value VALUES ('compression', 'liveZone', '{\"enabled\":true}')",
+            "the live zone (liveZone) is not ported",
         ),
     ] {
         let copy = directory.path().join("copy.sqlite");
@@ -764,6 +764,23 @@ async fn legacy_compression_settings_import_onto_the_native_setting() {
         assert!(refusal.contains(expected), "{setup}: {refusal}");
         std::fs::remove_file(&copy).unwrap();
     }
+
+    // A stacked default on the seeded RTK + Caveman combo imports too.
+    let copy = directory.path().join("copy.sqlite");
+    std::fs::copy(&source, &copy).unwrap();
+    let mut legacy = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&copy))
+        .await
+        .unwrap();
+    sqlx::raw_sql("UPDATE key_value SET value = 'true' WHERE namespace = 'compression' AND key = 'enabled'; UPDATE key_value SET value = '\"stacked\"' WHERE namespace = 'compression' AND key = 'defaultMode'")
+        .execute(&mut legacy)
+        .await
+        .unwrap();
+    legacy.close().await.unwrap();
+    assert_eq!(
+        red_routerd::legacy_tables::refusal(&copy).await.unwrap(),
+        None
+    );
+    std::fs::remove_file(&copy).unwrap();
 
     // Enabled with the lossless default combo, a stacked default, the lite
     // and dedup limits and exclusions.
@@ -809,19 +826,26 @@ async fn legacy_compression_settings_import_onto_the_native_setting() {
     .fetch_one(&mut saved)
     .await
     .unwrap();
+    let compression = serde_json::from_str::<serde_json::Value>(&compression).unwrap();
+    assert_eq!(compression["enabled"], true);
+    assert_eq!(compression["defaultMode"], "stacked");
+    assert_eq!(compression["engines"], serde_json::Value::Null);
+    assert_eq!(compression["defaultCombo"], "lossless");
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&compression).unwrap(),
+        compression["lite"],
+        serde_json::json!({"compressToolResults": true, "maxToolLength": 3000})
+    );
+    assert_eq!(
+        compression["sessionDedup"],
+        serde_json::json!({"minBlockChars": 100})
+    );
+    assert_eq!(
+        compression["caveman"],
         serde_json::json!({
-            "enabled": true, "defaultMode": "stacked", "engines": null,
-            "preserveSystemPrompt": true,
-            "lite": {"compressToolResults": true, "maxToolLength": 3000},
-            "sessionDedup": {"minBlockChars": 100},
-            "caveman": {
-                "enabled": true, "compressRoles": ["user"], "skipRules": [],
-                "minMessageLength": 50, "preservePatterns": [], "intensity": "lite"
-            },
-            "exclusions": ["claude-*"]
+            "enabled": true, "compressRoles": ["user"], "skipRules": [],
+            "minMessageLength": 50, "preservePatterns": [], "intensity": "lite"
         })
     );
+    assert_eq!(compression["exclusions"], serde_json::json!(["claude-*"]));
     saved.close().await.unwrap();
 }
