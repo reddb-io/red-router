@@ -5,7 +5,9 @@
 // keeping the new one), and serves chat as a CodeWhisperer conversation whose
 // AWS EventStream answer is translated back, streamed or folded; tool calls
 // and results travel as Kiro toolUses/toolResults, and a tool name too long
-// for Kiro is hash-truncated upstream and named back in the answer.
+// for Kiro is hash-truncated upstream and named back in the answer. A Kiro
+// API key login adopts too: a non-expiring bearer with no refresh, sent with
+// `tokentype: API_KEY`.
 
 fn kiro_test_crc32(bytes: &[u8]) -> u32 {
     let mut crc = 0xffff_ffffu32;
@@ -47,6 +49,10 @@ fn kiro_test_frame(event_type: &str, payload: serde_json::Value) -> Vec<u8> {
     let message_crc = kiro_test_crc32(&frame);
     frame.extend_from_slice(&message_crc.to_be_bytes());
     frame
+}
+
+fn kiro_upstream_us_east_1() -> &'static str {
+    "https://codewhisperer.us-east-1.amazonaws.com/generateAssistantResponse"
 }
 
 #[tokio::test]
@@ -95,6 +101,12 @@ async fn staged_kiro_session_refreshes_and_serves_translated_chat() {
             .await
             .unwrap();
     }
+    // The legacy API key import stores an API key connection.
+    sqlx::query("INSERT INTO provider_connections (id,provider,auth_type,is_active,tenant_id,name,email,api_key,access_token,refresh_token,provider_specific_data,expires_at) VALUES ('kiro-key-typed','kiro','apikey',1,'red','Kiro key',NULL,'kiro-api-key-secret','kiro-api-key-secret',NULL,?,'2027-12-01T00:00:00Z')")
+        .bind(serde_json::json!({"profileArn":null,"region":"us-east-1","authMethod":"api_key","provider":"API Key"}).to_string())
+        .execute(&source_db)
+        .await
+        .unwrap();
     source_db.close().await;
     Database::connect(Backend::Sqlite, &dest_url)
         .await
@@ -105,13 +117,10 @@ async fn staged_kiro_session_refreshes_and_serves_translated_chat() {
     red_routerd::legacy_providers::stage(&source, &destination, STORAGE_KEY)
         .await
         .unwrap();
-    for (id, refusal) in [
-        ("kiro-api-key", "legacy Kiro API key requires migration"),
-        (
-            "kiro-idp-elsewhere",
-            "legacy Kiro External IdP configuration requires migration",
-        ),
-    ] {
+    for (id, refusal) in [(
+        "kiro-idp-elsewhere",
+        "legacy Kiro External IdP configuration requires migration",
+    )] {
         assert_eq!(
             red_routerd::legacy_providers::adopt_kiro(&destination, id, STORAGE_KEY, STORAGE_KEY)
                 .await
@@ -131,7 +140,37 @@ async fn staged_kiro_session_refreshes_and_serves_translated_chat() {
         (report.imported, report.enabled, report.source_enabled),
         (1, false, true)
     );
+    for id in ["kiro-api-key", "kiro-key-typed"] {
+        let report =
+            red_routerd::legacy_providers::adopt_kiro(&destination, id, STORAGE_KEY, STORAGE_KEY)
+                .await
+                .unwrap();
+        assert_eq!(
+            (report.imported, report.enabled, report.source_enabled),
+            (1, false, true),
+            "{id}"
+        );
+    }
     let output = sqlx::SqlitePool::connect(&dest_url).await.unwrap();
+    let key_refresh_rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_control_provider_oauth WHERE provider_id IN ('kiro-api-key','kiro-key-typed')")
+        .fetch_one(&output)
+        .await
+        .unwrap();
+    assert_eq!(key_refresh_rows, 0);
+    let key_expiry: i64 = sqlx::query_scalar(
+        "SELECT expires_at_unix FROM redrouter_control_provider_auth WHERE provider_id='kiro-key-typed'",
+    )
+    .fetch_one(&output)
+    .await
+    .unwrap();
+    assert_eq!(key_expiry, 0);
+    let key_upstream: String = sqlx::query_scalar(
+        "SELECT upstream_url FROM redrouter_control_providers WHERE id='kiro-key-typed'",
+    )
+    .fetch_one(&output)
+    .await
+    .unwrap();
+    assert_eq!(key_upstream, kiro_upstream_us_east_1());
     let upstream: String = sqlx::query_scalar(
         "SELECT upstream_url FROM redrouter_control_providers WHERE id='kiro-staged'",
     )
@@ -204,13 +243,13 @@ async fn staged_kiro_session_refreshes_and_serves_translated_chat() {
     let address = listener.local_addr().unwrap();
     let fixture_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     assert_eq!(
-        sqlx::query("UPDATE redrouter_control_providers SET enabled=1,upstream_url=? WHERE id='kiro-staged' AND enabled=0")
+        sqlx::query("UPDATE redrouter_control_providers SET enabled=1,upstream_url=? WHERE id IN ('kiro-staged','kiro-key-typed') AND enabled=0")
             .bind(format!("http://{address}/generateAssistantResponse"))
             .execute(&output)
             .await
             .unwrap()
             .rows_affected(),
-        1
+        2
     );
     output.close().await;
     let db = Arc::new(Database::connect(Backend::Sqlite, &dest_url).await.unwrap());
@@ -304,6 +343,28 @@ async fn staged_kiro_session_refreshes_and_serves_translated_chat() {
     assert_eq!(status, StatusCode::OK, "{text}");
     assert!(text.contains(r#""delta":{"content":" Kiro"}"#), "{text}");
     assert!(text.trim_end().ends_with("data: [DONE]"), "{text}");
+    // The adopted API key serves chat with its key and `tokentype: API_KEY`.
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/combos/kiro-key"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"strategy":"priority","targets":[{"provider_id":"kiro-key-typed","model":"claude-sonnet-4-5"}]}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let response = client
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth(CLIENT_KEY)
+        .json(&serde_json::json!({"model":"kiro-key","messages":[{"role":"user","content":"key"}]}))
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
     // A tool round trip: the history's call and result become toolUses and
     // toolResults, and the over-long tool name is truncated for Kiro and
     // named back in the answer.
@@ -328,9 +389,15 @@ async fn staged_kiro_session_refreshes_and_serves_translated_chat() {
     assert!(text.contains(&format!(r#""name":"{long_name}""#)), "{text}");
     assert!(text.contains(r#""finish_reason":"tool_calls""#), "{text}");
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 4);
     {
-        let state = &requests[2].1["conversationState"];
+        let (headers, body) = &requests[2];
+        assert_eq!(headers[header::AUTHORIZATION], "Bearer kiro-api-key-secret");
+        assert_eq!(headers["tokentype"], "API_KEY");
+        assert!(body.get("profileArn").is_none(), "{body}");
+    }
+    {
+        let state = &requests[3].1["conversationState"];
         let current = &state["currentMessage"]["userInputMessage"];
         let context = &current["userInputMessageContext"];
         assert_eq!(context["toolResults"][0]["toolUseId"], "call_a");
