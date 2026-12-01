@@ -20,6 +20,8 @@ pub mod provider_headers;
 #[path = "webhooks.rs"]
 pub mod webhooks;
 
+#[path = "files_api.rs"]
+pub mod files_api;
 #[path = "log_export.rs"]
 pub mod log_export;
 #[path = "response_cache_store.rs"]
@@ -14349,7 +14351,7 @@ fn validate_endpoint_list(values: &[String]) -> Result<(), &'static str> {
         || values.iter().any(|value| {
             !matches!(
                 value.as_str(),
-                "chat" | "embeddings" | "images" | "audio" | "rerank"
+                "chat" | "embeddings" | "images" | "audio" | "rerank" | "files" | "batches"
             )
         })
     {
