@@ -4,7 +4,7 @@ use aes_gcm::{
     AesGcm, Nonce,
 };
 use red_routerd::{
-    legacy_provider_nodes, legacy_providers,
+    legacy_prometheus, legacy_provider_nodes, legacy_providers,
     storage::{Backend, Database},
 };
 use sha2::{Digest, Sha256};
@@ -1277,4 +1277,61 @@ async fn adopts_codex_oauth_without_refresh_and_rejects_workspace_mismatch() {
     .unwrap();
     assert_eq!(synced, r#"["codex-auto","github-autosync"]"#);
     saved.close().await.unwrap();
+}
+
+/// The legacy Prometheus switch and its encrypted scrape token import: the
+/// token is decrypted with the legacy key and kept as its SHA-256 digest.
+#[tokio::test]
+async fn prometheus_scrape_settings_import_with_the_token_digest() {
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("legacy.sqlite");
+    let destination = dir.path().join("native.sqlite");
+    let mut legacy = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::query("CREATE TABLE key_value (namespace TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(namespace,key))")
+        .execute(&mut legacy)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO key_value VALUES ('settings','prometheusMetricsEnabled','true'),('settings','_prometheusMetricsToken',?)")
+        .bind(serde_json::to_string(&legacy_ciphertext()).unwrap())
+        .execute(&mut legacy)
+        .await
+        .unwrap();
+    legacy.close().await.unwrap();
+    let file = Url::from_file_path(&destination).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    let report = legacy_prometheus::import(&source, &destination, STORAGE_KEY)
+        .await
+        .unwrap();
+    assert!(report.enabled && report.token);
+    let mut native =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
+            .await
+            .unwrap();
+    let (enabled, digest): (i64, String) = sqlx::query_as(
+        "SELECT enabled, token_sha256 FROM redrouter_prometheus_metrics WHERE id='config'",
+    )
+    .fetch_one(&mut native)
+    .await
+    .unwrap();
+    native.close().await.unwrap();
+    assert_eq!(enabled, 1);
+    assert_eq!(digest, hex::encode(Sha256::digest(SECRET.as_bytes())));
+    // A token the legacy key cannot decrypt is refused, not dropped.
+    assert!(
+        legacy_prometheus::import(&source, &destination, "another-storage-password-123")
+            .await
+            .is_err()
+    );
 }

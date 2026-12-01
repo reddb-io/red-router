@@ -20,6 +20,8 @@ pub mod provider_rules;
 pub(crate) use credential_crypto::{decrypt_async, encrypt_async};
 #[path = "payload_rules_api.rs"]
 pub mod payload_rules_api;
+#[path = "prometheus_metrics.rs"]
+pub mod prometheus_metrics;
 #[path = "provider_headers.rs"]
 pub mod provider_headers;
 #[path = "webhooks.rs"]
