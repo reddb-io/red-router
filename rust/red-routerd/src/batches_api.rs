@@ -1157,7 +1157,7 @@ pub async fn list_batches(
     let Ok(total) = count.fetch_one(pool).await else {
         return unavailable().response();
     };
-    if let Some(cursor) = &cursor {
+    if cursor.is_some() {
         let (time, id) = (text_binds.len() + 1, text_binds.len() + 2);
         filters.push(format!(
             "(created_at < ${time} OR (created_at = ${time} AND id < ${id}))"
