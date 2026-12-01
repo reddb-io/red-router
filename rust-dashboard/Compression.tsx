@@ -2,7 +2,14 @@ import { useEffect, useState, type FormEvent } from "react";
 import { rustAdminFetch } from "./api/browserClient";
 
 type DefaultMode = "off" | "lite" | "standard" | "rtk" | "aggressive" | "ultra" | "stacked";
-type EngineId = "session-dedup" | "lite" | "rtk" | "caveman" | "aggressive" | "ultra";
+type EngineId =
+  | "session-dedup"
+  | "lite"
+  | "rtk"
+  | "headroom"
+  | "caveman"
+  | "aggressive"
+  | "ultra";
 type Intensity = "lite" | "full" | "ultra";
 type RtkIntensity = "minimal" | "standard" | "aggressive";
 type Rtk = {
@@ -47,6 +54,7 @@ type Settings = {
 type Draft = {
   aggressive: boolean;
   ultra: boolean;
+  headroom: boolean;
   rtk: boolean;
   rtkLevel: RtkIntensity | "";
   rtkIntensity: RtkIntensity;
@@ -154,6 +162,7 @@ function draftOf(settings: Settings): Draft {
     cavemanLevel: (settings.engines?.caveman?.level as Intensity | undefined) ?? "",
     aggressive: settings.engines?.aggressive?.enabled ?? false,
     ultra: settings.engines?.ultra?.enabled ?? false,
+    headroom: settings.engines?.headroom?.enabled ?? false,
     rtk: settings.engines?.rtk?.enabled ?? false,
     rtkLevel: (settings.engines?.rtk?.level as RtkIntensity | undefined) ?? "",
     rtkIntensity: settings.rtk.intensity,
@@ -204,6 +213,7 @@ function settingsOf(draft: Draft, base: Settings): Settings {
           "session-dedup": { enabled: draft.sessionDedup },
           lite: { enabled: draft.lite },
           rtk: draft.rtkLevel ? { enabled: draft.rtk, level: draft.rtkLevel } : { enabled: draft.rtk },
+          headroom: { enabled: draft.headroom },
           aggressive: { enabled: draft.aggressive },
           ultra: { enabled: draft.ultra },
           caveman: draft.cavemanLevel
@@ -471,6 +481,15 @@ export default function Compression() {
                   <option value="standard">Standard</option>
                   <option value="aggressive">Aggressive</option>
                 </select>
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.headroom}
+                  disabled={!draft.explicitEngines}
+                  onChange={(event) => update({ headroom: event.target.checked })}
+                />{" "}
+                Headroom: compacts JSON arrays of objects into tables (lossless)
               </label>
               <label className="block">
                 <input

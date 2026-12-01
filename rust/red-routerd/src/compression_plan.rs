@@ -1,8 +1,8 @@
 //! The prompt compression plan of a request, ported from the legacy
 //! `planFromHeader`, `deriveDefaultPlanFromConfig`, `deriveDefaultPlan`,
 //! `isCompressionExcluded` and `resolveCompressionHeader`, for the engines
-//! ported so far (`lite`, `session-dedup`, `rtk`, `caveman`, `aggressive` and
-//! `ultra`).
+//! ported so far (`lite`, `session-dedup`, `rtk`, `headroom`, `caveman`,
+//! `aggressive` and `ultra`).
 //!
 //! Compression is the `compression` global setting, off unless enabled; on,
 //! a plan still has to come from a per-request header
@@ -22,12 +22,13 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The engines ported so far, in the legacy catalog order (which is also
-/// their stack order: session-dedup 3, lite 5, rtk 10, caveman 20,
-/// aggressive 30, ultra 40).
-const ENGINES: [&str; 6] = [
+/// their stack order: session-dedup 3, lite 5, rtk 10, headroom 15,
+/// caveman 20, aggressive 30, ultra 40).
+const ENGINES: [&str; 7] = [
     "session-dedup",
     "lite",
     "rtk",
+    "headroom",
     "caveman",
     "aggressive",
     "ultra",
@@ -208,6 +209,27 @@ fn default_min_score() -> Fraction {
     Fraction(0.3)
 }
 
+/// Legacy `headroom` (`DEFAULT_HEADROOM_CONFIG` when unset).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct HeadroomSettings {
+    /// The fewest objects an array needs to be compacted.
+    #[serde(default = "default_min_rows")]
+    pub(crate) min_rows: u32,
+}
+
+impl Default for HeadroomSettings {
+    fn default() -> Self {
+        Self {
+            min_rows: default_min_rows(),
+        }
+    }
+}
+
+fn default_min_rows() -> u32 {
+    crate::compression_headroom::DEFAULT_MIN_ROWS
+}
+
 /// Legacy `languageConfig`: which caveman rule pack runs.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -363,6 +385,8 @@ pub(crate) struct CompressionSettings {
     #[serde(default)]
     pub(crate) ultra: UltraSettings,
     #[serde(default)]
+    pub(crate) headroom: HeadroomSettings,
+    #[serde(default)]
     pub(crate) language: LanguageSettings,
     #[serde(default)]
     pub(crate) default_combo: DefaultCombo,
@@ -384,6 +408,7 @@ impl Default for CompressionSettings {
             rtk: RtkSettings::default(),
             aggressive: AggressiveSettings::default(),
             ultra: UltraSettings::default(),
+            headroom: HeadroomSettings::default(),
             language: LanguageSettings::default(),
             default_combo: DefaultCombo::Lossless,
             exclusions: Vec::new(),
@@ -427,6 +452,7 @@ impl CompressionSettings {
             .any(|threshold| !(1..=100).contains(threshold))
             || !(256..=32_768).contains(&self.aggressive.max_tokens_per_message)
             || !(0.0..=1.0).contains(&self.aggressive.min_savings_threshold.0)
+            || !(2..=10_000).contains(&self.headroom.min_rows)
             || !(0.0..=1.0).contains(&self.ultra.compression_rate.0)
             || !(0.0..=1.0).contains(&self.ultra.min_score_threshold.0)
             || self.ultra.max_tokens_per_message > 32_768
@@ -503,6 +529,8 @@ impl CompressionSettings {
                 self.aggressive.enabled || self.default_mode == DefaultMode::Aggressive
             }
             None if id == "ultra" => self.ultra.enabled || self.default_mode == DefaultMode::Ultra,
+            // Structural: on when in the default combo, which never holds it.
+            None if id == "headroom" => false,
             None => ENGINES.contains(&id),
         }
     }
@@ -601,6 +629,7 @@ pub(crate) enum Engine {
     Caveman(Option<Intensity>),
     Aggressive,
     Ultra,
+    Headroom,
 }
 
 /// A resolved plan (legacy `DerivedPlan` with its source).
@@ -652,6 +681,7 @@ fn engine_of(settings: &CompressionSettings, id: &str) -> Option<Engine> {
         )),
         "aggressive" => Some(Engine::Aggressive),
         "ultra" => Some(Engine::Ultra),
+        "headroom" => Some(Engine::Headroom),
         _ => None,
     }
 }
@@ -911,6 +941,20 @@ fn run_ultra(settings: &CompressionSettings, body: &Value) -> Option<(Value, boo
     let mut next = body.clone();
     next["messages"] = Value::Array(result.messages);
     Some((next, result.savings_percent > 0.0))
+}
+
+/// A headroom step on a `messages[]` body: the compacted body when an
+/// array was compacted (legacy `headroomEngine.apply`).
+fn run_headroom(settings: &CompressionSettings, body: &Value) -> Option<Value> {
+    let messages = body.get("messages").and_then(Value::as_array)?;
+    if messages.is_empty() {
+        return None;
+    }
+    let crushed =
+        crate::compression_headroom::crush_messages(messages, settings.headroom.min_rows)?;
+    let mut next = body.clone();
+    next["messages"] = Value::Array(crushed);
+    Some(next)
 }
 
 fn run_session_dedup(settings: &CompressionSettings, body: &Value) -> Option<(Value, usize)> {
@@ -1184,6 +1228,33 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                         }
                         continue;
                     }
+                    Engine::Headroom => {
+                        // Legacy `headroomEngine.apply`: stats (with its
+                        // rule) only when an array was compacted.
+                        match run_headroom(settings, &current) {
+                            Some(next) => {
+                                let rule = crate::compression_headroom::RULE.to_owned();
+                                if !rules.contains(&rule) {
+                                    rules.push(rule);
+                                }
+                                breakdown.push(Step {
+                                    engine: "headroom",
+                                    original_tokens: estimate(&current),
+                                    compressed_tokens: estimate(&next),
+                                    duration_ms: Some(rounded_millis(step_started)),
+                                });
+                                current = next;
+                                compressed = true;
+                            }
+                            None => breakdown.push(Step {
+                                engine: "headroom",
+                                original_tokens: 0,
+                                compressed_tokens: 0,
+                                duration_ms: None,
+                            }),
+                        }
+                        continue;
+                    }
                     Engine::Aggressive => {
                         // Legacy `aggressiveEngine.apply`: stats whenever
                         // there are messages; it advances when it saved any.
@@ -1338,7 +1409,7 @@ mod tests {
             "stacked; source=default"
         );
         assert!(serde_json::from_value::<CompressionSettings>(
-            serde_json::json!({"engines": {"headroom": {"enabled": true}}})
+            serde_json::json!({"engines": {"ccr": {"enabled": true}}})
         )
         .unwrap()
         .normalized()
@@ -1683,6 +1754,50 @@ b"
         );
         assert!(serde_json::from_value::<CompressionSettings>(
             serde_json::json!({"ultra": {"compressionRate": 1.5}})
+        )
+        .unwrap()
+        .normalized()
+        .is_err());
+    }
+
+    #[test]
+    fn headroom_compacts_json_arrays_as_a_stacked_step() {
+        let rows: Vec<Value> = (0..12)
+            .map(|index| serde_json::json!({"id": index, "city": "Lisbon", "ok": true}))
+            .collect();
+        let table = serde_json::to_string(&rows).unwrap();
+        let body = || {
+            serde_json::json!({"model": "m", "messages": [
+                {"role": "system", "content": table},
+                {"role": "user", "content": table}
+            ]})
+        };
+        let alone = settings(serde_json::json!({
+            "enabled": true,
+            "engines": {"headroom": {"enabled": true}}
+        }));
+        let plan = resolve(&alone, None);
+        assert_eq!(plan.mode, "stacked");
+        assert_eq!(plan.pipeline, vec![Engine::Headroom]);
+        let mut compacted = body();
+        let outcome = apply(&alone, &plan, &mut compacted);
+        assert!(outcome.compressed);
+        let stats = outcome.stats.unwrap();
+        assert_eq!(stats.rules, vec!["tabular-compaction".to_owned()]);
+        assert_eq!(compacted["messages"][0]["content"], table.as_str());
+        assert!(compacted["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("```"));
+        let strict = settings(serde_json::json!({
+            "enabled": true,
+            "engines": {"headroom": {"enabled": true}},
+            "headroom": {"minRows": 20}
+        }));
+        let mut untouched = body();
+        assert!(!apply(&strict, &resolve(&strict, None), &mut untouched).compressed);
+        assert!(serde_json::from_value::<CompressionSettings>(
+            serde_json::json!({"headroom": {"minRows": 1}})
         )
         .unwrap()
         .normalized()
