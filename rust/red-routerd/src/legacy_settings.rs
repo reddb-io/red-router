@@ -353,6 +353,22 @@ pub(crate) fn legacy_provider_cooldown(
     }
 }
 
+/// Legacy `normalizeStreamRecoverySettings` over the stored
+/// `resilienceSettings.streamRecovery`: only a boolean `enabled` turns the
+/// early retry on (the default is off).
+pub(crate) fn legacy_stream_recovery(
+    rows: &[(String, String)],
+) -> crate::stream_recovery::StreamRecovery {
+    let stored = rows
+        .iter()
+        .find(|(key, _)| key == "resilienceSettings")
+        .and_then(|(_, raw)| parse_value(raw).get("streamRecovery").cloned())
+        .unwrap_or(Value::Null);
+    crate::stream_recovery::StreamRecovery {
+        enabled: to_boolean(stored.get("enabled"), false),
+    }
+}
+
 /// Legacy `comboStickyRoundRobinLimit` through
 /// `clampStickyRoundRobinTargetLimit`: unset when null or absent.
 fn legacy_combo_sticky_limit(raw: &str) -> Option<u32> {
@@ -703,6 +719,20 @@ pub(crate) fn resilience_import_with(
         if section == "quotaShareConcurrencyLimit" {
             continue;
         }
+        // The early retry is native (`stream_recovery`, imported below); the
+        // mid-stream continuation and the throughput watchdog are not.
+        if section == "streamRecovery" {
+            let mut resolved = merged(default, value);
+            if let (Some(resolved), Some(enabled)) =
+                (resolved.as_object_mut(), default.get("enabled"))
+            {
+                resolved.insert("enabled".to_owned(), enabled.clone());
+            }
+            if resolved != *default {
+                return Err("legacy stream recovery continuation and watchdog have no native equivalent yet");
+            }
+            continue;
+        }
         if merged(default, value) != *default {
             return Err("legacy resilience section has no native equivalent yet");
         }
@@ -1027,6 +1057,14 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
                 SettingClass::AtDefault
             };
         }
+        // The global fallback of the per-combo switch (`shouldApplyConnectionAwareExpansion`).
+        "connectionAwareExpansion" => {
+            return if parse_value(raw) == Value::Bool(true) {
+                SettingClass::Imported
+            } else {
+                SettingClass::AtDefault
+            };
+        }
         "promptCacheAffinityEnabled" => {
             return if parse_value(raw) == Value::Bool(false) {
                 SettingClass::Imported
@@ -1101,6 +1139,16 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
             };
         }
         // The marker of the legacy per-connection Codex defaults migration.
+        // Legacy persisted learned limits: the connection caps carry over.
+        "learnedRateLimits" => {
+            return if crate::control_plane::learned_queue_limits::legacy_caps(raw).is_empty() {
+                SettingClass::Equivalent {
+                    reason: "no learned connection cap to carry over",
+                }
+            } else {
+                SettingClass::Imported
+            };
+        }
         "codexConnectionDefaultsMigrationV1" => {
             return SettingClass::Equivalent {
                 reason:
@@ -1302,6 +1350,14 @@ pub async fn import(
     {
         return Err("legacy settings require migration; nothing imported");
     }
+    let learned_caps = rows
+        .iter()
+        .find(|(key, _)| key == "learnedRateLimits")
+        .map(|(_, raw)| crate::control_plane::learned_queue_limits::legacy_caps(raw))
+        .unwrap_or_default();
+    if !learned_caps.is_empty() {
+        crate::control_plane::learned_queue_limits::store(destination, &learned_caps).await?;
+    }
     // An old providerProfiles row resolves the cooldown and breaker profiles
     // even without a stored resilienceSettings row.
     let profiles = rows
@@ -1392,6 +1448,14 @@ pub async fn import(
         ));
     }
     if rows.iter().any(|(key, raw)| {
+        key == "connectionAwareExpansion" && parse_value(raw) == Value::Bool(true)
+    }) {
+        global.push((
+            crate::global_settings::COMBO_CONNECTION_AWARE_EXPANSION,
+            Value::Bool(true),
+        ));
+    }
+    if rows.iter().any(|(key, raw)| {
         key == "credentialRedactionEnabled" && parse_value(raw) == Value::Bool(true)
     }) {
         global.push((
@@ -1436,6 +1500,13 @@ pub async fn import(
             crate::global_settings::PROVIDER_QUOTA_OVERRIDES,
             serde_json::to_value(provider_quota_overrides)
                 .map_err(|_| "invalid legacy provider quota overrides")?,
+        ));
+    }
+    let stream_recovery = legacy_stream_recovery(&rows);
+    if stream_recovery != crate::stream_recovery::StreamRecovery::default() {
+        global.push((
+            crate::global_settings::STREAM_RECOVERY,
+            serde_json::to_value(stream_recovery).map_err(|_| "invalid legacy stream recovery")?,
         ));
     }
     let provider_cooldown = legacy_provider_cooldown(&rows);
@@ -1799,8 +1870,16 @@ mod tests {
                 budget_ms: 60_000,
             }
         );
-        assert!(matches!(
+        assert_eq!(
             classify("connectionAwareExpansion", "true"),
+            SettingClass::Imported
+        );
+        assert_eq!(
+            classify("connectionAwareExpansion", "false"),
+            SettingClass::AtDefault
+        );
+        assert!(matches!(
+            classify("a2aEnabled", "true"),
             SettingClass::Refused { .. }
         ));
         assert_eq!(classify("theme", "\"dark\""), SettingClass::Dashboard);
@@ -2250,9 +2329,31 @@ mod tests {
         );
         assert_eq!(interval(r#"{"credentialHealthCheck":{}}"#), None);
         assert_eq!(interval(r#"{"connectionCooldown":{}}"#), None);
+        // The early retry imports; the continuation and the watchdog refuse.
+        assert!(resilience_import(r#"{"streamRecovery":{"enabled":true}}"#).is_ok());
         assert_eq!(
-            resilience_import(r#"{"streamRecovery":{"enabled":true}}"#),
-            Err("legacy resilience section has no native equivalent yet")
+            resilience_import(r#"{"streamRecovery":{"enabled":true,"continueMidStream":true}}"#)
+                .err(),
+            Some("legacy stream recovery continuation and watchdog have no native equivalent yet")
+        );
+        assert_eq!(
+            resilience_import(r#"{"streamRecovery":{"throughputWatchdog":{"enabled":true}}}"#)
+                .err(),
+            Some("legacy stream recovery continuation and watchdog have no native equivalent yet")
+        );
+        assert_eq!(
+            legacy_stream_recovery(&[(
+                "resilienceSettings".to_owned(),
+                r#"{"streamRecovery":{"enabled":true}}"#.to_owned()
+            )]),
+            crate::stream_recovery::StreamRecovery { enabled: true }
+        );
+        assert_eq!(
+            legacy_stream_recovery(&[(
+                "resilienceSettings".to_owned(),
+                r#"{"streamRecovery":{"enabled":"yes"}}"#.to_owned()
+            )]),
+            crate::stream_recovery::StreamRecovery::default()
         );
         assert_eq!(
             resilience_import(r#"{"somethingNew":{}}"#),

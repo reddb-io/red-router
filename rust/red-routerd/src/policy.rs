@@ -168,6 +168,58 @@ struct RateLimit {
     minute: Option<usize>,
     day: Option<usize>,
     requests: Mutex<(VecDeque<Instant>, VecDeque<Instant>)>,
+    /// Custom windows (legacy `rate_limits` rules beyond the minute and the
+    /// day): the window, its limit and the admitted requests inside it.
+    windows: Vec<(Duration, usize, Mutex<VecDeque<Instant>>)>,
+}
+
+impl RateLimit {
+    fn new(
+        minute: Option<usize>,
+        day: Option<usize>,
+        windows: &[crate::client_key_limits::RateWindow],
+    ) -> Option<Self> {
+        (minute.is_some() || day.is_some() || !windows.is_empty()).then(|| Self {
+            minute,
+            day,
+            requests: Mutex::new((VecDeque::new(), VecDeque::new())),
+            windows: windows
+                .iter()
+                .map(|window| {
+                    (
+                        Duration::from_secs(window.window_secs),
+                        window.limit as usize,
+                        Mutex::new(VecDeque::new()),
+                    )
+                })
+                .collect(),
+        })
+    }
+
+    /// Whether every custom window has room; expires old requests.
+    fn windows_admit(&self, now: Instant) -> bool {
+        self.windows.iter().all(|(window, limit, requests)| {
+            let Ok(mut requests) = requests.lock() else {
+                return false;
+            };
+            while requests
+                .front()
+                .is_some_and(|at| now.saturating_duration_since(*at) >= *window)
+            {
+                requests.pop_front();
+            }
+            requests.len() < *limit
+        })
+    }
+
+    fn windows_record(&self, now: Instant) {
+        for (_, _, requests) in &self.windows {
+            if let Ok(mut requests) = requests.lock() {
+                let at = requests.back().map_or(now, |last| now.max(*last));
+                requests.push_back(at);
+            }
+        }
+    }
 }
 
 impl RateLimit {
@@ -197,9 +249,11 @@ impl RateLimit {
         }
         if self.minute.is_some_and(|limit| minute.len() >= limit)
             || self.day.is_some_and(|limit| day.len() >= limit)
+            || !self.windows_admit(now)
         {
             return false;
         }
+        self.windows_record(now);
         if self.minute.is_some() {
             minute.push_back(now);
         }
@@ -253,13 +307,11 @@ impl ClientPolicies {
                 let concurrency = policy
                     .max_concurrent_requests
                     .map(|limit| Arc::new(Semaphore::new(limit)));
-                let rate_limit = (policy.max_requests_per_minute.is_some()
-                    || policy.max_requests_per_day.is_some())
-                .then(|| RateLimit {
-                    minute: policy.max_requests_per_minute,
-                    day: policy.max_requests_per_day,
-                    requests: Mutex::new((VecDeque::new(), VecDeque::new())),
-                });
+                let rate_limit = RateLimit::new(
+                    policy.max_requests_per_minute,
+                    policy.max_requests_per_day,
+                    &policy.limits.rate_windows,
+                );
                 Ok(ClientPolicy {
                     model_matching: policy.model_matching,
                     credential: ClientCredential::Sha256(policy.key_hash),
@@ -423,11 +475,7 @@ impl ClientPolicies {
             };
             let minute = parse_limit("max_requests_per_minute")?;
             let day = parse_limit("max_requests_per_day")?;
-            let rate_limit = (minute.is_some() || day.is_some()).then(|| RateLimit {
-                minute,
-                day,
-                requests: Mutex::new((VecDeque::new(), VecDeque::new())),
-            });
+            let rate_limit = RateLimit::new(minute, day, &[]);
             entries.push(ClientPolicy {
                 model_matching: Default::default(),
                 credential: ClientCredential::Plain(Arc::from(key)),
@@ -669,7 +717,7 @@ impl ClientPolicy {
 
     /// The key's active-session cap and throttle delay.
     pub(crate) fn runtime_limits(&self) -> crate::client_key_limits::KeyRuntimeLimits {
-        self.limits
+        self.limits.clone()
     }
 
     /// Whether the key reaches only published models.
@@ -959,6 +1007,7 @@ mod tests {
             minute: Some(2),
             day: None,
             requests: Mutex::new((VecDeque::new(), VecDeque::new())),
+            windows: Vec::new(),
         };
         let start = Instant::now();
         assert!(limit.admit(start));
@@ -977,12 +1026,38 @@ mod tests {
         }
     }
 
+    // Legacy custom rate rules on other windows (`rate_limits`).
+    #[test]
+    fn custom_rate_windows_are_admitted_with_the_minute_and_day() {
+        let limit = RateLimit::new(
+            Some(5),
+            None,
+            &[crate::client_key_limits::RateWindow {
+                window_secs: 10,
+                limit: 2,
+            }],
+        )
+        .unwrap();
+        let start = Instant::now();
+        assert!(limit.admit(start));
+        assert!(limit.admit(start + Duration::from_secs(1)));
+        assert!(!limit.admit(start + Duration::from_secs(9)));
+        assert!(limit.admit(start + Duration::from_secs(10)));
+        assert!(limit.admit(start + Duration::from_secs(11)));
+        assert!(limit.admit(start + Duration::from_secs(21)));
+        // The minute still applies: five admitted within it.
+        assert!(!limit.admit(start + Duration::from_secs(22)));
+        assert!(limit.admit(start + Duration::from_secs(60)));
+        assert!(RateLimit::new(None, None, &[]).is_none());
+    }
+
     #[test]
     fn minute_and_day_limits_are_admitted_together() {
         let limit = RateLimit {
             minute: Some(2),
             day: Some(3),
             requests: Mutex::new((VecDeque::new(), VecDeque::new())),
+            windows: Vec::new(),
         };
         let start = Instant::now();
         assert!(limit.admit(start));
@@ -999,6 +1074,7 @@ mod tests {
             minute: Some(4),
             day: Some(4),
             requests: Mutex::new((VecDeque::new(), VecDeque::new())),
+            windows: Vec::new(),
         });
         let now = Instant::now();
         let threads: Vec<_> = (0..32)
