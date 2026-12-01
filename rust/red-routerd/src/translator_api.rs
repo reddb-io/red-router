@@ -192,7 +192,8 @@ mod tests {
         assert_eq!(claude["model"], "claude-target");
         let responses =
             translate(&input("request", "openai", "responses", None, chat.clone())).unwrap();
-        assert_eq!(responses["model"], json!(null));
+        // Without an explicit model the body's own model is the target.
+        assert_eq!(responses["model"], "alias");
         assert_eq!(responses["store"], false);
         assert!(responses["input"].is_array());
         let named = translate(&input(
@@ -212,9 +213,17 @@ mod tests {
             chat.clone(),
         ))
         .unwrap();
+        // The envelope carries a fresh request and session id each time.
+        let expected = crate::antigravity_translation::request(&chat, "alias", None, None).unwrap();
+        assert_eq!(antigravity["model"], "alias");
+        assert_eq!(antigravity["requestType"], "agent");
         assert_eq!(
-            antigravity,
-            crate::antigravity_translation::request(&chat, "alias", None, None).unwrap()
+            antigravity["request"]["contents"],
+            expected["request"]["contents"]
+        );
+        assert_eq!(
+            antigravity["request"]["systemInstruction"],
+            expected["request"]["systemInstruction"]
         );
     }
 
