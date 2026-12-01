@@ -520,3 +520,65 @@ async fn migrated_custom_alias_routes_through_imported_node_in_two_instances() {
     replica_task.abort();
     provider_task.abort();
 }
+
+/// The legacy IDE-profile Antigravity accounts adopt as the native `agy`
+/// provider, so an alias to the legacy `antigravity` provider must name the
+/// `agy` pool, or it would resolve to no account after adoption.
+#[tokio::test]
+async fn antigravity_aliases_import_onto_the_native_agy_pool() {
+    let dir = tempdir().unwrap();
+    let source = dir.path().join("legacy.sqlite");
+    let destination = dir.path().join("native.sqlite");
+    let mut source_db = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::query("CREATE TABLE key_value (namespace TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(namespace,key))").execute(&mut source_db).await.unwrap();
+    sqlx::query(
+        "INSERT INTO key_value VALUES ('modelAliases','gem-pro',?),('modelAliases','gem-cli',?)",
+    )
+    .bind(r#""antigravity/gemini-3.1-pro""#)
+    .bind(r#""agy/gemini-3.1-flash""#)
+    .execute(&mut source_db)
+    .await
+    .unwrap();
+    source_db.close().await.unwrap();
+    let file = Url::from_file_path(&destination).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    let report = legacy_aliases::import(&source, &destination).await.unwrap();
+    assert_eq!(report.imported, 2);
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    let mut aliases: Vec<(String, String, String)> = db
+        .model_aliases()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|alias| (alias.alias, alias.provider, alias.model))
+        .collect();
+    aliases.sort();
+    assert_eq!(
+        aliases,
+        [
+            (
+                "gem-cli".to_owned(),
+                "agy".to_owned(),
+                "gemini-3.1-flash".to_owned()
+            ),
+            (
+                "gem-pro".to_owned(),
+                "agy".to_owned(),
+                "gemini-3.1-pro".to_owned()
+            ),
+        ]
+    );
+    db.close().await.unwrap();
+}
