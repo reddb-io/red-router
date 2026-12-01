@@ -887,6 +887,17 @@ const CONSUMED: &[(&str, &str)] = &[
     ("modelVisibilityDenylist", "legacy_keys"),
     ("prometheusMetricsEnabled", "legacy_prometheus"),
     ("_prometheusMetricsToken", "legacy_prometheus"),
+    // Staged for online adoption (`legacy_oidc`); the last test time is dropped.
+    ("oidcEnabled", "legacy_oidc"),
+    ("oidcDisablePasswordLogin", "legacy_oidc"),
+    ("oidcIssuer", "legacy_oidc"),
+    ("oidcClientId", "legacy_oidc"),
+    ("oidcClientSecret", "legacy_oidc"),
+    ("oidcScopes", "legacy_oidc"),
+    ("oidcRedirectPath", "legacy_oidc"),
+    ("oidcAllowedSubjects", "legacy_oidc"),
+    ("oidcRequiredClaims", "legacy_oidc"),
+    ("oidcLastTestSucceededAt", "legacy_oidc"),
 ];
 
 /// Personal dashboard preferences: layout, branding and onboarding state the
@@ -1843,11 +1854,20 @@ mod tests {
             classify("comboStrategy", "\"fallback\""),
             SettingClass::Dashboard
         );
-        // A raw string that is not JSON compares as a string, as legacy parses it.
+        // The legacy OIDC keys are staged for online adoption (`legacy_oidc`).
         assert_eq!(
             classify("oidcRedirectPath", "/api/auth/oidc/callback"),
-            SettingClass::AtDefault
+            SettingClass::Consumed {
+                importer: "legacy_oidc"
+            }
         );
+        for key in crate::legacy_oidc::KEYS {
+            assert!(
+                matches!(classify(key, "\"x\""), SettingClass::Consumed { .. }),
+                "{key}"
+            );
+        }
+
         assert_eq!(classify("requireLogin", "false"), SettingClass::Imported);
         assert_eq!(classify("requireLogin", "true"), SettingClass::AtDefault);
         assert_eq!(classify("requestRetry", "5"), SettingClass::Imported);
