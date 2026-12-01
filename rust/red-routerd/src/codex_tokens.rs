@@ -13,6 +13,34 @@ pub(crate) const MAX_EXACT_TOKEN_COUNT_CHARS: usize = 50_000;
 /// The o200k_base special tokens `js-tiktoken` rejects in ordinary text.
 const SPECIAL_TOKENS: [&str; 2] = ["<|endoftext|>", "<|endofprompt|>"];
 
+/// The cl100k_base special tokens `js-tiktoken` rejects in ordinary text.
+const CL100K_SPECIAL_TOKENS: [&str; 5] = [
+    "<|endoftext|>",
+    "<|fim_prefix|>",
+    "<|fim_middle|>",
+    "<|fim_suffix|>",
+    "<|endofprompt|>",
+];
+
+/// Legacy `TokenizerEncoding`, chosen by `resolveTokenizerEncoding`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Encoding {
+    Cl100k,
+    O200k,
+}
+
+impl Encoding {
+    /// Legacy `resolveTokenizerEncoding`: o200k_base for a Codex context,
+    /// cl100k_base otherwise.
+    pub(crate) fn for_context(codex: bool) -> Self {
+        if codex {
+            Self::O200k
+        } else {
+            Self::Cl100k
+        }
+    }
+}
+
 /// Legacy `BASE64_DATA_URI_RE`.
 fn data_uri() -> &'static JsRegex {
     static PATTERN: OnceLock<JsRegex> = OnceLock::new();
@@ -28,19 +56,28 @@ fn quarter(units: usize) -> i64 {
 
 /// Legacy `countTextTokens(text, { provider: "codex" })`.
 pub(crate) fn count_text_tokens(text: &str) -> i64 {
+    count_text_tokens_in(text, Encoding::O200k)
+}
+
+/// Legacy `countTextTokens(text, context)` with the context's encoding.
+pub(crate) fn count_text_tokens_in(text: &str, encoding: Encoding) -> i64 {
     if text.is_empty() {
         return 0;
     }
     let stripped = data_uri().replace(text, "");
     let units = stripped.encode_utf16().count();
-    if units > MAX_EXACT_TOKEN_COUNT_CHARS
-        || SPECIAL_TOKENS.iter().any(|token| stripped.contains(token))
-    {
+    let special: &[&str] = match encoding {
+        Encoding::O200k => &SPECIAL_TOKENS,
+        Encoding::Cl100k => &CL100K_SPECIAL_TOKENS,
+    };
+    if units > MAX_EXACT_TOKEN_COUNT_CHARS || special.iter().any(|token| stripped.contains(token)) {
         return quarter(units);
     }
-    tiktoken_rs::o200k_base_singleton()
-        .encode_ordinary(&stripped)
-        .len() as i64
+    let bpe = match encoding {
+        Encoding::O200k => tiktoken_rs::o200k_base_singleton(),
+        Encoding::Cl100k => tiktoken_rs::cl100k_base_singleton(),
+    };
+    bpe.encode_ordinary(&stripped).len() as i64
 }
 
 /// Legacy `isCodexTokenizerContext` of a body's `provider` and `model`.
