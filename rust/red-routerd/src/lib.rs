@@ -30,6 +30,7 @@ mod compression_caveman;
 mod compression_headroom;
 mod compression_lossless;
 mod compression_plan;
+mod compression_relevance;
 mod compression_rtk;
 mod compression_stats;
 mod compression_ultra;

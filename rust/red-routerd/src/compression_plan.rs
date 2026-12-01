@@ -1,8 +1,8 @@
 //! The prompt compression plan of a request, ported from the legacy
 //! `planFromHeader`, `deriveDefaultPlanFromConfig`, `deriveDefaultPlan`,
 //! `isCompressionExcluded` and `resolveCompressionHeader`, for the engines
-//! ported so far (`lite`, `session-dedup`, `rtk`, `headroom`, `caveman`,
-//! `aggressive` and `ultra`).
+//! ported so far (`lite`, `session-dedup`, `rtk`, `headroom`, `relevance`,
+//! `caveman`, `aggressive` and `ultra`).
 //!
 //! Compression is the `compression` global setting, off unless enabled; on,
 //! a plan still has to come from a per-request header
@@ -23,12 +23,13 @@ use std::collections::BTreeMap;
 
 /// The engines ported so far, in the legacy catalog order (which is also
 /// their stack order: session-dedup 3, lite 5, rtk 10, headroom 15,
-/// caveman 20, aggressive 30, ultra 40).
-const ENGINES: [&str; 7] = [
+/// relevance 18, caveman 20, aggressive 30, ultra 40).
+const ENGINES: [&str; 8] = [
     "session-dedup",
     "lite",
     "rtk",
     "headroom",
+    "relevance",
     "caveman",
     "aggressive",
     "ultra",
@@ -530,7 +531,7 @@ impl CompressionSettings {
             }
             None if id == "ultra" => self.ultra.enabled || self.default_mode == DefaultMode::Ultra,
             // Structural: on when in the default combo, which never holds it.
-            None if id == "headroom" => false,
+            None if id == "headroom" || id == "relevance" => false,
             None => ENGINES.contains(&id),
         }
     }
@@ -630,6 +631,7 @@ pub(crate) enum Engine {
     Aggressive,
     Ultra,
     Headroom,
+    Relevance,
 }
 
 /// A resolved plan (legacy `DerivedPlan` with its source).
@@ -682,6 +684,7 @@ fn engine_of(settings: &CompressionSettings, id: &str) -> Option<Engine> {
         "aggressive" => Some(Engine::Aggressive),
         "ultra" => Some(Engine::Ultra),
         "headroom" => Some(Engine::Headroom),
+        "relevance" => Some(Engine::Relevance),
         _ => None,
     }
 }
@@ -957,6 +960,20 @@ fn run_headroom(settings: &CompressionSettings, body: &Value) -> Option<Value> {
     Some(next)
 }
 
+/// A relevance step on a `messages[]` body (legacy `relevanceEngine.apply`,
+/// which the stacked runner gives no settings): the body when a user message
+/// lost a sentence.
+fn run_relevance(body: &Value) -> Option<Value> {
+    let messages = body.get("messages").and_then(Value::as_array)?;
+    let kept = crate::compression_relevance::compress(
+        messages,
+        &crate::compression_relevance::RelevanceOptions::default(),
+    )?;
+    let mut next = body.clone();
+    next["messages"] = Value::Array(kept);
+    Some(next)
+}
+
 fn run_session_dedup(settings: &CompressionSettings, body: &Value) -> Option<(Value, usize)> {
     let (next, count) = crate::compression_lossless::apply_session_dedup(
         body,
@@ -1221,6 +1238,27 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                             }
                             None => breakdown.push(Step {
                                 engine: "ultra",
+                                original_tokens: 0,
+                                compressed_tokens: 0,
+                                duration_ms: None,
+                            }),
+                        }
+                        continue;
+                    }
+                    Engine::Relevance => {
+                        match run_relevance(&current) {
+                            Some(next) => {
+                                breakdown.push(Step {
+                                    engine: "relevance",
+                                    original_tokens: estimate(&current),
+                                    compressed_tokens: estimate(&next),
+                                    duration_ms: None,
+                                });
+                                current = next;
+                                compressed = true;
+                            }
+                            None => breakdown.push(Step {
+                                engine: "relevance",
                                 original_tokens: 0,
                                 compressed_tokens: 0,
                                 duration_ms: None,
@@ -1758,6 +1796,30 @@ b"
         .unwrap()
         .normalized()
         .is_err());
+    }
+
+    #[test]
+    fn relevance_keeps_the_sentences_about_the_query() {
+        let text = "The cache keeps answers. Weather is sunny today. Lunch was good. Cache entries expire.";
+        let body = serde_json::json!({"model": "m", "messages": [
+            {"role": "user", "content": text},
+            {"role": "assistant", "content": text},
+            {"role": "user", "content": "How do cache entries expire?"}
+        ]});
+        let panel = settings(serde_json::json!({
+            "enabled": true,
+            "engines": {"relevance": {"enabled": true}}
+        }));
+        let plan = resolve(&panel, None);
+        assert_eq!(plan.pipeline, vec![Engine::Relevance]);
+        let mut kept = body.clone();
+        assert!(apply(&panel, &plan, &mut kept).compressed);
+        let first = kept["messages"][0]["content"].as_str().unwrap();
+        assert!(
+            first.contains("Cache entries expire.") && !first.contains("Lunch"),
+            "{first}"
+        );
+        assert_eq!(kept["messages"][1]["content"], text);
     }
 
     #[test]

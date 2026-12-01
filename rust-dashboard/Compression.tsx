@@ -7,6 +7,7 @@ type EngineId =
   | "lite"
   | "rtk"
   | "headroom"
+  | "relevance"
   | "caveman"
   | "aggressive"
   | "ultra";
@@ -55,6 +56,7 @@ type Draft = {
   aggressive: boolean;
   ultra: boolean;
   headroom: boolean;
+  relevance: boolean;
   rtk: boolean;
   rtkLevel: RtkIntensity | "";
   rtkIntensity: RtkIntensity;
@@ -163,6 +165,7 @@ function draftOf(settings: Settings): Draft {
     aggressive: settings.engines?.aggressive?.enabled ?? false,
     ultra: settings.engines?.ultra?.enabled ?? false,
     headroom: settings.engines?.headroom?.enabled ?? false,
+    relevance: settings.engines?.relevance?.enabled ?? false,
     rtk: settings.engines?.rtk?.enabled ?? false,
     rtkLevel: (settings.engines?.rtk?.level as RtkIntensity | undefined) ?? "",
     rtkIntensity: settings.rtk.intensity,
@@ -214,6 +217,7 @@ function settingsOf(draft: Draft, base: Settings): Settings {
           lite: { enabled: draft.lite },
           rtk: draft.rtkLevel ? { enabled: draft.rtk, level: draft.rtkLevel } : { enabled: draft.rtk },
           headroom: { enabled: draft.headroom },
+          relevance: { enabled: draft.relevance },
           aggressive: { enabled: draft.aggressive },
           ultra: { enabled: draft.ultra },
           caveman: draft.cavemanLevel
@@ -490,6 +494,15 @@ export default function Compression() {
                   onChange={(event) => update({ headroom: event.target.checked })}
                 />{" "}
                 Headroom: compacts JSON arrays of objects into tables (lossless)
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.relevance}
+                  disabled={!draft.explicitEngines}
+                  onChange={(event) => update({ relevance: event.target.checked })}
+                />{" "}
+                Relevance: keeps the user-message sentences about the last question (lossy)
               </label>
               <label className="block">
                 <input
