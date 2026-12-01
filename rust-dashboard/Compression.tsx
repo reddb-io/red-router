@@ -1,15 +1,25 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { rustAdminFetch } from "./api/browserClient";
 
-type DefaultMode = "off" | "lite" | "stacked";
-type EngineId = "session-dedup" | "lite";
+type DefaultMode = "off" | "lite" | "standard" | "stacked";
+type EngineId = "session-dedup" | "lite" | "caveman";
+type Intensity = "lite" | "full" | "ultra";
+type Caveman = {
+  enabled: boolean;
+  compressRoles: string[];
+  skipRules: string[];
+  minMessageLength: number;
+  preservePatterns: string[];
+  intensity: Intensity;
+};
 type Settings = {
   enabled: boolean;
   defaultMode: DefaultMode;
-  engines: Partial<Record<EngineId, { enabled: boolean }>> | null;
+  engines: Partial<Record<EngineId, { enabled: boolean; level?: Intensity }>> | null;
   preserveSystemPrompt: boolean;
   lite: { compressToolResults: boolean; maxToolLength: number | null };
   sessionDedup: { minBlockChars: number };
+  caveman: Caveman;
   exclusions: string[];
 };
 type Draft = {
@@ -18,6 +28,14 @@ type Draft = {
   explicitEngines: boolean;
   sessionDedup: boolean;
   lite: boolean;
+  caveman: boolean;
+  cavemanLevel: Intensity | "";
+  cavemanStacked: boolean;
+  cavemanIntensity: Intensity;
+  cavemanAssistant: boolean;
+  minMessageLength: string;
+  skipRules: string;
+  preservePatterns: string;
   preserveSystemPrompt: boolean;
   compressToolResults: boolean;
   maxToolLength: string;
@@ -45,8 +63,28 @@ const defaults: Settings = {
   preserveSystemPrompt: true,
   lite: { compressToolResults: true, maxToolLength: null },
   sessionDedup: { minBlockChars: 80 },
+  caveman: {
+    enabled: false,
+    compressRoles: ["user"],
+    skipRules: [],
+    minMessageLength: 50,
+    preservePatterns: [
+      "```[\\s\\S]*?```",
+      "`[^`\\n]+`",
+      "\\b(https?://\\S+)",
+      "(?:^|\\s)(\\.{0,2}/[\\w./\\-]+)",
+      "^\\s*(Error|TypeError|RangeError|SyntaxError|ReferenceError):",
+      "^\\s+at\\s",
+    ],
+    intensity: "lite",
+  },
   exclusions: [],
 };
+const lines = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
 const fieldClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 
 function draftOf(settings: Settings): Draft {
@@ -56,6 +94,14 @@ function draftOf(settings: Settings): Draft {
     explicitEngines: settings.engines !== null,
     sessionDedup: settings.engines?.["session-dedup"]?.enabled ?? true,
     lite: settings.engines?.lite?.enabled ?? true,
+    caveman: settings.engines?.caveman?.enabled ?? false,
+    cavemanLevel: settings.engines?.caveman?.level ?? "",
+    cavemanStacked: settings.caveman.enabled,
+    cavemanIntensity: settings.caveman.intensity,
+    cavemanAssistant: settings.caveman.compressRoles.includes("assistant"),
+    minMessageLength: settings.caveman.minMessageLength.toString(),
+    skipRules: settings.caveman.skipRules.join("\n"),
+    preservePatterns: settings.caveman.preservePatterns.join("\n"),
     preserveSystemPrompt: settings.preserveSystemPrompt,
     compressToolResults: settings.lite.compressToolResults,
     maxToolLength: settings.lite.maxToolLength?.toString() ?? "",
@@ -70,7 +116,13 @@ function settingsOf(draft: Draft): Settings {
     enabled: draft.enabled,
     defaultMode: draft.defaultMode,
     engines: draft.explicitEngines
-      ? { "session-dedup": { enabled: draft.sessionDedup }, lite: { enabled: draft.lite } }
+      ? {
+          "session-dedup": { enabled: draft.sessionDedup },
+          lite: { enabled: draft.lite },
+          caveman: draft.cavemanLevel
+            ? { enabled: draft.caveman, level: draft.cavemanLevel }
+            : { enabled: draft.caveman },
+        }
       : null,
     preserveSystemPrompt: draft.preserveSystemPrompt,
     lite: {
@@ -78,10 +130,15 @@ function settingsOf(draft: Draft): Settings {
       maxToolLength: maxToolLength ? Number(maxToolLength) : null,
     },
     sessionDedup: { minBlockChars: Number(draft.minBlockChars.trim() || "80") },
-    exclusions: draft.exclusions
-      .split("\n")
-      .map((pattern) => pattern.trim())
-      .filter(Boolean),
+    caveman: {
+      enabled: draft.cavemanStacked,
+      compressRoles: draft.cavemanAssistant ? ["user", "assistant"] : ["user"],
+      skipRules: lines(draft.skipRules),
+      minMessageLength: Number(draft.minMessageLength.trim() || "50"),
+      preservePatterns: lines(draft.preservePatterns),
+      intensity: draft.cavemanIntensity,
+    },
+    exclusions: lines(draft.exclusions),
   };
 }
 
@@ -145,7 +202,9 @@ export default function Compression() {
       .then(({ global_settings }: { global_settings?: Record<string, unknown> }) => {
         if (!active) return;
         const stored = global_settings?.compression as Partial<Settings> | undefined;
-        setDraft(draftOf({ ...defaults, ...stored }));
+        setDraft(
+          draftOf({ ...defaults, ...stored, caveman: { ...defaults.caveman, ...stored?.caveman } })
+        );
       })
       .catch((cause) => {
         if (active) setError(cause instanceof Error ? cause.message : "Could not load settings.");
@@ -189,7 +248,10 @@ export default function Compression() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(settingsOf(draft)),
       });
-      setDraft(draftOf({ ...defaults, ...(value as Partial<Settings>) }));
+      const saved = value as Partial<Settings>;
+      setDraft(
+        draftOf({ ...defaults, ...saved, caveman: { ...defaults.caveman, ...saved.caveman } })
+      );
       setNotice("Compression settings saved.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save settings.");
@@ -210,7 +272,8 @@ export default function Compression() {
             Compression rewrites the request messages before they go upstream. Enabling it alone runs
             nothing: a plan comes from the default mode, the engine map, or a per-request
             <code> x-omniroute-compression </code> or <code>x-red-router-token-saver</code> header.
-            Stacked runs the default combo: session dedup, then lite.
+            Stacked runs the default combo: session dedup, then lite. Caveman is lossy: it drops
+            pleasantries, hedges and filler words from user messages.
           </p>
         </div>
         {error && (
@@ -241,6 +304,7 @@ export default function Compression() {
               >
                 <option value="off">Off (only per-request headers)</option>
                 <option value="lite">Lite</option>
+                <option value="standard">Caveman</option>
                 <option value="stacked">Stacked (session dedup, then lite)</option>
               </select>
             </label>
@@ -271,6 +335,31 @@ export default function Compression() {
                   onChange={(event) => update({ lite: event.target.checked })}
                 />{" "}
                 Lite: whitespace, repeated system prompts and long past tool results
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.caveman}
+                  disabled={!draft.explicitEngines}
+                  onChange={(event) => update({ caveman: event.target.checked })}
+                />{" "}
+                Caveman: rule-based removal of filler (lossy)
+              </label>
+              <label className="block">
+                <span className="text-sm font-medium">Caveman level in the stack</span>
+                <select
+                  className={fieldClass}
+                  value={draft.cavemanLevel}
+                  disabled={!draft.explicitEngines || !draft.caveman}
+                  onChange={(event) =>
+                    update({ cavemanLevel: event.target.value as Intensity | "" })
+                  }
+                >
+                  <option value="">Caveman intensity below</option>
+                  <option value="lite">Lite</option>
+                  <option value="full">Full</option>
+                  <option value="ultra">Ultra</option>
+                </select>
               </label>
             </fieldset>
             <label className="block">
@@ -309,6 +398,66 @@ export default function Compression() {
                 onChange={(event) => update({ minBlockChars: event.target.value })}
               />
             </label>
+            <fieldset className="space-y-2 rounded border border-border p-3">
+              <legend className="text-sm font-medium">Caveman</legend>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.cavemanStacked}
+                  onChange={(event) => update({ cavemanStacked: event.target.checked })}
+                />{" "}
+                Run caveman as a stacked step (alone, the Caveman mode always runs it)
+              </label>
+              <label className="block">
+                <span className="text-sm font-medium">Intensity</span>
+                <select
+                  className={fieldClass}
+                  value={draft.cavemanIntensity}
+                  onChange={(event) => update({ cavemanIntensity: event.target.value as Intensity })}
+                >
+                  <option value="lite">Lite: filler and pleasantries</option>
+                  <option value="full">Full: also stock phrases and articles</option>
+                  <option value="ultra">Ultra: also abbreviations</option>
+                </select>
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.cavemanAssistant}
+                  onChange={(event) => update({ cavemanAssistant: event.target.checked })}
+                />{" "}
+                Also compress assistant messages
+              </label>
+              <label className="block">
+                <span className="text-sm font-medium">Shortest compressed message in characters</span>
+                <input
+                  className={fieldClass}
+                  inputMode="numeric"
+                  value={draft.minMessageLength}
+                  onChange={(event) => update({ minMessageLength: event.target.value })}
+                />
+              </label>
+              <label className="block">
+                <span className="text-sm font-medium">Skipped rules, one per line</span>
+                <textarea
+                  className={fieldClass}
+                  rows={2}
+                  value={draft.skipRules}
+                  onChange={(event) => update({ skipRules: event.target.value })}
+                />
+              </label>
+              <label className="block">
+                <span className="text-sm font-medium">
+                  Preserved patterns (JavaScript regular expressions), one per line
+                </span>
+                <textarea
+                  className={fieldClass}
+                  rows={4}
+                  value={draft.preservePatterns}
+                  onChange={(event) => update({ preservePatterns: event.target.value })}
+                />
+              </label>
+            </fieldset>
             <label className="block">
               <span className="text-sm font-medium">
                 Excluded models, one per line (<code>*</code> matches anything)
