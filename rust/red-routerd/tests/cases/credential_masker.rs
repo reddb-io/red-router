@@ -184,6 +184,33 @@ async fn the_credential_masker_redacts_requests_and_answers() {
     assert_eq!(listing["guardrails"][1]["priority"], 95);
     assert_eq!(listing["catalog"].as_array().unwrap().len(), 7);
 
+    // The PII masker (legacy PII_REDACTION_ENABLED) runs through the same
+    // registry: the upstream never sees the address.
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/global-settings/guardrails"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"pii_request_redaction": true}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let masked = client
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth(RUST_CLIENT_KEY)
+        .json(&serde_json::json!({
+            "model":"masked-combo",
+            "messages":[{"role":"user","content":"mail john@example.com"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(masked.status(), StatusCode::OK);
+    let sent = seen.lock().unwrap().last().unwrap().clone();
+    assert_eq!(sent["messages"][0]["content"], "mail [EMAIL_REDACTED]");
+
     gateway_task.abort();
     upstream_task.abort();
 }

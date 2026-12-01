@@ -56,6 +56,7 @@ pub mod fastllm_control;
 pub mod fastllm_plan;
 pub mod fastllm_supervisor;
 mod global_settings;
+mod guardrail_pii;
 mod guardrails;
 mod icon_url;
 mod idempotency;
@@ -8399,6 +8400,11 @@ async fn proxy_attempts(
         credential_redaction,
     );
     let pre_guardrails = guardrails::check_request(&mut parsed, &guardrail_context);
+    // Legacy streaming pipeline: with PII_RESPONSE_SANITIZATION every
+    // streamed answer passes the PII stream masker.
+    let pii_stream_mode = guardrail_settings
+        .pii_response_sanitization()
+        .then(|| guardrail_settings.pii_response_mode());
     let body_redacted = pre_guardrails.modified;
     record_guardrail_events(
         guardrail_recorder.as_ref(),
@@ -12229,7 +12235,11 @@ async fn proxy_attempts(
                 .headers_mut()
                 .insert("x-accel-buffering", HeaderValue::from_static("no"));
             attach_served_model(&mut result, final_served_model.as_ref());
-            return model_alias_response::rewrite(result, response_alias).await;
+            return model_alias_response::rewrite(
+                guardrail_pii::wrap_stream(result, pii_stream_mode),
+                response_alias,
+            )
+            .await;
         }
         let read = async {
             let mut bytes = Vec::new();
@@ -12277,7 +12287,11 @@ async fn proxy_attempts(
         }
         let mut result = (StatusCode::OK, Json(value)).into_response();
         attach_served_model(&mut result, final_served_model.as_ref());
-        return model_alias_response::rewrite(result, response_alias).await;
+        return model_alias_response::rewrite(
+            guardrail_pii::wrap_stream(result, pii_stream_mode),
+            response_alias,
+        )
+        .await;
     }
     if final_responses_translated && response.status().is_success() {
         let Some(response) = response.into_streaming() else {
@@ -12320,7 +12334,11 @@ async fn proxy_attempts(
             )
                 .into_response();
             attach_served_model(&mut result, final_served_model.as_ref());
-            return model_alias_response::rewrite(result, response_alias).await;
+            return model_alias_response::rewrite(
+                guardrail_pii::wrap_stream(result, pii_stream_mode),
+                response_alias,
+            )
+            .await;
         }
         let read = async {
             let mut bytes = Vec::new();
@@ -12362,7 +12380,11 @@ async fn proxy_attempts(
                 }
                 let mut result = (StatusCode::OK, Json(value)).into_response();
                 attach_served_model(&mut result, final_served_model.as_ref());
-                model_alias_response::rewrite(result, response_alias).await
+                model_alias_response::rewrite(
+                    guardrail_pii::wrap_stream(result, pii_stream_mode),
+                    response_alias,
+                )
+                .await
             }
             _ => error(StatusCode::BAD_GATEWAY, "Invalid Responses stream"),
         };
@@ -12430,7 +12452,11 @@ async fn proxy_attempts(
             )
                 .into_response();
             attach_served_model(&mut result, final_served_model.as_ref());
-            return model_alias_response::rewrite(result, response_alias).await;
+            return model_alias_response::rewrite(
+                guardrail_pii::wrap_stream(result, pii_stream_mode),
+                response_alias,
+            )
+            .await;
         }
         let read = async {
             let mut bytes = Vec::new();
@@ -12473,7 +12499,11 @@ async fn proxy_attempts(
                 }
                 let mut result = (StatusCode::OK, Json(value)).into_response();
                 attach_served_model(&mut result, final_served_model.as_ref());
-                model_alias_response::rewrite(result, response_alias).await
+                model_alias_response::rewrite(
+                    guardrail_pii::wrap_stream(result, pii_stream_mode),
+                    response_alias,
+                )
+                .await
             }
             _ => error(StatusCode::BAD_GATEWAY, "Invalid Anthropic response"),
         };
@@ -12568,7 +12598,11 @@ async fn proxy_attempts(
                     .headers_mut()
                     .insert("x-accel-buffering", HeaderValue::from_static("no"));
                 attach_served_model(&mut result, final_served_model.as_ref());
-                return model_alias_response::rewrite(result, response_alias).await;
+                return model_alias_response::rewrite(
+                    guardrail_pii::wrap_stream(result, pii_stream_mode),
+                    response_alias,
+                )
+                .await;
             }
             let Some(mut stream) = response.into_body_stream() else {
                 return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
@@ -12695,7 +12729,11 @@ async fn proxy_attempts(
                     .insert(header::CONTENT_TYPE, content_type);
             }
             attach_served_model(&mut result, final_served_model.as_ref());
-            return model_alias_response::rewrite(result, response_alias).await;
+            return model_alias_response::rewrite(
+                guardrail_pii::wrap_stream(result, pii_stream_mode),
+                response_alias,
+            )
+            .await;
         }
     }
     // Legacy fetchImageEndpoint: an image answer is reduced to {created, data}, and
@@ -12738,7 +12776,11 @@ async fn proxy_attempts(
             Ok(value) => {
                 let mut result = (StatusCode::OK, Json(value)).into_response();
                 attach_served_model(&mut result, final_served_model.as_ref());
-                model_alias_response::rewrite(result, response_alias).await
+                model_alias_response::rewrite(
+                    guardrail_pii::wrap_stream(result, pii_stream_mode),
+                    response_alias,
+                )
+                .await
             }
             Err(message) => error(StatusCode::BAD_GATEWAY, message),
         };
@@ -12822,7 +12864,11 @@ async fn proxy_attempts(
     *result.status_mut() = status;
     *result.headers_mut() = headers;
     attach_served_model(&mut result, final_served_model.as_ref());
-    model_alias_response::rewrite(result, response_alias).await
+    model_alias_response::rewrite(
+        guardrail_pii::wrap_stream(result, pii_stream_mode),
+        response_alias,
+    )
+    .await
 }
 
 /// The upstream Retry-After header in milliseconds (legacy

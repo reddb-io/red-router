@@ -984,6 +984,10 @@ pub(crate) struct Context {
     pub(crate) disabled: Vec<String>,
     /// The credential masker's own switch (`credential_redaction`).
     pub(crate) credential_redaction: bool,
+    /// `PII_REDACTION_ENABLED`.
+    pub(crate) pii_request_redaction: bool,
+    /// The answer PII mode when `PII_RESPONSE_SANITIZATION` is on.
+    pub(crate) pii_response: Option<PiiResponseMode>,
 }
 
 impl Context {
@@ -998,15 +1002,21 @@ impl Context {
             plan: Plan::build(settings, key_id),
             disabled: disabled_by_caller(body, headers),
             credential_redaction,
+            pii_request_redaction: settings.pii_request_redaction(),
+            pii_response: settings
+                .pii_response_sanitization()
+                .then(|| settings.pii_response_mode()),
         }
     }
 
     /// Whether any guardrail would act on a complete answer, so the caller
     /// only buffers an answer that can change.
     pub(crate) fn response_guardrails_active(&self) -> bool {
-        self.run_order()
-            .iter()
-            .any(|id| *id == CREDENTIAL_MASKER && self.credential_redaction)
+        self.run_order().iter().any(|id| match *id {
+            CREDENTIAL_MASKER => self.credential_redaction,
+            PII_MASKER => self.pii_response.is_some(),
+            _ => false,
+        })
     }
 
     /// Legacy `selectFor` plus the per-guardrail skips.
@@ -1098,6 +1108,14 @@ pub(crate) fn check_request(body: &mut Value, context: &Context) -> Outcome {
         context,
         "request",
         |guardrail, body| match guardrail {
+            PII_MASKER => {
+                if crate::guardrail_pii::mask_request(body, context.pii_request_redaction).modified
+                {
+                    Step::Modified
+                } else {
+                    Step::Pass
+                }
+            }
             CREDENTIAL_MASKER
                 if context.credential_redaction
                     && crate::credential_masker::redact_value(body) > 0 =>
@@ -1117,6 +1135,18 @@ pub(crate) fn check_response(body: &mut Value, context: &Context) -> Outcome {
         context,
         "response",
         |guardrail, body| match guardrail {
+            PII_MASKER => match context.pii_response {
+                Some(mode) => match crate::guardrail_pii::mask_response(body, mode) {
+                    Ok(true) => Step::Modified,
+                    Ok(false) => Step::Pass,
+                    Err(crate::guardrail_pii::PiiBlocked) => {
+                        // Legacy runPostCallHooks: a throwing guardrail fails open.
+                        eprintln!("GUARDRAIL pii-masker post-call failed open");
+                        Step::Pass
+                    }
+                },
+                None => Step::Pass,
+            },
             CREDENTIAL_MASKER
                 if context.credential_redaction
                     && crate::credential_masker::redact_value(body) > 0 =>
