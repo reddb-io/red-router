@@ -98,7 +98,7 @@ async fn media_routes_authenticate_before_their_body_checks() {
 }
 
 // Media combo targets follow the combo's own strategy: a round robin combo
-// over two connections alternates between them across requests.
+// over two speech providers alternates between them across requests.
 #[tokio::test]
 async fn a_round_robin_combo_alternates_its_media_targets() {
     let directory = TempDir::new().unwrap();
@@ -146,9 +146,9 @@ async fn a_round_robin_combo_alternates_its_media_targets() {
             }),
         ),
         (
-            "/api/admin/providers/oa-second".to_owned(),
+            "/api/admin/providers/tg-second".to_owned(),
             serde_json::json!({
-                "provider":"openai",
+                "provider":"together",
                 "upstream_url":format!("http://{}/v1/chat/completions", addresses[1]),
                 "api_key":"second-secret"
             }),
@@ -160,7 +160,7 @@ async fn a_round_robin_combo_alternates_its_media_targets() {
                 "strategy":"round-robin",
                 "targets":[
                     {"provider_id":"oa-first","model":"tts-1"},
-                    {"provider_id":"oa-second","model":"tts-1"}
+                    {"provider_id":"tg-second","model":"tts-1"}
                 ]
             }),
         ),
