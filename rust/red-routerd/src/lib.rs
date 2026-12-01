@@ -185,6 +185,7 @@ mod stream_recovery;
 pub mod stream_terminal;
 mod strict_system_hoist;
 mod strip_model_prefix;
+mod text_completion;
 mod tool_call_ids;
 mod tool_schemas;
 mod translation;
@@ -3814,6 +3815,7 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/key", get(key_discovery))
         .route("/v1/chat/completions", post(chat))
         .route("/v1/responses", post(responses))
+        .route("/v1/completions", post(completions))
         .route("/v1/responses/compact", post(responses_compact))
         .route("/v1/embeddings", post(embeddings))
         .route("/v1/images/generations", post(images_generations))
@@ -5458,6 +5460,32 @@ async fn responses_compact(State(state): State<ProxyState>, mut request: Request
         .extensions_mut()
         .insert(codex_request::CompactResponses);
     responses(State(state), request).await
+}
+
+/// Legacy `/v1/completions`: a text-completion body (`prompt`) becomes a chat
+/// body for the chat path, and the answer, JSON or SSE, is written back in
+/// the text-completion shape (`asTextCompletionResponse`).
+async fn completions(State(state): State<ProxyState>, request: Request) -> Response {
+    if let Some(refusal) =
+        authenticate_before_body(&state, &request, ProviderProtocol::OpenAi).await
+    {
+        return refusal;
+    }
+    let Some((parts, bytes)) = read_route_body(&state, request).await else {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
+    };
+    let parsed = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+    let requested_model = parsed
+        .as_ref()
+        .and_then(|body| body.get("model"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    let body = match parsed.as_ref().and_then(text_completion::chat_body) {
+        Some(normalized) => normalized.to_string().into_bytes(),
+        None => bytes.to_vec(),
+    };
+    let response = proxy_json_body(state, parts, body, ProviderProtocol::OpenAi).await;
+    text_completion::response(response, requested_model).await
 }
 
 async fn embeddings(State(state): State<ProxyState>, request: Request) -> Response {

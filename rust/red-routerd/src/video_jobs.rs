@@ -1542,13 +1542,22 @@ fn charged_seconds(body: &Map<String, Value>) -> u64 {
 /// without `Prefer: respond-async`) for xAI.
 async fn generate(state: ProxyState, request: Request) -> Response {
     let (parts, body) = request.into_parts();
+    // A batch line runs as the key that created the batch.
+    let batch_owner = parts
+        .extensions
+        .get::<super::batches_api::BatchPrincipal>()
+        .map(|principal| principal.0.clone());
     let headers = parts.headers;
     let (control, policies) = match client_policies(&state).await {
         Ok(found) => found,
         Err(reason) => return policies_unavailable(reason),
     };
     let clients = policies.as_deref().unwrap_or(state.clients.as_ref());
-    let Some(policy) = clients.authenticate(&headers, ProviderProtocol::OpenAi) else {
+    let authenticated = match &batch_owner {
+        Some(owner) => clients.by_owner(owner),
+        None => clients.authenticate(&headers, ProviderProtocol::OpenAi),
+    };
+    let Some(policy) = authenticated else {
         return crate::error(StatusCode::UNAUTHORIZED, "Invalid API key");
     };
     let limit = crate::body_limits::request_body_limit(
