@@ -719,7 +719,7 @@ async fn adopts_codex_oauth_without_refresh_and_rejects_workspace_mismatch() {
         ("codex-wrong", "workspace-other"),
     ] {
         sqlx::query("INSERT INTO provider_connections (id,provider,auth_type,is_active,tenant_id,name,access_token,refresh_token,id_token,provider_specific_data) VALUES (?,'codex','oauth',1,'red','My Codex',?,?,?,?)")
-            .bind(id).bind(&access).bind("private-refresh-token").bind(&id_token).bind(serde_json::json!({"workspaceId":workspace,"chatgptUserId":"user-1","workspacePlanType":"team","organizations":[{"id":"org-1"}],"requestDefaults":{"reasoningEffort":"high","serviceTier":"fast"},"chatgptPlanType":"plus","openaiStoreEnabled":false,"codexQuotaStateByScope":{"codex":{"usedPercent":10}},"codexExhaustedWindowByScope":{"spark":"5h"},"codexScopeRateLimitedUntil":{"codex":"2000-01-01T00:00:00Z"},"codexScopeRateLimitSource":{"codex":"fallback"},"excludedModels":["private-*","**"]}).to_string()).execute(&mut input).await.unwrap();
+            .bind(id).bind(&access).bind("private-refresh-token").bind(&id_token).bind(serde_json::json!({"workspaceId":workspace,"chatgptUserId":"user-1","workspacePlanType":"team","organizations":[{"id":"org-1"}],"requestDefaults":{"reasoningEffort":"high","serviceTier":"fast"},"chatgptPlanType":"plus","openaiStoreEnabled":false,"codexFingerprintMode":"full","codexFingerprintSeed":"5b0c3e9a-7d1f-4c2b-9e8a-1f2d3c4b5a69","codexTransport":"http","codexQuotaStateByScope":{"codex":{"usedPercent":10}},"codexExhaustedWindowByScope":{"spark":"5h"},"codexScopeRateLimitedUntil":{"codex":"2000-01-01T00:00:00Z"},"codexScopeRateLimitSource":{"codex":"fallback"},"excludedModels":["private-*","**"]}).to_string()).execute(&mut input).await.unwrap();
     }
     sqlx::query("UPDATE provider_connections SET name=? WHERE id='codex-good'")
         .bind(&legacy_oauth_label)
@@ -909,6 +909,12 @@ async fn adopts_codex_oauth_without_refresh_and_rejects_workspace_mismatch() {
     // Account-pool runtime state is re-read natively; the plan stays.
     assert_eq!(metadata["legacyCodex"]["chatgptPlanType"], "plus");
     assert_eq!(metadata["legacyCodex"]["openaiStoreEnabled"], false);
+    // The fingerprint convergence inputs stay for codex_identity.
+    assert_eq!(metadata["legacyCodex"]["codexFingerprintMode"], "full");
+    assert_eq!(
+        metadata["legacyCodex"]["codexFingerprintSeed"],
+        "5b0c3e9a-7d1f-4c2b-9e8a-1f2d3c4b5a69"
+    );
     for key in [
         "codexQuotaStateByScope",
         "codexExhaustedWindowByScope",

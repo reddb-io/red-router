@@ -298,7 +298,102 @@ fn restore_item(message: &Value, item: &Value) -> Value {
     restored
 }
 
+const TOOL_CALLS: [&str; 4] = [
+    "function_call",
+    "custom_tool_call",
+    "local_shell_call",
+    "apply_patch_call",
+];
+
 impl Adapted {
+    /// The legacy compaction restore (`dropMissingMappedItems`): a mapped
+    /// item whose message the compaction dropped is removed, and so is a
+    /// tool call whose mapped output went with it.
+    pub(crate) fn restore_compacted(&self, compressed: &Value) -> Value {
+        let mut survivors: std::collections::HashMap<usize, &Value> =
+            std::collections::HashMap::new();
+        if let Some(Value::Array(messages)) = compressed.get("messages") {
+            for message in messages {
+                if let Some(index) = message.get(INDEX).and_then(Value::as_u64) {
+                    survivors.insert(index as usize, message);
+                }
+            }
+        }
+        let call_id = |item: &Value| {
+            item.get("call_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        };
+        let kind = |item: &Value| item.get("type").and_then(Value::as_str).map(str::to_owned);
+        let mut next = Vec::new();
+        let mut surviving_outputs = std::collections::HashSet::new();
+        for (index, item) in self.input.iter().enumerate() {
+            if !self.mapped.contains(&index) {
+                next.push(item.clone());
+                continue;
+            }
+            let Some(message) = survivors.get(&index) else {
+                continue;
+            };
+            let restored = restore_item(message, item);
+            if let (Some(kind), Some(id)) = (kind(&restored), call_id(&restored)) {
+                if TOOL_OUTPUTS.contains(&kind.as_str()) {
+                    surviving_outputs.insert(format!("{kind}:{id}"));
+                }
+            }
+            next.push(restored);
+        }
+        let mapped_outputs: Vec<(String, String)> = self
+            .mapped
+            .iter()
+            .filter_map(|index| {
+                let original = &self.input[*index];
+                let kind = kind(original)?;
+                if !TOOL_OUTPUTS.contains(&kind.as_str()) {
+                    return None;
+                }
+                Some((kind, call_id(original)?))
+            })
+            .collect();
+        next.retain(|item| {
+            let (Some(kind), Some(id)) = (kind(item), call_id(item)) else {
+                return true;
+            };
+            if !TOOL_CALLS.contains(&kind.as_str()) || id.is_empty() {
+                return true;
+            }
+            if !mapped_outputs.iter().any(|(_, output)| *output == id) {
+                return true;
+            }
+            let output = if kind == "custom_tool_call" {
+                "custom_tool_call_output"
+            } else {
+                "function_call_output"
+            };
+            surviving_outputs.contains(&format!("{output}:{id}"))
+        });
+        let mut body = compressed.clone();
+        if let Some(object) = body.as_object_mut() {
+            object.remove("messages");
+            let input = match &self.string_input {
+                Some(original) => next
+                    .first()
+                    .and_then(Value::as_object)
+                    .map(|first| {
+                        first
+                            .get("content")
+                            .filter(|content| !content.is_null())
+                            .cloned()
+                            .unwrap_or_else(|| Value::from(original.as_str()))
+                    })
+                    .unwrap_or_else(|| Value::from(original.as_str())),
+                None => Value::Array(next),
+            };
+            object.insert("input".to_owned(), input);
+        }
+        body
+    }
+
     /// The legacy default restore: each surviving message goes back into
     /// its item; a dropped message leaves its item as it was.
     pub(crate) fn restore(&self, compressed: &Value) -> Value {

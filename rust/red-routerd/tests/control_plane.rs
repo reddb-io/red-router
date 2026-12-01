@@ -12541,6 +12541,8 @@ include!("cases/combo_sticky.rs");
 include!("cases/request_queue.rs");
 
 include!("cases/codex_executor.rs");
+include!("cases/codex_identity.rs");
+include!("cases/codex_translated_chat.rs");
 
 include!("cases/model_lockout_policy.rs");
 
@@ -12568,3 +12570,5 @@ include!("cases/embedding_upstream_failure.rs");
 include!("cases/agy_missing_project.rs");
 include!("cases/stream_and_native_failures.rs");
 include!("cases/codex_compact_and_capacity.rs");
+include!("cases/output_token_budget.rs");
+include!("cases/model_capability_overrides.rs");
