@@ -1,4 +1,5 @@
 import ModelAliases from "./ModelAliases";
+import ModelCapabilityOverrides from "./ModelCapabilityOverrides";
 import CustomModels from "./CustomModels";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
@@ -204,6 +205,7 @@ export default function ModelCatalog() {
       <h1 className="text-2xl font-semibold">Model catalog</h1>
       <CustomModels providers={catalog?.providers ?? []} />
       <ModelAliases />
+      <ModelCapabilityOverrides />
       <p>
         Descriptive metadata from models.dev. Listing a model does not configure a provider or grant
         access.

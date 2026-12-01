@@ -9,6 +9,8 @@ mod combo_pools;
 mod credential_crypto;
 #[path = "model_aliases.rs"]
 pub mod model_aliases;
+#[path = "model_capability_overrides.rs"]
+pub mod model_capability_overrides;
 #[path = "provider_discovery.rs"]
 pub mod provider_discovery;
 #[path = "provider_groups.rs"]
@@ -5076,6 +5078,9 @@ impl ControlPlane {
                 if models.len() >= 10_000 {
                     return Err("provider model inventory exceeds its limit");
                 }
+                overrides
+                    .capabilities()
+                    .advertise(provider, id, &mut metadata);
                 models.push((public, metadata));
             }
         }
@@ -12514,6 +12519,16 @@ impl ControlPlane {
     /// `credentialRedactionEnabled`).
     pub(crate) async fn credential_redaction(&self) -> bool {
         self.0.global_settings.read().await.credential_redaction()
+    }
+
+    /// The stored switch of the output-token budget's context window checks
+    /// (legacy `DISABLE_CONTEXT_WINDOW_CHECKS`), when set.
+    pub(crate) async fn context_window_checks_disabled(&self) -> Option<bool> {
+        self.0
+            .global_settings
+            .read()
+            .await
+            .context_window_checks_disabled()
     }
 
     /// Legacy modelSyncScheduler: refresh the model list of every enabled

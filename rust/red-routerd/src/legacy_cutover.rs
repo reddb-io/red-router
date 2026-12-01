@@ -4,10 +4,10 @@
 //! a durable rollback boundary around them so a later unsupported slice cannot
 //! leave an operator with a partially migrated Rust database.
 use crate::{
-    legacy_aliases, legacy_archive, legacy_batches, legacy_fallback_chains, legacy_keys,
-    legacy_log_exports, legacy_models, legacy_payload_rules, legacy_preflight, legacy_prometheus,
-    legacy_provider_nodes, legacy_providers, legacy_routing, legacy_settings, legacy_tables,
-    legacy_tenant_users, legacy_usage_sinks, legacy_webhooks,
+    legacy_aliases, legacy_archive, legacy_batches, legacy_capability_overrides,
+    legacy_fallback_chains, legacy_keys, legacy_log_exports, legacy_models, legacy_payload_rules,
+    legacy_preflight, legacy_prometheus, legacy_provider_nodes, legacy_providers, legacy_routing,
+    legacy_settings, legacy_tables, legacy_tenant_users, legacy_usage_sinks, legacy_webhooks,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -26,6 +26,7 @@ pub struct CutoverReport {
     pub model_aliases: legacy_aliases::AliasImport,
     pub fallback_chains: legacy_fallback_chains::FallbackChainImport,
     pub payload_rules: legacy_payload_rules::PayloadRulesImport,
+    pub capability_overrides: legacy_capability_overrides::CapabilityOverrideImport,
     pub webhooks: legacy_webhooks::WebhookImport,
     pub log_exports: legacy_log_exports::LogExportImport,
     pub routing: legacy_routing::RoutingImport,
@@ -194,6 +195,18 @@ pub async fn migrate(
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "payload rules", error)),
     };
+    let capability_overrides =
+        match legacy_capability_overrides::import(&source, &destination).await {
+            Ok(report) => report,
+            Err(error) => {
+                return Err(restore(
+                    &destination,
+                    &rollback,
+                    "model capability overrides",
+                    error,
+                ))
+            }
+        };
     let webhooks = match legacy_webhooks::import(&source, &destination, storage_key).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "webhooks", error)),
@@ -262,6 +275,7 @@ pub async fn migrate(
         model_aliases,
         fallback_chains,
         payload_rules,
+        capability_overrides,
         webhooks,
         log_exports,
         routing,
