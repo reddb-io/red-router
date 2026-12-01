@@ -23,6 +23,21 @@ pub(crate) struct UsageAttribution {
     pub(crate) service_tier: Option<&'static str>,
 }
 
+/// Legacy `resolveReportedServiceTier`: a Codex answer's own tier replaces
+/// the one the request was sent at (other providers stay standard).
+pub(crate) fn apply_reported_tier(
+    attribution: &mut UsageAttribution,
+    provider: &str,
+    reported: Option<&'static str>,
+) {
+    if provider.trim() != "codex" {
+        return;
+    }
+    if let Some(tier) = reported {
+        attribution.service_tier = Some(service_tier(tier));
+    }
+}
+
 impl UsageAttribution {
     fn validate(&self) -> Result<(), &'static str> {
         if self.end_user.as_ref().is_some_and(|value| {
@@ -893,7 +908,14 @@ impl NativeUsage {
         let search_units = i64::try_from(event.search_units).map_err(|_| "invalid rerank usage")?;
         let amount_microusd = match (event.kind, event.prices, event.rerank_price) {
             (UsageKind::Tokens, Some(prices), None) => {
-                usd_to_micros(prices.cost_usd(event.usage)?)?
+                // Legacy calculateCost: the Codex tier multiplier applies to
+                // the catalog price (flex half price, fast up to 2.5 times).
+                let factor = codex_tier_multiplier(
+                    event.provider,
+                    event.model,
+                    attribution.service_tier.unwrap_or("standard"),
+                );
+                usd_to_micros(prices.cost_usd(event.usage)? * factor)?
             }
             (UsageKind::Rerank, None, Some(price)) => {
                 if !price.per_search_unit.is_finite() || price.per_search_unit < 0.0 {
@@ -1205,17 +1227,17 @@ impl NativeUsage {
 }
 
 /// One service tier of the usage analytics (legacy `byServiceTier`).
-/// The ledger prices every attempt at the catalog's standard rates; the
-/// tier's cost applies the legacy Codex tier multiplier to them.
+/// The ledger amounts carry the legacy Codex tier multiplier; the standard
+/// cost divides it back out.
 #[derive(Debug, serde::Serialize, PartialEq)]
 pub(crate) struct ServiceTierRow {
     pub service_tier: &'static str,
     pub request_count: i64,
     pub tokens_input: i64,
     pub tokens_output: i64,
-    /// At the standard rates (the ledger amounts).
+    /// At the tier's rates (the ledger amounts).
     pub amount_microusd: i64,
-    /// At the tier's rates.
+    /// The same in dollars.
     pub cost_usd: f64,
     /// Flex only: the standard cost less the tier's.
     pub savings_usd: f64,
@@ -1359,9 +1381,13 @@ impl NativeUsage {
             let tier = service_tier(&text("tier")?);
             let (provider, model) = (text("provider")?, text("model")?);
             let amount = integer("amount_microusd")?;
-            let standard = amount as f64 / 1_000_000.0;
+            let cost = amount as f64 / 1_000_000.0;
             let multiplier = codex_tier_multiplier(&provider, &model, tier);
-            let cost = standard * multiplier;
+            let standard = if multiplier > 0.0 {
+                cost / multiplier
+            } else {
+                cost
+            };
             let tokens = integer("tokens_input")?.saturating_add(integer("tokens_output")?);
             let entry = by_tier
                 .iter_mut()
@@ -1432,7 +1458,37 @@ impl NativeUsage {
 
 #[cfg(test)]
 mod tier_tests {
-    use super::codex_tier_multiplier;
+    use super::{apply_reported_tier, codex_tier_multiplier, UsageAttribution};
+
+    #[test]
+    fn a_codex_answer_reports_its_own_tier() {
+        let reported =
+            |value: serde_json::Value| crate::codex_request::reported_service_tier(&value);
+        let mut attribution = UsageAttribution {
+            service_tier: Some("standard"),
+            ..UsageAttribution::default()
+        };
+        apply_reported_tier(
+            &mut attribution,
+            "codex",
+            reported(serde_json::json!({"response": {"service_tier": "Flex"}})),
+        );
+        assert_eq!(attribution.service_tier, Some("flex"));
+        apply_reported_tier(&mut attribution, "openai", Some("priority"));
+        assert_eq!(attribution.service_tier, Some("flex"));
+        apply_reported_tier(
+            &mut attribution,
+            "codex",
+            reported(serde_json::json!({"id": 1})),
+        );
+        assert_eq!(attribution.service_tier, Some("flex"));
+        apply_reported_tier(
+            &mut attribution,
+            "codex",
+            reported(serde_json::json!({"service_tier": "default"})),
+        );
+        assert_eq!(attribution.service_tier, Some("standard"));
+    }
 
     #[test]
     fn codex_tiers_price_like_the_legacy_multiplier() {
