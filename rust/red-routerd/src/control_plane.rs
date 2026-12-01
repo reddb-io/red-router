@@ -308,6 +308,7 @@ struct OAuthRefreshConfig {
     github_endpoint: reqwest::Url,
     github_oauth_endpoint: reqwest::Url,
     cline_endpoint: reqwest::Url,
+    cursor_endpoint: reqwest::Url,
     /// The test server standing in for every Kiro refresh endpoint.
     kiro_test_endpoint: Option<reqwest::Url>,
     xai_endpoint: reqwest::Url,
@@ -2142,6 +2143,8 @@ impl OAuthRefreshConfig {
             .map_err(|_| "invalid GitHub OAuth token URL")?,
             cline_endpoint: reqwest::Url::parse(crate::cline::REFRESH_URL)
                 .map_err(|_| "invalid Cline OAuth refresh URL")?,
+            cursor_endpoint: reqwest::Url::parse(crate::cursor::REFRESH_URL)
+                .map_err(|_| "invalid Cursor token exchange URL")?,
             kiro_test_endpoint: None,
             xai_endpoint: reqwest::Url::parse(XAI_OAUTH_TOKEN_URL)
                 .map_err(|_| "invalid xAI OAuth token URL")?,
@@ -2247,6 +2250,10 @@ impl OAuthRefreshConfig {
         cline_endpoint.set_path("/cline-refresh");
         cline_endpoint.set_query(None);
         cline_endpoint.set_fragment(None);
+        let mut cursor_endpoint = codex_endpoint.clone();
+        cursor_endpoint.set_path("/cursor-refresh");
+        cursor_endpoint.set_query(None);
+        cursor_endpoint.set_fragment(None);
         let mut xai_endpoint = codex_endpoint.clone();
         xai_endpoint.set_path("/xai-token");
         xai_endpoint.set_query(None);
@@ -2284,6 +2291,7 @@ impl OAuthRefreshConfig {
             github_endpoint,
             github_oauth_endpoint,
             cline_endpoint,
+            cursor_endpoint,
             kiro_test_endpoint,
             xai_endpoint,
             xai_client_id: "test-xai-client".to_owned(),
@@ -3836,6 +3844,9 @@ impl ControlPlane {
         if oauth_provider == "cline" {
             return self.exchange_cline_token(refresh_token).await;
         }
+        if oauth_provider == "cursor" {
+            return self.exchange_cursor_token(refresh_token).await;
+        }
         let (endpoint, client_id, client_secret, claude) = match oauth_provider {
             "codex" => (
                 &self.0.oauth_refresh.codex_endpoint,
@@ -3988,6 +3999,102 @@ impl ControlPlane {
             access_token: Zeroizing::new(access_token),
             refresh_token: Zeroizing::new(refresh_token),
             expires_at_unix: now.saturating_add(expires_in),
+        })
+    }
+
+    /// Legacy `refreshCursorToken` and `exchangeCursorApiKey`: the refresh
+    /// token (or `crsr_` API key) is the bearer of an empty JSON exchange,
+    /// tried three times on a network failure, 429 or 5xx; 401 and 403 need
+    /// re-authentication.
+    async fn exchange_cursor_token(
+        &self,
+        refresh_token: &str,
+    ) -> Result<OAuthTokenPair, OAuthExchangeFailure> {
+        let refresh_token = validate_oauth_token(refresh_token)?;
+        let mut attempt = 0_u32;
+        let (status, body) = loop {
+            let outcome = self
+                .0
+                .oauth_refresh_client
+                .post(self.0.oauth_refresh.cursor_endpoint.clone())
+                .bearer_auth(refresh_token.as_str())
+                .header(header::CONTENT_TYPE.as_str(), "application/json")
+                .header(header::ACCEPT.as_str(), "application/json")
+                .body("{}")
+                .timeout(Duration::from_secs(15))
+                .send()
+                .await;
+            let retry = match outcome {
+                Ok(response) => {
+                    let status = response.status().as_u16();
+                    if crate::cursor::retryable_refresh_status(status) && attempt < 2 {
+                        Err(())
+                    } else {
+                        let body = read_bounded_response(response, OAUTH_REFRESH_MAX_BODY_BYTES)
+                            .await
+                            .map_err(|category| OAuthExchangeFailure::Transient {
+                                category,
+                                status: Some(status),
+                            })?;
+                        Ok((status, body))
+                    }
+                }
+                Err(error) if attempt >= 2 => {
+                    return Err(OAuthExchangeFailure::Transient {
+                        category: if error.is_timeout() {
+                            "timeout"
+                        } else {
+                            "unavailable"
+                        },
+                        status: None,
+                    })
+                }
+                Err(_) => Err(()),
+            };
+            match retry {
+                Ok(answer) => break answer,
+                Err(()) => {
+                    tokio::time::sleep(Duration::from_millis(300 << attempt)).await;
+                    attempt += 1;
+                }
+            }
+        };
+        if crate::cursor::terminal_refresh_status(status) {
+            return Err(OAuthExchangeFailure::Terminal {
+                code: "unauthorized".to_owned(),
+                status,
+            });
+        }
+        if !(200..300).contains(&status) {
+            return Err(OAuthExchangeFailure::Transient {
+                category: if status == 429 {
+                    "rate_limited"
+                } else if status >= 500 {
+                    "upstream_error"
+                } else {
+                    "request_rejected"
+                },
+                status: Some(status),
+            });
+        }
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+        let now = unix_time_seconds()
+            .ok()
+            .and_then(|value| i64::try_from(value).ok())
+            .ok_or(OAuthExchangeFailure::Transient {
+                category: "invalid_response",
+                status: Some(status),
+            })?;
+        let refreshed = crate::cursor::parse_refresh(&value, &refresh_token, now).ok_or(
+            OAuthExchangeFailure::Transient {
+                category: "invalid_response",
+                status: Some(status),
+            },
+        )?;
+        Ok(OAuthTokenPair {
+            access_token: Zeroizing::new(validate_oauth_token(&refreshed.access_token)?),
+            refresh_token: Zeroizing::new(validate_oauth_token(&refreshed.refresh_token)?),
+            expires_at_unix: refreshed.expires_at_unix,
         })
     }
 
@@ -7457,6 +7564,7 @@ impl ControlPlane {
                         | "openference"
                         | "cline"
                         | "kiro"
+                        | "cursor"
                 ) {
                     return Err("unsupported OAuth provider");
                 }
@@ -12027,6 +12135,7 @@ impl ControlPlane {
                         | "openference"
                         | "cline"
                         | "kiro"
+                        | "cursor"
                 ) || record.generation < 0
                     || record.refresh_token_ciphertext.is_empty()
                 {
@@ -15545,6 +15654,7 @@ fn oauth_rotation_group(provider: &str) -> Result<&'static str, &'static str> {
         "openference" => Ok("openference-oauth"),
         "cline" => Ok("cline-workos"),
         "kiro" => Ok("kiro-aws"),
+        "cursor" => Ok("cursor-session"),
         _ => Err("unsupported OAuth provider"),
     }
 }
@@ -16084,6 +16194,7 @@ fn oauth_terminal_error(provider: &str, status: u16, code: &str) -> bool {
             status == 401 || matches!(code, "invalid_grant" | "token_expired" | "invalid_token")
         }
         "cline" => crate::cline::terminal_refresh_error(code),
+        "cursor" => crate::cursor::terminal_refresh_status(status),
         "kiro" => matches!(
             code,
             "InvalidGrantException" | "ExpiredTokenException" | "invalid_grant" | "invalid_client"
