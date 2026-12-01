@@ -189,6 +189,7 @@ mod tool_schemas;
 mod translation;
 mod upstream_error_payload;
 pub mod url_sanitize;
+mod usage_client_filter;
 pub mod usage_command;
 mod usage_outbox;
 mod usage_stream;
@@ -13397,6 +13398,8 @@ async fn proxy_attempts(
                     "Usage accounting unavailable",
                 );
             }
+            // Legacy filterUsageForFormat: internal usage fields never reach the client.
+            let bytes = usage_client_filter::json_body(&bytes).unwrap_or(bytes);
             let mut result = Response::new(Body::from(bytes));
             *result.status_mut() = status;
             if let Some(content_type) = content_type {
@@ -13552,6 +13555,18 @@ async fn proxy_attempts(
         );
     let stream = if passthrough_event_stream {
         stream_failure_projection::project(stream)
+    } else if status.is_success()
+        && passthrough_json_answer(&headers)
+        && matches!(
+            protocol,
+            ProviderProtocol::OpenAi
+                | ProviderProtocol::Anthropic
+                | ProviderProtocol::OpenAiResponses
+                | ProviderProtocol::Gemini
+        )
+    {
+        // Legacy filterUsageForFormat: internal usage fields never reach the client.
+        usage_client_filter::json_stream(stream, MAX_BODY_BYTES)
     } else {
         stream
     };
@@ -13568,6 +13583,16 @@ async fn proxy_attempts(
         response_alias,
     )
     .await
+}
+
+/// Whether a passthrough answer is JSON (`application/json` or `+json`).
+fn passthrough_json_answer(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .map(|media| media.trim().to_ascii_lowercase())
+        .is_some_and(|media| media == "application/json" || media.ends_with("+json"))
 }
 
 /// The upstream Retry-After header in milliseconds (legacy
