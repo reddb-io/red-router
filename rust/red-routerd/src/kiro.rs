@@ -855,10 +855,7 @@ fn build_tool_specs(tools: &[Value]) -> Result<(Vec<Value>, String), &'static st
         .into_iter()
         .find(|value| truthy(*value))
         .flatten()
-        .map_or_else(
-            || json!({"type": "object", "properties": {}}),
-            normalize_tool_schema,
-        );
+        .map_or_else(|| json!({}), normalize_tool_schema);
         let mut spec = Map::new();
         if let Some(name) = name {
             spec.insert("name".to_owned(), name.clone());
@@ -2058,7 +2055,8 @@ mod tests {
         let cases = oracle["payloads"].as_array().unwrap();
         let ordered = ordered_bodies();
         assert_eq!(cases.len(), ordered.len());
-        for (case, ordered) in cases.iter().zip(&ordered) {
+        let mut mismatches = Vec::new();
+        for (index, (case, ordered)) in cases.iter().zip(&ordered).enumerate() {
             let original = case["preCompression"]
                 .as_bool()
                 .unwrap()
@@ -2070,10 +2068,19 @@ mod tests {
                 now,
                 original,
                 Some(ordered),
-            )
-            .unwrap();
-            assert_eq!(payload, case["payload"], "{}", case["body"]);
+            );
+            match payload {
+                Ok(payload) if payload == case["payload"] => {}
+                other => mismatches.push(format!(
+                    "case {index} ({}): {}\n  got:      {}\n  expected: {}",
+                    case["model"],
+                    case["body"],
+                    other.map_or_else(|error| error.to_owned(), |payload| payload.to_string()),
+                    case["payload"]
+                )),
+            }
         }
+        assert!(mismatches.is_empty(), "{}", mismatches.join("\n\n"));
         for case in oracle["modelErrors"].as_array().unwrap() {
             let body = json!({"messages": [{"role": "user", "content": "hello"}]});
             assert_eq!(
