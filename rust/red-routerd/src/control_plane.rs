@@ -1347,7 +1347,7 @@ pub(crate) const PROVIDER_POOL_TARGET: &str = "provider-pool";
 ///
 /// Under connection-aware expansion (`expansion` holds the per-target cap)
 /// the accounts are independent targets instead. The compiled route keeps at
-/// most `MAX_ROUTE_TARGETS` targets.
+/// most `MAX_ROUTE_TARGETS` targets when it expanded a pool.
 fn expand_provider_pools(
     targets: Vec<ComboTarget>,
     tenant_id: &str,
@@ -1355,11 +1355,13 @@ fn expand_provider_pools(
     expansion: Option<usize>,
 ) -> Vec<(ComboTarget, Option<u16>)> {
     let mut expanded = Vec::with_capacity(targets.len());
+    let mut pooled = false;
     for (index, target) in targets.into_iter().enumerate() {
         if !target.is_provider_pool() {
             expanded.push((target, None));
             continue;
         }
+        pooled = true;
         let step = u16::try_from(index).unwrap_or(u16::MAX);
         let mut accounts: Vec<&StoredProvider> = providers
             .iter()
@@ -1380,7 +1382,11 @@ fn expand_provider_pools(
             expanded.push((concrete, expansion.is_none().then_some(step)));
         }
     }
-    expanded.truncate(crate::MAX_ROUTE_TARGETS);
+    // Alias pools (no pool targets) keep every account: they dispatch
+    // without the fixed-size combo deck.
+    if pooled {
+        expanded.truncate(crate::MAX_ROUTE_TARGETS);
+    }
     expanded
 }
 
