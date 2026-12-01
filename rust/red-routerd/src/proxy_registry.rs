@@ -1326,7 +1326,11 @@ impl ControlPlane {
     ) -> AccountProxy {
         let proxy = match self.resolve_account_proxy(account, provider).await {
             Ok(Resolution::Via(proxy, _, _)) => proxy,
-            Ok(Resolution::Direct) | Err(_) => return AccountProxy::Direct,
+            Ok(Resolution::Direct) => return AccountProxy::Direct,
+            Err(error) => {
+                eprintln!("Outbound proxy resolution failed; the attempt goes direct: {error}");
+                return AccountProxy::Direct;
+            }
             Ok(Resolution::Blocked) => return AccountProxy::Blocked,
         };
         let key = client_key(&proxy);

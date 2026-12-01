@@ -151,12 +151,17 @@ async fn the_proxy_registry_routes_account_attempts_through_its_pools() {
 
     // The account pool serves the account's attempt through proxy A, with
     // its credentials, to the account's own upstream.
-    assert_eq!(
-        chat_model(&client, &base, CLIENT_KEY, "local-model")
-            .await
-            .status(),
-        StatusCode::OK
-    );
+    let (_, resolved) = send(
+        reqwest::Method::GET,
+        "/api/v1/management/proxies/assignments?resolve_connection_id=local-fixture",
+        None,
+    )
+    .await;
+    assert_eq!(resolved["level"], "account", "{resolved}");
+    let response = chat_model(&client, &base, CLIENT_KEY, "local-model").await;
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
     {
         let hits = hits_a.lock().unwrap();
         assert_eq!(hits.len(), 1);
