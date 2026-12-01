@@ -3209,6 +3209,14 @@ pub fn router(state: ProxyState) -> Router {
             axum::routing::delete(control_plane::delete_combo_route_pin),
         )
         .route(
+            "/api/admin/legacy-combos",
+            get(control_plane::legacy_combo_adoption::list),
+        )
+        .route(
+            "/api/admin/legacy-combos/{id}/adopt",
+            post(control_plane::legacy_combo_adoption::adopt),
+        )
+        .route(
             "/api/admin/provider-health",
             get(control_plane::list_provider_health),
         )
