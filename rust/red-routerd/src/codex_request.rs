@@ -95,6 +95,10 @@ pub(crate) struct CodexAccount {
     pub(crate) free_plan: bool,
     /// Legacy `openaiStoreEnabled`: the account keeps Responses state.
     pub(crate) store_enabled: bool,
+    /// The fingerprint inputs of `codex_identity` (legacy
+    /// `providerSpecificData`): the imported legacy record as it was, else
+    /// the native account's workspace.
+    pub(crate) fingerprint: Value,
 }
 
 impl CodexAccount {
@@ -112,8 +116,16 @@ impl CodexAccount {
                 .and_then(Value::as_str),
         };
         let plan = plan.map(str::to_owned).or_else(|| id_token_plan(session));
+        let fingerprint = match legacy {
+            Some(Value::Object(record)) => Value::Object(record.clone()),
+            _ => match account_id.as_deref() {
+                Some(workspace) => json!({"workspaceId": workspace}),
+                None => json!({}),
+            },
+        };
         Self {
             account_id,
+            fingerprint,
             free_plan: plan.is_some_and(|plan| plan.trim().eq_ignore_ascii_case("free")),
             store_enabled: legacy.and_then(|data| data.get("openaiStoreEnabled"))
                 == Some(&Value::Bool(true)),
