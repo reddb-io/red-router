@@ -1,7 +1,7 @@
 //! The prompt compression plan of a request, ported from the legacy
 //! `planFromHeader`, `deriveDefaultPlanFromConfig`, `deriveDefaultPlan`,
 //! `isCompressionExcluded` and `resolveCompressionHeader`, for the engines
-//! ported so far (`lite`, `session-dedup` and `caveman`).
+//! ported so far (`lite`, `session-dedup`, `rtk` and `caveman`).
 //!
 //! Compression is the `compression` global setting, off unless enabled; on,
 //! a plan still has to come from a per-request header
@@ -11,15 +11,16 @@
 //! and reports the legacy stats (`compression_stats`) that the response
 //! header annotation and `compression_analytics` read.
 
-use crate::compression_caveman::{CavemanOptions, Intensity};
+use crate::compression_caveman::{CavemanOptions, Intensity, LanguageOptions};
+use crate::compression_rtk::{RtkIntensity, RtkOptions};
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The engines ported so far, in the legacy catalog order (which is also
-/// their stack order: session-dedup 3, lite 5, caveman 20).
-const ENGINES: [&str; 3] = ["session-dedup", "lite", "caveman"];
+/// their stack order: session-dedup 3, lite 5, rtk 10, caveman 20).
+const ENGINES: [&str; 4] = ["session-dedup", "lite", "rtk", "caveman"];
 /// The seeded legacy default combo, `[session-dedup, lite]`.
 const DEFAULT_COMBO_ID: &str = "default-caveman";
 const DEFAULT_COMBO_NAME: &str = "standard savings";
@@ -34,6 +35,8 @@ pub(crate) enum DefaultMode {
     Lite,
     /// Caveman alone (legacy `standard`).
     Standard,
+    /// RTK alone.
+    Rtk,
     /// The legacy default combo.
     Stacked,
 }
@@ -42,9 +45,110 @@ pub(crate) enum DefaultMode {
 #[serde(deny_unknown_fields)]
 pub(crate) struct EngineToggle {
     pub(crate) enabled: bool,
-    /// The intensity of the engine's stacked step (caveman reads it).
+    /// The intensity of the engine's stacked step: lite, full or ultra for
+    /// caveman, minimal, standard or aggressive for rtk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) level: Option<Intensity>,
+    pub(crate) level: Option<String>,
+}
+
+/// Legacy `rtkConfig` (`DEFAULT_RTK_CONFIG` when unset), the stages the
+/// daemon runs.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct RtkSettings {
+    /// Whether `engine:rtk` is offered without an explicit engines map (a
+    /// stacked rtk step always runs, as in the legacy adapter).
+    #[serde(default)]
+    pub(crate) enabled: bool,
+    #[serde(default)]
+    pub(crate) intensity: RtkIntensity,
+    #[serde(default = "enabled")]
+    pub(crate) apply_to_tool_results: bool,
+    #[serde(default)]
+    pub(crate) apply_to_assistant_messages: bool,
+    #[serde(default)]
+    pub(crate) enabled_filters: Vec<String>,
+    #[serde(default)]
+    pub(crate) disabled_filters: Vec<String>,
+    #[serde(default = "default_max_lines")]
+    pub(crate) max_lines_per_result: u32,
+    #[serde(default = "default_max_chars")]
+    pub(crate) max_chars_per_result: u32,
+    #[serde(default = "default_dedup_threshold")]
+    pub(crate) deduplicate_threshold: u32,
+}
+
+impl Default for RtkSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            intensity: RtkIntensity::Minimal,
+            apply_to_tool_results: true,
+            apply_to_assistant_messages: false,
+            enabled_filters: Vec::new(),
+            disabled_filters: Vec::new(),
+            max_lines_per_result: default_max_lines(),
+            max_chars_per_result: default_max_chars(),
+            deduplicate_threshold: default_dedup_threshold(),
+        }
+    }
+}
+
+fn default_max_lines() -> u32 {
+    120
+}
+
+fn default_max_chars() -> u32 {
+    12000
+}
+
+fn default_dedup_threshold() -> u32 {
+    3
+}
+
+/// Legacy `languageConfig`: which caveman rule pack runs.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct LanguageSettings {
+    #[serde(default)]
+    pub(crate) enabled: bool,
+    #[serde(default = "default_language")]
+    pub(crate) default_language: String,
+    #[serde(default = "enabled")]
+    pub(crate) auto_detect: bool,
+    #[serde(default = "default_packs")]
+    pub(crate) enabled_packs: Vec<String>,
+}
+
+impl Default for LanguageSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            default_language: default_language(),
+            auto_detect: true,
+            enabled_packs: default_packs(),
+        }
+    }
+}
+
+fn default_language() -> String {
+    "en".to_owned()
+}
+
+fn default_packs() -> Vec<String> {
+    vec!["en".to_owned()]
+}
+
+/// The pipeline of the seeded default compression combo
+/// (`default-caveman`): lossless `[session-dedup, lite]` for newer
+/// installs, `[rtk standard, caveman full]` for older ones.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) enum DefaultCombo {
+    #[default]
+    #[serde(rename = "lossless")]
+    Lossless,
+    #[serde(rename = "rtk-caveman")]
+    RtkCaveman,
 }
 
 /// Legacy `cavemanConfig` (`DEFAULT_CAVEMAN_CONFIG` when unset).
@@ -150,6 +254,12 @@ pub(crate) struct CompressionSettings {
     pub(crate) session_dedup: SessionDedupSettings,
     #[serde(default)]
     pub(crate) caveman: CavemanSettings,
+    #[serde(default)]
+    pub(crate) rtk: RtkSettings,
+    #[serde(default)]
+    pub(crate) language: LanguageSettings,
+    #[serde(default)]
+    pub(crate) default_combo: DefaultCombo,
     /// Model globs (`*` matches anything) compression never touches.
     #[serde(default)]
     pub(crate) exclusions: Vec<String>,
@@ -165,6 +275,9 @@ impl Default for CompressionSettings {
             lite: LiteSettings::default(),
             session_dedup: SessionDedupSettings::default(),
             caveman: CavemanSettings::default(),
+            rtk: RtkSettings::default(),
+            language: LanguageSettings::default(),
+            default_combo: DefaultCombo::Lossless,
             exclusions: Vec::new(),
         }
     }
@@ -180,6 +293,31 @@ impl CompressionSettings {
             .is_some_and(|engines| engines.keys().any(|id| !ENGINES.contains(&id.as_str())))
         {
             return Err("compression engine is not available");
+        }
+        let valid_level = |id: &str, level: &str| match id {
+            "caveman" => Intensity::parse(level).is_some(),
+            "rtk" => RtkIntensity::parse(level).is_some(),
+            _ => false,
+        };
+        let language =
+            |language: &String| crate::compression_caveman::LANGUAGES.contains(&language.as_str());
+        if self.engines.as_ref().is_some_and(|engines| {
+            engines.iter().any(|(id, engine)| {
+                engine
+                    .level
+                    .as_deref()
+                    .is_some_and(|level| !valid_level(id, level))
+            })
+        }) || !(2..=100).contains(&self.rtk.deduplicate_threshold)
+            || self.rtk.max_lines_per_result > 100_000
+            || self.rtk.max_chars_per_result > 1_000_000
+            || self.rtk.enabled_filters.len() > 200
+            || self.rtk.disabled_filters.len() > 200
+            || !language(&self.language.default_language)
+            || self.language.enabled_packs.is_empty()
+            || !self.language.enabled_packs.iter().all(language)
+        {
+            return Err("invalid compression settings");
         }
         if self
             .lite
@@ -228,22 +366,55 @@ impl CompressionSettings {
             None if id == "caveman" => {
                 self.caveman.enabled || self.default_mode == DefaultMode::Standard
             }
+            None if id == "rtk" => self.rtk.enabled || self.default_mode == DefaultMode::Rtk,
             None => ENGINES.contains(&id),
         }
     }
 
     /// The level of an engine in the explicit map.
-    fn level(&self, id: &str) -> Option<Intensity> {
+    fn level(&self, id: &str) -> Option<&str> {
         self.engines
             .as_ref()
             .and_then(|engines| engines.get(id))
-            .and_then(|engine| engine.level)
+            .and_then(|engine| engine.level.as_deref())
+    }
+
+    /// The options of an rtk run (legacy `mergeRtkConfig`).
+    fn rtk_options(&self, intensity: RtkIntensity) -> RtkOptions {
+        RtkOptions {
+            intensity,
+            apply_to_tool_results: self.rtk.apply_to_tool_results,
+            apply_to_assistant_messages: self.rtk.apply_to_assistant_messages,
+            enabled_filters: self.rtk.enabled_filters.clone(),
+            disabled_filters: self.rtk.disabled_filters.clone(),
+            max_lines_per_result: self.rtk.max_lines_per_result as usize,
+            max_chars_per_result: self.rtk.max_chars_per_result as usize,
+            deduplicate_threshold: self.rtk.deduplicate_threshold as usize,
+        }
+    }
+
+    /// The caveman language: the default combo's (its `en` pack, the
+    /// operator's auto-detection), else the operator's `languageConfig`
+    /// when enabled, else English.
+    fn language_options(&self, combo: bool) -> Option<LanguageOptions> {
+        if combo {
+            return Some(LanguageOptions {
+                default: "en".to_owned(),
+                auto_detect: self.language.auto_detect,
+                packs: vec!["en".to_owned()],
+            });
+        }
+        self.language.enabled.then(|| LanguageOptions {
+            default: self.language.default_language.clone(),
+            auto_detect: self.language.auto_detect,
+            packs: self.language.enabled_packs.clone(),
+        })
     }
 
     /// The options of a caveman run (legacy `cavemanEngine.apply` and the
     /// `standard` mode): the system role is never compressed while the
     /// system prompt is preserved.
-    fn caveman_options(&self, enabled: bool, intensity: Intensity) -> CavemanOptions {
+    fn caveman_options(&self, enabled: bool, intensity: Intensity, combo: bool) -> CavemanOptions {
         CavemanOptions {
             enabled,
             compress_roles: self
@@ -257,6 +428,7 @@ impl CompressionSettings {
             min_message_length: self.caveman.min_message_length as usize,
             preserve_patterns: self.caveman.preserve_patterns.clone(),
             intensity,
+            language: self.language_options(combo),
         }
     }
 }
@@ -265,6 +437,8 @@ impl CompressionSettings {
 pub(crate) enum Engine {
     SessionDedup,
     Lite,
+    /// RTK with its step level.
+    Rtk(Option<RtkIntensity>),
     /// Caveman with its step level.
     Caveman(Option<Intensity>),
 }
@@ -310,7 +484,12 @@ fn engine_of(settings: &CompressionSettings, id: &str) -> Option<Engine> {
     match id {
         "session-dedup" => Some(Engine::SessionDedup),
         "lite" => Some(Engine::Lite),
-        "caveman" => Some(Engine::Caveman(settings.level(id))),
+        "rtk" => Some(Engine::Rtk(
+            settings.level(id).and_then(RtkIntensity::parse),
+        )),
+        "caveman" => Some(Engine::Caveman(
+            settings.level(id).and_then(Intensity::parse),
+        )),
         _ => None,
     }
 }
@@ -332,6 +511,7 @@ fn derive(settings: &CompressionSettings, on: &[&str], source: &'static str) -> 
         [] => Plan::off(source),
         ["lite"] => single("lite", source),
         ["caveman"] => single("standard", source),
+        ["rtk"] => single("rtk", source),
         _ => Plan::stacked(
             on.iter().filter_map(|id| engine_of(settings, id)).collect(),
             source,
@@ -354,6 +534,7 @@ fn default_plan(settings: &CompressionSettings, source: &'static str) -> Plan {
             DefaultMode::Off => Plan::off(source),
             DefaultMode::Lite => single("lite", source),
             DefaultMode::Standard => single("standard", source),
+            DefaultMode::Rtk => single("rtk", source),
             DefaultMode::Stacked => Plan::stacked(vec![Engine::SessionDedup, Engine::Lite], source),
         },
     }
@@ -448,7 +629,13 @@ fn explicit_stack(settings: &CompressionSettings) -> bool {
 /// explicit map still runs the whole default combo, as in the legacy router.
 fn settle(settings: &CompressionSettings, mut plan: Plan) -> Plan {
     if plan.mode == "stacked" && !explicit_stack(settings) {
-        plan.pipeline = vec![Engine::SessionDedup, Engine::Lite];
+        plan.pipeline = match settings.default_combo {
+            DefaultCombo::Lossless => vec![Engine::SessionDedup, Engine::Lite],
+            DefaultCombo::RtkCaveman => vec![
+                Engine::Rtk(Some(RtkIntensity::Standard)),
+                Engine::Caveman(Some(Intensity::Full)),
+            ],
+        };
         plan.combo = Some(DEFAULT_COMBO_ID);
     }
     plan
@@ -595,7 +782,7 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
             let started = std::time::Instant::now();
             let result = crate::compression_caveman::compress(
                 body,
-                &settings.caveman_options(true, settings.caveman.intensity),
+                &settings.caveman_options(true, settings.caveman.intensity, false),
             );
             let millis = started.elapsed().as_secs_f64() * 1000.0;
             if result.compressed {
@@ -612,6 +799,36 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                     breakdown: Vec::new(),
                     fallback_applied: result.fallback_applied,
                 }),
+            }
+        }
+        "rtk" => {
+            let started = std::time::Instant::now();
+            match crate::compression_rtk::compress(
+                body,
+                &settings.rtk_options(settings.rtk.intensity),
+            ) {
+                Some(result) => {
+                    let millis = started.elapsed().as_secs_f64() * 1000.0;
+                    if result.compressed {
+                        *body = result.body;
+                    }
+                    Outcome {
+                        compressed: result.compressed,
+                        stats: Some(Stats {
+                            engine: "rtk",
+                            original_tokens: result.original_tokens,
+                            compressed_tokens: result.compressed_tokens,
+                            rules: result.rules,
+                            duration_ms: Some((millis * 100.0 + 0.5).floor() / 100.0),
+                            breakdown: Vec::new(),
+                            fallback_applied: false,
+                        }),
+                    }
+                }
+                None => Outcome {
+                    compressed: false,
+                    stats: None,
+                },
             }
         }
         "lite" => match run_lite(settings, body) {
@@ -660,6 +877,39 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                         "lite",
                         run_lite(settings, &current).map(|next| (next, None)),
                     ),
+                    Engine::Rtk(level) => {
+                        // Legacy `rtkEngine.apply`: a stacked step always
+                        // runs; it reports stats only when a message changed.
+                        match crate::compression_rtk::compress(
+                            &current,
+                            &settings.rtk_options(level.unwrap_or(settings.rtk.intensity)),
+                        ) {
+                            Some(result) => {
+                                for rule in &result.rules {
+                                    if !rules.contains(rule) {
+                                        rules.push(rule.clone());
+                                    }
+                                }
+                                breakdown.push(Step {
+                                    engine: "rtk",
+                                    original_tokens: result.original_tokens,
+                                    compressed_tokens: result.compressed_tokens,
+                                    duration_ms: Some(rounded_millis(step_started)),
+                                });
+                                if result.compressed {
+                                    current = result.body;
+                                    compressed = true;
+                                }
+                            }
+                            None => breakdown.push(Step {
+                                engine: "rtk",
+                                original_tokens: 0,
+                                compressed_tokens: 0,
+                                duration_ms: None,
+                            }),
+                        }
+                        continue;
+                    }
                     Engine::Caveman(level) => {
                         // Legacy `cavemanEngine.apply`: its stats always
                         // count, even when the step does not advance.
@@ -668,6 +918,7 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                             &settings.caveman_options(
                                 settings.caveman.enabled,
                                 level.unwrap_or(settings.caveman.intensity),
+                                plan.combo.is_some(),
                             ),
                         );
                         for rule in &result.rules {
@@ -788,7 +1039,7 @@ mod tests {
             "stacked; source=default"
         );
         assert!(serde_json::from_value::<CompressionSettings>(
-            serde_json::json!({"engines": {"rtk": {"enabled": true}}})
+            serde_json::json!({"engines": {"headroom": {"enabled": true}}})
         )
         .unwrap()
         .normalized()
@@ -914,6 +1165,8 @@ mod tests {
         assert!(serde_json::from_value::<CompressionSettings>(
             serde_json::json!({"engines": {"caveman": {"enabled": true, "level": "max"}}})
         )
+        .unwrap()
+        .normalized()
         .is_err());
         assert!(serde_json::from_value::<CompressionSettings>(
             serde_json::json!({"caveman": {"compressRoles": ["tool"]}})
@@ -1008,5 +1261,75 @@ b"
             crate::compression_stats::estimate_tokens(&marked),
             crate::compression_stats::estimate_tokens(&serde_json::json!({"a": 1}))
         );
+    }
+
+    #[test]
+    fn rtk_runs_alone_and_in_the_rtk_caveman_default_combo() {
+        let log: String = (0..300)
+            .map(|index| {
+                format!(
+                    "2026-11-30T10:{:02}:00Z INFO request {} ok
+",
+                    index % 60,
+                    index % 5
+                )
+            })
+            .collect::<String>()
+            + "2026-11-30T11:00:00Z ERROR database unreachable";
+        let prose = "Sure! I would be happy to help. Could you please basically explain in detail how the cache works? Thank you so much!";
+        let body = || {
+            serde_json::json!({"model": "m", "messages": [
+                {"role": "user", "content": prose},
+                {"role": "tool", "content": log}
+            ]})
+        };
+        let rtk = settings(serde_json::json!({"enabled": true, "defaultMode": "rtk"}));
+        let plan = resolve(&rtk, None);
+        assert_eq!(plan.meta(), "rtk; source=default");
+        let mut alone = body();
+        let outcome = apply(&rtk, &plan, &mut alone);
+        assert!(outcome.compressed);
+        assert_eq!(outcome.stats.as_ref().unwrap().engine, "rtk");
+        assert!(outcome.header(&plan).contains("rules: docker-logs:"));
+        assert!(alone["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .ends_with("ERROR database unreachable"));
+        assert_eq!(alone["messages"][0]["content"], prose);
+        // The older seeded default combo: rtk standard, then caveman full.
+        let combo = settings(serde_json::json!({
+            "enabled": true, "defaultMode": "stacked", "defaultCombo": "rtk-caveman",
+            "caveman": {"enabled": true}
+        }));
+        let plan = resolve(&combo, None);
+        assert_eq!(
+            plan.pipeline,
+            vec![
+                Engine::Rtk(Some(RtkIntensity::Standard)),
+                Engine::Caveman(Some(Intensity::Full))
+            ]
+        );
+        assert_eq!(plan.combo, Some(DEFAULT_COMBO_ID));
+        let mut stacked = body();
+        let outcome = apply(&combo, &plan, &mut stacked);
+        assert!(outcome.compressed);
+        assert_eq!(
+            outcome
+                .stats
+                .unwrap()
+                .breakdown
+                .iter()
+                .map(|step| step.engine)
+                .collect::<Vec<_>>(),
+            ["rtk", "caveman"]
+        );
+        assert_ne!(stacked["messages"][0]["content"], prose);
+        assert_ne!(stacked["messages"][1]["content"], log.as_str());
+        assert!(serde_json::from_value::<CompressionSettings>(
+            serde_json::json!({"rtk": {"deduplicateThreshold": 1}})
+        )
+        .unwrap()
+        .normalized()
+        .is_err());
     }
 }
