@@ -1332,7 +1332,7 @@ mod tests {
     #[test]
     fn settings_validate_like_the_legacy_schema() {
         let valid = json!({
-            "assignments": {"global": [{"id": "pii-masker", "enabled": true, "priority": 10}], "by_key": {"k": {"disabled": ["prompt-injection"], "enabled": []}}},
+            "assignments": {"global": [{"id": "pii-masker", "enabled": true, "priority": 10}], "by_key": {"k": {"disabled": ["prompt-injection"], "enabled": []}}, "by_group": {}},
             "content_filter": {"enabled": true, "rules": [{"id": "r.1", "label": "x", "type": "keyword", "pattern": "secret", "scope": "both", "action": "block", "enabled": true, "whole_word": true}]},
             "pii_request_redaction": true,
             "pii_response_mode": "warn",
