@@ -12491,6 +12491,16 @@ impl ControlPlane {
         self.0.global_settings.read().await.credential_redaction()
     }
 
+    /// The stored switch of the output-token budget's context window checks
+    /// (legacy `DISABLE_CONTEXT_WINDOW_CHECKS`), when set.
+    pub(crate) async fn context_window_checks_disabled(&self) -> Option<bool> {
+        self.0
+            .global_settings
+            .read()
+            .await
+            .context_window_checks_disabled()
+    }
+
     /// Legacy modelSyncScheduler: refresh the model list of every enabled
     /// provider marked for auto-sync. Errors stay per provider, as there.
     pub(crate) async fn run_model_auto_sync(&self) -> usize {

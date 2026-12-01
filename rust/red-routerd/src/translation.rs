@@ -28,6 +28,9 @@ fn push_message(messages: &mut Vec<Value>, role: &str, mut blocks: Vec<Value>) {
     }
 }
 
+/// The `max_tokens` sent when the client sets no limit.
+pub(crate) const DEFAULT_MAX_TOKENS: u64 = 4096;
+
 pub(crate) fn request(input: &Value, model: &str) -> Result<Value, ()> {
     let source = object(
         input,
@@ -68,7 +71,7 @@ pub(crate) fn request(input: &Value, model: &str) -> Result<Value, ()> {
         (Some(value), None) | (None, Some(value)) => {
             value.as_u64().filter(|value| *value > 0).ok_or(())?
         }
-        (None, None) => 4096,
+        (None, None) => DEFAULT_MAX_TOKENS,
     };
     let mut system = Vec::new();
     let mut messages = Vec::new();

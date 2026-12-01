@@ -90,6 +90,7 @@ mod tenant_password;
 // The preset helpers are only called by the tests; the dashboard fills presets.
 #[cfg_attr(not(test), allow(dead_code))]
 mod otlp_logs;
+mod output_token_budget;
 // Non-transparent routing (bare model names, provider priority, the tenant
 // routing policy); the profile and tenant-row parts are not wired yet.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -7392,6 +7393,61 @@ fn new_request_log_id() -> Option<String> {
     Some(format!("rq_{}", hex::encode(id)))
 }
 
+/// The catalog the output-token budget reads model limits from.
+struct BudgetCatalog {
+    catalog: Arc<catalog::ModelCatalog>,
+    models: Option<Arc<control_plane::provider_models::ModelOverrides>>,
+}
+
+/// What the target and the catalog know about a target's model limits.
+fn budget_model_limits(
+    target: &ModelTarget,
+    provider: &str,
+    tenant: &str,
+    catalog: Option<&BudgetCatalog>,
+) -> output_token_budget::ModelLimits {
+    let metadata = catalog
+        .filter(|_| target.provider_name.is_some())
+        .and_then(|catalog| match &catalog.models {
+            Some(models) => models
+                .model(&catalog.catalog, tenant, provider, &target.model)
+                .ok()
+                .flatten(),
+            None => catalog
+                .catalog
+                .model(provider, &target.model)
+                .ok()
+                .flatten(),
+        });
+    let limit = metadata
+        .as_ref()
+        .and_then(|metadata| metadata.limit.as_ref());
+    output_token_budget::ModelLimits {
+        catalog_context: target
+            .context_window_tokens
+            .or_else(|| limit.and_then(|limit| limit.context)),
+        catalog_input: limit.and_then(|limit| limit.input),
+        catalog_output: limit.and_then(|limit| limit.output),
+        ..output_token_budget::ModelLimits::default()
+    }
+}
+
+/// The legacy local refusal of a prompt no target can hold (400
+/// `context_length_exceeded`, `invalid_request_error`).
+fn context_length_exceeded(message: &str) -> Response {
+    let body = public_error::build_error_body(
+        StatusCode::BAD_REQUEST.as_u16(),
+        message,
+        None,
+        &public_error::Classification {
+            error_type: Some("invalid_request_error"),
+            code: Some("context_length_exceeded"),
+            ..public_error::Classification::default()
+        },
+    );
+    (StatusCode::BAD_REQUEST, Json(body)).into_response()
+}
+
 async fn proxy_request(
     state: ProxyState,
     request: Request,
@@ -8870,6 +8926,35 @@ async fn proxy_attempts(
             pending: pending_log.clone(),
         })
     });
+    // Legacy enforceOutputTokenBudget: a chat-like request is checked against
+    // each target's context window right before translation; a target that
+    // cannot hold it is skipped, and the refusal answers when none can.
+    let budget_input_tokens = (!responses_compact
+        && matches!(
+            protocol,
+            ProviderProtocol::OpenAi
+                | ProviderProtocol::OpenAiResponses
+                | ProviderProtocol::Anthropic
+                | ProviderProtocol::Gemini
+                | ProviderProtocol::Antigravity
+        ))
+    .then(|| output_token_budget::estimate_final_input_tokens(&parsed));
+    let budget_checks_disabled = output_token_budget::checks_disabled(
+        match &state.control_plane {
+            Some(control) => control.context_window_checks_disabled().await,
+            None => None,
+        },
+        &output_token_budget::process_env,
+    );
+    let budget_catalog = match (&state.control_plane, budget_input_tokens) {
+        (Some(control), Some(_)) => Some(BudgetCatalog {
+            catalog: control.model_catalog().await,
+            models: control.provider_model_overrides().await.ok(),
+        }),
+        _ => None,
+    };
+    let budget_tenant = route.map_or("red", |route| &*route.tenant_id);
+    let mut budget_rejection: Option<String> = None;
     let target_at = |offset: usize| {
         if direct_alias {
             eligible.get(offset).copied()
@@ -9030,6 +9115,43 @@ async fn proxy_attempts(
                 }
             }
         }
+        let budget_adjustments = match (budget_input_tokens, target) {
+            (Some(estimated), Some(target)) => {
+                let provider = target.provider_name.as_deref().unwrap_or("unknown");
+                let limits =
+                    budget_model_limits(target, provider, budget_tenant, budget_catalog.as_ref());
+                let figures = output_token_budget::target_budget(
+                    provider,
+                    &target.model,
+                    &limits,
+                    budget_checks_disabled,
+                    &output_token_budget::process_env,
+                );
+                // Legacy DEFAULT_MAX_TOKENS rule: an OpenAI request translated
+                // for a Claude target gets the translator's default output.
+                let default_output = if target.protocol == ProviderProtocol::OpenAiToAnthropic {
+                    translation::DEFAULT_MAX_TOKENS
+                } else {
+                    0
+                };
+                match output_token_budget::enforce(
+                    parsed.as_object(),
+                    estimated,
+                    figures.context_limit,
+                    default_output,
+                    figures.output_cap,
+                    figures.input_cap,
+                ) {
+                    output_token_budget::Budget::Accepted { adjustments, .. } => adjustments,
+                    output_token_budget::Budget::Rejected(rejection) => {
+                        budget_rejection
+                            .get_or_insert_with(|| rejection.message(provider, &target.model));
+                        continue;
+                    }
+                }
+            }
+            _ => Vec::new(),
+        };
         let target_model = target.map_or(model.as_str(), |target| target.model.as_str());
         let availability = target
             .and_then(|target| target.availability.as_ref())
@@ -9350,6 +9472,7 @@ async fn proxy_attempts(
         let (client, url, provider_key, mut payload) = match target {
             Some(target) => {
                 let mut attempt_parsed = parsed.clone();
+                output_token_budget::apply(&mut attempt_parsed, &budget_adjustments);
                 if let Some((_, previous_model)) = context_relay_previous
                     .as_ref()
                     .filter(|previous| context_relay_target_changed(previous, target))
@@ -10826,6 +10949,9 @@ async fn proxy_attempts(
         }
         if saw_open_circuit {
             return circuit_open_error(closest_circuit_retry_ms.unwrap_or(1_000));
+        }
+        if let Some(message) = budget_rejection {
+            return context_length_exceeded(&message);
         }
         return error(StatusCode::BAD_GATEWAY, "Upstream unavailable");
     };

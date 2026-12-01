@@ -12562,3 +12562,4 @@ include!("cases/embedding_upstream_failure.rs");
 include!("cases/agy_missing_project.rs");
 include!("cases/stream_and_native_failures.rs");
 include!("cases/codex_compact_and_capacity.rs");
+include!("cases/output_token_budget.rs");

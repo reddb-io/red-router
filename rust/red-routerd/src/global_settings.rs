@@ -68,6 +68,10 @@
 //! - `routing_policy`: the legacy `transparentModels`, `providerPriority`
 //!   and `delegateRoutingToTenants`, the instance routing policy
 //!   (`routing_policy`); the provider order is stored normalized.
+//! - `context_window_checks_disabled`: the legacy `DISABLE_CONTEXT_WINDOW_CHECKS`
+//!   feature flag, which skips the local context window and input cap checks
+//!   of the output-token budget (`output_token_budget`); unset, the
+//!   environment variable decides.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -106,6 +110,7 @@ pub(crate) const RESPONSES_PREVIOUS_RESPONSE_ID_MODE: &str = "responses_previous
 pub(crate) const ROUTING_POLICY: &str = "routing_policy";
 pub(crate) const RESPONSE_CACHE: &str = "response_cache";
 pub(crate) const COMPRESSION: &str = "compression";
+pub(crate) const CONTEXT_WINDOW_CHECKS_DISABLED: &str = "context_window_checks_disabled";
 
 /// The `response_cache` setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -267,6 +272,7 @@ pub(crate) struct Snapshot {
     routing_policy: crate::routing_policy::InstanceSettings,
     response_cache: ResponseCache,
     compression: crate::compression_plan::CompressionSettings,
+    context_window_checks_disabled: Option<bool>,
 }
 
 impl Snapshot {
@@ -394,6 +400,11 @@ impl Snapshot {
         &self,
     ) -> crate::claude_classifier_compat::ClaudeClassifierCompatMode {
         self.claude_classifier_compat
+    }
+
+    /// The stored switch of the context window checks, when set.
+    pub(crate) fn context_window_checks_disabled(&self) -> Option<bool> {
+        self.context_window_checks_disabled
     }
 
     /// Whether the credential masker guardrail is on.
@@ -542,6 +553,10 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_boolean()
             .then_some(value)
             .ok_or("invalid combo auto promote"),
+        CONTEXT_WINDOW_CHECKS_DISABLED => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid context window checks switch"),
         COMBO_CONNECTION_AWARE_EXPANSION => value
             .is_boolean()
             .then_some(value)
@@ -723,6 +738,9 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             COMBO_AUTO_PROMOTE => {
                 snapshot.combo_auto_promote = value == Value::Bool(true);
+            }
+            CONTEXT_WINDOW_CHECKS_DISABLED => {
+                snapshot.context_window_checks_disabled = value.as_bool();
             }
             COMBO_CONNECTION_AWARE_EXPANSION => {
                 snapshot.combo_connection_aware_expansion = value == Value::Bool(true);
@@ -939,6 +957,15 @@ mod tests {
         assert!(Snapshot::default().prompt_cache_affinity());
         assert!(Snapshot::default().session_stickiness());
         assert!(validate(PROMPT_CACHE_AFFINITY, json!("off")).is_err());
+        assert!(validate(CONTEXT_WINDOW_CHECKS_DISABLED, json!("yes")).is_err());
+        assert_eq!(Snapshot::default().context_window_checks_disabled(), None);
+        let stored = BTreeMap::from([(CONTEXT_WINDOW_CHECKS_DISABLED.to_owned(), json!(false))]);
+        assert_eq!(
+            super::snapshot(&stored)
+                .unwrap()
+                .context_window_checks_disabled(),
+            Some(false)
+        );
         assert!(validate(COMBO_STICKY_ROUND_ROBIN_LIMIT, json!(1_001)).is_err());
         assert!(validate(COMBO_STICKY_ROUND_ROBIN_LIMIT, json!(0)).is_err());
         assert_eq!(
