@@ -34,10 +34,11 @@ const LEGACY_ENDPOINTS: [&str; 7] = [
     "/v1/videos/generations",
 ];
 /// The legacy endpoints the daemon serves.
-const SERVED_ENDPOINTS: [&str; 4] = [
+const SERVED_ENDPOINTS: [&str; 5] = [
     "/v1/responses",
     "/v1/chat/completions",
     "/v1/embeddings",
+    "/v1/moderations",
     "/v1/images/generations",
 ];
 const DEFAULT_BATCH_EXPIRATION_SECONDS: i64 = 30 * 24 * 60 * 60;
@@ -1572,7 +1573,7 @@ mod tests {
             json!({"input_file_id":"f","endpoint":"/v1/other","completion_window":"24h"}),
             json!({"input_file_id":"f","endpoint":"/v1/chat/completions","completion_window":"48h"}),
             json!({"input_file_id":"f","endpoint":"/v1/chat/completions","completion_window":"24h","output_expires_after":{"anchor":"created_at","seconds":60}}),
-            json!({"input_file_id":"f","endpoint":"/v1/moderations","completion_window":"24h"}),
+            json!({"input_file_id":"f","endpoint":"/v1/completions","completion_window":"24h"}),
         ] {
             assert!(parse_new_batch(&body).is_err(), "{body}");
         }
