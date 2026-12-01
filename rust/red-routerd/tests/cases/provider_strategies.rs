@@ -115,7 +115,7 @@ async fn provider_pools_rotate_accounts_with_the_configured_strategy() {
                 "{base}/api/admin/global-settings/provider_strategies"
             ))
             .bearer_auth(ADMIN_KEY)
-            .json(&serde_json::json!({"default":{"strategy":"p2c"}}))
+            .json(&serde_json::json!({"default":{"strategy":"quota-share"}}))
             .send()
             .await
             .unwrap()

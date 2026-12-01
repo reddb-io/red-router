@@ -1807,8 +1807,14 @@ mod tests {
             classify("fallbackStrategy", "\"round-robin\""),
             SettingClass::Imported
         );
+        for strategy in ["p2c", "health", "expiry-first"] {
+            assert_eq!(
+                classify("fallbackStrategy", &format!("\"{strategy}\"")),
+                SettingClass::Imported
+            );
+        }
         assert!(matches!(
-            classify("fallbackStrategy", "\"p2c\""),
+            classify("fallbackStrategy", "\"quota-share\""),
             SettingClass::Refused { .. }
         ));
         assert_eq!(
@@ -1833,7 +1839,7 @@ mod tests {
         assert!(matches!(
             classify(
                 "providerStrategies",
-                r#"{"x":{"fallbackStrategy":"health"}}"#
+                r#"{"x":{"fallbackStrategy":"quota-share"}}"#
             ),
             SettingClass::Refused { .. }
         ));
