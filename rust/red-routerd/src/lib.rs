@@ -8109,6 +8109,7 @@ async fn proxy_attempts(
         }
         _ => None,
     };
+    let prefix_stripped = stripped.is_some();
     let (model, requested_model) = match stripped {
         Some(bare) => {
             if !policy.target_allowed(&model) {
@@ -8195,6 +8196,7 @@ async fn proxy_attempts(
                     &requested_model,
                     protocol,
                     policy,
+                    prefix_stripped,
                 )
                 .await
             {

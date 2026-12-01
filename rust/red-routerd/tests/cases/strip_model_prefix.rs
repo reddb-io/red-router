@@ -147,24 +147,14 @@ async fn strip_model_prefix_re_resolves_prefixed_requests_only_when_enabled() {
     // A built-in prefix is dropped and the bare name resolves through the
     // aliases, landing on another provider.
     assert_eq!(answer("openai/friendly").await, "aimlapi:deepseek-chat");
-    // Without an alias the rest takes the native bare-name path (the
-    // provider inference, which runs only without an operator-selected
-    // active provider), exactly as if the client had sent it bare, and no
-    // longer the prefixed provider.
-    let outcome = |model: &'static str| {
-        let (client, base) = (client.clone(), base.clone());
-        async move {
-            let response = chat_model(&client, &base, CLIENT_KEY, model).await;
-            (response.status(), response.text().await.unwrap())
-        }
-    };
-    let (stripped_status, stripped_body) = outcome("openai/deepseek-chat").await;
-    let (bare_status, bare_body) = outcome("deepseek-chat").await;
-    assert_eq!(stripped_status, bare_status);
-    assert!(!stripped_body.contains("openai:deepseek-chat"));
-    if stripped_status == StatusCode::OK {
-        assert_eq!(stripped_body, bare_body);
-    }
+    // Without an alias the rest goes through the provider inference, as
+    // the legacy getModelInfoCore runs it for every bare name, even though
+    // an operator-selected active provider exists here; it lands on another
+    // provider than the prefix named.
+    assert_eq!(
+        answer("openai/deepseek-chat").await,
+        "aimlapi:deepseek-chat"
+    );
     // A custom compatible connection keeps its prefixed request.
     assert_eq!(answer("team-gw/node-model").await, "node:node-model");
 
