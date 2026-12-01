@@ -4,14 +4,14 @@
 //! (`compression_plan::CompressionSettings`).
 //!
 //! The rows the native plan honors are imported: `enabled`, `defaultMode`
-//! (`off`, `lite`, `standard`, `rtk`, `aggressive` or `stacked`), a stored
-//! `engines` map of the ported engines (`session-dedup`, `lite`, `rtk`,
-//! `caveman` and `aggressive`, with the rtk and caveman levels),
+//! (`off`, `lite`, `standard`, `rtk`, `aggressive`, `ultra` or `stacked`), a
+//! stored `engines` map of the ported engines (`session-dedup`, `lite`, `rtk`,
+//! `caveman`, `aggressive` and `ultra`, with the rtk and caveman levels),
 //! `preserveSystemPrompt` with its mode, `lite`, `sessionDedup`,
-//! `cavemanConfig`, `rtkConfig`, `aggressive`, `languageConfig` and
+//! `cavemanConfig`, `rtkConfig`, `aggressive`, `ultra`, `languageConfig` and
 //! `exclusions`, and the pipeline of the seeded default combo (lossless, or
 //! RTK + Caveman on older installs). Settings of engines that are not ported
-//! (`ultra`, `headroom`, …) only act when such an engine runs, which the
+//! (`headroom`, …) only act when such an engine runs, which the
 //! import refuses, so any value passes. Everything else must
 //! be at its default: a mode or an enabled engine that is not ported, auto
 //! trigger, combo overrides or an active combo, output styles, the context
@@ -25,7 +25,7 @@ use crate::compression_aggressive::{Fraction, Thresholds, ToolStrategies};
 use crate::compression_caveman::{Intensity, LANGUAGES};
 use crate::compression_plan::{
     AggressiveSettings, CavemanSettings, CompressionSettings, DefaultCombo, DefaultMode,
-    EngineToggle, LanguageSettings, LiteSettings, RtkSettings, SessionDedupSettings,
+    EngineToggle, LanguageSettings, LiteSettings, RtkSettings, SessionDedupSettings, UltraSettings,
 };
 use crate::compression_rtk::RtkIntensity;
 use serde_json::Value;
@@ -76,10 +76,8 @@ const PIPELINE_ENGINES: [&str; 12] = [
     "omniglyph",
 ];
 /// Settings of engines and features the import never runs.
-const INERT: [&str; 11] = [
+const INERT: [&str; 9] = [
     "codexResponsesConfig",
-    "ultra",
-    "ultraConfig",
     "headroom",
     "headroomConfig",
     "ccr",
@@ -253,6 +251,43 @@ fn language(value: &Value) -> Result<LanguageSettings, &'static str> {
     })
 }
 
+/// Legacy `normalizeUltraConfig`.
+fn ultra(value: &Value) -> UltraSettings {
+    let defaults = UltraSettings::default();
+    let fraction = |key: &str, default: Fraction| {
+        Fraction(
+            value
+                .get(key)
+                .and_then(Value::as_f64)
+                .filter(|number| number.is_finite())
+                .map_or(default.0, |number| number.clamp(0.0, 1.0)),
+        )
+    };
+    UltraSettings {
+        enabled: value
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(defaults.enabled),
+        compression_rate: fraction("compressionRate", defaults.compression_rate),
+        min_score_threshold: fraction("minScoreThreshold", defaults.min_score_threshold),
+        slm_fallback_to_aggressive: value
+            .get("slmFallbackToAggressive")
+            .and_then(Value::as_bool)
+            .unwrap_or(defaults.slm_fallback_to_aggressive),
+        model_path: value
+            .get("modelPath")
+            .and_then(Value::as_str)
+            .map(|path| path.trim().to_owned())
+            .filter(|path| !path.is_empty()),
+        max_tokens_per_message: bounded(
+            value.get("maxTokensPerMessage"),
+            defaults.max_tokens_per_message,
+            0.0,
+            32_768.0,
+        ),
+    }
+}
+
 /// Legacy `normalizeAggressiveConfig` (which drops any `enabled` flag).
 fn aggressive(value: &Value) -> AggressiveSettings {
     let defaults = AggressiveSettings::default();
@@ -371,6 +406,7 @@ fn convert(
                 Some("standard") => settings.default_mode = DefaultMode::Standard,
                 Some("rtk") => settings.default_mode = DefaultMode::Rtk,
                 Some("aggressive") => settings.default_mode = DefaultMode::Aggressive,
+                Some("ultra") => settings.default_mode = DefaultMode::Ultra,
                 Some("stacked") => settings.default_mode = DefaultMode::Stacked,
                 Some(mode) => return refused(&format!("compression mode {mode}")),
                 None => {}
@@ -411,6 +447,7 @@ fn convert(
             }
             "cavemanConfig" => settings.caveman = caveman(&value),
             "aggressive" | "aggressiveConfig" => settings.aggressive = aggressive(&value),
+            "ultra" | "ultraConfig" => settings.ultra = ultra(&value),
             "rtkConfig" => match rtk(&value) {
                 Ok(rtk) => settings.rtk = rtk,
                 Err(what) => return refused(what),
@@ -500,7 +537,7 @@ fn convert(
                         .and_then(|toggle| toggle.get("level"))
                         .and_then(Value::as_str);
                     match id {
-                        "session-dedup" | "lite" | "aggressive" => {
+                        "session-dedup" | "lite" | "aggressive" | "ultra" => {
                             map.insert(
                                 id.to_owned(),
                                 EngineToggle {
@@ -771,7 +808,7 @@ mod tests {
     #[test]
     fn behavior_without_a_native_counterpart_refuses() {
         for (key, value) in [
-            ("defaultMode", "\"ultra\""),
+            ("defaultMode", "\"omniglyph\""),
             (
                 "languageConfig",
                 r#"{"enabled":true,"defaultLanguage":"xx"}"#,
