@@ -3178,6 +3178,14 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::get_usage_analytics),
         )
         .route(
+            "/api/usage/model-latency-stats",
+            get(control_plane::get_model_latency_stats),
+        )
+        .route(
+            "/api/admin/usage/model-latency-stats",
+            get(control_plane::get_model_latency_stats),
+        )
+        .route(
             "/api/admin/legacy-usage",
             get(control_plane::get_legacy_usage_report),
         )

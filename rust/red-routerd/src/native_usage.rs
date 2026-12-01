@@ -1205,13 +1205,22 @@ impl NativeUsage {
 }
 
 /// One service tier of the usage analytics (legacy `byServiceTier`).
+/// The ledger prices every attempt at the catalog's standard rates; the
+/// tier's cost applies the legacy Codex tier multiplier to them.
 #[derive(Debug, serde::Serialize, PartialEq)]
 pub(crate) struct ServiceTierRow {
     pub service_tier: &'static str,
     pub request_count: i64,
     pub tokens_input: i64,
     pub tokens_output: i64,
+    /// At the standard rates (the ledger amounts).
     pub amount_microusd: i64,
+    /// At the tier's rates.
+    pub cost_usd: f64,
+    /// Flex only: the standard cost less the tier's.
+    pub savings_usd: f64,
+    /// Flex only: the tokens the discount is worth.
+    pub usage_savings_tokens: f64,
 }
 
 /// One weekday of the usage analytics (legacy `weeklyPattern`): the UTC days
@@ -1252,6 +1261,47 @@ pub(crate) fn service_tier(value: &str) -> &'static str {
     }
 }
 
+/// Legacy `getCodexFastCostMultiplier`: the price factor of a Codex tier
+/// over the standard rates (flex half price, fast up to 2.5 times).
+pub(crate) fn codex_tier_multiplier(provider: &str, model: &str, tier: &str) -> f64 {
+    let provider = provider.trim().to_lowercase();
+    let tier = tier.trim().to_lowercase();
+    if provider != "codex" && provider != "cx" {
+        return 1.0;
+    }
+    if tier == "flex" {
+        return 0.5;
+    }
+    if tier != "priority" && tier != "fast" {
+        return 1.0;
+    }
+    let model = model.rsplit('/').next().unwrap_or(model).to_lowercase();
+    let model = [
+        "-ultra", "-max", "-xhigh", "-high", "-medium", "-low", "-none",
+    ]
+    .iter()
+    .find_map(|suffix| model.strip_suffix(suffix))
+    .unwrap_or(&model)
+    .to_owned();
+    let compact = model.replace('-', "");
+    let family = |prefix: &str, compact_prefix: &str, names: &[&str]| {
+        names.iter().any(|name| {
+            model == format!("{prefix}{name}") || compact == format!("{compact_prefix}{name}")
+        })
+    };
+    if family("gpt-6-", "gpt6", &["astra", "sol", "luna"]) {
+        2.5
+    } else if family("gpt-5.6-", "gpt5.6", &["sol", "terra", "luna"]) {
+        1.5
+    } else if model == "gpt-5.5" || compact == "gpt5.5" {
+        2.5
+    } else if model == "gpt-5.4" || compact == "gpt5.4" {
+        2.0
+    } else {
+        1.0
+    }
+}
+
 /// The weekday (Sunday 0) of a UTC day counted from the epoch, a Thursday.
 fn weekday(epoch_day: i64) -> usize {
     (epoch_day + 4).rem_euclid(7) as usize
@@ -1284,10 +1334,10 @@ impl NativeUsage {
             .ok_or("native usage requires SQLite storage")?;
         let invalid = "invalid usage ledger";
         let mut tiers = QueryBuilder::<Any>::new(
-            "SELECT service_tier AS tier, COUNT(*) AS request_count, COALESCE(SUM(tokens_input),0) AS tokens_input, COALESCE(SUM(tokens_output),0) AS tokens_output, COALESCE(SUM(amount_microusd),0) AS amount_microusd FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ",
+            "SELECT service_tier AS tier, LOWER(provider) AS provider, LOWER(model) AS model, COUNT(*) AS request_count, COALESCE(SUM(tokens_input),0) AS tokens_input, COALESCE(SUM(tokens_output),0) AS tokens_output, COALESCE(SUM(amount_microusd),0) AS amount_microusd FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ",
         );
         push_analytics_filters(&mut tiers, from_unix_ms, to_unix_ms, tenant_id, key_ids);
-        tiers.push(" GROUP BY service_tier");
+        tiers.push(" GROUP BY service_tier, LOWER(provider), LOWER(model)");
         let tier_rows = tiers
             .build()
             .fetch_all(pool)
@@ -1299,10 +1349,20 @@ impl NativeUsage {
             tokens_input: 0,
             tokens_output: 0,
             amount_microusd: 0,
+            cost_usd: 0.0,
+            savings_usd: 0.0,
+            usage_savings_tokens: 0.0,
         });
         for row in &tier_rows {
             let integer = |name: &str| row.try_get::<i64, _>(name).map_err(|_| invalid);
-            let tier = service_tier(&row.try_get::<String, _>("tier").map_err(|_| invalid)?);
+            let text = |name: &str| row.try_get::<String, _>(name).map_err(|_| invalid);
+            let tier = service_tier(&text("tier")?);
+            let (provider, model) = (text("provider")?, text("model")?);
+            let amount = integer("amount_microusd")?;
+            let standard = amount as f64 / 1_000_000.0;
+            let multiplier = codex_tier_multiplier(&provider, &model, tier);
+            let cost = standard * multiplier;
+            let tokens = integer("tokens_input")?.saturating_add(integer("tokens_output")?);
             let entry = by_tier
                 .iter_mut()
                 .find(|entry| entry.service_tier == tier)
@@ -1314,9 +1374,16 @@ impl NativeUsage {
             entry.tokens_output = entry
                 .tokens_output
                 .saturating_add(integer("tokens_output")?);
-            entry.amount_microusd = entry
-                .amount_microusd
-                .saturating_add(integer("amount_microusd")?);
+            entry.amount_microusd = entry.amount_microusd.saturating_add(amount);
+            entry.cost_usd += cost;
+            if tier == "flex" {
+                // Legacy computeUsageRowStandardCost and
+                // computeUsageSavingsTokens: the standard tier's multiplier is 1.
+                entry.savings_usd += (standard - cost).max(0.0);
+                if tokens > 0 {
+                    entry.usage_savings_tokens += tokens as f64 * (1.0 - multiplier).max(0.0);
+                }
+            }
         }
         let mut days = QueryBuilder::<Any>::new(
             "SELECT CAST(created_at_unix_ms / 86400000 AS TEXT) AS bucket, COUNT(*) AS request_count, COALESCE(SUM(tokens_input + tokens_output),0) AS total_tokens FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ",
@@ -1363,6 +1430,33 @@ impl NativeUsage {
     }
 }
 
+#[cfg(test)]
+mod tier_tests {
+    use super::codex_tier_multiplier;
+
+    #[test]
+    fn codex_tiers_price_like_the_legacy_multiplier() {
+        for (provider, model, tier, factor) in [
+            ("codex", "gpt-5.5", "flex", 0.5),
+            ("Codex", "gpt-5.5", " Priority ", 2.5),
+            ("cx", "openai/gpt-5.5-high", "fast", 2.5),
+            ("codex", "gpt-5.4", "priority", 2.0),
+            ("codex", "gpt-6-sol", "priority", 2.5),
+            ("codex", "gpt6luna", "priority", 2.5),
+            ("codex", "gpt-5.6-terra-xhigh", "priority", 1.5),
+            ("codex", "gpt-5.3", "priority", 1.0),
+            ("codex", "gpt-5.5", "standard", 1.0),
+            ("openai", "gpt-5.5", "flex", 1.0),
+        ] {
+            assert_eq!(
+                codex_tier_multiplier(provider, model, tier),
+                factor,
+                "{provider} {model} {tier}"
+            );
+        }
+    }
+}
+
 fn push_analytics_filters<'a>(
     query: &mut QueryBuilder<'a, Any>,
     from_unix_ms: i64,
@@ -1376,12 +1470,17 @@ fn push_analytics_filters<'a>(
         .push_bind(to_unix_ms);
     push_usage_filters(query, tenant_id, None);
     if !key_ids.is_empty() {
-        query.push(" AND key_id IN (");
-        let mut keys = query.separated(", ");
-        for key_id in key_ids {
-            keys.push_bind(key_id.as_str());
+        // Legacy `apiKeyIds`: a key's id or its name.
+        for (index, column) in ["key_name", "key_id"].into_iter().enumerate() {
+            query.push(if index == 0 { " AND (" } else { " OR " });
+            query.push(column).push(" IN (");
+            let mut keys = query.separated(", ");
+            for key_id in key_ids {
+                keys.push_bind(key_id.as_str());
+            }
+            keys.push_unseparated(")");
         }
-        keys.push_unseparated(")");
+        query.push(")");
     }
 }
 

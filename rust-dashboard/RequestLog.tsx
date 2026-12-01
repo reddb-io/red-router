@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
 import InFlightRequests from "./InFlightRequests";
+import ModelLatency from "./ModelLatency";
 import RequestSummary from "./RequestSummary";
 import RouteExplanation from "./RouteExplanation";
 
@@ -107,6 +108,7 @@ export default function RequestLog() {
       </p>
       <RequestSummary refresh={refresh} />
       <InFlightRequests refresh={refresh} />
+      <ModelLatency refresh={refresh} />
       <form
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {

@@ -287,6 +287,45 @@ async fn every_attempt_of_a_request_is_logged_with_its_usage() {
             .sum::<i64>(),
         1
     );
+    assert_eq!(usage["summary"]["flexSavings"], 0.0);
+    // A key matches by its name too (legacy apiKeyIds).
+    let by_name: serde_json::Value = analytics("?apiKeyIds=Logged%20client")
+        .await
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(by_name["summary"]["totalRequests"], 1, "{by_name}");
+    // Legacy /api/usage/model-latency-stats from the request log.
+    let latency: serde_json::Value = client
+        .get(format!("{base}/api/usage/model-latency-stats"))
+        .bearer_auth(ADMIN_KEY)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(latency["windowHours"], 24, "{latency}");
+    assert!(latency["entries"].is_array(), "{latency}");
+    for entry in latency["entries"].as_array().unwrap() {
+        assert_eq!(entry["model"], "upstream-model", "{entry}");
+        // An attempt answered within the millisecond has no latency sample.
+        let total = entry["totalRequests"].as_i64().unwrap();
+        let served = entry["successfulRequests"].as_i64().unwrap();
+        assert!(served <= total && (1..=2).contains(&total), "{entry}");
+    }
+    assert_eq!(
+        client
+            .get(format!(
+                "{base}/api/usage/model-latency-stats?windowHours=0"
+            ))
+            .bearer_auth(ADMIN_KEY)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
     let admin: serde_json::Value = client
         .get(format!(
             "{base}/api/admin/usage/analytics?apiKeyIds=other-key"

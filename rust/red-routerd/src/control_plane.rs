@@ -4489,6 +4489,25 @@ impl ControlPlane {
         crate::request_log::summary(pool, query).await
     }
 
+    pub(crate) async fn request_latency_stats(
+        &self,
+        query: &crate::request_log::Query,
+        provider: Option<&str>,
+        model: Option<&str>,
+        min_samples: usize,
+        max_rows: i64,
+    ) -> Result<Vec<crate::request_log::LatencyStats>, &'static str> {
+        if self.0.native_usage.read().await.is_none() {
+            return Err("request log requires SQLite storage");
+        }
+        let pool = self
+            .0
+            .database
+            .sql_pool()
+            .ok_or("request log requires SQLite storage")?;
+        crate::request_log::latency_stats(pool, query, provider, model, min_samples, max_rows).await
+    }
+
     pub(crate) async fn request_explanation(
         &self,
         id: &str,
@@ -17018,9 +17037,9 @@ fn legacy_analytics_window(query: &UsageAnalyticsQuery, now: i64) -> Option<(i64
     Some((from.max(crate::native_usage::MIN_USAGE_TIMESTAMP_MS), to))
 }
 
-/// Legacy analytics costs: dollars rounded to the micro-dollar.
-fn legacy_cost(microusd: i64) -> f64 {
-    microusd as f64 / 1_000_000.0
+/// Legacy `roundCost`: dollars rounded to the micro-dollar.
+fn legacy_cost(usd: f64) -> f64 {
+    (usd * 1_000_000.0 + 0.5).floor() / 1_000_000.0
 }
 
 /// `GET /api/usage/analytics` (and `/api/admin/usage/analytics`): the
@@ -17074,7 +17093,14 @@ pub async fn get_usage_analytics(
                     .find(|row| row.service_tier == name)
             };
             let requests = |name: &str| tier(name).map_or(0, |row| row.request_count);
-            let cost = |name: &str| legacy_cost(tier(name).map_or(0, |row| row.amount_microusd));
+            let cost = |name: &str| legacy_cost(tier(name).map_or(0.0, |row| row.cost_usd));
+            let total_cost: f64 = analytics
+                .by_service_tier
+                .iter()
+                .map(|row| row.cost_usd)
+                .sum();
+            let flex_savings = tier("flex").map_or(0.0, |row| row.savings_usd);
+            let flex_tokens = tier("flex").map_or(0.0, |row| row.usage_savings_tokens);
             let fast_share = if analytics.request_count > 0 {
                 (requests("priority") as f64 / analytics.request_count as f64 * 10_000.0).round()
                     / 100.0
@@ -17092,7 +17118,9 @@ pub async fn get_usage_analytics(
                         "promptTokens": row.tokens_input,
                         "completionTokens": row.tokens_output,
                         "totalTokens": row.tokens_input.saturating_add(row.tokens_output),
-                        "cost": legacy_cost(row.amount_microusd),
+                        "cost": legacy_cost(row.cost_usd),
+                        "savings": legacy_cost(row.savings_usd),
+                        "usageSavingsTokens": (row.usage_savings_tokens + 0.5).floor() as i64,
                     })
                 })
                 .collect();
@@ -17117,11 +17145,13 @@ pub async fn get_usage_analytics(
                     "promptTokens": analytics.tokens_input,
                     "completionTokens": analytics.tokens_output,
                     "totalTokens": analytics.tokens_input.saturating_add(analytics.tokens_output),
-                    "totalCost": legacy_cost(analytics.amount_microusd),
+                    "totalCost": legacy_cost(total_cost),
                     "fastRequests": requests("priority"),
                     "fastCost": cost("priority"),
                     "flexRequests": requests("flex"),
                     "flexCost": cost("flex"),
+                    "flexSavings": legacy_cost(flex_savings),
+                    "flexUsageSavingsTokens": (flex_tokens + 0.5).floor() as i64,
                     "standardRequests": requests("standard"),
                     "standardCost": cost("standard"),
                     "fastRequestSharePct": fast_share,
@@ -19086,6 +19116,113 @@ pub async fn get_in_flight_requests(
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
+}
+
+#[derive(Deserialize)]
+pub struct LatencyStatsParams {
+    #[serde(rename = "windowHours")]
+    window_hours: Option<f64>,
+    #[serde(rename = "minSamples")]
+    min_samples: Option<usize>,
+    #[serde(rename = "maxRows")]
+    max_rows: Option<i64>,
+    provider: Option<String>,
+    model: Option<String>,
+    tenant_id: Option<String>,
+}
+
+/// `GET /api/usage/model-latency-stats` (and
+/// `/api/admin/usage/model-latency-stats`): legacy `getModelLatencyStats`
+/// from the request log, over `windowHours` (24 by default, at most 720).
+pub async fn get_model_latency_stats(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    Query(params): Query<LatencyStatsParams>,
+) -> Response {
+    let Some(control) = &state.control_plane else {
+        return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    let Some(scope) = control.management_scope(&headers).await else {
+        return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
+    };
+    if scope.tenant_id.as_deref().is_some_and(|tenant| {
+        params
+            .tenant_id
+            .as_deref()
+            .is_some_and(|asked| asked != tenant)
+    }) {
+        return api_error(StatusCode::FORBIDDEN, "Tenant is outside this identity");
+    }
+    let window_hours = params.window_hours.unwrap_or(24.0);
+    let provider = params.provider.as_deref().map(str::trim);
+    let model = params.model.as_deref().map(str::trim);
+    if !window_hours.is_finite()
+        || window_hours <= 0.0
+        || window_hours > 720.0
+        || params.min_samples == Some(0)
+        || provider.is_some_and(|value| value.is_empty() || value.chars().count() > 64)
+        || model.is_some_and(|value| value.is_empty() || value.chars().count() > 256)
+    {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid request log query");
+    }
+    let Ok(now) = unix_time_ms() else {
+        return api_error(StatusCode::SERVICE_UNAVAILABLE, "Request log unavailable");
+    };
+    let query = crate::request_log::Query {
+        tenant_id: scope.tenant_id.clone().or(params.tenant_id),
+        from_unix_ms: now.saturating_sub((window_hours * 3_600_000.0) as i64),
+        to_unix_ms: now.saturating_add(1),
+        limit: 1,
+        ..Default::default()
+    };
+    match control
+        .request_latency_stats(
+            &query,
+            provider,
+            model,
+            params.min_samples.unwrap_or(1),
+            params
+                .max_rows
+                .unwrap_or(crate::request_log::DEFAULT_LATENCY_ROWS),
+        )
+        .await
+    {
+        Ok(entries) => {
+            let window = if window_hours.fract() == 0.0 {
+                serde_json::json!(window_hours as i64)
+            } else {
+                serde_json::json!(window_hours)
+            };
+            let generated_at = chrono::DateTime::from_timestamp_millis(now)
+                .map(|instant| instant.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string());
+            let entries: Vec<serde_json::Value> = entries
+                .into_iter()
+                .map(|entry| {
+                    let mut value = serde_json::to_value(entry).unwrap_or_default();
+                    value["windowHours"] = window.clone();
+                    value
+                })
+                .collect();
+            let mut response = Json(serde_json::json!({
+                "entries": entries,
+                "windowHours": window,
+                "generatedAt": generated_at,
+            }))
+            .into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err("invalid request log query") => {
+            api_error(StatusCode::BAD_REQUEST, "Invalid request log query")
+        }
+        Err("request log requires SQLite storage") => api_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "The request log requires SQLite storage",
+        ),
+        Err(_) => api_error(StatusCode::SERVICE_UNAVAILABLE, "Request log unavailable"),
+    }
 }
 
 pub async fn rotate_client_key(

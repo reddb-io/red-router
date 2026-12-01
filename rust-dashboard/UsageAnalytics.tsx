@@ -3,6 +3,7 @@ import { rustAdminFetch } from "./api/browserClient";
 
 type Tier = {
   serviceTier: string;
+  savings: number;
   requests: number;
   promptTokens: number;
   completionTokens: number;
@@ -90,6 +91,7 @@ export default function UsageAnalytics({ keyId, until }: { keyId: string; until:
                   <th>Requests</th>
                   <th>Tokens</th>
                   <th>Spend</th>
+                  <th>Flex savings</th>
                 </tr>
               </thead>
               <tbody>
@@ -99,6 +101,7 @@ export default function UsageAnalytics({ keyId, until }: { keyId: string; until:
                     <td>{tier.requests.toLocaleString()}</td>
                     <td>{tier.totalTokens.toLocaleString()}</td>
                     <td>${tier.cost.toFixed(6)}</td>
+                    <td>{tier.serviceTier === "flex" ? `$${tier.savings.toFixed(6)}` : "—"}</td>
                   </tr>
                 ))}
               </tbody>
