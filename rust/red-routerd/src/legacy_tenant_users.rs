@@ -8,9 +8,10 @@
 //! at most 80 characters, and a password is either absent or a bcrypt hash,
 //! which the daemon verifies and replaces with scrypt at the next sign-in.
 //! An invitation keeps only its token hash and must name an imported user.
-//! A profile must pass the legacy `tenantProfileSchema` (stored as parsed)
-//! and its owner, when set, must be an enabled admin imported for the same
-//! tenant, as `saveTenantProfile` requires.
+//! A profile must pass the legacy `tenantProfileSchema` (stored as parsed).
+//! An owner that is not an enabled admin imported for the same tenant (as
+//! `saveTenantProfile` requires) is dropped with a warning: the profile is
+//! imported without an owner rather than refusing the cutover.
 //! The legacy second factor (`auth_mfa`) stays refused: no legacy route lets
 //! a tenant user enroll one.
 use crate::control_plane::{tenant_profiles, tenant_users};
@@ -24,6 +25,8 @@ pub struct TenantUserImport {
     pub with_password: usize,
     pub invites: usize,
     pub profiles: usize,
+    /// Rows imported with a change the operator should review.
+    pub warnings: Vec<String>,
 }
 
 pub async fn import(source: &Path, destination: &Path) -> Result<TenantUserImport, &'static str> {
@@ -292,7 +295,7 @@ async fn copy(
         let metadata: String = row.try_get("metadata").map_err(invalid)?;
         let metadata: serde_json::Value = serde_json::from_str(&metadata)
             .map_err(|_| "invalid legacy tenant profile metadata")?;
-        let profile = tenant_profiles::parse_profile(&serde_json::json!({
+        let mut profile = tenant_profiles::parse_profile(&serde_json::json!({
             "ownerUserId": owner,
             "ownerEmail": row.try_get::<String, _>("owner_email").map_err(invalid)?,
             "technicalEmail": row.try_get::<String, _>("technical_email").map_err(invalid)?,
@@ -301,10 +304,13 @@ async fn copy(
             "metadata": metadata,
         }))
         .ok_or("invalid legacy tenant profile")?;
-        if let Some(owner) = &profile.owner_user_id {
-            if imported.get(owner) != Some(&tenant) || !owners_eligible.contains(owner) {
-                return Err("legacy tenant owner is not an enabled admin of its tenant");
-            }
+        if profile.owner_user_id.as_ref().is_some_and(|owner| {
+            imported.get(owner) != Some(&tenant) || !owners_eligible.contains(owner)
+        }) {
+            profile.owner_user_id = None;
+            report.warnings.push(format!(
+                "tenant {tenant}: the profile owner is not an enabled admin of the tenant; the profile was imported without an owner"
+            ));
         }
         let updated_at: String = row.try_get("updated_at").map_err(invalid)?;
         if !valid_text(&updated_at) {
