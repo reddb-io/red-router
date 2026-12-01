@@ -1251,6 +1251,8 @@ impl Database {
                         crate::control_plane::compression_analytics::CREATE_TIME_INDEX,
                         crate::control_plane::compression_analytics::CREATE_BREAKDOWN,
                         crate::control_plane::compression_analytics::CREATE_BREAKDOWN_INDEX,
+                        crate::control_plane::guardrail_events::CREATE,
+                        crate::control_plane::guardrail_events::CREATE_TIME_INDEX,
                         crate::control_plane::routing_api::CREATE_BINDINGS,
                         crate::control_plane::routing_api::CREATE_TENANT_POLICIES,
                         crate::control_plane::webhooks::CREATE,
@@ -6575,7 +6577,7 @@ fn read_sql_usage_export_event(
         .map_err(|_| "invalid usage export event")?;
     let usage_kind: String = text("usage_kind")?;
     let search_units: i64 = integer("search_units")?;
-    if !matches!(usage_kind.as_str(), "tokens" | "rerank")
+    if !crate::native_usage::USAGE_KINDS.contains(&usage_kind.as_str())
         || search_units < 0
         || (usage_kind == "tokens" && search_units != 0)
     {
