@@ -12483,6 +12483,7 @@ include!("cases/media_endpoints.rs");
 include!("cases/media_usage.rs");
 include!("cases/media_check_order.rs");
 include!("cases/token_count_routes.rs");
+include!("cases/provider_scoped_routes.rs");
 include!("cases/client_key_rotation.rs");
 include!("cases/tenant_lifecycle.rs");
 include!("cases/tenant_portal.rs");

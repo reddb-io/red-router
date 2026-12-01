@@ -136,6 +136,7 @@ mod provider_cooldown;
 pub mod provider_error_rules;
 mod provider_inference;
 mod provider_quota;
+mod provider_routes;
 pub mod proxy_echo_target;
 pub mod proxy_family;
 pub mod public_error;
@@ -3881,6 +3882,15 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/moderations", post(moderations_handler))
         .route("/v1/rerank", post(rerank))
         .route("/v1/messages", post(messages))
+        .route(
+            "/v1/providers/{provider}/chat/completions",
+            post(provider_routes::provider_chat),
+        )
+        .route(
+            "/v1/providers/{provider}/embeddings",
+            post(provider_routes::provider_embeddings),
+        )
+        .route("/v1/api/chat", post(provider_routes::ollama_chat))
         .route(
             "/v1/messages/count_tokens",
             post(token_count::messages_count_tokens),
