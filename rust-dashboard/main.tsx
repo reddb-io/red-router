@@ -22,6 +22,7 @@ const Endpoints = lazy(() => import("./Endpoints"));
 const Playground = lazy(() => import("./Playground"));
 const Providers = lazy(() => import("./pages/RustProvidersPageClient"));
 const Combos = lazy(() => import("./pages/RustCombosPageClient"));
+const Compression = lazy(() => import("./Compression"));
 const Keys = lazy(() => import("./pages/RustApiManagerPageClient"));
 const SharedBudgets = lazy(() => import("./SharedBudgets"));
 const UsageSinks = lazy(() => import("./UsageSinks"));
@@ -43,6 +44,7 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   resilience: ProviderResilience,
   models: ModelCatalog,
   combos: Combos,
+  compression: Compression,
   keys: Keys,
   budgets: SharedBudgets,
   "usage-sinks": UsageSinks,
@@ -76,7 +78,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Routing",
     description: "Providers, models and fallback",
     icon: "alt_route",
-    pages: ["endpoints", "providers", "resilience", "models", "combos"],
+    pages: ["endpoints", "providers", "resilience", "models", "combos", "compression"],
   },
   {
     id: "access",
@@ -116,6 +118,7 @@ const pageIcons: Record<SpaPageId, string> = {
   resilience: "health_and_safety",
   models: "database",
   combos: "account_tree",
+  compression: "compress",
   keys: "vpn_key",
   budgets: "payments",
   "usage-sinks": "output",

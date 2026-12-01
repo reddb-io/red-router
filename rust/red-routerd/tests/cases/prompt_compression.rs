@@ -2,7 +2,7 @@
 // plan from `defaultMode`, an engines map or the per-request header rewrites
 // the client body before it goes upstream and the answer carries
 // `X-OmniRoute-Compression`; the key opt-out and the model exclusions keep
-// the body intact.
+// the body intact. Each run is recorded in the compression analytics.
 #[tokio::test]
 async fn compression_plans_rewrite_the_client_body_before_it_goes_upstream() {
     let directory = TempDir::new().unwrap();
@@ -153,6 +153,114 @@ async fn compression_plans_rewrite_the_client_body_before_it_goes_upstream() {
         configure(serde_json::json!({"enabled":true,"engines":{"caveman":{"enabled":true}}})).await,
         StatusCode::BAD_REQUEST
     );
+
+    // A stacked run (the default combo) annotates the header with its tokens
+    // and rules, as legacy formatCompressionAnnotation does.
+    assert_eq!(
+        configure(serde_json::json!({"enabled":true,"defaultMode":"stacked"})).await,
+        StatusCode::OK
+    );
+    let block = "line one of a shared block\nline two of a shared block\nline three of a shared block\nline four";
+    let stacked = |messages: serde_json::Value| {
+        let request = client
+            .post(format!("{base}/v1/chat/completions"))
+            .bearer_auth(key)
+            .json(&serde_json::json!({"model":"compress-api/model-1","messages":messages}));
+        async move {
+            let response = request.send().await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            response
+                .headers()
+                .get("x-omniroute-compression")
+                .map(|value| value.to_str().unwrap().to_owned())
+                .unwrap()
+        }
+    };
+    let header = stacked(serde_json::json!([
+        {"role":"user","content":block},
+        {"role":"user","content":block},
+        {"role":"assistant","content":"ok"},
+        {"role":"user","content":"next"}
+    ]))
+    .await;
+    assert!(
+        header.starts_with("stacked; source=default; tokens=")
+            && header.ends_with("; rules: deduplicated-1-blocksx1"),
+        "{header}"
+    );
+    assert!(
+        seen.lock().unwrap().last().unwrap()["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("[dedup:ref sha=")
+    );
+    // Nothing to save: no annotation, and a skip row in the analytics.
+    assert_eq!(
+        stacked(serde_json::json!([{"role":"user","content":"hello"}])).await,
+        "stacked; source=default"
+    );
+
+    // The runs land in the compression analytics, written off the request
+    // path: two lite runs, one stacked run with savings and one skip.
+    let analytics = |path: &'static str| {
+        let request = client.get(format!("{base}{path}")).bearer_auth(ADMIN_KEY);
+        async move {
+            let response = request.send().await.unwrap();
+            let status = response.status();
+            (status, response.json::<serde_json::Value>().await.unwrap())
+        }
+    };
+    let summary = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let (status, summary) = analytics("/api/analytics/compression?since=all").await;
+            assert_eq!(status, StatusCode::OK);
+            if summary["totalRequests"] == 3 && summary["totalSkipped"] == 1 {
+                break summary;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("compression analytics rows");
+    assert_eq!(summary["byMode"]["lite"]["count"], 2);
+    assert_eq!(summary["byMode"]["stacked"]["count"], 1);
+    assert_eq!(summary["byMode"]["stacked"]["skipped"], 1);
+    assert_eq!(summary["byEngine"]["stacked"]["count"], 1);
+    assert_eq!(summary["byCompressionCombo"]["default-caveman"]["count"], 1);
+    assert_eq!(summary["bySkipReason"]["no_savings"], 1);
+    assert_eq!(summary["validationFallbacks"], 0);
+    assert!(
+        summary["byMode"]["stacked"]["tokensSaved"]
+            .as_i64()
+            .unwrap()
+            > 0
+    );
+    assert_eq!(summary["last24h"].as_array().unwrap().len(), 24);
+    let hourly: i64 = summary["last24h"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hour| hour["count"].as_i64().unwrap())
+        .sum();
+    assert_eq!(hourly, 3);
+    // Per engine: the stacked breakdown plus the single-engine lite runs.
+    let (status, dedup) = analytics("/api/context/analytics/engine?engineId=session-dedup").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(dedup["runs"], 1);
+    assert_eq!(dedup["days"], 7);
+    assert!(dedup["tokensSaved"].as_i64().unwrap() > 0);
+    let (_, lite) = analytics("/api/context/analytics/engine?engineId=lite&days=30").await;
+    assert_eq!(lite["runs"], 3);
+    assert_eq!(lite["days"], 30);
+    let (status, _) = analytics("/api/context/analytics/engine").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let status = client
+        .get(format!("{base}/api/analytics/compression"))
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     gateway_task.abort();
     upstream_task.abort();

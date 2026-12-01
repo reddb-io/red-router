@@ -25,6 +25,7 @@ test("red-routerd serves and authenticates the production SPA", async ({ page })
     ["Routing", "Resilience", "Provider resilience and quotas"],
     ["Routing", "Models", "Model catalog"],
     ["Routing", "Combos", "Routing combos"],
+    ["Routing", "Compression", "Prompt compression"],
     ["Access", "API keys", "API keys"],
     ["Access", "Budgets", "Shared budgets"],
     ["Observe", "Usage destinations", "Usage destinations"],
