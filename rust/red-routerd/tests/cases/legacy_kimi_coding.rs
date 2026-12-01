@@ -99,10 +99,10 @@ async fn staged_kimi_coding_accounts_refresh_and_serve_messages() {
     .await
     .is_err());
 
-    let refreshes: Arc<Mutex<Vec<(HeaderMap, std::collections::HashMap<String, String>)>>> =
-        Arc::new(Mutex::new(Vec::new()));
-    let requests: Arc<Mutex<Vec<(Option<String>, HeaderMap, serde_json::Value)>>> =
-        Arc::new(Mutex::new(Vec::new()));
+    type KimiRefreshLog = Arc<Mutex<Vec<(HeaderMap, std::collections::HashMap<String, String>)>>>;
+    type KimiRequestLog = Arc<Mutex<Vec<(Option<String>, HeaderMap, serde_json::Value)>>>;
+    let refreshes: KimiRefreshLog = Arc::new(Mutex::new(Vec::new()));
+    let requests: KimiRequestLog = Arc::new(Mutex::new(Vec::new()));
     let on_refresh = refreshes.clone();
     let on_request = requests.clone();
     let app = Router::new()
