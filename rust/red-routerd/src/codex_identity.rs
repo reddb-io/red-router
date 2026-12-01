@@ -45,6 +45,7 @@ pub(crate) enum Mode {
     Full,
 }
 
+#[cfg(test)]
 impl Mode {
     fn name(self) -> &'static str {
         match self {
