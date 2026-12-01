@@ -17,6 +17,12 @@ pub(crate) const PROVIDER_URL: &str = "https://api.cline.bot/api/v1/chat/complet
 /// Legacy registry `oauth.refreshUrl`.
 pub(crate) const REFRESH_URL: &str = "https://api.cline.bot/api/v1/auth/refresh";
 const DEFAULT_CLIENT_TYPE: &str = "omniroute";
+/// The legacy `APP_CONFIG.version` (its package version), sent as the Cline
+/// client and core version for parity.
+const LEGACY_APP_VERSION: &str = "0.60.5";
+/// The `process.version` the legacy reported as `X-PLATFORM-VERSION`: its
+/// recommended runtime (`bin/nodeRuntimeSupport.mjs` `RECOMMENDED_NODE_VERSION`).
+const LEGACY_NODE_VERSION: &str = "v24.14.1";
 const HEALTH_CHECK_CLIENT_TYPE: &str = "omniroute-internal-health-check";
 /// The lifetime of a refreshed session that names no expiry.
 const DEFAULT_LIFETIME_SECONDS: i64 = 3_600;
@@ -60,7 +66,7 @@ fn platform() -> &'static str {
 /// identification, the health-check client type for a combo health probe, and
 /// the client's own task id (never invented).
 pub(crate) fn protocol_headers(client_headers: &HeaderMap) -> Vec<(&'static str, String)> {
-    let version = env!("CARGO_PKG_VERSION");
+    let version = LEGACY_APP_VERSION;
     let client_type =
         if client_header(client_headers, "x-internal-test") == Some("combo-health-check") {
             HEALTH_CHECK_CLIENT_TYPE
@@ -75,7 +81,7 @@ pub(crate) fn protocol_headers(client_headers: &HeaderMap) -> Vec<(&'static str,
         ("x-client-type", client_type.to_owned()),
         ("x-client-version", version.to_owned()),
         ("x-platform", platform().to_owned()),
-        ("x-platform-version", "unknown".to_owned()),
+        ("x-platform-version", LEGACY_NODE_VERSION.to_owned()),
         ("x-core-version", version.to_owned()),
     ];
     if let Some(task) = client_header(client_headers, "x-task-id") {
@@ -181,6 +187,14 @@ mod tests {
                 .map(|(_, value)| value.clone())
         };
         assert_eq!(find(&headers, "x-title").as_deref(), Some("Cline"));
+        assert_eq!(
+            find(&headers, "user-agent").as_deref(),
+            Some("Cline/0.60.5")
+        );
+        assert_eq!(
+            find(&headers, "x-platform-version").as_deref(),
+            Some("v24.14.1")
+        );
         assert_eq!(
             find(&headers, "x-client-type").as_deref(),
             Some("omniroute")
