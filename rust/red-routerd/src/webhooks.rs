@@ -452,7 +452,7 @@ fn signature(body: &[u8], secret: &str) -> String {
 
 /// The JSON of `fields` in their order (serde_json maps sort their keys, and
 /// the legacy body keeps insertion order).
-fn ordered_object(fields: &[(&str, serde_json::Value)]) -> String {
+pub(crate) fn ordered_object(fields: &[(&str, serde_json::Value)]) -> String {
     let mut out = String::from("{");
     for (index, (key, value)) in fields.iter().enumerate() {
         if index > 0 {

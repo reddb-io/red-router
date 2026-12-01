@@ -1239,6 +1239,8 @@ impl Database {
                         crate::control_plane::proxy_registry::CREATE_ROTATION,
                         crate::control_plane::proxy_registry::CREATE_SETTINGS,
                         crate::control_plane::proxy_registry::CREATE_DIRECT_ACCOUNTS,
+                        crate::control_plane::proxy_subscriptions::CREATE,
+                        crate::control_plane::proxy_subscriptions::CREATE_MEMBERS,
                         crate::control_plane::tenant_users::CREATE,
                         crate::control_plane::tenant_users::CREATE_TENANT_INDEX,
                         crate::control_plane::tenant_users::CREATE_INVITES,

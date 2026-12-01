@@ -3160,6 +3160,29 @@ pub fn router(state: ProxyState) -> Router {
             put(control_plane::proxy_registry::bulk_assign),
         )
         .route(
+            "/api/v1/management/proxies/health",
+            get(control_plane::proxy_registry::health),
+        )
+        .route(
+            "/api/v1/management/proxy-subscriptions",
+            get(control_plane::proxy_subscriptions::list)
+                .post(control_plane::proxy_subscriptions::create),
+        )
+        .route(
+            "/api/v1/management/proxy-subscriptions/{id}",
+            get(control_plane::proxy_subscriptions::get_one)
+                .patch(control_plane::proxy_subscriptions::update)
+                .delete(control_plane::proxy_subscriptions::remove),
+        )
+        .route(
+            "/api/v1/management/proxy-subscriptions/{id}/refresh",
+            post(control_plane::proxy_subscriptions::refresh),
+        )
+        .route(
+            "/api/v1/management/proxy-subscriptions/{id}/nodes",
+            get(control_plane::proxy_subscriptions::nodes),
+        )
+        .route(
             "/api/settings/proxies",
             get(control_plane::proxy_registry::list)
                 .post(control_plane::proxy_registry::create)
@@ -3174,6 +3197,10 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/settings/proxies/bulk-assign",
             put(control_plane::proxy_registry::bulk_assign),
+        )
+        .route(
+            "/api/settings/proxies/health",
+            get(control_plane::proxy_registry::health),
         )
         .route(
             "/api/settings/proxies/pool",
@@ -10202,6 +10229,9 @@ async fn proxy_attempts(
         // proxy its account, provider or global pool resolves to, and is
         // skipped when an assigned pool is entirely dead.
         let proxied_target;
+        // The registry proxy this attempt goes through, for its health and
+        // set-aside feedback.
+        let mut attempt_egress: Option<control_plane::proxy_health::ProxyEgress> = None;
         let target = match (target, state.control_plane.as_ref()) {
             (Some(candidate), Some(control)) if candidate.provider_id.is_some() => {
                 match control
@@ -10212,7 +10242,8 @@ async fn proxy_attempts(
                     .await
                 {
                     control_plane::proxy_registry::AccountProxy::Direct => Some(candidate),
-                    control_plane::proxy_registry::AccountProxy::Via(client) => {
+                    control_plane::proxy_registry::AccountProxy::Via(client, egress) => {
+                        attempt_egress = Some(egress);
                         proxied_target = ModelTarget {
                             client,
                             ..candidate.clone()
@@ -10237,7 +10268,10 @@ async fn proxy_attempts(
                     .await
                 {
                     control_plane::proxy_registry::AccountProxy::Direct => None,
-                    control_plane::proxy_registry::AccountProxy::Via(client) => Some(client),
+                    control_plane::proxy_registry::AccountProxy::Via(client, egress) => {
+                        attempt_egress = Some(egress);
+                        Some(client)
+                    }
                     control_plane::proxy_registry::AccountProxy::Blocked => continue,
                 }
             }
@@ -11794,6 +11828,27 @@ async fn proxy_attempts(
             }
             (response, _) => response,
         };
+        // Legacy noteProxyOutcome and the proxy dispatcher's transport
+        // hooks: what the upstream answered through a registry proxy feeds
+        // its health counters and set-aside memory.
+        if let (Some(control), Some(egress)) =
+            (state.control_plane.as_ref(), attempt_egress.as_ref())
+        {
+            let outcome = match &response {
+                Ok(response) => {
+                    control_plane::proxy_health::Outcome::Status(response.status().as_u16())
+                }
+                Err(false) => control_plane::proxy_health::Outcome::TransportFailure,
+                Err(true) => control_plane::proxy_health::Outcome::Timeout,
+            };
+            control.note_proxy_outcome(
+                egress,
+                attempt_provider_name,
+                target_url.host_str(),
+                outcome,
+                attempt_started.elapsed().as_secs_f64() * 1000.0,
+            );
+        }
         let response = match response {
             Ok(response) if kiro_attempt && response.status().is_success() => {
                 Ok(kiro_stream::translate_response(
