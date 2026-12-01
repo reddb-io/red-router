@@ -59,30 +59,19 @@ impl ControlPlane {
             .read()
             .await
             .provider_strategy(&provider);
-        // Least-used reads each account's backoff level (legacy #12279).
-        let mut backoff = Vec::new();
-        if strategy == crate::account_rotation::AccountStrategy::LeastUsed {
-            for index in run.iter() {
-                backoff.push(match eligible[*index].availability.as_ref() {
-                    Some(availability) => availability
-                        .status()
-                        .await
-                        .map_or(0, |status| status.connection_backoff_level),
-                    None => 0,
-                });
-            }
-        }
-        let now_ms = unix_time_ms()
-            .ok()
-            .and_then(|now| u64::try_from(now).ok())
-            .unwrap_or_default();
-        let ordered = self.0.account_rotation.order(
+        let now = unix_time_ms().unwrap_or_default();
+        let members: Vec<&crate::ModelTarget> = run.iter().map(|index| eligible[*index]).collect();
+        // Backoff, last failure and quota windows (least-used, p2c, expiry-first).
+        let signals =
+            crate::account_signals(&members, now, self.quota_preflight_threshold_ppm().await).await;
+        let ordered = self.0.account_rotation.order_with_signals(
             (tenant, &*provider),
             &ids,
             strategy,
             sticky_limit,
-            &backoff,
-            now_ms,
+            &signals,
+            &members[0].model,
+            u64::try_from(now).unwrap_or_default(),
         );
         run.sort_by_key(|index| {
             let id = eligible[*index].provider_id.as_deref().unwrap_or_default();
