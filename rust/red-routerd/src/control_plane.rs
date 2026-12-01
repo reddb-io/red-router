@@ -232,6 +232,8 @@ struct Inner {
     availability: RwLock<HashMap<String, Arc<ProviderAvailability>>>,
     /// Legacy credential health cache and sweep timing (memory only).
     credential_health: StdMutex<crate::credential_health::State>,
+    /// Upstream attempts in flight (legacy `pendingRequests`, memory only).
+    in_flight: Arc<crate::in_flight::InFlight>,
     /// One sweep at a time (legacy `sweepInProgress`).
     credential_sweep: tokio::sync::Mutex<()>,
     webhook_alerts: StdMutex<webhooks::AlertDedup>,
@@ -2514,6 +2516,7 @@ impl ControlPlane {
             oauth_provider_ids: RwLock::new(oauth_provider_ids),
             availability: RwLock::new(availability),
             credential_health: StdMutex::new(crate::credential_health::State::default()),
+            in_flight: Arc::default(),
             credential_sweep: tokio::sync::Mutex::new(()),
             webhook_alerts: StdMutex::new(webhooks::AlertDedup::default()),
             webhook_subscriptions: StdMutex::new(webhooks::Subscriptions::default()),
@@ -8427,6 +8430,25 @@ impl ControlPlane {
             .await
     }
 
+    async fn native_usage_analytics(
+        &self,
+        tenant_id: Option<&str>,
+        key_ids: &[String],
+        from_unix_ms: i64,
+        to_unix_ms: i64,
+    ) -> Result<crate::native_usage::UsageAnalytics, &'static str> {
+        let usage = self
+            .0
+            .native_usage
+            .read()
+            .await
+            .clone()
+            .ok_or("native usage storage unavailable")?;
+        usage
+            .analytics(tenant_id, key_ids, from_unix_ms, to_unix_ms)
+            .await
+    }
+
     async fn native_usage_report(
         &self,
         tenant_id: Option<&str>,
@@ -12504,6 +12526,20 @@ impl ControlPlane {
             .await
             .model_lockout_policy()
             .clone()
+    }
+
+    /// Counts one upstream attempt in the in-flight view until the guard
+    /// drops.
+    pub(crate) fn enter_in_flight(
+        &self,
+        tenant_id: &str,
+        provider_id: &str,
+        provider_name: Option<&str>,
+        model: &str,
+    ) -> crate::in_flight::InFlightGuard {
+        self.0
+            .in_flight
+            .enter(tenant_id, provider_id, provider_name, model)
     }
 
     /// The Codex service tier policy (legacy `codexServiceTier`).
@@ -16754,6 +16790,201 @@ pub async fn get_usage_breakdown(
     }
 }
 
+#[derive(Deserialize)]
+pub struct UsageAnalyticsQuery {
+    range: Option<String>,
+    #[serde(rename = "startDate")]
+    start_date: Option<String>,
+    #[serde(rename = "endDate")]
+    end_date: Option<String>,
+    #[serde(rename = "apiKeyIds")]
+    api_key_ids: Option<String>,
+    tenant_id: Option<String>,
+}
+
+/// A legacy analytics date: an ISO instant, or a calendar date at UTC
+/// midnight.
+fn legacy_analytics_instant(value: &str) -> Option<i64> {
+    if let Ok(instant) = chrono::DateTime::parse_from_rfc3339(value) {
+        return Some(instant.timestamp_millis());
+    }
+    chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        .ok()?
+        .and_hms_opt(0, 0, 0)
+        .map(|midnight| midnight.and_utc().timestamp_millis())
+}
+
+/// Legacy `getRangeStartIso` (in UTC), `startDate` and `endDate`: the
+/// `[from, to)` window of an analytics query; `all` and unknown ranges
+/// start at the first ledger timestamp.
+fn legacy_analytics_window(query: &UsageAnalyticsQuery, now: i64) -> Option<(i64, i64)> {
+    const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
+    let to = match query.end_date.as_deref().filter(|value| !value.is_empty()) {
+        Some(end) => legacy_analytics_instant(end)?.saturating_add(1),
+        None => now.saturating_add(1),
+    };
+    let from = match query
+        .start_date
+        .as_deref()
+        .filter(|value| !value.is_empty())
+    {
+        Some(start) => legacy_analytics_instant(start)?,
+        None => {
+            let days = match query.range.as_deref().unwrap_or("30d") {
+                "1d" => Some(1),
+                "7d" => Some(7),
+                "30d" => Some(30),
+                "90d" => Some(90),
+                "180d" => Some(180),
+                "365d" => Some(365),
+                _ => None,
+            };
+            match (days, query.range.as_deref()) {
+                (Some(days), _) => now.saturating_sub(days * DAY_MS),
+                (None, Some("ytd")) => {
+                    let year = chrono::DateTime::from_timestamp_millis(now)?
+                        .format("%Y")
+                        .to_string();
+                    legacy_analytics_instant(&format!("{year}-01-01"))?
+                }
+                (None, _) => crate::native_usage::MIN_USAGE_TIMESTAMP_MS,
+            }
+        }
+    };
+    Some((from.max(crate::native_usage::MIN_USAGE_TIMESTAMP_MS), to))
+}
+
+/// Legacy analytics costs: dollars rounded to the micro-dollar.
+fn legacy_cost(microusd: i64) -> f64 {
+    microusd as f64 / 1_000_000.0
+}
+
+/// `GET /api/usage/analytics` (and `/api/admin/usage/analytics`): the
+/// legacy analytics summary totals, `byServiceTier` and the weekly pattern
+/// from the usage ledger, for `range` (30 days by default) or
+/// `startDate`/`endDate`, and `apiKeyIds`.
+pub async fn get_usage_analytics(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    Query(query): Query<UsageAnalyticsQuery>,
+) -> Response {
+    let Some(control) = &state.control_plane else {
+        return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    let Some(scope) = control.management_scope(&headers).await else {
+        return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
+    };
+    let tenant_id = match (scope.tenant_id.as_deref(), query.tenant_id.as_deref()) {
+        (Some(tenant), Some(requested)) if tenant != requested => {
+            return api_error(StatusCode::BAD_REQUEST, "Invalid usage report query");
+        }
+        (Some(tenant), _) => Some(tenant),
+        (None, requested) => requested,
+    };
+    let Ok(now) = unix_time_ms() else {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Usage reporting unavailable",
+        );
+    };
+    let Some((from_unix_ms, to_unix_ms)) = legacy_analytics_window(&query, now) else {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid usage report query");
+    };
+    let key_ids: Vec<String> = query
+        .api_key_ids
+        .as_deref()
+        .unwrap_or("")
+        .split(',')
+        .filter(|key| !key.is_empty())
+        .map(str::to_owned)
+        .collect();
+    match control
+        .native_usage_analytics(tenant_id, &key_ids, from_unix_ms, to_unix_ms)
+        .await
+    {
+        Ok(analytics) => {
+            let tier = |name: &str| {
+                analytics
+                    .by_service_tier
+                    .iter()
+                    .find(|row| row.service_tier == name)
+            };
+            let requests = |name: &str| tier(name).map_or(0, |row| row.request_count);
+            let cost = |name: &str| legacy_cost(tier(name).map_or(0, |row| row.amount_microusd));
+            let fast_share = if analytics.request_count > 0 {
+                (requests("priority") as f64 / analytics.request_count as f64 * 10_000.0).round()
+                    / 100.0
+            } else {
+                0.0
+            };
+            let by_service_tier: Vec<serde_json::Value> = analytics
+                .by_service_tier
+                .iter()
+                .map(|row| {
+                    serde_json::json!({
+                        "serviceTier": row.service_tier,
+                        "label": row.service_tier,
+                        "requests": row.request_count,
+                        "promptTokens": row.tokens_input,
+                        "completionTokens": row.tokens_output,
+                        "totalTokens": row.tokens_input.saturating_add(row.tokens_output),
+                        "cost": legacy_cost(row.amount_microusd),
+                    })
+                })
+                .collect();
+            let weekly_pattern: Vec<serde_json::Value> = analytics
+                .weekly_pattern
+                .iter()
+                .map(|day| {
+                    serde_json::json!({
+                        "day": day.day,
+                        "avgTokens": if day.active_days > 0 {
+                            (day.total_tokens as f64 / day.active_days as f64).round() as i64
+                        } else {
+                            0
+                        },
+                        "totalTokens": day.total_tokens,
+                    })
+                })
+                .collect();
+            let mut response = Json(serde_json::json!({
+                "summary": {
+                    "totalRequests": analytics.request_count,
+                    "promptTokens": analytics.tokens_input,
+                    "completionTokens": analytics.tokens_output,
+                    "totalTokens": analytics.tokens_input.saturating_add(analytics.tokens_output),
+                    "totalCost": legacy_cost(analytics.amount_microusd),
+                    "fastRequests": requests("priority"),
+                    "fastCost": cost("priority"),
+                    "flexRequests": requests("flex"),
+                    "flexCost": cost("flex"),
+                    "standardRequests": requests("standard"),
+                    "standardCost": cost("standard"),
+                    "fastRequestSharePct": fast_share,
+                },
+                "byServiceTier": by_service_tier,
+                "weeklyPattern": weekly_pattern,
+                "weeklyTokens": analytics.weekly_pattern.iter().map(|day| day.total_tokens).collect::<Vec<_>>(),
+                "weeklyCounts": analytics.weekly_pattern.iter().map(|day| day.request_count).collect::<Vec<_>>(),
+                "window": {"from_unix_ms": from_unix_ms, "to_unix_ms": to_unix_ms},
+            }))
+            .into_response();
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store, max-age=0"),
+            );
+            response
+        }
+        Err("invalid usage report query") => {
+            api_error(StatusCode::BAD_REQUEST, "Invalid usage report query")
+        }
+        Err(_) => api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Usage reporting unavailable",
+        ),
+    }
+}
+
 pub async fn get_usage_report(
     State(state): State<ProxyState>,
     headers: HeaderMap,
@@ -18667,6 +18898,30 @@ pub async fn get_request_log_summary(
         ),
         Err(_) => api_error(StatusCode::SERVICE_UNAVAILABLE, "Request log unavailable"),
     }
+}
+
+/// `GET /api/admin/request-log/in-flight`: the upstream attempts in flight
+/// now by tenant, provider account and model (legacy usage stats
+/// `activeRequests` from `pendingRequests`); a tenant identity sees its
+/// tenant.
+pub async fn get_in_flight_requests(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(control) = &state.control_plane else {
+        return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    let Some(scope) = control.management_scope(&headers).await else {
+        return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
+    };
+    let rows = control.0.in_flight.rows(scope.tenant_id.as_deref());
+    let total: usize = rows.iter().map(|row| row.count).sum();
+    let mut response =
+        Json(serde_json::json!({ "activeRequests": rows, "total": total })).into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 pub async fn rotate_client_key(

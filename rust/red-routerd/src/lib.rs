@@ -46,6 +46,7 @@ mod icon_url;
 mod idempotency;
 mod image_edit;
 mod image_generation;
+mod in_flight;
 pub mod ip_utils;
 pub mod json_hash;
 mod kafka_export;
@@ -593,12 +594,22 @@ impl UsageAttempt {
 
 pub(crate) struct ProviderLoadGuard {
     counter: Arc<AtomicUsize>,
+    /// The attempt's row in the in-flight view, released with the slot.
+    _in_flight: Option<in_flight::InFlightGuard>,
 }
 
 impl ProviderLoadGuard {
     fn new(counter: Arc<AtomicUsize>) -> Self {
         counter.fetch_add(1, Ordering::AcqRel);
-        Self { counter }
+        Self {
+            counter,
+            _in_flight: None,
+        }
+    }
+
+    fn tracked(mut self, entry: Option<in_flight::InFlightGuard>) -> Self {
+        self._in_flight = entry;
+        self
     }
 }
 
@@ -3047,6 +3058,10 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::get_request_explanation),
         )
         .route(
+            "/api/admin/request-log/in-flight",
+            get(control_plane::get_in_flight_requests),
+        )
+        .route(
             "/api/admin/budgets",
             get(control_plane::list_shared_budgets).post(control_plane::create_shared_budget),
         )
@@ -3064,6 +3079,14 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/admin/usage/breakdown",
             get(control_plane::get_usage_breakdown),
+        )
+        .route(
+            "/api/admin/usage/analytics",
+            get(control_plane::get_usage_analytics),
+        )
+        .route(
+            "/api/usage/analytics",
+            get(control_plane::get_usage_analytics),
         )
         .route(
             "/api/admin/legacy-usage",
@@ -7287,7 +7310,11 @@ fn usage_attribution(
             }
         }
     }
-    Ok(native_usage::UsageAttribution { end_user, tags })
+    Ok(native_usage::UsageAttribution {
+        end_user,
+        tags,
+        service_tier: None,
+    })
 }
 
 /// A request log id (`rq_` and 24 hex digits).
@@ -9016,7 +9043,7 @@ async fn proxy_attempts(
         } else {
             None
         };
-        let accounting_attempt = if product_usage_accounting {
+        let mut accounting_attempt = if product_usage_accounting {
             let connection = if let Some(target) = target {
                 target.product_connection.as_ref()
             } else if product_index > 0 {
@@ -9486,6 +9513,7 @@ async fn proxy_attempts(
         let codex_folded = codex_attempt
             && parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true);
         if codex_attempt {
+            let mut recorded_tier = "standard";
             let shaped = serde_json::from_slice::<serde_json::Value>(&payload)
                 .map_err(|_| ())
                 .and_then(|mut value| {
@@ -9496,12 +9524,18 @@ async fn proxy_attempts(
                         codex_account,
                         &codex_service_tier,
                     )?;
+                    recorded_tier = codex_request::recorded_service_tier(&value);
                     serde_json::to_vec(&value).map_err(|_| ())
                 });
             payload = match shaped {
                 Ok(payload) => payload,
                 Err(()) => return error(StatusCode::BAD_REQUEST, "Invalid Codex request body"),
             };
+            // Legacy resolveEffectiveServiceTier: the outbound Codex tier is
+            // what the usage ledger records.
+            if let Some(UsageAttempt::Native { attribution, .. }) = accounting_attempt.as_mut() {
+                attribution.service_tier = Some(recorded_tier);
+            }
         }
         if attempt_protocol == ProviderProtocol::AntigravityImages {
             let routed = target.map_or(model.as_str(), |target| target.model.as_str());
@@ -9863,6 +9897,29 @@ async fn proxy_attempts(
         } else {
             None
         };
+        // Legacy pendingRequests: the attempt shows in the in-flight view
+        // while it holds its provider slot.
+        let in_flight_entry = request_logger.as_ref().and_then(|logger| {
+            let (provider_id, provider_name) = match target {
+                Some(target) => (
+                    target.provider_id.as_deref()?,
+                    target.provider_name.as_deref(),
+                ),
+                None => {
+                    let provider = live_provider.as_ref()?;
+                    (
+                        provider.provider_id.as_deref()?,
+                        provider.provider_name.as_deref(),
+                    )
+                }
+            };
+            Some(logger.control.enter_in_flight(
+                &logger.tenant_id,
+                provider_id,
+                provider_name,
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            ))
+        });
         let load_guard = target
             .map(|target| target.in_flight.clone())
             .or_else(|| {
@@ -9870,7 +9927,7 @@ async fn proxy_attempts(
                     .as_ref()
                     .map(|provider| provider.in_flight.clone())
             })
-            .map(ProviderLoadGuard::new);
+            .map(|counter| ProviderLoadGuard::new(counter).tracked(in_flight_entry));
         let mut include_antigravity_project = true;
         let attempt_started = std::time::Instant::now();
         let response = match request_dedup::key(

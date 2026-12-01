@@ -176,7 +176,9 @@ async fn every_attempt_of_a_request_is_logged_with_its_usage() {
     assert_eq!(explained["fallbacks_triggered"][0]["status"], 503);
     assert_eq!(explained["factors"].as_array().unwrap().len(), 6);
     assert_eq!(
-        explain(served["request_id"].as_str().unwrap().to_owned()).await.status(),
+        explain(served["request_id"].as_str().unwrap().to_owned())
+            .await
+            .status(),
         StatusCode::OK
     );
     assert_eq!(
@@ -248,6 +250,70 @@ async fn every_attempt_of_a_request_is_logged_with_its_usage() {
     assert_eq!(&day[4..5], "-");
     assert_eq!(breakdown("hour").await.status(), StatusCode::BAD_REQUEST);
 
+    // Legacy /api/usage/analytics: service tiers and the weekly pattern.
+    let analytics = |query: &str| {
+        let client = client.clone();
+        let url = format!("{base}/api/usage/analytics{query}");
+        async move { client.get(url).bearer_auth(ADMIN_KEY).send().await.unwrap() }
+    };
+    let usage: serde_json::Value = analytics("?range=7d").await.json().await.unwrap();
+    assert_eq!(usage["summary"]["totalRequests"], 1, "{usage}");
+    assert_eq!(usage["summary"]["promptTokens"], 3);
+    assert_eq!(usage["summary"]["completionTokens"], 2);
+    assert_eq!(usage["summary"]["totalTokens"], 5);
+    assert_eq!(usage["summary"]["standardRequests"], 1);
+    assert_eq!(usage["summary"]["fastRequests"], 0);
+    assert_eq!(usage["summary"]["fastRequestSharePct"], 0.0);
+    let tiers = usage["byServiceTier"].as_array().unwrap();
+    assert_eq!(tiers.len(), 1, "{usage}");
+    assert_eq!(tiers[0]["serviceTier"], "standard");
+    assert_eq!(tiers[0]["requests"], 1);
+    assert_eq!(tiers[0]["totalTokens"], 5);
+    let weekly = usage["weeklyPattern"].as_array().unwrap();
+    assert_eq!(weekly.len(), 7);
+    assert_eq!(weekly[0]["day"], "Sun");
+    let active: Vec<_> = weekly
+        .iter()
+        .filter(|day| day["totalTokens"] != 0)
+        .collect();
+    assert_eq!(active.len(), 1, "{usage}");
+    assert_eq!(active[0]["avgTokens"], 5);
+    assert_eq!(
+        usage["weeklyCounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|count| count.as_i64().unwrap())
+            .sum::<i64>(),
+        1
+    );
+    let admin: serde_json::Value = client
+        .get(format!(
+            "{base}/api/admin/usage/analytics?apiKeyIds=other-key"
+        ))
+        .bearer_auth(ADMIN_KEY)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(admin["summary"]["totalRequests"], 0, "{admin}");
+    assert!(admin["byServiceTier"].as_array().unwrap().is_empty());
+    assert_eq!(
+        analytics("?startDate=yesterday").await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        client
+            .get(format!("{base}/api/usage/analytics"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
     // A streamed attempt is logged when its body ends, with the time to its
     // first chunk (legacy call_logs.ttft_ms) and the whole stream's duration.
     let streamed = client
@@ -260,10 +326,39 @@ async fn every_attempt_of_a_request_is_logged_with_its_usage() {
         .send()
         .await
         .unwrap();
+    // While the stream is open its attempt is in flight (legacy
+    // pendingRequests / activeRequests).
+    let in_flight = || {
+        let client = client.clone();
+        let url = format!("{base}/api/admin/request-log/in-flight");
+        async move {
+            client
+                .get(url)
+                .bearer_auth(ADMIN_KEY)
+                .send()
+                .await
+                .unwrap()
+                .json::<serde_json::Value>()
+                .await
+                .unwrap()
+        }
+    };
+    let open = in_flight().await;
+    assert_eq!(open["total"], 1, "{open}");
+    assert_eq!(open["activeRequests"][0]["provider_id"], "good");
+    assert_eq!(open["activeRequests"][0]["model"], "upstream-model");
+    assert_eq!(open["activeRequests"][0]["count"], 1);
     let stream_status = streamed.status();
     let streamed = streamed.text().await.unwrap();
     assert_eq!(stream_status, StatusCode::OK, "{streamed}");
     assert!(streamed.contains("streamed"), "{streamed}");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while in_flight().await["total"] != 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the ended stream leaves the in-flight view");
     let page = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let page = log("").await;

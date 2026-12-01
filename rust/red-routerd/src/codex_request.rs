@@ -75,6 +75,16 @@ pub(crate) fn normalize_codex_service_tier(value: Option<&Value>) -> Option<&'st
     }
 }
 
+/// The tier a shaped Codex body runs at, as the usage ledger records it
+/// (legacy `resolveEffectiveServiceTier` then `normalizeServiceTier`).
+pub(crate) fn recorded_service_tier(body: &Value) -> &'static str {
+    match normalize_codex_service_tier(body.get("service_tier")) {
+        Some("priority") => "priority",
+        Some("flex") => "flex",
+        _ => "standard",
+    }
+}
+
 /// Legacy `normalizeCodexReasoningEffort` over `CODEX_REASONING_EFFORT_VALUES`.
 pub(crate) fn normalize_codex_reasoning_effort(value: Option<&Value>) -> Option<&'static str> {
     let value = value?.as_str()?.trim().to_ascii_lowercase();
