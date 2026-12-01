@@ -288,7 +288,7 @@ pub async fn import(source: &Path, destination: &Path) -> Result<AliasImport, &'
             let mut routed_names = HashSet::new();
             for (alias,value) in aliases {
                 let (legacy_provider, model) = alias_destination(&value).ok_or("legacy alias destination requires migration")?;
-                let provider = crate::model_permissions::legacy_provider_id(legacy_provider).unwrap_or(legacy_provider);
+                let provider = crate::model_permissions::native_provider_type(crate::model_permissions::legacy_provider_id(legacy_provider).unwrap_or(legacy_provider));
                 let provider = if crate::product_provider::supports_model(provider, model) {
                     provider.to_owned()
                 } else if let Some(provider) = custom_providers.get(legacy_provider) {

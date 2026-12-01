@@ -142,8 +142,12 @@ impl AliasSnapshot {
         self.records
             .iter()
             .map(|alias| {
+                // An alias imported before the legacy `antigravity` provider
+                // was mapped still names it; its accounts adopted as `agy`.
+                let native = crate::model_permissions::native_provider_type(&alias.provider);
                 let targets: Vec<_> = accounts
                     .get(&(alias.tenant_id.as_str(), alias.provider.as_str()))
+                    .or_else(|| accounts.get(&(alias.tenant_id.as_str(), native)))
                     .into_iter()
                     .flatten()
                     .map(|provider| {
@@ -648,5 +652,57 @@ mod tests {
             .upsert_model_alias(&changed, Some(changed.revision))
             .await
             .is_err());
+    }
+
+    fn account(id: &str, provider: &str) -> StoredProvider {
+        StoredProvider {
+            node_id: None,
+            protocol: "antigravity".into(),
+            priority: 0,
+            default_model: None,
+            max_concurrent: None,
+            health_check_interval_minutes: None,
+            id: id.into(),
+            tenant_id: "red".into(),
+            provider: provider.into(),
+            upstream_url: "https://example.invalid/v1internal:streamGenerateContent".into(),
+            credential_ciphertext: String::new(),
+            enabled: true,
+            updated_at: 1,
+        }
+    }
+
+    fn alias(name: &str, provider: &str) -> StoredModelAlias {
+        StoredModelAlias {
+            id: record_id("red", name),
+            tenant_id: "red".into(),
+            provider: provider.into(),
+            alias: name.into(),
+            model: "gemini-3.1-pro".into(),
+            protocol: "openai".into(),
+            enabled: true,
+            revision: 1,
+        }
+    }
+
+    // An alias stored with the legacy `antigravity` provider (imported before
+    // the mapping) routes to the adopted `agy` accounts, like a new `agy` one.
+    #[test]
+    fn antigravity_aliases_route_to_the_adopted_agy_accounts() {
+        let snapshot = AliasSnapshot {
+            records: vec![alias("gem-old", "antigravity"), alias("gem-new", "agy")],
+            ..AliasSnapshot::default()
+        };
+        let combos = snapshot
+            .virtual_combos(&[account("agy-ide", "agy"), account("other", "openrouter")])
+            .unwrap();
+        assert_eq!(combos.len(), 2);
+        for combo in combos {
+            let targets: serde_json::Value = serde_json::from_str(&combo.targets_json).unwrap();
+            assert_eq!(
+                targets,
+                serde_json::json!([{"provider_id":"agy-ide","model":"gemini-3.1-pro"}])
+            );
+        }
     }
 }

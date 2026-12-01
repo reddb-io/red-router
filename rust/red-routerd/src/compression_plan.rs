@@ -1,7 +1,7 @@
 //! The prompt compression plan of a request, ported from the legacy
 //! `planFromHeader`, `deriveDefaultPlanFromConfig`, `deriveDefaultPlan`,
 //! `isCompressionExcluded` and `resolveCompressionHeader`, for the engines
-//! ported so far (`lite` and `session-dedup`).
+//! ported so far (`lite`, `session-dedup` and `caveman`).
 //!
 //! Compression is the `compression` global setting, off unless enabled; on,
 //! a plan still has to come from a per-request header
@@ -11,14 +11,15 @@
 //! and reports the legacy stats (`compression_stats`) that the response
 //! header annotation and `compression_analytics` read.
 
+use crate::compression_caveman::{CavemanOptions, Intensity};
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The engines ported so far, in the legacy catalog order (which is also
-/// their stack order: session-dedup 3, lite 5).
-const ENGINES: [&str; 2] = ["session-dedup", "lite"];
+/// their stack order: session-dedup 3, lite 5, caveman 20).
+const ENGINES: [&str; 3] = ["session-dedup", "lite", "caveman"];
 /// The seeded legacy default combo, `[session-dedup, lite]`.
 const DEFAULT_COMBO_ID: &str = "default-caveman";
 const DEFAULT_COMBO_NAME: &str = "standard savings";
@@ -31,6 +32,8 @@ pub(crate) enum DefaultMode {
     #[default]
     Off,
     Lite,
+    /// Caveman alone (legacy `standard`).
+    Standard,
     /// The legacy default combo.
     Stacked,
 }
@@ -39,6 +42,51 @@ pub(crate) enum DefaultMode {
 #[serde(deny_unknown_fields)]
 pub(crate) struct EngineToggle {
     pub(crate) enabled: bool,
+    /// The intensity of the engine's stacked step (caveman reads it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) level: Option<Intensity>,
+}
+
+/// Legacy `cavemanConfig` (`DEFAULT_CAVEMAN_CONFIG` when unset).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct CavemanSettings {
+    /// Whether caveman runs as a stacked step (alone, as the `standard`
+    /// mode, it always runs).
+    #[serde(default)]
+    pub(crate) enabled: bool,
+    #[serde(default = "default_compress_roles")]
+    pub(crate) compress_roles: Vec<String>,
+    #[serde(default)]
+    pub(crate) skip_rules: Vec<String>,
+    #[serde(default = "default_min_message_length")]
+    pub(crate) min_message_length: u32,
+    /// JavaScript regular expressions whose matches are never compressed.
+    #[serde(default = "crate::compression_caveman::default_preserve_patterns")]
+    pub(crate) preserve_patterns: Vec<String>,
+    #[serde(default)]
+    pub(crate) intensity: Intensity,
+}
+
+impl Default for CavemanSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            compress_roles: default_compress_roles(),
+            skip_rules: Vec::new(),
+            min_message_length: default_min_message_length(),
+            preserve_patterns: crate::compression_caveman::default_preserve_patterns(),
+            intensity: Intensity::Lite,
+        }
+    }
+}
+
+fn default_compress_roles() -> Vec<String> {
+    vec!["user".to_owned()]
+}
+
+fn default_min_message_length() -> u32 {
+    50
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -100,6 +148,8 @@ pub(crate) struct CompressionSettings {
     pub(crate) lite: LiteSettings,
     #[serde(default)]
     pub(crate) session_dedup: SessionDedupSettings,
+    #[serde(default)]
+    pub(crate) caveman: CavemanSettings,
     /// Model globs (`*` matches anything) compression never touches.
     #[serde(default)]
     pub(crate) exclusions: Vec<String>,
@@ -114,6 +164,7 @@ impl Default for CompressionSettings {
             preserve_system_prompt: true,
             lite: LiteSettings::default(),
             session_dedup: SessionDedupSettings::default(),
+            caveman: CavemanSettings::default(),
             exclusions: Vec::new(),
         }
     }
@@ -135,6 +186,20 @@ impl CompressionSettings {
             .max_tool_length
             .is_some_and(|length| !(256..=1_000_000).contains(&length))
             || !(1..=100_000).contains(&self.session_dedup.min_block_chars)
+            || self.caveman.min_message_length > 1_000_000
+            || self
+                .caveman
+                .compress_roles
+                .iter()
+                .any(|role| !["user", "assistant", "system"].contains(&role.as_str()))
+            || self.caveman.skip_rules.len() > 200
+            || self.caveman.skip_rules.iter().any(|rule| rule.len() > 200)
+            || self.caveman.preserve_patterns.len() > 50
+            || self
+                .caveman
+                .preserve_patterns
+                .iter()
+                .any(|pattern| pattern.len() > 2000)
             || self.exclusions.len() > MAX_EXCLUSIONS
             || self
                 .exclusions
@@ -155,11 +220,43 @@ impl CompressionSettings {
     }
 
     /// The engines map the plan reads: the explicit one, or (legacy display
-    /// backfill) the default combo's engines.
+    /// backfill `deriveEnginesMap`) the default combo's engines, caveman
+    /// when its settings or the `standard` default mode turn it on.
     fn engine_on(&self, id: &str) -> bool {
         match &self.engines {
             Some(engines) => engines.get(id).is_some_and(|engine| engine.enabled),
+            None if id == "caveman" => {
+                self.caveman.enabled || self.default_mode == DefaultMode::Standard
+            }
             None => ENGINES.contains(&id),
+        }
+    }
+
+    /// The level of an engine in the explicit map.
+    fn level(&self, id: &str) -> Option<Intensity> {
+        self.engines
+            .as_ref()
+            .and_then(|engines| engines.get(id))
+            .and_then(|engine| engine.level)
+    }
+
+    /// The options of a caveman run (legacy `cavemanEngine.apply` and the
+    /// `standard` mode): the system role is never compressed while the
+    /// system prompt is preserved.
+    fn caveman_options(&self, enabled: bool, intensity: Intensity) -> CavemanOptions {
+        CavemanOptions {
+            enabled,
+            compress_roles: self
+                .caveman
+                .compress_roles
+                .iter()
+                .filter(|role| !self.preserve_system_prompt || role.as_str() != "system")
+                .cloned()
+                .collect(),
+            skip_rules: self.caveman.skip_rules.clone(),
+            min_message_length: self.caveman.min_message_length as usize,
+            preserve_patterns: self.caveman.preserve_patterns.clone(),
+            intensity,
         }
     }
 }
@@ -168,6 +265,8 @@ impl CompressionSettings {
 pub(crate) enum Engine {
     SessionDedup,
     Lite,
+    /// Caveman with its step level.
+    Caveman(Option<Intensity>),
 }
 
 /// A resolved plan (legacy `DerivedPlan` with its source).
@@ -207,26 +306,36 @@ impl Plan {
     }
 }
 
-fn engine_of(id: &str) -> Option<Engine> {
+fn engine_of(settings: &CompressionSettings, id: &str) -> Option<Engine> {
     match id {
         "session-dedup" => Some(Engine::SessionDedup),
         "lite" => Some(Engine::Lite),
+        "caveman" => Some(Engine::Caveman(settings.level(id))),
         _ => None,
     }
 }
 
+fn single(mode: &'static str, source: &'static str) -> Plan {
+    Plan {
+        mode,
+        pipeline: Vec::new(),
+        source,
+        combo: None,
+    }
+}
+
 /// Legacy `deriveDefaultPlan` over the ported engines: none on is off, lite
-/// alone is its own mode, anything else stacks in catalog order.
-fn derive(on: &[&str], source: &'static str) -> Plan {
+/// or caveman alone is its own mode (`lite`, `standard`), anything else
+/// stacks in catalog order.
+fn derive(settings: &CompressionSettings, on: &[&str], source: &'static str) -> Plan {
     match on {
         [] => Plan::off(source),
-        ["lite"] => Plan {
-            mode: "lite",
-            pipeline: Vec::new(),
+        ["lite"] => single("lite", source),
+        ["caveman"] => single("standard", source),
+        _ => Plan::stacked(
+            on.iter().filter_map(|id| engine_of(settings, id)).collect(),
             source,
-            combo: None,
-        },
-        _ => Plan::stacked(on.iter().filter_map(|id| engine_of(id)).collect(), source),
+        ),
     }
 }
 
@@ -234,6 +343,7 @@ fn derive(on: &[&str], source: &'static str) -> Plan {
 fn default_plan(settings: &CompressionSettings, source: &'static str) -> Plan {
     match &settings.engines {
         Some(_) => derive(
+            settings,
             &ENGINES
                 .into_iter()
                 .filter(|id| settings.engine_on(id))
@@ -242,7 +352,8 @@ fn default_plan(settings: &CompressionSettings, source: &'static str) -> Plan {
         ),
         None => match settings.default_mode {
             DefaultMode::Off => Plan::off(source),
-            DefaultMode::Lite => derive(&["lite"], source),
+            DefaultMode::Lite => single("lite", source),
+            DefaultMode::Standard => single("standard", source),
             DefaultMode::Stacked => Plan::stacked(vec![Engine::SessionDedup, Engine::Lite], source),
         },
     }
@@ -263,8 +374,8 @@ fn header_plan(settings: &CompressionSettings, header: &str) -> Option<Plan> {
     }
     if let Some(id) = lower.strip_prefix("engine:") {
         let id = id.trim();
-        return (engine_of(id).is_some() && settings.engine_on(id))
-            .then(|| derive(&[id], "request-header"));
+        return (engine_of(settings, id).is_some() && settings.engine_on(id))
+            .then(|| derive(settings, &[id], "request-header"));
     }
     (lower == DEFAULT_COMBO_NAME || header == DEFAULT_COMBO_ID)
         .then(|| Plan::stacked(vec![Engine::SessionDedup, Engine::Lite], "request-header"))
@@ -369,14 +480,15 @@ pub(crate) struct Step {
 /// response header read them.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Stats {
-    /// `lite`, or `stacked` for a pipeline.
+    /// `lite`, `standard` (caveman alone), or `stacked` for a pipeline.
     pub(crate) engine: &'static str,
     pub(crate) original_tokens: i64,
     pub(crate) compressed_tokens: i64,
     pub(crate) rules: Vec<String>,
     pub(crate) duration_ms: Option<f64>,
     pub(crate) breakdown: Vec<Step>,
-    /// The stacked output grew, so the original body was kept.
+    /// The stacked output grew, or caveman kept a text part whose preserved
+    /// spans it changed.
     pub(crate) fallback_applied: bool,
 }
 
@@ -432,10 +544,15 @@ fn run_session_dedup(settings: &CompressionSettings, body: &Value) -> Option<(Va
     (count > 0).then_some((next, count))
 }
 
+/// Legacy `Math.round(milliseconds)` of an elapsed time.
+fn rounded_millis(started: std::time::Instant) -> i64 {
+    (started.elapsed().as_secs_f64() * 1000.0 + 0.5).floor() as i64
+}
+
 /// Run the plan's engines on a `messages[]` body (legacy
-/// `applyCompressionAsync`): `lite` alone, or the stacked loop with its
-/// per-engine breakdown and the aggregate inflation guard, which keeps the
-/// original body when the pipeline made it larger.
+/// `applyCompressionAsync`): `lite` or caveman alone, or the stacked loop
+/// with its per-engine breakdown and the aggregate inflation guard, which
+/// keeps the original body when the pipeline made it larger.
 pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Value) -> Outcome {
     let estimate = crate::compression_stats::estimate_tokens;
     match plan.mode {
@@ -443,6 +560,30 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
             compressed: false,
             stats: None,
         },
+        "standard" => {
+            // Selecting the mode is the enable signal.
+            let started = std::time::Instant::now();
+            let result = crate::compression_caveman::compress(
+                body,
+                &settings.caveman_options(true, settings.caveman.intensity),
+            );
+            let millis = started.elapsed().as_secs_f64() * 1000.0;
+            if result.compressed {
+                *body = result.body;
+            }
+            Outcome {
+                compressed: result.compressed,
+                stats: Some(Stats {
+                    engine: "standard",
+                    original_tokens: result.original_tokens,
+                    compressed_tokens: result.compressed_tokens,
+                    rules: result.rules,
+                    duration_ms: Some((millis * 100.0 + 0.5).floor() / 100.0),
+                    breakdown: Vec::new(),
+                    fallback_applied: result.fallback_applied,
+                }),
+            }
+        }
         "lite" => match run_lite(settings, body) {
             Some(next) => {
                 let stats = Stats {
@@ -471,6 +612,7 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
             let mut compressed = false;
             let mut rules: Vec<String> = Vec::new();
             let mut breakdown = Vec::new();
+            let mut fallback_applied = false;
             for engine in &plan.pipeline {
                 let step_started = std::time::Instant::now();
                 let (name, ran) = match engine {
@@ -481,15 +623,41 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                             if !rules.contains(&rule) {
                                 rules.push(rule);
                             }
-                            // Legacy `Math.round(performance.now() - start)`.
-                            let millis = step_started.elapsed().as_secs_f64() * 1000.0;
-                            (next, Some((millis + 0.5).floor() as i64))
+                            (next, Some(rounded_millis(step_started)))
                         }),
                     ),
                     Engine::Lite => (
                         "lite",
                         run_lite(settings, &current).map(|next| (next, None)),
                     ),
+                    Engine::Caveman(level) => {
+                        // Legacy `cavemanEngine.apply`: its stats always
+                        // count, even when the step does not advance.
+                        let result = crate::compression_caveman::compress(
+                            &current,
+                            &settings.caveman_options(
+                                settings.caveman.enabled,
+                                level.unwrap_or(settings.caveman.intensity),
+                            ),
+                        );
+                        for rule in &result.rules {
+                            if !rules.contains(rule) {
+                                rules.push(rule.clone());
+                            }
+                        }
+                        fallback_applied |= result.fallback_applied;
+                        breakdown.push(Step {
+                            engine: "caveman",
+                            original_tokens: result.original_tokens,
+                            compressed_tokens: result.compressed_tokens,
+                            duration_ms: Some(rounded_millis(step_started)),
+                        });
+                        if result.compressed {
+                            current = result.body;
+                            compressed = true;
+                        }
+                        continue;
+                    }
                 };
                 match ran {
                     Some((next, duration_ms)) => {
@@ -512,7 +680,6 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
             }
             let original_tokens = estimate(body);
             let mut compressed_tokens = estimate(&current);
-            let mut fallback_applied = false;
             if compressed && original_tokens > 0 && compressed_tokens > original_tokens {
                 // Legacy `applyStackedInflationGuard`.
                 fallback_applied = true;
@@ -591,7 +758,7 @@ mod tests {
             "stacked; source=default"
         );
         assert!(serde_json::from_value::<CompressionSettings>(
-            serde_json::json!({"engines": {"caveman": {"enabled": true}}})
+            serde_json::json!({"engines": {"rtk": {"enabled": true}}})
         )
         .unwrap()
         .normalized()
@@ -686,5 +853,88 @@ mod tests {
         let lite = settings(serde_json::json!({"enabled": true, "defaultMode": "lite"}));
         let outcome = apply(&lite, &resolve(&lite, None), &mut plain);
         assert_eq!(outcome.stats, None);
+    }
+
+    #[test]
+    fn caveman_is_its_own_mode_alone_and_a_stacked_step_with_others() {
+        let standard = settings(serde_json::json!({"enabled": true, "defaultMode": "standard"}));
+        assert_eq!(resolve(&standard, None).meta(), "standard; source=default");
+        // The backfilled map: caveman follows its settings or the standard mode.
+        let enabled_only = settings(serde_json::json!({"enabled": true}));
+        assert_eq!(
+            resolve(&enabled_only, Some("engine:caveman")).meta(),
+            "off; source=default"
+        );
+        let caveman_on =
+            settings(serde_json::json!({"enabled": true, "caveman": {"enabled": true}}));
+        assert_eq!(
+            resolve(&caveman_on, Some("engine:caveman")).meta(),
+            "standard; source=request-header"
+        );
+        let panel = settings(serde_json::json!({
+            "enabled": true,
+            "engines": {"lite": {"enabled": true}, "caveman": {"enabled": true, "level": "ultra"}}
+        }));
+        let plan = resolve(&panel, None);
+        assert_eq!(
+            plan.pipeline,
+            vec![Engine::Lite, Engine::Caveman(Some(Intensity::Ultra))]
+        );
+        assert_eq!(plan.combo, None);
+        assert!(serde_json::from_value::<CompressionSettings>(
+            serde_json::json!({"engines": {"caveman": {"enabled": true, "level": "max"}}})
+        )
+        .is_err());
+        assert!(serde_json::from_value::<CompressionSettings>(
+            serde_json::json!({"caveman": {"compressRoles": ["tool"]}})
+        )
+        .unwrap()
+        .normalized()
+        .is_err());
+    }
+
+    #[test]
+    fn caveman_runs_alone_and_as_an_enabled_stacked_step() {
+        let text = "Sure! I would be happy to help. Could you please basically explain in detail how the cache works? Thank you so much!";
+        let compressed = "Help. Explain how the cache works? So much!";
+        let body =
+            || serde_json::json!({"model": "m", "messages": [{"role": "user", "content": text}]});
+        let standard = settings(serde_json::json!({"enabled": true, "defaultMode": "standard"}));
+        let plan = resolve(&standard, None);
+        let mut alone = body();
+        let outcome = apply(&standard, &plan, &mut alone);
+        assert!(outcome.compressed);
+        assert_eq!(alone["messages"][0]["content"], compressed);
+        assert_eq!(
+            outcome.header(&plan),
+            "standard; source=default; tokens=29->11; rules: filler_adverbsx1, pleasantriesx1, polite_framingx1, verbose_instructionsx1"
+        );
+        // In a stack, caveman runs only when its settings enable it.
+        let stack = |enabled: bool| {
+            settings(serde_json::json!({
+                "enabled": true,
+                "engines": {"lite": {"enabled": true}, "caveman": {"enabled": true}},
+                "caveman": {"enabled": enabled}
+            }))
+        };
+        let off = stack(false);
+        let mut stacked = body();
+        let outcome = apply(&off, &resolve(&off, None), &mut stacked);
+        assert!(!outcome.compressed);
+        assert_eq!(stacked, body());
+        assert_eq!(
+            outcome
+                .stats
+                .unwrap()
+                .breakdown
+                .iter()
+                .map(|step| step.engine)
+                .collect::<Vec<_>>(),
+            ["lite", "caveman"]
+        );
+        let on = stack(true);
+        let outcome = apply(&on, &resolve(&on, None), &mut stacked);
+        assert!(outcome.compressed);
+        assert_eq!(stacked["messages"][0]["content"], compressed);
     }
 }
