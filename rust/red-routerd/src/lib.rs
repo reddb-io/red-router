@@ -29,6 +29,7 @@ mod compression_lossless;
 mod compression_plan;
 mod compression_rtk;
 mod compression_stats;
+mod context_compaction;
 pub mod control_plane;
 mod cooldown_retry;
 mod credential_health;
@@ -7455,6 +7456,17 @@ struct BudgetScope<'a> {
     catalog: Option<&'a BudgetCatalog>,
     combo_target: bool,
     checks_disabled: bool,
+    /// With context compaction on, the client key the compaction anchors of
+    /// its conversations are kept under.
+    compaction: Option<&'a str>,
+}
+
+/// What the budget accepted for one destination.
+struct BudgetOutcome {
+    adjustments: Vec<output_token_budget::Adjustment>,
+    output_cap: Option<u64>,
+    /// The body the context compaction rewrote, when it did.
+    compacted: Option<serde_json::Value>,
 }
 
 /// What the destination and the catalog know about its model limits.
@@ -7494,14 +7506,16 @@ fn budget_model_limits(
     }
 }
 
-/// Legacy `enforceOutputTokenBudget` for one destination: the output field
-/// adjustments and the model's output cap, or the refusal message.
+/// Legacy `enforceOutputTokenBudget` for one destination, after the
+/// proactive and last-resort context compaction passes against its window:
+/// the output field adjustments, the model's output cap and the compacted
+/// body, or the refusal message.
 fn budget_for(
     subject: &BudgetSubject<'_>,
     scope: &BudgetScope<'_>,
-    body: Option<&serde_json::Map<String, serde_json::Value>>,
+    body: &serde_json::Value,
     estimated_input_tokens: u64,
-) -> Result<(Vec<output_token_budget::Adjustment>, Option<u64>), String> {
+) -> Result<BudgetOutcome, String> {
     let provider = subject.provider.unwrap_or("unknown");
     let limits = budget_model_limits(subject, scope);
     let figures = output_token_budget::target_budget(
@@ -7511,6 +7525,36 @@ fn budget_for(
         scope.checks_disabled,
         &output_token_budget::process_env,
     );
+    // The compaction passes use the real window even with the checks off,
+    // and never touch a native Codex Responses passthrough.
+    let codex_passthrough =
+        subject.protocol == ProviderProtocol::OpenAiResponses && subject.provider == Some("codex");
+    let compacted = scope
+        .compaction
+        .filter(|_| !codex_passthrough)
+        .and_then(|key| {
+            let window = if scope.checks_disabled {
+                output_token_budget::target_budget(
+                    provider,
+                    subject.model,
+                    &limits,
+                    false,
+                    &output_token_budget::process_env,
+                )
+                .context_limit
+            } else {
+                figures.context_limit
+            };
+            let anchor = context_compaction::conversation_key(key, provider, subject.model, body);
+            context_compaction::compact_for_target(body, window, Some(&anchor))
+        });
+    let (checked, estimated_input_tokens) = match &compacted {
+        Some(compacted) => (
+            compacted,
+            output_token_budget::estimate_final_input_tokens(compacted),
+        ),
+        None => (body, estimated_input_tokens),
+    };
     // Legacy DEFAULT_MAX_TOKENS rule: an OpenAI request translated for a
     // Claude target gets the translator's default output.
     let default_output = if subject.protocol == ProviderProtocol::OpenAiToAnthropic {
@@ -7519,16 +7563,18 @@ fn budget_for(
         0
     };
     match output_token_budget::enforce(
-        body,
+        checked.as_object(),
         estimated_input_tokens,
         figures.context_limit,
         default_output,
         figures.output_cap,
         figures.input_cap,
     ) {
-        output_token_budget::Budget::Accepted { adjustments, .. } => {
-            Ok((adjustments, figures.output_cap))
-        }
+        output_token_budget::Budget::Accepted { adjustments, .. } => Ok(BudgetOutcome {
+            adjustments,
+            output_cap: figures.output_cap,
+            compacted,
+        }),
         output_token_budget::Budget::Rejected(rejection) => {
             Err(rejection.message(provider, subject.model))
         }
@@ -9057,6 +9103,21 @@ async fn proxy_attempts(
         _ => None,
     };
     let budget_tenant = route.map_or("red", |route| &*route.tenant_id);
+    // Legacy reactive context compaction: on with prompt compression, unless
+    // the model is excluded (the key's own opt-out does not turn it off).
+    let budget_compaction_key = match (&state.control_plane, budget_input_tokens) {
+        (Some(control), Some(_)) => {
+            let settings = control.compression_settings().await;
+            (settings.enabled && !compression_plan::excluded(&settings, &requested_model)).then(
+                || {
+                    policy
+                        .identity()
+                        .map_or_else(String::new, |identity| identity.id.to_string())
+                },
+            )
+        }
+        _ => None,
+    };
     let mut budget_rejection: Option<String> = None;
     let target_at = |offset: usize| {
         if direct_alias {
@@ -9237,24 +9298,26 @@ async fn proxy_attempts(
                     protocol,
                 }),
         };
-        let (budget_adjustments, budget_output_cap) = match (budget_input_tokens, budget_subject) {
-            (Some(estimated), Some(subject)) => {
-                let scope = BudgetScope {
-                    tenant: budget_tenant,
-                    catalog: budget_catalog.as_ref(),
-                    combo_target: combo_route,
-                    checks_disabled: budget_checks_disabled,
-                };
-                match budget_for(&subject, &scope, parsed.as_object(), estimated) {
-                    Ok(accepted) => accepted,
-                    Err(message) => {
-                        budget_rejection.get_or_insert(message);
-                        continue;
+        let (budget_adjustments, budget_output_cap, budget_body) =
+            match (budget_input_tokens, budget_subject) {
+                (Some(estimated), Some(subject)) => {
+                    let scope = BudgetScope {
+                        tenant: budget_tenant,
+                        catalog: budget_catalog.as_ref(),
+                        combo_target: combo_route,
+                        checks_disabled: budget_checks_disabled,
+                        compaction: budget_compaction_key.as_deref(),
+                    };
+                    match budget_for(&subject, &scope, &parsed, estimated) {
+                        Ok(outcome) => (outcome.adjustments, outcome.output_cap, outcome.compacted),
+                        Err(message) => {
+                            budget_rejection.get_or_insert(message);
+                            continue;
+                        }
                     }
                 }
-            }
-            _ => (Vec::new(), None),
-        };
+                _ => (Vec::new(), None, None),
+            };
         let target_model = target.map_or(model.as_str(), |target| target.model.as_str());
         let availability = target
             .and_then(|target| target.availability.as_ref())
@@ -9574,7 +9637,7 @@ async fn proxy_attempts(
         };
         let (client, url, provider_key, mut payload) = match target {
             Some(target) => {
-                let mut attempt_parsed = parsed.clone();
+                let mut attempt_parsed = budget_body.unwrap_or_else(|| parsed.clone());
                 output_token_budget::apply(&mut attempt_parsed, &budget_adjustments);
                 if let Some((_, previous_model)) = context_relay_previous
                     .as_ref()
@@ -9704,7 +9767,10 @@ async fn proxy_attempts(
             }
             None => {
                 // The budget's adjustments of an unrouted request.
-                let budget_rewrote = !budget_adjustments.is_empty();
+                let budget_rewrote = !budget_adjustments.is_empty() || budget_body.is_some();
+                if let Some(compacted) = budget_body {
+                    parsed = compacted;
+                }
                 output_token_budget::apply(&mut parsed, &budget_adjustments);
                 if protocol == ProviderProtocol::Antigravity {
                     if let Some(project) = live_provider

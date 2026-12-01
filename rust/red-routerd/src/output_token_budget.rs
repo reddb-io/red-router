@@ -238,7 +238,7 @@ fn node_type(node: &Map<String, Value>) -> Option<&str> {
 
 /// Legacy `isInlineBase64ImageBlock`: the OpenAI `image_url`, AI SDK
 /// `image`, Claude base64 `source` and Gemini `inlineData` shapes.
-fn image_block(node: &Map<String, Value>) -> bool {
+pub(crate) fn image_block(node: &Map<String, Value>) -> bool {
     let image_url = node.get("image_url");
     if inline_image_url(image_url)
         || image_url

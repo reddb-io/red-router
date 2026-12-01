@@ -203,3 +203,105 @@ async fn the_output_token_budget_covers_the_active_provider_path() {
     gateway_task.abort();
     upstream_task.abort();
 }
+
+// Legacy reactive context compaction: with prompt compression on (engines
+// off), a history above the target's window is compacted before the budget
+// instead of being refused.
+#[tokio::test]
+async fn context_compaction_fits_long_histories_before_the_budget() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("budget-compaction.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (upstream_url, bodies, upstream_task) = captured_provider("compact-secret", "ok").await;
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for (path, body) in [
+        (
+            "providers/compact-account",
+            serde_json::json!({
+                "provider":"openai-compatible",
+                "upstream_url":upstream_url,
+                "api_key":"compact-secret"
+            }),
+        ),
+        (
+            "combos/compact-combo",
+            serde_json::json!({
+                "strategy":"priority",
+                "fallback":true,
+                "targets":[{"provider_id":"compact-account","model":"compact-model","context_window_tokens":2000}]
+            }),
+        ),
+        (
+            "client-keys/compact-client",
+            serde_json::json!({
+                "label":"Compaction client",
+                "api_key":RUST_CLIENT_KEY,
+                "scopes":["inference:chat"]
+            }),
+        ),
+    ] {
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/{path}"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK,
+            "{path}"
+        );
+    }
+    let mut messages = vec![serde_json::json!({"role":"system","content":"rules"})];
+    for turn in 0..20 {
+        messages.push(
+            serde_json::json!({"role":"user","content":format!("{turn} {}", "u".repeat(400))}),
+        );
+        messages.push(
+            serde_json::json!({"role":"assistant","content":format!("{turn} {}", "a".repeat(400))}),
+        );
+    }
+    messages.push(serde_json::json!({"role":"user","content":"last question"}));
+    let ask = || {
+        let (client, base, messages) = (client.clone(), base.clone(), messages.clone());
+        async move {
+            client
+                .post(format!("{base}/v1/chat/completions"))
+                .bearer_auth(RUST_CLIENT_KEY)
+                .json(&serde_json::json!({"model":"compact-combo","messages":messages}))
+                .send()
+                .await
+                .unwrap()
+                .status()
+        }
+    };
+    let configure = |enabled: bool| {
+        let request = client
+            .put(format!("{base}/api/admin/global-settings/compression"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"enabled":enabled,"defaultMode":"off"}));
+        async move { request.send().await.unwrap().status() }
+    };
+    assert_eq!(ask().await, StatusCode::BAD_REQUEST);
+    assert_eq!(configure(true).await, StatusCode::OK);
+    assert_eq!(ask().await, StatusCode::OK);
+    {
+        let bodies = bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 1);
+        let sent = bodies[0]["messages"].as_array().unwrap();
+        assert!(sent.len() < messages.len());
+        assert_eq!(
+            sent[0]["content"],
+            "[Context compressed: earlier messages removed to fit context window]\nrules"
+        );
+        assert_eq!(sent.last().unwrap()["content"], "last question");
+    }
+    gateway_task.abort();
+    upstream_task.abort();
+}
