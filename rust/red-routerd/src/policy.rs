@@ -474,6 +474,18 @@ impl ClientPolicies {
         matched
     }
 
+    /// The active key a batch runs as: the stored key with this id, or the
+    /// environment key for the legacy `env-key` owner.
+    pub(crate) fn by_owner(&self, owner: &str) -> Option<&ClientPolicy> {
+        self.entries.iter().find(|policy| {
+            policy.is_active()
+                && match &policy.identity {
+                    Some(identity) => &*identity.id == owner,
+                    None => owner == "env-key",
+                }
+        })
+    }
+
     pub(crate) fn has_active(&self) -> bool {
         self.entries.iter().any(ClientPolicy::is_active)
     }

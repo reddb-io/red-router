@@ -3337,6 +3337,19 @@ pub fn router(state: ProxyState) -> Router {
             "/v1/files/{id}/content",
             get(control_plane::files_api::file_content),
         )
+        .route(
+            "/v1/batches",
+            post(control_plane::batches_api::create_batch)
+                .get(control_plane::batches_api::list_batches),
+        )
+        .route(
+            "/v1/batches/{id}",
+            get(control_plane::batches_api::get_batch),
+        )
+        .route(
+            "/v1/batches/{id}/cancel",
+            post(control_plane::batches_api::cancel_batch),
+        )
         .route("/v1/audio/transcriptions", post(audio_transcriptions))
         .route("/v1/rerank", post(rerank))
         .route("/v1/messages", post(messages))
@@ -7515,7 +7528,17 @@ async fn proxy_attempts(
         || control_clients.as_deref().unwrap_or(state.clients.as_ref()),
         |access| &access.policies,
     );
-    let Some(policy) = clients.authenticate(request.headers(), protocol) else {
+    // A batch line runs as the key that created the batch (an in-process
+    // extension no HTTP client can set); everything else presents its key.
+    let batch_owner = request
+        .extensions()
+        .get::<control_plane::batches_api::BatchPrincipal>()
+        .map(|principal| principal.0.clone());
+    let authenticated = match &batch_owner {
+        Some(owner) => clients.by_owner(owner),
+        None => clients.authenticate(request.headers(), protocol),
+    };
+    let Some(policy) = authenticated else {
         return error(StatusCode::UNAUTHORIZED, "Invalid API key");
     };
     let live_provider = match &state.control_plane {

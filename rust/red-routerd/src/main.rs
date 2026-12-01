@@ -1185,6 +1185,10 @@ async fn serve_proxy(
             eprintln!("failed to enable TCP_NODELAY: {error}");
         }
     });
+    // Legacy batch processor recovery: resume the batches left pending.
+    tokio::spawn(red_routerd::control_plane::batches_api::resume_batches(
+        state.clone(),
+    ));
     let app = match env::var_os("RED_ROUTER_SPA_DIR") {
         Some(path) => router_with_spa(state, SpaAssets::open(path)?),
         None => router(state),
