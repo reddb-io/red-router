@@ -28,10 +28,26 @@ fn push_message(messages: &mut Vec<Value>, role: &str, mut blocks: Vec<Value>) {
     }
 }
 
-/// The `max_tokens` sent when the client sets no limit.
-pub(crate) const DEFAULT_MAX_TOKENS: u64 = 4096;
+/// Legacy `DEFAULT_MAX_TOKENS`: the `max_tokens` sent when the client sets
+/// no limit.
+pub(crate) const DEFAULT_MAX_TOKENS: u64 = 64_000;
+/// Legacy `DEFAULT_MIN_TOKENS`: the floor of a request with tools, so long
+/// tool arguments are not truncated.
+const DEFAULT_MIN_TOKENS: u64 = 32_000;
 
 pub(crate) fn request(input: &Value, model: &str) -> Result<Value, ()> {
+    request_capped(input, model, None)
+}
+
+/// The Anthropic Messages body of an OpenAI chat request. `max_tokens`
+/// follows the legacy `adjustMaxTokens` (the client limit or 64000, at least
+/// 32000 with tools) and `fitThinkingToMaxTokens` without thinking: capped to
+/// the model's output cap when one is known.
+pub(crate) fn request_capped(
+    input: &Value,
+    model: &str,
+    output_cap: Option<u64>,
+) -> Result<Value, ()> {
     let source = object(
         input,
         &[
@@ -63,7 +79,7 @@ pub(crate) fn request(input: &Value, model: &str) -> Result<Value, ()> {
             return Err(());
         }
     }
-    let max_tokens = match (
+    let mut max_tokens = match (
         source.get("max_tokens"),
         source.get("max_completion_tokens"),
     ) {
@@ -73,6 +89,16 @@ pub(crate) fn request(input: &Value, model: &str) -> Result<Value, ()> {
         }
         (None, None) => DEFAULT_MAX_TOKENS,
     };
+    if source
+        .get("tools")
+        .and_then(Value::as_array)
+        .is_some_and(|tools| !tools.is_empty())
+    {
+        max_tokens = max_tokens.max(DEFAULT_MIN_TOKENS);
+    }
+    if let Some(cap) = output_cap.filter(|cap| *cap > 0) {
+        max_tokens = max_tokens.min(cap);
+    }
     let mut system = Vec::new();
     let mut messages = Vec::new();
     for message in source.get("messages").and_then(Value::as_array).ok_or(())? {
@@ -346,6 +372,28 @@ pub(crate) fn response(input: &Value) -> Result<Value, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn max_tokens_follow_the_legacy_default_tool_floor_and_output_cap() {
+        let plain = json!({"model":"alias","messages":[{"role":"user","content":"hello"}]});
+        assert_eq!(request(&plain, "target").unwrap()["max_tokens"], 64_000);
+        assert_eq!(
+            request_capped(&plain, "target", Some(32_000)).unwrap()["max_tokens"],
+            32_000
+        );
+        let mut limited = plain.clone();
+        limited["max_tokens"] = json!(100);
+        assert_eq!(request(&limited, "target").unwrap()["max_tokens"], 100);
+        limited["tools"] =
+            json!([{"type":"function","function":{"name":"f","parameters":{"type":"object"}}}]);
+        assert_eq!(request(&limited, "target").unwrap()["max_tokens"], 32_000);
+        assert_eq!(
+            request_capped(&limited, "target", Some(8_192)).unwrap()["max_tokens"],
+            8_192
+        );
+        limited["tools"] = json!([]);
+        assert_eq!(request(&limited, "target").unwrap()["max_tokens"], 100);
+    }
 
     #[test]
     fn rejects_unsupported_content_and_request_options() {
