@@ -190,6 +190,7 @@ mod tool_schemas;
 mod translation;
 mod upstream_error_payload;
 pub mod url_sanitize;
+mod usage_client_filter;
 pub mod usage_command;
 mod usage_outbox;
 mod usage_stream;
@@ -5506,12 +5507,57 @@ async fn audio_transcriptions(State(state): State<ProxyState>, request: Request)
 }
 
 async fn images_generations(State(state): State<ProxyState>, request: Request) -> Response {
-    // The body checks run inside the proxy path after authentication, like the
-    // legacy authz pipeline then the route.
-    // PROMPT INJECTION GUARD HOOK (Track L): the legacy route is wrapped in
-    // withInjectionGuard, which runs here, after authentication and before the
-    // body checks. Wire the native guardrail entry point at this line.
+    if let Some(refusal) =
+        authenticate_before_body(&state, &request, ProviderProtocol::OpenAiImages).await
+    {
+        return refusal;
+    }
+    let Some((parts, bytes)) = read_route_body(&state, request).await else {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
+    };
+    // A body that is not JSON passes the guard and meets the route's checks
+    // on the proxy path, like the legacy guard's `json().catch(() => null)`.
+    if let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+        if let Some(blocked) = media_injection_guard(&state, &body).await {
+            return blocked;
+        }
+    }
+    let request = Request::from_parts(parts, Body::from(bytes));
     proxy_request(state, request, ProviderProtocol::OpenAiImages, None).await
+}
+
+/// Legacy `withInjectionGuard` on the speech, moderation and image generation
+/// routes: after authentication and before the route's own body checks, the
+/// parsed body goes through `evaluatePromptInjection` with the configured
+/// mode, and a blocked one is the SECURITY_001 400. The routes run no other
+/// guardrail before their handler, so the registry is not applied here.
+async fn media_injection_guard(state: &ProxyState, body: &serde_json::Value) -> Option<Response> {
+    let settings = match &state.control_plane {
+        Some(control) => control.guardrail_settings().await,
+        None => guardrails::GuardrailSettings::default(),
+    };
+    let decision = guardrail_filters::evaluate_injection(
+        body,
+        settings.injection_guard_mode(),
+        guardrail_filters::block_threshold(),
+    );
+    decision
+        .blocked
+        .then(|| injection_blocked_response(decision.detections.len()))
+}
+
+/// The legacy SECURITY_001 answer of a request the injection guard blocked.
+fn injection_blocked_response(detections: usize) -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(serde_json::json!({"error": {
+            "message": "Request blocked: potential prompt injection detected",
+            "type": "injection_detected",
+            "code": "SECURITY_001",
+            "detections": detections,
+        }})),
+    )
+        .into_response()
 }
 
 /// Legacy `/v1/images/edits`: a multipart form or a JSON body with data URL
@@ -5655,15 +5701,15 @@ async fn audio_speech_handler(State(state): State<ProxyState>, request: Request)
     {
         return refusal;
     }
-    // PROMPT INJECTION GUARD HOOK (Track L): the legacy route is wrapped in
-    // withInjectionGuard, which runs here, after authentication and before the
-    // body checks. Wire the native guardrail entry point at this line.
     let Some((parts, bytes)) = read_route_body(&state, request).await else {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
     };
     let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
         return error(StatusCode::BAD_REQUEST, "Invalid JSON body");
     };
+    if let Some(blocked) = media_injection_guard(&state, &body).await {
+        return blocked;
+    }
     let json = match audio_speech::request_body(&body) {
         Ok(json) => json,
         Err(message) => return error(StatusCode::BAD_REQUEST, message),
@@ -5707,15 +5753,15 @@ async fn moderations_handler(State(state): State<ProxyState>, request: Request) 
     {
         return refusal;
     }
-    // PROMPT INJECTION GUARD HOOK (Track L): the legacy route is wrapped in
-    // withInjectionGuard, which runs here, after authentication and before the
-    // body checks. Wire the native guardrail entry point at this line.
     let Some((mut parts, bytes)) = read_route_body(&state, request).await else {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
     };
     let Ok(body) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
         return error(StatusCode::BAD_REQUEST, "Invalid JSON body");
     };
+    if let Some(blocked) = media_injection_guard(&state, &body).await {
+        return blocked;
+    }
     let json = match moderations::request_body(&body) {
         Ok(json) => json,
         // Legacy handleModeration: `input is required` and the registry
@@ -8822,16 +8868,7 @@ async fn proxy_attempts(
             guardrail_filters::block_threshold(),
         );
         if decision.blocked {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({"error": {
-                    "message": "Request blocked: potential prompt injection detected",
-                    "type": "injection_detected",
-                    "code": "SECURITY_001",
-                    "detections": decision.detections.len(),
-                }})),
-            )
-                .into_response();
+            return injection_blocked_response(decision.detections.len());
         }
     }
     let pre_guardrails = guardrails::check_request(&mut parsed, &guardrail_context);
@@ -13372,6 +13409,8 @@ async fn proxy_attempts(
                     "Usage accounting unavailable",
                 );
             }
+            // Legacy filterUsageForFormat: internal usage fields never reach the client.
+            let bytes = usage_client_filter::json_body(&bytes).unwrap_or(bytes);
             let mut result = Response::new(Body::from(bytes));
             *result.status_mut() = status;
             if let Some(content_type) = content_type {
@@ -13527,6 +13566,18 @@ async fn proxy_attempts(
         );
     let stream = if passthrough_event_stream {
         stream_failure_projection::project(stream)
+    } else if status.is_success()
+        && passthrough_json_answer(&headers)
+        && matches!(
+            protocol,
+            ProviderProtocol::OpenAi
+                | ProviderProtocol::Anthropic
+                | ProviderProtocol::OpenAiResponses
+                | ProviderProtocol::Gemini
+        )
+    {
+        // Legacy filterUsageForFormat: internal usage fields never reach the client.
+        usage_client_filter::json_stream(stream, MAX_BODY_BYTES)
     } else {
         stream
     };
@@ -13543,6 +13594,16 @@ async fn proxy_attempts(
         response_alias,
     )
     .await
+}
+
+/// Whether a passthrough answer is JSON (`application/json` or `+json`).
+fn passthrough_json_answer(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .map(|media| media.trim().to_ascii_lowercase())
+        .is_some_and(|media| media == "application/json" || media.ends_with("+json"))
 }
 
 /// The upstream Retry-After header in milliseconds (legacy

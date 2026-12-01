@@ -79,7 +79,11 @@ fn drain(buffer: &mut Vec<u8>, flush: bool) -> (Vec<u8>, bool) {
             buffer.clear();
             return (out, true);
         }
-        out.extend_from_slice(&frame);
+        // Legacy filterUsageForFormat: internal usage fields never reach the client.
+        match crate::usage_client_filter::sse_frame(&frame) {
+            Some(filtered) => out.extend_from_slice(&filtered),
+            None => out.extend_from_slice(&frame),
+        }
     }
 }
 
