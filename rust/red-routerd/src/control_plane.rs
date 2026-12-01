@@ -287,6 +287,7 @@ struct OAuthRefreshConfig {
     agy_endpoint: reqwest::Url,
     github_endpoint: reqwest::Url,
     github_oauth_endpoint: reqwest::Url,
+    cline_endpoint: reqwest::Url,
     xai_endpoint: reqwest::Url,
     xai_client_id: String,
     xai_provider_endpoint: reqwest::Url,
@@ -2096,6 +2097,8 @@ impl OAuthRefreshConfig {
                 github_token_renewal::GITHUB_OAUTH_TOKEN_URL,
             )
             .map_err(|_| "invalid GitHub OAuth token URL")?,
+            cline_endpoint: reqwest::Url::parse(crate::cline::REFRESH_URL)
+                .map_err(|_| "invalid Cline OAuth refresh URL")?,
             xai_endpoint: reqwest::Url::parse(XAI_OAUTH_TOKEN_URL)
                 .map_err(|_| "invalid xAI OAuth token URL")?,
             xai_client_id,
@@ -2196,6 +2199,10 @@ impl OAuthRefreshConfig {
         github_oauth_endpoint.set_path("/github-oauth-token");
         github_oauth_endpoint.set_query(None);
         github_oauth_endpoint.set_fragment(None);
+        let mut cline_endpoint = codex_endpoint.clone();
+        cline_endpoint.set_path("/cline-refresh");
+        cline_endpoint.set_query(None);
+        cline_endpoint.set_fragment(None);
         let mut xai_endpoint = codex_endpoint.clone();
         xai_endpoint.set_path("/xai-token");
         xai_endpoint.set_query(None);
@@ -2231,6 +2238,7 @@ impl OAuthRefreshConfig {
             agy_endpoint: codex_endpoint,
             github_endpoint,
             github_oauth_endpoint,
+            cline_endpoint,
             xai_endpoint,
             xai_client_id: "test-xai-client".to_owned(),
             xai_provider_endpoint,
@@ -3762,6 +3770,9 @@ impl ControlPlane {
         if oauth_provider == "github" {
             return self.exchange_github_copilot_token(refresh_token).await;
         }
+        if oauth_provider == "cline" {
+            return self.exchange_cline_token(refresh_token).await;
+        }
         let (endpoint, client_id, client_secret, claude) = match oauth_provider {
             "codex" => (
                 &self.0.oauth_refresh.codex_endpoint,
@@ -3914,6 +3925,72 @@ impl ControlPlane {
             access_token: Zeroizing::new(access_token),
             refresh_token: Zeroizing::new(refresh_token),
             expires_at_unix: now.saturating_add(expires_in),
+        })
+    }
+
+    /// Legacy `refreshClineToken`: a JSON refresh grant answered in camelCase.
+    async fn exchange_cline_token(
+        &self,
+        refresh_token: &str,
+    ) -> Result<OAuthTokenPair, OAuthExchangeFailure> {
+        let refresh_token = validate_oauth_token(refresh_token)?;
+        let response = self
+            .0
+            .oauth_refresh_client
+            .post(self.0.oauth_refresh.cline_endpoint.clone())
+            .header(header::ACCEPT.as_str(), "application/json")
+            .json(&crate::cline::refresh_body(&refresh_token))
+            .send()
+            .await
+            .map_err(|error| OAuthExchangeFailure::Transient {
+                category: if error.is_timeout() {
+                    "timeout"
+                } else {
+                    "unavailable"
+                },
+                status: None,
+            })?;
+        let status = response.status().as_u16();
+        let body = read_bounded_response(response, OAUTH_REFRESH_MAX_BODY_BYTES)
+            .await
+            .map_err(|category| OAuthExchangeFailure::Transient {
+                category,
+                status: Some(status),
+            })?;
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+        if !(200..300).contains(&status) {
+            let code = oauth_error_code(&value);
+            if oauth_terminal_error("cline", status, &code) {
+                return Err(OAuthExchangeFailure::Terminal { code, status });
+            }
+            return Err(OAuthExchangeFailure::Transient {
+                category: if status == 429 {
+                    "rate_limited"
+                } else if status >= 500 {
+                    "upstream_error"
+                } else {
+                    "request_rejected"
+                },
+                status: Some(status),
+            });
+        }
+        let now = unix_time_seconds()
+            .ok()
+            .and_then(|value| i64::try_from(value).ok())
+            .ok_or(OAuthExchangeFailure::Transient {
+                category: "invalid_response",
+                status: Some(status),
+            })?;
+        let refreshed = crate::cline::parse_refresh(&value, &refresh_token, now).ok_or(
+            OAuthExchangeFailure::Transient {
+                category: "invalid_response",
+                status: Some(status),
+            },
+        )?;
+        Ok(OAuthTokenPair {
+            access_token: Zeroizing::new(validate_oauth_token(&refreshed.access_token)?),
+            refresh_token: Zeroizing::new(validate_oauth_token(&refreshed.refresh_token)?),
+            expires_at_unix: refreshed.expires_at_unix,
         })
     }
 
@@ -7194,7 +7271,7 @@ impl ControlPlane {
                     .ok_or("OAuth provider is required")?;
                 if !matches!(
                     oauth_provider,
-                    "codex" | "claude" | "agy" | "github" | "xai-oauth" | "openference"
+                    "codex" | "claude" | "agy" | "github" | "xai-oauth" | "openference" | "cline"
                 ) {
                     return Err("unsupported OAuth provider");
                 }
@@ -11659,7 +11736,7 @@ impl ControlPlane {
             .map(|record| {
                 if !matches!(
                     record.oauth_provider.as_str(),
-                    "codex" | "claude" | "agy" | "github" | "xai-oauth" | "openference"
+                    "codex" | "claude" | "agy" | "github" | "xai-oauth" | "openference" | "cline"
                 ) || record.generation < 0
                     || record.refresh_token_ciphertext.is_empty()
                 {
@@ -15129,6 +15206,7 @@ fn oauth_rotation_group(provider: &str) -> Result<&'static str, &'static str> {
         "github" => Ok("github-copilot-oauth"),
         "xai-oauth" => Ok("xai-oauth"),
         "openference" => Ok("openference-oauth"),
+        "cline" => Ok("cline-workos"),
         _ => Err("unsupported OAuth provider"),
     }
 }
@@ -15667,6 +15745,7 @@ fn oauth_terminal_error(provider: &str, status: u16, code: &str) -> bool {
         "openference" => {
             status == 401 || matches!(code, "invalid_grant" | "token_expired" | "invalid_token")
         }
+        "cline" => crate::cline::terminal_refresh_error(code),
         _ => false,
     }
 }

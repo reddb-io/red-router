@@ -657,7 +657,14 @@ pub(crate) fn credits_exhausted_text(text: &str) -> bool {
 fn api_key_provider(provider: &str) -> bool {
     !matches!(
         provider.to_ascii_lowercase().as_str(),
-        "codex" | "claude" | "agy" | "antigravity" | "github" | "xai-oauth" | "openference"
+        "codex"
+            | "claude"
+            | "agy"
+            | "antigravity"
+            | "github"
+            | "xai-oauth"
+            | "openference"
+            | "cline"
     )
 }
 
