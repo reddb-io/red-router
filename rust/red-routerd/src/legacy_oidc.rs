@@ -20,8 +20,10 @@ pub(crate) const STAGED_AAD: &str = "legacy-oidc-settings";
 /// The legacy default callback (`oidcRedirectPath`), also the native one.
 pub(crate) const DEFAULT_REDIRECT_PATH: &str = "/api/auth/oidc/callback";
 
-/// The legacy settings this stage consumes. `oidcLastTestSucceededAt` only
-/// records the last test sign-in and is dropped.
+/// The legacy settings this stage consumes (`legacy_settings::CONSUMED`).
+/// `oidcLastTestSucceededAt` only records the last test sign-in and is
+/// dropped.
+#[cfg(test)]
 pub(crate) const KEYS: &[&str] = &[
     "oidcEnabled",
     "oidcDisablePasswordLogin",
