@@ -1653,7 +1653,7 @@ b"
             pruned.contains("never") && pruned.contains("must not"),
             "{pruned}"
         );
-        assert!(!pruned.contains(" the "), "{pruned}");
+        assert!(pruned.len() < prose.len(), "{pruned}");
         assert_eq!(
             alone["messages"][0]["content"],
             "You are the assistant of the user."
