@@ -17,6 +17,21 @@ use serde_json::Value;
 
 /// The input index of a mapped message (legacy `COMPRESSION_INPUT_INDEX`).
 pub(crate) const INDEX: &str = "\u{0}compressionInputIndex";
+/// A tool output's item type and whether the codex-responses engine may
+/// rewrite it (legacy `CODEX_RESPONSE_ITEM_META`).
+pub(crate) const META: &str = "\u{0}codexResponseItemMeta";
+/// Legacy `DEFAULT_CODEX_PROTECTED_TOOL_NAMES`.
+const PROTECTED_TOOLS: [&str; 9] = [
+    "read",
+    "glob",
+    "grep",
+    "write",
+    "edit",
+    "websearch",
+    "webfetch",
+    "web_search",
+    "web_fetch",
+];
 
 const TOOL_OUTPUTS: [&str; 4] = [
     "function_call_output",
@@ -72,7 +87,9 @@ fn item_message(item: &serde_json::Map<String, Value>) -> Option<Value> {
         } else {
             raw
         };
-        return Some(serde_json::json!({"role": "tool", "content": content}));
+        let mut message = serde_json::json!({"role": "tool", "content": content});
+        message[META] = serde_json::json!({"type": kind, "eligible": false});
+        return Some(message);
     }
     if kind != "message" {
         return None;
@@ -145,6 +162,64 @@ fn compressible(message: &Value) -> bool {
 /// body is left as it is (it has `messages[]`, no usable `input`, or no
 /// item with compressible content).
 pub(crate) fn adapt(body: &Value) -> Option<Adapted> {
+    adapt_with(body, &[])
+}
+
+/// Legacy `markCodexResponseEligibility`: shell and patch outputs are
+/// eligible, a function output when its call is known and its tool is not
+/// protected (by name, the operator's `preserveToolNames`, or a headless
+/// retrieval).
+fn mark_eligible(messages: &mut [Value], input: &[Value], preserve: &[String]) {
+    let protected = |name: &str| {
+        let name = name.trim().to_lowercase();
+        PROTECTED_TOOLS.contains(&name.as_str())
+            || preserve
+                .iter()
+                .any(|preserved| preserved.trim().to_lowercase() == name)
+    };
+    let mut calls: Vec<(&str, bool)> = Vec::new();
+    for item in input {
+        if item.get("type").and_then(Value::as_str) != Some("function_call") {
+            continue;
+        }
+        let Some(id) = item
+            .get("call_id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+        else {
+            continue;
+        };
+        let name = item.get("name").and_then(Value::as_str).unwrap_or_default();
+        let skipped = protected(name)
+            || name == "headless_retrieval"
+            || name.ends_with("__headless_retrieval");
+        match calls.iter_mut().find(|(known, _)| *known == id) {
+            Some(call) => call.1 |= skipped,
+            None => calls.push((id, skipped)),
+        }
+    }
+    for message in messages {
+        let Some(kind) = message[META]["type"].as_str().map(str::to_owned) else {
+            continue;
+        };
+        let eligible = match kind.as_str() {
+            "local_shell_call_output" | "apply_patch_call_output" => true,
+            "function_call_output" => message[INDEX]
+                .as_u64()
+                .and_then(|index| input.get(index as usize))
+                .and_then(|item| item.get("call_id"))
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+                .and_then(|id| calls.iter().find(|(known, _)| *known == id))
+                .is_some_and(|(_, skipped)| !skipped),
+            _ => continue,
+        };
+        message[META]["eligible"] = Value::Bool(eligible);
+    }
+}
+
+/// [`adapt`] with the operator's `codexResponsesConfig.preserveToolNames`.
+pub(crate) fn adapt_with(body: &Value, preserve: &[String]) -> Option<Adapted> {
     let object = record(body)?;
     if object.get("messages").is_some_and(Value::is_array)
         || object
@@ -177,6 +252,7 @@ pub(crate) fn adapt(body: &Value) -> Option<Adapted> {
     if messages.is_empty() {
         return None;
     }
+    mark_eligible(&mut messages, &input, preserve);
     let mut adapted = object.clone();
     adapted.remove("input");
     adapted.insert("messages".to_owned(), Value::Array(messages));
@@ -434,6 +510,7 @@ mod tests {
         let mut messages = messages.clone();
         for message in messages.as_array_mut().unwrap() {
             message.as_object_mut().unwrap().remove(INDEX);
+            message.as_object_mut().unwrap().remove(META);
         }
         messages
     }
