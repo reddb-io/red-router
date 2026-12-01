@@ -11,13 +11,31 @@ use std::sync::Arc;
 use time::OffsetDateTime;
 
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
-const MIN_USAGE_TIMESTAMP_MS: i64 = 946_684_800_000;
+pub(crate) const MIN_USAGE_TIMESTAMP_MS: i64 = 946_684_800_000;
 const MAX_USAGE_TIMESTAMP_MS: i64 = 4_102_444_800_000;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct UsageAttribution {
     pub(crate) end_user: Option<String>,
     pub(crate) tags: Vec<String>,
+    /// The service tier the attempt ran at (legacy `usage_history.service_tier`,
+    /// `priority` or `flex` for Codex, standard when unset).
+    pub(crate) service_tier: Option<&'static str>,
+}
+
+/// Legacy `resolveReportedServiceTier`: a Codex answer's own tier replaces
+/// the one the request was sent at (other providers stay standard).
+pub(crate) fn apply_reported_tier(
+    attribution: &mut UsageAttribution,
+    provider: &str,
+    reported: Option<&'static str>,
+) {
+    if provider.trim() != "codex" {
+        return;
+    }
+    if let Some(tier) = reported {
+        attribution.service_tier = Some(service_tier(tier));
+    }
 }
 
 impl UsageAttribution {
@@ -918,7 +936,14 @@ impl NativeUsage {
         let search_units = i64::try_from(event.search_units).map_err(|_| "invalid rerank usage")?;
         let amount_microusd = match (event.kind, event.prices, event.rerank_price) {
             (UsageKind::Tokens, Some(prices), None) => {
-                usd_to_micros(prices.cost_usd(event.usage)?)?
+                // Legacy calculateCost: the Codex tier multiplier applies to
+                // the catalog price (flex half price, fast up to 2.5 times).
+                let factor = codex_tier_multiplier(
+                    event.provider,
+                    event.model,
+                    attribution.service_tier.unwrap_or("standard"),
+                );
+                usd_to_micros(prices.cost_usd(event.usage)? * factor)?
             }
             (UsageKind::Rerank, None, Some(price)) => {
                 if !price.per_search_unit.is_finite() || price.per_search_unit < 0.0 {
@@ -1053,7 +1078,7 @@ impl NativeUsage {
         let reasoning = i64::try_from(event.usage.reasoning).map_err(|_| "invalid token usage")?;
         let tags_json = serde_json::to_string(&settlement.attribution.tags)
             .map_err(|_| "invalid usage attribution")?;
-        sqlx::query("INSERT INTO redrouter_usage_ledger (event_id,key_id,key_name,tenant_id,provider,model,quota_model,usage_kind,search_units,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,pricing_snapshot,created_at_unix_ms,end_user,tags_json) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)")
+        sqlx::query("INSERT INTO redrouter_usage_ledger (event_id,key_id,key_name,tenant_id,provider,model,quota_model,usage_kind,search_units,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,pricing_snapshot,created_at_unix_ms,end_user,tags_json,service_tier) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)")
             .bind(event.event_id)
             .bind(event.key_id)
             .bind(event.key_name)
@@ -1074,6 +1099,7 @@ impl NativeUsage {
             .bind(event.now_ms)
             .bind(settlement.attribution.end_user.as_deref())
             .bind(tags_json)
+            .bind(settlement.attribution.service_tier.unwrap_or("standard"))
             .execute(&mut **connection)
             .await
             .map_err(|_| "cannot record usage ledger")?;
@@ -1225,6 +1251,320 @@ impl NativeUsage {
                 })
             })
             .collect()
+    }
+}
+
+/// One service tier of the usage analytics (legacy `byServiceTier`).
+/// The ledger amounts carry the legacy Codex tier multiplier; the standard
+/// cost divides it back out.
+#[derive(Debug, serde::Serialize, PartialEq)]
+pub(crate) struct ServiceTierRow {
+    pub service_tier: &'static str,
+    pub request_count: i64,
+    pub tokens_input: i64,
+    pub tokens_output: i64,
+    /// At the tier's rates (the ledger amounts).
+    pub amount_microusd: i64,
+    /// The same in dollars.
+    pub cost_usd: f64,
+    /// Flex only: the standard cost less the tier's.
+    pub savings_usd: f64,
+    /// Flex only: the tokens the discount is worth.
+    pub usage_savings_tokens: f64,
+}
+
+/// One weekday of the usage analytics (legacy `weeklyPattern`): the UTC days
+/// on that weekday with usage, and their requests and input plus output tokens.
+#[derive(Debug, serde::Serialize, PartialEq)]
+pub(crate) struct WeekdayRow {
+    pub day: &'static str,
+    pub active_days: i64,
+    pub request_count: i64,
+    pub total_tokens: i64,
+}
+
+/// The legacy `/api/usage/analytics` service tier and weekly aggregates.
+#[derive(Debug, serde::Serialize, PartialEq)]
+pub(crate) struct UsageAnalytics {
+    pub request_count: i64,
+    pub tokens_input: i64,
+    pub tokens_output: i64,
+    pub amount_microusd: i64,
+    /// Present tiers, priority then flex then standard.
+    pub by_service_tier: Vec<ServiceTierRow>,
+    /// Sunday first, always seven days.
+    pub weekly_pattern: Vec<WeekdayRow>,
+}
+
+const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const SERVICE_TIERS: [&str; 3] = ["priority", "flex", "standard"];
+/// Most API keys one analytics query filters on.
+pub(crate) const MAX_ANALYTICS_KEYS: usize = 50;
+
+/// Legacy `normalizeServiceTier`: fast is priority, anything but priority or
+/// flex is standard.
+pub(crate) fn service_tier(value: &str) -> &'static str {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "priority" | "fast" => "priority",
+        "flex" => "flex",
+        _ => "standard",
+    }
+}
+
+/// Legacy `getCodexFastCostMultiplier`: the price factor of a Codex tier
+/// over the standard rates (flex half price, fast up to 2.5 times).
+pub(crate) fn codex_tier_multiplier(provider: &str, model: &str, tier: &str) -> f64 {
+    let provider = provider.trim().to_lowercase();
+    let tier = tier.trim().to_lowercase();
+    if provider != "codex" && provider != "cx" {
+        return 1.0;
+    }
+    if tier == "flex" {
+        return 0.5;
+    }
+    if tier != "priority" && tier != "fast" {
+        return 1.0;
+    }
+    let model = model.rsplit('/').next().unwrap_or(model).to_lowercase();
+    let model = [
+        "-ultra", "-max", "-xhigh", "-high", "-medium", "-low", "-none",
+    ]
+    .iter()
+    .find_map(|suffix| model.strip_suffix(suffix))
+    .unwrap_or(&model)
+    .to_owned();
+    let compact = model.replace('-', "");
+    let family = |prefix: &str, compact_prefix: &str, names: &[&str]| {
+        names.iter().any(|name| {
+            model == format!("{prefix}{name}") || compact == format!("{compact_prefix}{name}")
+        })
+    };
+    if family("gpt-6-", "gpt6", &["astra", "sol", "luna"]) {
+        2.5
+    } else if family("gpt-5.6-", "gpt5.6", &["sol", "terra", "luna"]) {
+        1.5
+    } else if model == "gpt-5.5" || compact == "gpt5.5" {
+        2.5
+    } else if model == "gpt-5.4" || compact == "gpt5.4" {
+        2.0
+    } else {
+        1.0
+    }
+}
+
+/// The weekday (Sunday 0) of a UTC day counted from the epoch, a Thursday.
+fn weekday(epoch_day: i64) -> usize {
+    (epoch_day + 4).rem_euclid(7) as usize
+}
+
+impl NativeUsage {
+    /// Ledger totals per service tier and per weekday in `[from, to)`, for a
+    /// tenant and any of `key_ids` (every key when empty).
+    pub(crate) async fn analytics(
+        &self,
+        tenant_id: Option<&str>,
+        key_ids: &[String],
+        from_unix_ms: i64,
+        to_unix_ms: i64,
+    ) -> Result<UsageAnalytics, &'static str> {
+        if tenant_id.is_some_and(|value| value.is_empty() || value.len() > 128)
+            || key_ids.len() > MAX_ANALYTICS_KEYS
+            || key_ids
+                .iter()
+                .any(|value| value.is_empty() || value.len() > 128)
+            || !(MIN_USAGE_TIMESTAMP_MS..MAX_USAGE_TIMESTAMP_MS).contains(&from_unix_ms)
+            || !(MIN_USAGE_TIMESTAMP_MS + 1..=MAX_USAGE_TIMESTAMP_MS).contains(&to_unix_ms)
+            || from_unix_ms >= to_unix_ms
+        {
+            return Err("invalid usage report query");
+        }
+        let pool = self
+            .database
+            .sql_pool()
+            .ok_or("native usage requires SQLite storage")?;
+        let invalid = "invalid usage ledger";
+        let mut tiers = QueryBuilder::<Any>::new(
+            "SELECT service_tier AS tier, LOWER(provider) AS provider, LOWER(model) AS model, COUNT(*) AS request_count, COALESCE(SUM(tokens_input),0) AS tokens_input, COALESCE(SUM(tokens_output),0) AS tokens_output, COALESCE(SUM(amount_microusd),0) AS amount_microusd FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ",
+        );
+        push_analytics_filters(&mut tiers, from_unix_ms, to_unix_ms, tenant_id, key_ids);
+        tiers.push(" GROUP BY service_tier, LOWER(provider), LOWER(model)");
+        let tier_rows = tiers
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(|_| "usage ledger unavailable")?;
+        let mut by_tier = SERVICE_TIERS.map(|tier| ServiceTierRow {
+            service_tier: tier,
+            request_count: 0,
+            tokens_input: 0,
+            tokens_output: 0,
+            amount_microusd: 0,
+            cost_usd: 0.0,
+            savings_usd: 0.0,
+            usage_savings_tokens: 0.0,
+        });
+        for row in &tier_rows {
+            let integer = |name: &str| row.try_get::<i64, _>(name).map_err(|_| invalid);
+            let text = |name: &str| row.try_get::<String, _>(name).map_err(|_| invalid);
+            let tier = service_tier(&text("tier")?);
+            let (provider, model) = (text("provider")?, text("model")?);
+            let amount = integer("amount_microusd")?;
+            let cost = amount as f64 / 1_000_000.0;
+            let multiplier = codex_tier_multiplier(&provider, &model, tier);
+            let standard = if multiplier > 0.0 {
+                cost / multiplier
+            } else {
+                cost
+            };
+            let tokens = integer("tokens_input")?.saturating_add(integer("tokens_output")?);
+            let entry = by_tier
+                .iter_mut()
+                .find(|entry| entry.service_tier == tier)
+                .ok_or(invalid)?;
+            entry.request_count = entry
+                .request_count
+                .saturating_add(integer("request_count")?);
+            entry.tokens_input = entry.tokens_input.saturating_add(integer("tokens_input")?);
+            entry.tokens_output = entry
+                .tokens_output
+                .saturating_add(integer("tokens_output")?);
+            entry.amount_microusd = entry.amount_microusd.saturating_add(amount);
+            entry.cost_usd += cost;
+            if tier == "flex" {
+                // Legacy computeUsageRowStandardCost and
+                // computeUsageSavingsTokens: the standard tier's multiplier is 1.
+                entry.savings_usd += (standard - cost).max(0.0);
+                if tokens > 0 {
+                    entry.usage_savings_tokens += tokens as f64 * (1.0 - multiplier).max(0.0);
+                }
+            }
+        }
+        let mut days = QueryBuilder::<Any>::new(
+            "SELECT CAST(created_at_unix_ms / 86400000 AS TEXT) AS bucket, COUNT(*) AS request_count, COALESCE(SUM(tokens_input + tokens_output),0) AS total_tokens FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ",
+        );
+        push_analytics_filters(&mut days, from_unix_ms, to_unix_ms, tenant_id, key_ids);
+        days.push(" GROUP BY bucket");
+        let day_rows = days
+            .build()
+            .fetch_all(pool)
+            .await
+            .map_err(|_| "usage ledger unavailable")?;
+        let mut weekly_pattern = WEEKDAYS.map(|day| WeekdayRow {
+            day,
+            active_days: 0,
+            request_count: 0,
+            total_tokens: 0,
+        });
+        for row in &day_rows {
+            let integer = |name: &str| row.try_get::<i64, _>(name).map_err(|_| invalid);
+            let bucket = row.try_get::<String, _>("bucket").map_err(|_| invalid)?;
+            let entry = &mut weekly_pattern[weekday(bucket.parse::<i64>().map_err(|_| invalid)?)];
+            entry.active_days += 1;
+            entry.request_count = entry
+                .request_count
+                .saturating_add(integer("request_count")?);
+            entry.total_tokens = entry.total_tokens.saturating_add(integer("total_tokens")?);
+        }
+        let sum = |field: fn(&ServiceTierRow) -> i64| {
+            by_tier
+                .iter()
+                .fold(0_i64, |total, row| total.saturating_add(field(row)))
+        };
+        Ok(UsageAnalytics {
+            request_count: sum(|row| row.request_count),
+            tokens_input: sum(|row| row.tokens_input),
+            tokens_output: sum(|row| row.tokens_output),
+            amount_microusd: sum(|row| row.amount_microusd),
+            by_service_tier: by_tier
+                .into_iter()
+                .filter(|row| row.request_count > 0)
+                .collect(),
+            weekly_pattern: weekly_pattern.into_iter().collect(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tier_tests {
+    use super::{apply_reported_tier, codex_tier_multiplier, UsageAttribution};
+
+    #[test]
+    fn a_codex_answer_reports_its_own_tier() {
+        let reported =
+            |value: serde_json::Value| crate::codex_request::reported_service_tier(&value);
+        let mut attribution = UsageAttribution {
+            service_tier: Some("standard"),
+            ..UsageAttribution::default()
+        };
+        apply_reported_tier(
+            &mut attribution,
+            "codex",
+            reported(serde_json::json!({"response": {"service_tier": "Flex"}})),
+        );
+        assert_eq!(attribution.service_tier, Some("flex"));
+        apply_reported_tier(&mut attribution, "openai", Some("priority"));
+        assert_eq!(attribution.service_tier, Some("flex"));
+        apply_reported_tier(
+            &mut attribution,
+            "codex",
+            reported(serde_json::json!({"id": 1})),
+        );
+        assert_eq!(attribution.service_tier, Some("flex"));
+        apply_reported_tier(
+            &mut attribution,
+            "codex",
+            reported(serde_json::json!({"service_tier": "default"})),
+        );
+        assert_eq!(attribution.service_tier, Some("standard"));
+    }
+
+    #[test]
+    fn codex_tiers_price_like_the_legacy_multiplier() {
+        for (provider, model, tier, factor) in [
+            ("codex", "gpt-5.5", "flex", 0.5),
+            ("Codex", "gpt-5.5", " Priority ", 2.5),
+            ("cx", "openai/gpt-5.5-high", "fast", 2.5),
+            ("codex", "gpt-5.4", "priority", 2.0),
+            ("codex", "gpt-6-sol", "priority", 2.5),
+            ("codex", "gpt6luna", "priority", 2.5),
+            ("codex", "gpt-5.6-terra-xhigh", "priority", 1.5),
+            ("codex", "gpt-5.3", "priority", 1.0),
+            ("codex", "gpt-5.5", "standard", 1.0),
+            ("openai", "gpt-5.5", "flex", 1.0),
+        ] {
+            assert_eq!(
+                codex_tier_multiplier(provider, model, tier),
+                factor,
+                "{provider} {model} {tier}"
+            );
+        }
+    }
+}
+
+fn push_analytics_filters<'a>(
+    query: &mut QueryBuilder<'a, Any>,
+    from_unix_ms: i64,
+    to_unix_ms: i64,
+    tenant_id: Option<&'a str>,
+    key_ids: &'a [String],
+) {
+    query
+        .push_bind(from_unix_ms)
+        .push(" AND created_at_unix_ms < ")
+        .push_bind(to_unix_ms);
+    push_usage_filters(query, tenant_id, None);
+    if !key_ids.is_empty() {
+        // Legacy `apiKeyIds`: a key's id or its name.
+        for (index, column) in ["key_name", "key_id"].into_iter().enumerate() {
+            query.push(if index == 0 { " AND (" } else { " OR " });
+            query.push(column).push(" IN (");
+            let mut keys = query.separated(", ");
+            for key_id in key_ids {
+                keys.push_bind(key_id.as_str());
+            }
+            keys.push_unseparated(")");
+        }
+        query.push(")");
     }
 }
 

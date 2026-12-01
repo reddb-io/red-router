@@ -92,7 +92,7 @@ impl TenantUser {
 }
 
 /// JavaScript `\s`.
-fn js_whitespace(character: char) -> bool {
+pub(crate) fn js_whitespace(character: char) -> bool {
     matches!(
         character,
         '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
@@ -106,7 +106,7 @@ fn js_whitespace(character: char) -> bool {
     )
 }
 
-fn utf16_len(text: &str) -> usize {
+pub(crate) fn utf16_len(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
@@ -139,7 +139,7 @@ fn normalize_name(value: &str) -> Result<Option<String>, &'static str> {
     Ok((!name.is_empty()).then(|| name.to_owned()))
 }
 
-fn now_iso() -> Result<String, Refusal> {
+pub(crate) fn now_iso() -> Result<String, Refusal> {
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -256,7 +256,7 @@ impl ControlPlane {
         ))
     }
 
-    async fn existing_tenant(&self, id: &str) -> Result<(), Refusal> {
+    pub(crate) async fn existing_tenant(&self, id: &str) -> Result<(), Refusal> {
         match self.0.database.tenants().await {
             Ok(tenants) if tenants.iter().any(|tenant| tenant.id == id) => Ok(()),
             Ok(_) => Err(Refusal(StatusCode::NOT_FOUND, "Tenant not found.")),
@@ -293,13 +293,15 @@ impl ControlPlane {
         .map_err(|_| unavailable())
     }
 
-    /// The users of a deleted tenant go with it (legacy `ON DELETE CASCADE`).
+    /// The users and profile of a deleted tenant go with it (legacy `ON
+    /// DELETE CASCADE`).
     pub(crate) async fn clear_tenant_users(&self, tenant_id: &str) -> Result<(), &'static str> {
         let Some(pool) = self.0.database.sql_pool() else {
             return Ok(());
         };
         for statement in [
             "DELETE FROM redrouter_tenant_invites WHERE tenant_id = $1",
+            "DELETE FROM redrouter_tenant_profiles WHERE tenant_id = $1",
             "DELETE FROM redrouter_tenant_users WHERE tenant_id = $1",
         ] {
             sqlx::query(statement)
@@ -404,6 +406,15 @@ impl ControlPlane {
         let pool = self.tenant_user_pool()?;
         let _mutation = self.0.mutation.lock().await;
         let user = self.tenant_user_in(tenant_id, user_id).await?;
+        // The owner guard (legacy `tenant_profiles.owner_user_id`).
+        if (patch.role == Some("user") || patch.disabled == Some(true))
+            && self.tenant_owner(tenant_id).await?.as_deref() == Some(user.id.as_str())
+        {
+            return Err(Refusal(
+                StatusCode::FORBIDDEN,
+                super::tenant_profiles::OWNER_DEMOTED,
+            ));
+        }
         let role = patch.role.unwrap_or(user.role.as_str()).to_owned();
         let disabled = patch.disabled.unwrap_or(user.disabled);
         let display_name = patch
@@ -448,6 +459,12 @@ impl ControlPlane {
         let pool = self.tenant_user_pool()?;
         let _mutation = self.0.mutation.lock().await;
         let user = self.tenant_user_in(tenant_id, user_id).await?;
+        if self.tenant_owner(tenant_id).await?.as_deref() == Some(user.id.as_str()) {
+            return Err(Refusal(
+                StatusCode::FORBIDDEN,
+                super::tenant_profiles::OWNER_REMOVED,
+            ));
+        }
         for statement in [
             "DELETE FROM redrouter_tenant_invites WHERE user_id = $1",
             "DELETE FROM redrouter_tenant_users WHERE id = $1",
@@ -509,7 +526,7 @@ fn signed_out() -> Response {
     api_error(StatusCode::UNAUTHORIZED, "Invalid admin key")
 }
 
-fn json_body(body: &Bytes) -> Result<Value, Refusal> {
+pub(crate) fn json_body(body: &Bytes) -> Result<Value, Refusal> {
     serde_json::from_slice(body).map_err(|_| Refusal(StatusCode::BAD_REQUEST, "Invalid JSON body"))
 }
 
@@ -628,6 +645,9 @@ pub async fn delete_tenant_user_sessions(
 /// Seven days, as the legacy `INVITE_TTL_MS`.
 const INVITE_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const INVALID_INVITE: &str = "This invitation is invalid or has expired.";
+/// Legacy `requireLogin === false`: with no login on the dashboard there is
+/// no boundary a tenant sign-in could respect.
+const SIGN_IN_UNAVAILABLE: &str = "Tenant sign-in is unavailable";
 const TOO_MANY_ATTEMPTS: &str = "Too many failed attempts. Try again later.";
 
 fn iso(unix_ms: i64) -> String {
@@ -835,6 +855,9 @@ pub async fn accept_tenant_invite(State(state): State<ProxyState>, request: Requ
     let Some((token, password)) = invite_acceptance(&body) else {
         return auth_failure(StatusCode::BAD_REQUEST, "Invalid request");
     };
+    if !control.0.global_settings.read().await.require_login() {
+        return auth_failure(StatusCode::FORBIDDEN, SIGN_IN_UNAVAILABLE);
+    }
     let guard = &control.0.login_guard;
     let decision = guard.check(&client, now_ms());
     if !decision.allowed {
@@ -1061,6 +1084,9 @@ pub async fn tenant_login(State(state): State<ProxyState>, request: Request) -> 
     let Some((email, password)) = login_input(&body) else {
         return auth_failure(StatusCode::BAD_REQUEST, "Invalid request");
     };
+    if !control.0.global_settings.read().await.require_login() {
+        return auth_failure(StatusCode::FORBIDDEN, SIGN_IN_UNAVAILABLE);
+    }
     let guard = &control.0.login_guard;
     let decision = guard.check(&client, now_ms());
     if !decision.allowed {
