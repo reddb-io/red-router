@@ -50,6 +50,8 @@
 //!   `antigravitySignatureCacheMode` (enabled, bypass, bypass-strict).
 //! - `claude_classifier_compat`: the legacy `claudeClassifierCompat` (off,
 //!   auto, always).
+//! - `skills`: the legacy `skillsEnabled` and `skillsProvider` (`skills`);
+//!   skills on and skills.sh by default.
 //! - `credential_redaction`: the legacy `credentialRedactionEnabled`, the
 //!   credential masker guardrail (`credential_masker`).
 //! - `guardrails`: the legacy `guardrailAssignments` and
@@ -116,6 +118,7 @@ pub(crate) const MODEL_LOCKOUT_POLICY: &str = "model_lockout_policy";
 pub(crate) const COMBO_AUTO_PROMOTE: &str = "combo_auto_promote";
 pub(crate) const STRIP_MODEL_PREFIX: &str = "strip_model_prefix";
 pub(crate) const COMBO_CONNECTION_AWARE_EXPANSION: &str = "combo_connection_aware_expansion";
+pub(crate) const SKILLS: &str = "skills";
 pub(crate) const CREDENTIAL_REDACTION: &str = "credential_redaction";
 pub(crate) const GUARDRAILS: &str = "guardrails";
 pub(crate) const CREDENTIAL_HEALTH_INTERVAL_MINUTES: &str = "credential_health_interval_minutes";
@@ -277,6 +280,7 @@ pub(crate) struct Snapshot {
     combo_auto_promote: bool,
     strip_model_prefix: bool,
     combo_connection_aware_expansion: bool,
+    skills: crate::skills::SkillsSettings,
     credential_redaction: bool,
     guardrails: crate::guardrails::GuardrailSettings,
     credential_health_interval_minutes: Option<u64>,
@@ -448,6 +452,11 @@ impl Snapshot {
     /// as an instance admin at its first sign-in.
     pub(crate) fn oidc_jit_admin(&self) -> bool {
         self.oidc_jit_admin
+    }
+
+    /// The skills settings.
+    pub(crate) fn skills(&self) -> &crate::skills::SkillsSettings {
+        &self.skills
     }
 
     /// Whether the credential masker guardrail is on.
@@ -639,6 +648,7 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
         .and_then(|mode| {
             serde_json::to_value(mode).map_err(|_| "invalid Claude classifier compat mode")
         }),
+        SKILLS => crate::skills::validate_setting(value),
         CREDENTIAL_REDACTION => value
             .is_boolean()
             .then_some(value)
@@ -801,6 +811,10 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             CLAUDE_CLASSIFIER_COMPAT => {
                 snapshot.claude_classifier_compat = serde_json::from_value(value)
                     .map_err(|_| "invalid Claude classifier compat mode")?;
+            }
+            SKILLS => {
+                snapshot.skills =
+                    serde_json::from_value(value).map_err(|_| "invalid skills settings")?;
             }
             CREDENTIAL_REDACTION => {
                 snapshot.credential_redaction = value == Value::Bool(true);

@@ -20,7 +20,8 @@ export type SpaPageId =
   | "guardrails"
   | "oidc"
   | "access-tokens"
-  | "proxies";
+  | "proxies"
+  | "skills";
 
 export interface SpaPageRoute {
   id: SpaPageId;
@@ -204,6 +205,11 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/system/proxy",
     label: "Outbound proxies",
     aliases: ["/system/proxy", "/dashboard/settings/proxy", "/system/settings/proxy"],
+  },
+  {
+    id: "skills",
+    path: "/dashboard/skills",
+    label: "Skills",
   },
 ] as const;
 

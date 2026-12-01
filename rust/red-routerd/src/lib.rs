@@ -97,6 +97,7 @@ pub mod legacy_quota;
 pub mod legacy_quota_pools;
 pub mod legacy_routing;
 pub mod legacy_settings;
+pub mod legacy_skills;
 pub mod legacy_tables;
 pub mod legacy_tenant_users;
 pub mod legacy_usage_sinks;
@@ -175,6 +176,7 @@ mod session_stickiness;
 pub mod shared_budget;
 pub mod shared_usage;
 mod shared_wallet_credits;
+mod skills;
 pub mod spa;
 mod spend_windows;
 pub mod storage;
@@ -3712,6 +3714,49 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/analytics/compression",
             get(control_plane::compression_analytics::get_compression_analytics),
+        )
+        // Skills, also under the admin prefix the dashboard calls.
+        .route(
+            "/api/skills",
+            get(control_plane::skill_registry::list_skills),
+        )
+        .route(
+            "/api/skills/install",
+            post(control_plane::skill_registry::install_skill),
+        )
+        .route(
+            "/api/skills/marketplace/install",
+            post(control_plane::skill_registry::install_marketplace_skill),
+        )
+        .route(
+            "/api/skills/executions",
+            get(control_plane::skill_registry::list_skill_executions),
+        )
+        .route(
+            "/api/skills/{id}",
+            put(control_plane::skill_registry::update_skill)
+                .delete(control_plane::skill_registry::delete_skill),
+        )
+        .route(
+            "/api/admin/skills",
+            get(control_plane::skill_registry::list_skills),
+        )
+        .route(
+            "/api/admin/skills/install",
+            post(control_plane::skill_registry::install_skill),
+        )
+        .route(
+            "/api/admin/skills/marketplace/install",
+            post(control_plane::skill_registry::install_marketplace_skill),
+        )
+        .route(
+            "/api/admin/skills/executions",
+            get(control_plane::skill_registry::list_skill_executions),
+        )
+        .route(
+            "/api/admin/skills/{id}",
+            put(control_plane::skill_registry::update_skill)
+                .delete(control_plane::skill_registry::delete_skill),
         )
         .route(
             "/api/guardrails",

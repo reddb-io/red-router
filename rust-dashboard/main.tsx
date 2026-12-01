@@ -38,6 +38,7 @@ const Organizations = lazy(() => import("./Organizations"));
 const AuditLog = lazy(() => import("./AuditLog"));
 const ProviderResilience = lazy(() => import("./ProviderResilience"));
 const AccessTokens = lazy(() => import("./AccessTokens"));
+const Skills = lazy(() => import("./Skills"));
 const Proxies = lazy(() => import("./Proxies"));
 
 const pageComponents: Record<SpaPageId, ComponentType> = {
@@ -63,6 +64,7 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   oidc: OidcSettings,
   "access-tokens": AccessTokens,
   proxies: Proxies,
+  skills: Skills,
 };
 
 interface NavigationArea {
@@ -107,7 +109,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Tools",
     description: "Test your gateway",
     icon: "build",
-    pages: ["playground"],
+    pages: ["playground", "skills"],
   },
   {
     id: "system",
@@ -140,6 +142,7 @@ const pageIcons: Record<SpaPageId, string> = {
   oidc: "settings_account_box",
   "access-tokens": "terminal",
   proxies: "lan",
+  skills: "extension",
 };
 
 function NavIcon({ name, className = "" }: { name: string; className?: string }) {
