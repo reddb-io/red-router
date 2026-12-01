@@ -1550,7 +1550,7 @@ struct StoredComboPayload {
 #[serde(untagged)]
 enum StoredComboPayloadCompat {
     Legacy(Vec<ComboTarget>),
-    Current(StoredComboPayload),
+    Current(Box<StoredComboPayload>),
 }
 
 #[derive(Clone, Debug, Serialize)]
