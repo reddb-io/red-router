@@ -1,17 +1,33 @@
 // Legacy quota share (src/lib/quota/enforce.ts and the /api/quota routes):
 // an administrator pools a provider connection for a key under a manual
 // request plan; the pool admits the key until its window is spent, then
-// refuses it with the legacy 429 while a key outside the pool keeps going.
+// refuses it with the legacy 429, and quota.exceeded, while a key outside
+// the pool keeps going.
 #[tokio::test]
 async fn quota_pools_gate_pooled_keys_on_their_plan_window() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("quota-pools.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
     let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
-    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
+    // Private targets allowed: the webhook receiver listens on loopback.
+    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, true)
         .await
         .unwrap();
     let (upstream, requests, provider_task) = usage_provider("quota-pool-secret").await;
+    let received: Arc<std::sync::Mutex<Vec<(HeaderMap, String)>>> = Arc::default();
+    let hooks = Router::new().route(
+        "/hook",
+        post({
+            let received = received.clone();
+            move |headers: HeaderMap, body: String| async move {
+                received.lock().unwrap().push((headers, body));
+                StatusCode::OK
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hook_url = format!("http://{}/hook", listener.local_addr().unwrap());
+    let hook_task = tokio::spawn(async move { axum::serve(listener, hooks).await.unwrap() });
     let (base, gateway_task) = gateway(control).await;
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let send = |method: reqwest::Method, path: &str, body: Option<serde_json::Value>| {
@@ -67,6 +83,17 @@ async fn quota_pools_gate_pooled_keys_on_their_plan_window() {
             .unwrap()
             .status(),
         StatusCode::UNAUTHORIZED
+    );
+
+    assert_eq!(
+        send(
+            reqwest::Method::POST,
+            "/api/admin/webhooks",
+            Some(serde_json::json!({"url": hook_url, "events": ["quota.exceeded"]})),
+        )
+        .await
+        .status(),
+        StatusCode::CREATED
     );
 
     // Groups: the seed group, a new one, and a refused empty name.
@@ -200,6 +227,16 @@ async fn quota_pools_gate_pooled_keys_on_their_plan_window() {
         "Provider openai quota window is saturated; no shared capacity available"
     );
     assert_eq!(body["error"]["type"], "rate_limit_error");
+    let exceeded = delivered(&received, "quota.exceeded").await;
+    assert_eq!(
+        exceeded["data"],
+        serde_json::json!({
+            "apiKeyId": "pooled-key",
+            "provider": "openai",
+            "connectionId": "pooled",
+            "reason": "global-saturated"
+        })
+    );
     assert_eq!(requests.load(Ordering::SeqCst), 2);
     let preview: serde_json::Value = send(
         reqwest::Method::GET,
@@ -314,4 +351,5 @@ async fn quota_pools_gate_pooled_keys_on_their_plan_window() {
     assert_eq!(pools["total"], 0);
     gateway_task.abort();
     provider_task.abort();
+    hook_task.abort();
 }

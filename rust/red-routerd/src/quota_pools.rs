@@ -18,10 +18,15 @@
 //! Like the legacy engine every failure is open: a storage error never blocks
 //! a request (B16) and a failed record is dropped (B29).
 //!
-//! Not yet ported: the upstream saturation signal (`percent` dimensions read
-//! 0, generous mode), per-model caps, schedules, quota-exclusive keys and the
-//! `qtSd/` combos, the `quota.exceeded` webhook and the soft-policy
-//! deprioritization of a combo step (a soft overage is admitted).
+//! The `percent` dimensions and the strict mode read the connection's
+//! provider quota windows (legacy `getSaturation`), per-(key, model) caps
+//! block one model over an hourly window, the pool's schedules (in
+//! `quota_schedules`) close or limit it in time, and every refusal sends the
+//! legacy `quota.exceeded` webhook.
+//!
+//! Not yet ported: quota-exclusive keys (`allowed_quotas`) with the `qtSd/`
+//! combos, and the soft-policy deprioritization of a combo step (a soft
+//! overage is admitted).
 
 use super::quota_schedules;
 use super::*;
@@ -1507,9 +1512,13 @@ pub(crate) async fn pool_usage(
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PoolBlock {
     pub(crate) message: String,
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// The legacy reason tag (`fair-share`, `model-cap`, `blackout`, ...).
     pub(crate) reason: &'static str,
     pub(crate) retry_after_seconds: Option<u64>,
+    /// The capped model of a `model-cap` refusal.
+    pub(crate) model: Option<String>,
+    /// The schedule that refused it.
+    pub(crate) schedule_id: Option<String>,
 }
 
 /// Legacy `EnforceDecision`: no pool applies, the fair share admitted the
@@ -1717,8 +1726,8 @@ pub(crate) async fn check(
         quota_schedules::Verdict::Unscheduled => {}
         quota_schedules::Verdict::Closed {
             reason,
+            schedule,
             retry_after_seconds,
-            ..
         } => {
             return Ok(PoolDecision::Block(PoolBlock {
                 message: if reason == "blackout" {
@@ -1728,6 +1737,8 @@ pub(crate) async fn check(
                 },
                 reason,
                 retry_after_seconds,
+                model: None,
+                schedule_id: schedule.map(|schedule| schedule.id.clone()),
             }));
         }
         quota_schedules::Verdict::Active(schedule) => {
@@ -1763,6 +1774,8 @@ pub(crate) async fn check(
                         message: quota_schedules::reserve_message(provider, &rule),
                         reason: "schedule-reserve",
                         retry_after_seconds: None,
+                        model: None,
+                        schedule_id: Some(schedule.id.clone()),
                     }));
                 }
             }
@@ -1784,6 +1797,8 @@ pub(crate) async fn check(
                         ),
                         reason: "schedule-budget",
                         retry_after_seconds: None,
+                        model: None,
+                        schedule_id: Some(schedule.id.clone()),
                     }));
                 }
             }
@@ -1811,6 +1826,8 @@ pub(crate) async fn check(
                     ),
                     reason: "model-cap",
                     retry_after_seconds: None,
+                    model: Some(model.to_owned()),
+                    schedule_id: None,
                 }));
             }
         }
@@ -1866,6 +1883,8 @@ pub(crate) async fn check(
             message: block_message(decision.reason, provider),
             reason: decision.reason.as_str(),
             retry_after_seconds: None,
+            model: None,
+            schedule_id: None,
         })
     })
 }
@@ -1999,7 +2018,10 @@ impl ControlPlane {
     /// fail-open).
     pub(crate) async fn quota_pool_check(&self, attempt: Attempt<'_>) -> Option<PoolBlock> {
         match self.quota_pool_decision(attempt).await {
-            Ok(PoolDecision::Block(block)) => Some(block),
+            Ok(PoolDecision::Block(block)) => {
+                self.notify_quota_exceeded(attempt, &block);
+                Some(block)
+            }
             _ => None,
         }
     }
@@ -2849,6 +2871,8 @@ mod tests {
                 message: "m".into(),
                 reason: "fair-share",
                 retry_after_seconds: Some(5),
+                model: None,
+                schedule_id: None,
             })
             .view(),
             serde_json::json!({"kind":"block","reason":"m","httpStatus":429,"retryAfterSeconds":5})
