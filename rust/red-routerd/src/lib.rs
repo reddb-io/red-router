@@ -140,6 +140,7 @@ mod shared_wallet_credits;
 pub mod spa;
 pub mod storage;
 pub mod stream_error_format;
+mod stream_failure_projection;
 pub mod stream_terminal;
 mod strict_system_hoist;
 mod tool_call_ids;
@@ -11409,14 +11410,23 @@ async fn proxy_attempts(
     if !response.status().is_success() && protocol == ProviderProtocol::OpenAiEmbeddings {
         return embedding_upstream_failure(response).await;
     }
+    // Legacy rerank handler: the provider's message (or "Provider returned HTTP
+    // N") in the public error body, with the upstream status.
+    if !response.status().is_success() && protocol == ProviderProtocol::CohereRerank {
+        return rerank_upstream_failure(response).await;
+    }
     // Legacy chatCore createErrorResult: a failed chat, messages or responses
     // request answers with the sanitized public envelope, never the raw
-    // provider body; a Claude-format client keeps an eligible 4xx shape.
+    // provider body; a Claude-format client keeps an eligible 4xx shape. The
+    // native Gemini and Antigravity routes go through the same legacy chat
+    // handler, which hands its error response back unchanged.
     if !response.status().is_success()
         && matches!(
             protocol,
             ProviderProtocol::OpenAi
                 | ProviderProtocol::Anthropic
+                | ProviderProtocol::Gemini
+                | ProviderProtocol::Antigravity
                 | ProviderProtocol::OpenAiResponses
                 | ProviderProtocol::OpenAiImages
                 | ProviderProtocol::OpenAiImageEdits
@@ -11445,6 +11455,24 @@ async fn proxy_attempts(
     // The permit is retained until the upstream stream finishes or the client drops it.
     let Some(stream) = response.into_body_stream() else {
         return error(StatusCode::BAD_GATEWAY, "Invalid provider error response");
+    };
+    // Legacy passthroughTailProcessor: a failure event after the first byte of
+    // a passthrough stream reaches the client from its public pieces only.
+    let event_stream = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("text/event-stream"));
+    let stream = if status.is_success()
+        && event_stream
+        && matches!(
+            protocol,
+            ProviderProtocol::OpenAi
+                | ProviderProtocol::Anthropic
+                | ProviderProtocol::OpenAiResponses
+        ) {
+        stream_failure_projection::project(stream)
+    } else {
+        stream
     };
     let stream = stream.map(move |chunk| {
         let _keep_alive = (&permit, &client_permit, &provider_load_guard);
@@ -11554,6 +11582,31 @@ async fn provider_error_text(response: ProviderResponse) -> String {
             None => String::new(),
         },
     }
+}
+
+/// The answer to a failed rerank (legacy `handleRerank`): the provider's
+/// `message`, else its `error.message`, else "Provider returned HTTP N",
+/// sanitized into the public error body with the upstream status.
+async fn rerank_upstream_failure(response: ProviderResponse) -> Response {
+    let status = response.status();
+    let text = provider_error_text(response).await;
+    let body = serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default();
+    let non_empty = |value: Option<&serde_json::Value>| {
+        value
+            .and_then(serde_json::Value::as_str)
+            .filter(|message| !message.is_empty())
+            .map(str::to_owned)
+    };
+    let message = non_empty(body.get("message"))
+        .or_else(|| non_empty(body.get("error").and_then(|error| error.get("message"))))
+        .unwrap_or_else(|| format!("Provider returned HTTP {}", status.as_u16()));
+    let payload = public_error::build_error_body(
+        status.as_u16(),
+        &error_sanitization::sanitize_error_message(&message),
+        None,
+        &public_error::Classification::default(),
+    );
+    (status, Json(payload)).into_response()
 }
 
 /// The answer to a failed embedding (legacy embeddings service): the upstream
