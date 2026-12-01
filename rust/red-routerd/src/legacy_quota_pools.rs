@@ -1,6 +1,9 @@
 //! Offline import of the legacy quota pools (`quota_groups`, `quota_pools`,
-//! `quota_pool_connections`, `quota_allocations` and `provider_plans`, from
-//! `src/lib/db/quotaPools.ts`, `quotaGroups.ts` and `providerPlans.ts`).
+//! `quota_pool_connections`, `quota_allocations`, `provider_plans`,
+//! `quota_allocation_model_caps` and `quota_schedules`, from
+//! `src/lib/db/quotaPools.ts`, `quotaGroups.ts`, `providerPlans.ts`,
+//! `quotaModelCaps.ts` and `quotaSchedules.ts`). Caps and schedules of a
+//! missing pool are skipped and counted like its allocations.
 //!
 //! Pools keep their ids, connection ids and key ids (the provider and key
 //! importers keep the legacy ids too), members keep their order, and a pool
