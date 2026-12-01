@@ -546,6 +546,13 @@ pub async fn remove(
             .database
             .delete_model_alias(&id, &existing.tenant_id, revision)
             .await?;
+        // Legacy unmarkManagedModelAlias: a deleted alias is no longer managed.
+        super::managed_model_aliases::unmark(
+            &control.0.database,
+            &existing.tenant_id,
+            &existing.alias,
+        )
+        .await?;
         control.refresh_model_aliases().await?;
         if let Err(error) = control.refresh_routes().await {
             *control.0.current.write().await = None;
