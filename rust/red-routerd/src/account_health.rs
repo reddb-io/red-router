@@ -260,7 +260,8 @@ fn rank(
         let healthy = scored.iter().filter(|scored| scored.breaker == 0).count();
         if healthy > 1 {
             let pick = 1 + (random() * (healthy - 1) as f64).floor() as usize;
-            ranked.swap(0, pick.min(ranked.len() - 1));
+            let last = ranked.len() - 1;
+            ranked.swap(0, pick.min(last));
         }
     }
     ranked
