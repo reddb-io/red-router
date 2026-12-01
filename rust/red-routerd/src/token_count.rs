@@ -496,7 +496,7 @@ pub(crate) async fn messages_count_tokens(
 
 /// The legacy provider-side count (`BaseExecutor.countTokens`) for a model
 /// the key may route: the first usable Anthropic Messages account of the
-/// model's route answers at its `/messages/count_tokens`, through the
+/// model's route (a combo, else the direct provider route) answers at its `/messages/count_tokens`, through the
 /// registry proxy the account resolves to. Any failure, an implausible count
 /// or a route without such an account yields none (the local estimate).
 async fn provider_count(
@@ -512,11 +512,26 @@ async fn provider_count(
         Some(control) => control.routes().await.ok()?,
         None => None,
     };
-    let route = control_routes
+    let named = control_routes
         .as_ref()
         .and_then(|routes| routes.get(model).cloned())
         .or_else(|| state.routes.get(model).cloned())
-        .filter(|route| policy.tenant_allowed(&route.tenant_id))?;
+        .filter(|route| policy.tenant_allowed(&route.tenant_id));
+    // Legacy getModelInfo: a `provider/model` or bare model name no combo
+    // claims resolves to its provider's accounts.
+    let route = match (named, &state.control_plane) {
+        (Some(route), _) => route,
+        (None, Some(control)) => {
+            let tenant = policy
+                .identity()
+                .map_or("red", |identity| identity.tenant_id.as_ref());
+            control
+                .direct_provider_route(tenant, model, ProviderProtocol::Anthropic, policy, false)
+                .await
+                .ok()??
+        }
+        (None, None) => return None,
+    };
     let now = crate::unix_time_ms() / 1_000;
     let target = route.targets.iter().find(|target| {
         matches!(

@@ -140,6 +140,22 @@ async fn token_count_routes_count_through_the_provider_or_locally() {
         assert_eq!(body["model"], "claude-count");
         assert_eq!(body["messages"][0]["content"], "Hello");
     }
+    // A provider/model name no combo claims counts through that provider.
+    let direct = post_json(
+        "/v1/messages/count_tokens",
+        Some(RUST_CLIENT_KEY),
+        r#"{"model":"anthropic/claude-direct","messages":[{"role":"user","content":"Hi"}]}"#,
+    )
+    .await
+    .unwrap();
+    assert_eq!(direct.status(), StatusCode::OK);
+    let direct: serde_json::Value = direct.json().await.unwrap();
+    assert_eq!(direct["source"], "provider", "{direct}");
+    assert_eq!(direct["model"], "claude-direct", "{direct}");
+    assert_eq!(
+        seen.lock().unwrap().last().unwrap().1["model"],
+        "claude-direct"
+    );
 
     // An implausible provider count and an unknown model fall back to the
     // local estimate.
@@ -157,7 +173,7 @@ async fn token_count_routes_count_through_the_provider_or_locally() {
         assert!(estimate["input_tokens"].as_i64().unwrap() > 0, "{estimate}");
         assert!(estimate.get("model").is_none());
     }
-    assert_eq!(seen.lock().unwrap().len(), 2);
+    assert_eq!(seen.lock().unwrap().len(), 3);
 
     // The Responses preflight is counted locally and never sent upstream.
     let responses = post_json(
@@ -207,7 +223,7 @@ async fn token_count_routes_count_through_the_provider_or_locally() {
         empty.json::<serde_json::Value>().await.unwrap(),
         serde_json::json!({"object":"response.input_tokens","input_tokens":0})
     );
-    assert_eq!(seen.lock().unwrap().len(), 2);
+    assert_eq!(seen.lock().unwrap().len(), 3);
     gateway_task.abort();
     upstream_task.abort();
 }
