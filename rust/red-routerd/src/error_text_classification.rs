@@ -368,7 +368,7 @@ fn js_string(value: &Value) -> String {
 }
 
 /// The first truthy value, like an `a || b` chain.
-fn first_truthy<'a>(values: [Option<&'a Value>; 2]) -> Option<&'a Value> {
+fn first_truthy(values: [Option<&Value>; 2]) -> Option<&Value> {
     values.into_iter().flatten().find(|value| js_truthy(value))
 }
 
