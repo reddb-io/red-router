@@ -236,16 +236,27 @@ async fn staged_cursor_sessions_refresh_and_serve_chat_over_the_agent_rpc() {
     .unwrap();
     let (base, gateway_task) = gateway(control).await;
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    // Each refresh waits out the previous one's settle window (one rotation
+    // group for every Cursor account).
     for id in ["cursor-staged", "cursor-key", "cursor-key"] {
-        let response = client
-            .post(format!("{base}/api/admin/providers/{id}/oauth/refresh"))
-            .bearer_auth(ADMIN_KEY)
-            .send()
-            .await
-            .unwrap();
-        let status = response.status();
-        let text = response.text().await.unwrap();
-        assert_eq!(status, StatusCode::OK, "{text}");
+        let mut refreshed = None;
+        for _ in 0..40 {
+            let response = client
+                .post(format!("{base}/api/admin/providers/{id}/oauth/refresh"))
+                .bearer_auth(ADMIN_KEY)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body: serde_json::Value = response.json().await.unwrap();
+            if body["refresh"]["category"] != "refresh_in_progress" {
+                refreshed = Some(body);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        let refreshed = refreshed.expect("the refresh lease never settled");
+        assert_eq!(refreshed["refresh"]["ok"], true, "{id}: {refreshed}");
     }
     // The IDE session rotates its refresh token; the API key stays the
     // credential of every exchange.
@@ -264,7 +275,8 @@ async fn staged_cursor_sessions_refresh_and_serve_chat_over_the_agent_rpc() {
             .filter(|bearer| *bearer == "Bearer crsr_test_key")
             .count()
             >= 2,
-        "{bearers:?}"
+        "{}",
+        bearers.join(" | ").replace("Bearer ", "")
     );
     assert_eq!(bearers.len(), bearers.iter().filter(|bearer| *bearer == "Bearer cursor-refresh" || *bearer == "Bearer crsr_test_key").count());
     for (id, model) in [
