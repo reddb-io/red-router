@@ -46,6 +46,8 @@ pub mod credential_masker;
 pub mod credential_patterns;
 mod cursor;
 mod cursor_proto;
+mod cursor_text;
+mod cursor_tools;
 mod daily_quota_reset;
 pub mod data_paths;
 pub mod error_config;
@@ -411,6 +413,9 @@ pub(crate) struct LiveProvider {
     codex_account: Option<Arc<codex_request::CodexAccount>>,
     /// A Kiro account's auth method and profile ARN.
     kiro_account: Option<Arc<kiro::KiroAccount>>,
+    /// A Cursor account with privacy (ghost) mode off (legacy
+    /// `providerSpecificData.ghostMode === false`).
+    cursor_ghost_off: bool,
     tenant_id: Arc<str>,
     protocol: ProviderProtocol,
     auth_scheme: ProviderAuthScheme,
@@ -917,6 +922,9 @@ pub(crate) struct ModelTarget {
     claude_identity: Option<Arc<ClaudeIdentity>>,
     codex_account: Option<Arc<codex_request::CodexAccount>>,
     kiro_account: Option<Arc<kiro::KiroAccount>>,
+    /// A Cursor account with privacy (ghost) mode off (legacy
+    /// `providerSpecificData.ghostMode === false`).
+    cursor_ghost_off: bool,
     rate_limit_scope: resilience::RateLimitScope,
     weight: u32,
     input_cost_per_million: Option<f64>,
@@ -2176,6 +2184,7 @@ impl ProxyState {
             claude_identity: None,
             codex_account: None,
             kiro_account: None,
+            cursor_ghost_off: false,
             tenant_id: Arc::from("red"),
             protocol,
             auth_scheme: auth_scheme.resolve(protocol)?,
@@ -2286,6 +2295,7 @@ impl ProxyState {
             claude_identity: provider.claude_identity.clone(),
             codex_account: provider.codex_account.clone(),
             kiro_account: provider.kiro_account.clone(),
+            cursor_ghost_off: provider.cursor_ghost_off,
             rate_limit_scope: provider.rate_limit_scope,
             weight: config.weight,
             input_cost_per_million: config.input_cost_per_million,
@@ -2734,6 +2744,7 @@ impl ProxyState {
                     claude_identity: None,
                     codex_account: None,
                     kiro_account: None,
+                    cursor_ghost_off: false,
                     rate_limit_scope: resilience::RateLimitScope::Auto,
                     weight,
                     input_cost_per_million,
@@ -10605,6 +10616,14 @@ async fn proxy_attempts(
                 })
                 == Some("cursor");
         let mut cursor_turn = None;
+        let cursor_ghost_off = target.map_or_else(
+            || {
+                live_provider
+                    .as_ref()
+                    .is_some_and(|provider| provider.cursor_ghost_off)
+            },
+            |target| target.cursor_ghost_off,
+        );
         if cursor_attempt {
             match cursor::prepare(
                 &payload,
@@ -11106,6 +11125,7 @@ async fn proxy_attempts(
                         &authorization,
                         turn,
                         HEADER_TIMEOUT,
+                        !cursor_ghost_off,
                     )
                     .await
                 }
@@ -13761,6 +13781,7 @@ mod address_tests {
             claude_identity: None,
             codex_account: None,
             kiro_account: None,
+            cursor_ghost_off: false,
             rate_limit_scope: resilience::RateLimitScope::Model,
             weight: 1,
             input_cost_per_million: None,

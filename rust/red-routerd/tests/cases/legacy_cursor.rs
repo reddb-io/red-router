@@ -4,7 +4,11 @@
 // token exchange (the API key stays the refresh credential), and chat is
 // served over the agent.v1 Connect RPC on HTTP/2: the agent host comes from
 // GetServerConfig, the request context is answered on the same stream and the
-// interaction updates come back as OpenAI chunks or one completion.
+// interaction updates come back as OpenAI chunks or one completion. Client
+// tools are declared to Cursor; an MCP call and a bridged built-in read come
+// back as tool calls, and their results are answered on the same open stream.
+// An account with privacy mode off uses its non-privacy agent host, and a
+// session without a refresh token adopts as an expiring bearer.
 
 /// A length-delimited protobuf field with one-byte tag and length.
 fn cursor_test_len(field: u8, body: &[u8]) -> Vec<u8> {
@@ -47,7 +51,9 @@ async fn cursor_test_read_frame(body: &mut h2::RecvStream, buffer: &mut Vec<u8>)
 type CursorTestSeen = Arc<Mutex<Vec<(http::HeaderMap, Vec<u8>)>>>;
 
 /// A cleartext HTTP/2 Cursor agent: asks for the request context, checks the
-/// answer, then streams "Hello world" and ends the turn with usage.
+/// answer, then streams "Hello world" and ends the turn with usage. A run
+/// declaring `get_weather` first calls that tool, then Cursor's built-in read,
+/// and waits on the stream for each result before answering "Done".
 async fn cursor_test_agent(listener: tokio::net::TcpListener, seen: CursorTestSeen) {
     loop {
         let (socket, _) = listener.accept().await.unwrap();
@@ -60,7 +66,7 @@ async fn cursor_test_agent(listener: tokio::net::TcpListener, seen: CursorTestSe
                     let (parts, mut body) = request.into_parts();
                     let mut buffer = Vec::new();
                     let run = cursor_test_read_frame(&mut body, &mut buffer).await;
-                    seen.lock().unwrap().push((parts.headers, run));
+                    seen.lock().unwrap().push((parts.headers, run.clone()));
                     let response = http::Response::builder()
                         .status(200)
                         .header("content-type", "application/connect+proto")
@@ -72,14 +78,67 @@ async fn cursor_test_agent(listener: tokio::net::TcpListener, seen: CursorTestSe
                     send.send_data(cursor_test_frame(0, &context), false)
                         .unwrap();
                     let answer = cursor_test_read_frame(&mut body, &mut buffer).await;
-                    assert_eq!(
-                        answer,
-                        cursor_test_len(
-                            2,
-                            &[0x08, 0x01, 0x7a, 0x00, 0x52, 0x04, 0x0a, 0x02, 0x0a, 0x00]
-                        )
-                    );
-                    for text in ["Hello", " world"] {
+                    let texts: &[&str] = if cursor_test_contains(&run, b"get_weather") {
+                        // The request context declares the client tools.
+                        assert!(cursor_test_contains(&answer, b"get_weather"));
+                        assert!(cursor_test_contains(&answer, b"omniroute"));
+                        // ExecServerMessage { id: 2, exec_id: "x1", mcp_args: {
+                        // name: "get_weather", args: { city: "Paris" } } }
+                        let entry = [
+                            cursor_test_len(1, b"city"),
+                            cursor_test_len(2, &cursor_test_len(3, b"Paris")),
+                        ]
+                        .concat();
+                        let args = [
+                            cursor_test_len(1, b"get_weather"),
+                            cursor_test_len(2, &entry),
+                        ]
+                        .concat();
+                        let call = [
+                            vec![0x08, 0x02],
+                            cursor_test_len(15, b"x1"),
+                            cursor_test_len(11, &args),
+                        ]
+                        .concat();
+                        send.send_data(cursor_test_frame(0, &cursor_test_len(2, &call)), false)
+                            .unwrap();
+                        // The client's result comes back as the MCP result.
+                        let result = cursor_test_read_frame(&mut body, &mut buffer).await;
+                        assert!(cursor_test_contains(&result, &cursor_test_len(15, b"x1")));
+                        assert!(cursor_test_contains(&result, b"sunny"));
+                        // ExecServerMessage { id: 3, exec_id: "x2", read_args: {
+                        // path: "notes.md" } }
+                        let read = [
+                            vec![0x08, 0x03],
+                            cursor_test_len(15, b"x2"),
+                            cursor_test_len(7, &cursor_test_len(1, b"notes.md")),
+                        ]
+                        .concat();
+                        send.send_data(cursor_test_frame(0, &cursor_test_len(2, &read)), false)
+                            .unwrap();
+                        // The held read is answered as a successful read.
+                        let result = cursor_test_read_frame(&mut body, &mut buffer).await;
+                        assert!(cursor_test_contains(&result, &cursor_test_len(15, b"x2")));
+                        assert!(cursor_test_contains(
+                            &result,
+                            &[
+                                cursor_test_len(1, b"notes.md"),
+                                cursor_test_len(2, b"file body")
+                            ]
+                            .concat()
+                        ));
+                        &["Done"]
+                    } else {
+                        assert_eq!(
+                            answer,
+                            cursor_test_len(
+                                2,
+                                &[0x08, 0x01, 0x7a, 0x00, 0x52, 0x04, 0x0a, 0x02, 0x0a, 0x00]
+                            )
+                        );
+                        &["Hello", " world"]
+                    };
+                    for text in texts {
                         let update = cursor_test_len(
                             1,
                             &cursor_test_len(1, &cursor_test_len(1, text.as_bytes())),
@@ -130,6 +189,10 @@ async fn staged_cursor_sessions_refresh_and_serve_chat_over_the_agent_rpc() {
         .execute(&source_db)
         .await
         .unwrap();
+    sqlx::query("INSERT INTO provider_connections (id,provider,auth_type,is_active,tenant_id,name,access_token,provider_specific_data,expires_at) VALUES ('cursor-bearer','cursor','oauth',1,'red','Cursor bearer','bearer-only','{}','2033-05-18T03:33:20Z')")
+        .execute(&source_db)
+        .await
+        .unwrap();
     source_db.close().await;
     Database::connect(Backend::Sqlite, &dest_url)
         .await
@@ -140,7 +203,12 @@ async fn staged_cursor_sessions_refresh_and_serve_chat_over_the_agent_rpc() {
     red_routerd::legacy_providers::stage(&source, &destination, STORAGE_KEY)
         .await
         .unwrap();
-    for id in ["cursor-staged", "cursor-key"] {
+    for id in [
+        "cursor-staged",
+        "cursor-key",
+        "cursor-open",
+        "cursor-bearer",
+    ] {
         let report =
             red_routerd::legacy_providers::adopt_cursor(&destination, id, STORAGE_KEY, STORAGE_KEY)
                 .await
@@ -150,27 +218,22 @@ async fn staged_cursor_sessions_refresh_and_serve_chat_over_the_agent_rpc() {
             (1, false, true)
         );
     }
-    assert_eq!(
-        red_routerd::legacy_providers::adopt_cursor(
-            &destination,
-            "cursor-open",
-            STORAGE_KEY,
-            STORAGE_KEY
-        )
-        .await
-        .err(),
-        Some("legacy Cursor privacy mode off requires migration")
-    );
 
+    // The privacy-mode host and the account's non-privacy host.
     let agent_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let agent_address = agent_listener.local_addr().unwrap();
     let seen: CursorTestSeen = Arc::new(Mutex::new(Vec::new()));
     let agent_task = tokio::spawn(cursor_test_agent(agent_listener, seen.clone()));
+    let open_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let open_address = open_listener.local_addr().unwrap();
+    let seen_open: CursorTestSeen = Arc::new(Mutex::new(Vec::new()));
+    let open_task = tokio::spawn(cursor_test_agent(open_listener, seen_open.clone()));
     let refreshes: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let configs = Arc::new(AtomicUsize::new(0));
     let on_refresh = refreshes.clone();
     let on_config = configs.clone();
     let agent_origin = format!("http://{agent_address}");
+    let open_origin = format!("http://{open_address}");
     let app = Router::new()
         .route(
             "/cursor-refresh",
@@ -193,13 +256,18 @@ async fn staged_cursor_sessions_refresh_and_serve_chat_over_the_agent_rpc() {
             post(move |headers: HeaderMap| {
                 let observed = on_config.clone();
                 let origin = agent_origin.clone();
+                let open = open_origin.clone();
                 async move {
-                    assert_eq!(headers[header::AUTHORIZATION], "Bearer cursor-rotated");
+                    let bearer = headers[header::AUTHORIZATION].to_str().unwrap();
+                    assert!(
+                        bearer == "Bearer cursor-rotated" || bearer == "Bearer a",
+                        "{bearer}"
+                    );
                     assert_eq!(headers["x-cursor-client-version"], "cli-2026.07.08-0c04a8a");
                     observed.fetch_add(1, Ordering::SeqCst);
                     let urls = [
                         cursor_test_len(1, origin.as_bytes()),
-                        cursor_test_len(2, origin.as_bytes()),
+                        cursor_test_len(2, open.as_bytes()),
                     ]
                     .concat();
                     let mut config = vec![0xda, 0x01, urls.len() as u8];
@@ -212,14 +280,22 @@ async fn staged_cursor_sessions_refresh_and_serve_chat_over_the_agent_rpc() {
     let address = listener.local_addr().unwrap();
     let fixture_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let output = sqlx::SqlitePool::connect(&dest_url).await.unwrap();
+    // The session without a refresh token is an expiring bearer: no OAuth row.
+    let oauth_rows: Vec<String> = sqlx::query_scalar(
+        "SELECT provider_id FROM redrouter_control_provider_oauth ORDER BY provider_id",
+    )
+    .fetch_all(&output)
+    .await
+    .unwrap();
+    assert_eq!(oauth_rows, ["cursor-key", "cursor-open", "cursor-staged"]);
     assert_eq!(
-        sqlx::query("UPDATE redrouter_control_providers SET enabled=1,upstream_url=? WHERE id IN ('cursor-staged','cursor-key') AND enabled=0")
+        sqlx::query("UPDATE redrouter_control_providers SET enabled=1,upstream_url=? WHERE id IN ('cursor-staged','cursor-key','cursor-open') AND enabled=0")
             .bind(format!("http://{address}"))
             .execute(&output)
             .await
             .unwrap()
             .rows_affected(),
-        2
+        3
     );
     output.close().await;
     let db = Arc::new(Database::connect(Backend::Sqlite, &dest_url).await.unwrap());
@@ -236,8 +312,8 @@ async fn staged_cursor_sessions_refresh_and_serve_chat_over_the_agent_rpc() {
     .unwrap();
     let (base, gateway_task) = gateway(control).await;
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    // Each refresh waits out the previous one's settle window (one rotation
-    // group for every Cursor account).
+    // A refresh of the same account waits out the previous one's settle
+    // window (each Cursor account holds its own refresh lease).
     for id in ["cursor-staged", "cursor-key", "cursor-key"] {
         let mut refreshed = None;
         for _ in 0..40 {
@@ -279,15 +355,16 @@ async fn staged_cursor_sessions_refresh_and_serve_chat_over_the_agent_rpc() {
         bearers.join(" | ").replace("Bearer ", "")
     );
     assert_eq!(bearers.len(), bearers.iter().filter(|bearer| *bearer == "Bearer cursor-refresh" || *bearer == "Bearer crsr_test_key").count());
-    for (id, model) in [
-        ("cursor-allowed", "claude-opus-4-8-high"),
-        ("cursor-blocked", "private-model"),
+    for (id, provider, model) in [
+        ("cursor-allowed", "cursor-staged", "claude-opus-4-8-high"),
+        ("cursor-blocked", "cursor-staged", "private-model"),
+        ("cursor-open-auto", "cursor-open", "auto"),
     ] {
         assert_eq!(
             client
                 .put(format!("{base}/api/admin/combos/{id}"))
                 .bearer_auth(ADMIN_KEY)
-                .json(&serde_json::json!({"strategy":"priority","targets":[{"provider_id":"cursor-staged","model":model}]}))
+                .json(&serde_json::json!({"strategy":"priority","targets":[{"provider_id":provider,"model":model}]}))
                 .send()
                 .await
                 .unwrap()
@@ -338,14 +415,71 @@ async fn staged_cursor_sessions_refresh_and_serve_chat_over_the_agent_rpc() {
     assert_eq!(content, "Hello world");
     assert!(sse.trim_end().ends_with("data: [DONE]"), "{sse}");
 
+    // Client tools: the MCP call, then the bridged built-in read, each
+    // answered on the turn's open stream.
+    let tools = serde_json::json!([
+        {"type":"function","function":{"name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}},
+        {"type":"function","function":{"name":"read","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}}
+    ]);
+    let mut messages = vec![serde_json::json!({"role":"user","content":"weather in Paris?"})];
+
+    for (name, arguments, output) in [
+        ("get_weather", r#"{"city":"Paris"}"#, "sunny"),
+        ("read", r#"{"path":"notes.md"}"#, "file body"),
+    ] {
+        let response = client
+            .post(format!("{base}/v1/chat/completions"))
+            .bearer_auth(CLIENT_KEY)
+            .json(&serde_json::json!({"model":"cursor-allowed","messages":messages,"tools":tools}))
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        let text = response.text().await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let completion: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            completion["choices"][0]["finish_reason"], "tool_calls",
+            "{text}"
+        );
+        let call = completion["choices"][0]["message"]["tool_calls"][0].clone();
+        assert_eq!(call["function"]["name"], name, "{text}");
+        assert_eq!(call["function"]["arguments"], arguments, "{text}");
+        messages.push(
+            serde_json::json!({"role":"assistant","content":null,"tool_calls":[call.clone()]}),
+        );
+        messages
+            .push(serde_json::json!({"role":"tool","tool_call_id":call["id"],"content":output}));
+    }
     let response = client
         .post(format!("{base}/v1/chat/completions"))
         .bearer_auth(CLIENT_KEY)
-        .json(&serde_json::json!({"model":"cursor-allowed","messages":[{"role":"user","content":"x"}],"tools":[{"type":"function","function":{"name":"f","parameters":{}}}]}))
+        .json(&serde_json::json!({"model":"cursor-allowed","stream":true,"messages":messages,"tools":tools}))
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(response.status(), StatusCode::OK);
+    let sse = response.text().await.unwrap();
+    assert!(sse.contains("\"content\":\"Done\""), "{sse}");
+    assert!(sse.contains("\"finish_reason\":\"stop\""), "{sse}");
+
+    // Privacy mode off: the non-privacy host, told so.
+    let response = client
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth(CLIENT_KEY)
+        .json(&serde_json::json!({"model":"cursor-open-auto","messages":[{"role":"user","content":"hi"}]}))
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
+    {
+        let seen_open = seen_open.lock().unwrap();
+        assert_eq!(seen_open.len(), 1);
+        assert_eq!(seen_open[0].0[header::AUTHORIZATION], "Bearer a");
+        assert_eq!(seen_open[0].0["x-ghost-mode"], "false");
+    }
     assert_ne!(
         chat_model(&client, &base, CLIENT_KEY, "cursor-blocked")
             .await
@@ -354,9 +488,14 @@ async fn staged_cursor_sessions_refresh_and_serve_chat_over_the_agent_rpc() {
     );
 
     // The agent host is resolved once per account and token.
-    assert_eq!(configs.load(Ordering::SeqCst), 1);
+    assert_eq!(configs.load(Ordering::SeqCst), 2);
     let seen = seen.lock().unwrap();
-    assert_eq!(seen.len(), 2);
+    // The tool turn ran on one stream: three requests, one run request.
+    assert_eq!(seen.len(), 3);
+    assert!(cursor_test_contains(
+        &seen[2].1,
+        b"You are serving an OpenAI-compatible API request and the client has provided executable tools."
+    ));
     let (headers, run) = &seen[0];
     assert_eq!(headers[header::AUTHORIZATION], "Bearer cursor-rotated");
     assert_eq!(headers[header::CONTENT_TYPE], "application/connect+proto");
@@ -375,4 +514,5 @@ async fn staged_cursor_sessions_refresh_and_serve_chat_over_the_agent_rpc() {
     gateway_task.abort();
     fixture_task.abort();
     agent_task.abort();
+    open_task.abort();
 }

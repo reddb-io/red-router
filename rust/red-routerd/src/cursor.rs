@@ -13,11 +13,20 @@
 //! translates the interaction updates into OpenAI chat chunks, or one
 //! `chat.completion` for a client that did not ask for a stream.
 //!
-//! Narrower than the legacy: client tools (MCP tool declarations, built-in
-//! tool bridging and held execs), image input, the Composer inline tool-call
-//! parser, the history-dialect narration scrubber, the live model catalog and
-//! the tool-result session resume are not ported; a request declaring tools or
-//! carrying images is refused, and built-in tools are always rejected as the
+//! Client tools are declared to Cursor as one MCP server (`cursor_tools`):
+//! an MCP call, or a built-in request a declared tool can carry, becomes an
+//! OpenAI tool call, and the turn's stream stays open in an in-process session
+//! so the client's `role: "tool"` follow-up is answered on it (legacy
+//! `cursorSessionManager`); without a live session the follow-up resumes cold
+//! with the flattened history.
+//!
+//! Streamed text passes the history-dialect narration scrubber and Composer
+//! answers the inline tool-call parser (`cursor_text`); prior assistant turns
+//! are scrubbed when the history is flattened.
+//!
+//! Narrower than the legacy: image input, the git diff and native todo-write
+//! bridges and the live model catalog are not ported; a request carrying
+//! images is refused, and the unbridged built-in requests are rejected as the
 //! legacy does when no client tool can take them.
 
 use std::collections::{HashMap, VecDeque};
@@ -25,6 +34,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::cursor_proto::{self as proto, Delta, KvEvent, TurnUsage};
+use crate::cursor_text::{self as text, ComposerStream, Scrubber};
+use crate::cursor_tools::{self as tools, Held, Platform, Tool};
 use crate::kiro_eventstream::{json_string, JsJson};
 
 /// The Cursor API host (`GetServerConfig`, token exchange).
@@ -43,6 +54,10 @@ const UNKNOWN_EXEC_IDLE: Duration = Duration::from_secs(15);
 const KV_GRACE: Duration = Duration::from_secs(2);
 const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ERROR_BODY_BYTES: usize = 1024 * 1024;
+/// Legacy `CURSOR_SESSION_IDLE_TTL_MS` default.
+const SESSION_IDLE: Duration = Duration::from_secs(5 * 60);
+/// Legacy `CursorSessionManager` `maxSessions`.
+const SESSION_LIMIT: usize = 100;
 const EMPTY_TURN_MESSAGE: &str = "Cursor returned an empty turn (often usage/quota exhausted). Try model \"auto\", or check Usage \u{2192} Provider Limits / raise Cursor limits.";
 
 // ─── Account ────────────────────────────────────────────────────────────────
@@ -186,7 +201,7 @@ fn utf16_prefix(text: &str, units: usize) -> String {
 // ─── Request ────────────────────────────────────────────────────────────────
 
 /// Legacy `messageContentToText`.
-fn content_text(content: Option<&JsJson>) -> String {
+pub(crate) fn content_text(content: Option<&JsJson>) -> String {
     match content {
         Some(JsJson::String(text)) => text.clone(),
         Some(JsJson::Array(parts)) => parts
@@ -203,7 +218,7 @@ fn role(message: &JsJson) -> Option<&str> {
     message.get("role").and_then(JsJson::as_str)
 }
 
-/// Legacy `flattenMessages` (assistant history is not narration-scrubbed).
+/// Legacy `flattenMessages`.
 fn flatten_messages(messages: Option<&JsJson>) -> String {
     let Some(JsJson::Array(messages)) = messages else {
         return String::new();
@@ -247,8 +262,20 @@ fn message_lines(message: &JsJson) -> Vec<String> {
             .into_iter()
             .collect(),
         Some("assistant") => {
+            // Prior assistant text is scrubbed of the history dialect so a
+            // leaked construct does not re-anchor the model's mimicry.
             let mut lines: Vec<String> = (!text.is_empty())
-                .then(|| format!("Assistant: {text}"))
+                .then(|| {
+                    let scrubbed = text::scrub(&text);
+                    format!(
+                        "Assistant: {}",
+                        if scrubbed.is_empty() {
+                            &text
+                        } else {
+                            &scrubbed
+                        }
+                    )
+                })
                 .into_iter()
                 .collect();
             if let Some(JsJson::Array(calls)) = message.get("tool_calls") {
@@ -348,10 +375,22 @@ fn output_constraints(body: &JsJson) -> String {
     }
 }
 
-/// The user text the legacy `assembleTextAndTools` builds for a turn without
-/// tools.
+/// The user text of legacy `assembleTextAndTools`: the flattened messages,
+/// behind the tool-commit directive when the turn declares tools, and the
+/// output constraints.
 fn user_text(body: &JsJson) -> String {
-    flatten_messages(body.get("messages")) + &output_constraints(body)
+    let choice = body.get("tool_choice");
+    let declares_tools = choice.and_then(JsJson::as_str) != Some("none")
+        && matches!(body.get("tools"), Some(JsJson::Array(tools)) if !tools.is_empty());
+    let mut text = flatten_messages(body.get("messages"));
+    if declares_tools {
+        text = format!(
+            "{}{}\n\n{text}",
+            tools::TOOL_DIRECTIVE,
+            tools::choice_directive(choice)
+        );
+    }
+    text + &output_constraints(body)
 }
 
 /// Legacy `estimateTokenCount`.
@@ -423,18 +462,30 @@ pub(crate) struct Turn {
     model: String,
     stream: bool,
     prompt_estimate: u64,
+    /// The client tools Cursor may use (legacy `selectCursorBridgeTools`).
+    tools: Vec<Tool>,
+    platform: Option<Platform>,
+    /// The client's `conversation_id`, if it sent one.
+    conversation: Option<String>,
+    /// The conversation the run request names (the client's, or a new one).
+    key: String,
+    /// The request carries tool results Cursor may still be waiting for.
+    follow_up: bool,
+    /// Each `role: "tool"` message: its tool call id and text.
+    results: Vec<(String, String)>,
 }
 
 /// Builds the run request of a chat request (legacy `buildRequest` without
-/// images, tools or the live catalog). Tools and images are refused.
+/// images or the live catalog). Images are refused.
 pub(crate) fn prepare(payload: &[u8], model: &str) -> Result<Turn, &'static str> {
     let body: JsJson = serde_json::from_slice(payload).map_err(|_| "Invalid request body")?;
-    let tool_choice_none = body.get("tool_choice").and_then(JsJson::as_str) == Some("none");
-    if matches!(body.get("tools"), Some(JsJson::Array(tools)) if !tools.is_empty())
-        && !tool_choice_none
-    {
-        return Err("Cursor tool calling is not supported by the native Cursor account yet");
-    }
+    let choice = body.get("tool_choice");
+    let declared = tools::definitions(body.get("tools"));
+    let run_tools = if choice.and_then(JsJson::as_str) == Some("none") {
+        Vec::new()
+    } else {
+        tools::defs(&declared)
+    };
     if let Some(JsJson::Array(messages)) = body.get("messages") {
         let image = messages.iter().any(|message| {
             role(message) == Some("user")
@@ -459,22 +510,52 @@ pub(crate) fn prepare(payload: &[u8], model: &str) -> Result<Turn, &'static str>
             value.map(|value| value.as_str().map(str::to_owned))
         })
         .flatten();
-    let conversation = match body.get("conversation_id").and_then(JsJson::as_str) {
-        Some(id) if !id.is_empty() => id.to_owned(),
-        _ => uuid_v4().ok_or("Cursor request identity unavailable")?,
+    let conversation = body
+        .get("conversation_id")
+        .and_then(JsJson::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned);
+    let key = match &conversation {
+        Some(id) => id.clone(),
+        None => uuid_v4().ok_or("Cursor request identity unavailable")?,
     };
     let message_id = uuid_v4().ok_or("Cursor request identity unavailable")?;
+    let messages = match body.get("messages") {
+        Some(JsJson::Array(messages)) => messages.as_slice(),
+        _ => &[],
+    };
+    let tool_id = |message: &JsJson| {
+        message
+            .get("tool_call_id")
+            .and_then(JsJson::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let results: Vec<(String, String)> = messages
+        .iter()
+        .filter(|message| role(message) == Some("tool"))
+        .map(|message| (tool_id(message), content_text(message.get("content"))))
+        .collect();
+    let follow_up = messages.last().and_then(role) == Some("tool")
+        || results.iter().any(|(id, _)| !id.is_empty());
     Ok(Turn {
         frame: proto::run_request(
             model,
             effort.as_deref(),
             &user_text(&body),
-            &conversation,
+            &key,
             &message_id,
+            &run_tools,
         ),
         model: model.to_owned(),
         stream: body.get("stream") == Some(&JsJson::Bool(true)),
         prompt_estimate: estimate_input_tokens(&body),
+        tools: tools::select(&declared, choice).unwrap_or_default(),
+        platform: tools::platform(body.get("messages")),
+        conversation,
+        key,
+        follow_up,
+        results,
     })
 }
 
@@ -789,7 +870,7 @@ enum End {
     ServerClosed,
 }
 
-/// Legacy `StreamCtx` for a turn without client tools.
+/// Legacy `StreamCtx`.
 struct Ctx {
     id: String,
     created: u64,
@@ -807,10 +888,26 @@ struct Ctx {
     tool_calls: Vec<(String, String, String)>,
     unknown_exec_field: Option<u64>,
     last_unknown_update: Option<u64>,
-    composer_emitted: usize,
+    /// The Composer inline tool-call parser (Composer models only).
+    composer: Option<ComposerStream>,
+    /// The Composer inline calls were emitted.
+    composer_inline: bool,
+    scrubber: Scrubber,
     acked: Vec<String>,
     blobs: HashMap<Vec<u8>, Vec<u8>>,
     replies: Vec<Vec<u8>>,
+    tools: Vec<Tool>,
+    platform: Option<Platform>,
+    /// MCP calls awaiting the client's result: tool call id, exec message id
+    /// and exec id (legacy `pendingToolCalls`).
+    pending_mcp: Vec<(String, u64, String)>,
+    /// Bridged built-in execs awaiting the client's result (legacy
+    /// `pendingBuiltinExecs`).
+    held: Vec<(String, Held)>,
+    /// A bridged exec was rejected: its result can only resume cold.
+    cold_resume: bool,
+    /// Bytes read past the frame that settled the turn.
+    leftover: Vec<u8>,
 }
 
 impl Ctx {
@@ -835,10 +932,18 @@ impl Ctx {
             tool_calls: Vec::new(),
             unknown_exec_field: None,
             last_unknown_update: None,
-            composer_emitted: 0,
+            composer: is_composer(model).then(ComposerStream::default),
+            composer_inline: false,
+            scrubber: Scrubber::default(),
             acked: Vec::new(),
             blobs: HashMap::new(),
             replies: Vec::new(),
+            tools: Vec::new(),
+            platform: None,
+            pending_mcp: Vec::new(),
+            held: Vec::new(),
+            cold_resume: false,
+            leftover: Vec::new(),
         }
     }
 
@@ -873,8 +978,8 @@ impl Ctx {
         self.chunk(&format!("{{\"content\":{}}}", json_string(text)), None);
     }
 
-    /// Legacy `emitStructuredToolCall`.
-    fn tool_call(&mut self, name: &str, arguments: &str) {
+    /// Legacy `emitStructuredToolCall`: returns the call id.
+    fn tool_call(&mut self, name: &str, arguments: &str) -> String {
         self.role_chunk();
         let index = self.tool_index;
         self.tool_index += 1;
@@ -895,11 +1000,12 @@ impl Ctx {
             None,
         );
         self.tool_calls
-            .push((id, name.to_owned(), arguments.to_owned()));
+            .push((id.clone(), name.to_owned(), arguments.to_owned()));
+        id
     }
 
-    /// Legacy `processFrame` without client tools: answers the server's
-    /// requests and emits the interaction updates.
+    /// Legacy `processFrame`: answers the server's requests and emits the
+    /// interaction updates.
     fn frame(&mut self, payload: &[u8]) -> Result<(), ()> {
         if let Some(error) = json_frame_error(payload) {
             if self.total_text.is_empty() {
@@ -935,7 +1041,9 @@ impl Ctx {
 
     fn exec(&mut self, event: &proto::ExecEvent) -> Result<(), ()> {
         match event.kind {
-            "exec_request_context" => self.replies.push(event.request_context_answer()),
+            "exec_request_context" => self
+                .replies
+                .push(event.request_context_answer(&tools::defs(&self.tools))),
             "exec_unknown" => self.unknown_exec_field = Some(event.variant),
             "exec_list_mcp_resources" => self.replies.push(event.list_mcp_resources_answer()),
             "exec_mcp_state" => {
@@ -943,15 +1051,30 @@ impl Ctx {
                 let server = identifiers
                     .iter()
                     .find(|id| !id.trim().is_empty())
-                    .map_or("omniroute", String::as_str);
-                self.replies.push(event.mcp_state_answer(server));
+                    .map_or(proto::MCP_SERVER_IDENTIFIER, String::as_str);
+                self.replies
+                    .push(event.mcp_state_answer(server, &tools::defs(&self.tools)));
             }
             "exec_mcp" => {
+                // Cursor pauses for the client's result: the turn ends with
+                // the call (also when a KV checkpoint had already ended it).
                 let (name, arguments) = event.mcp_call()?;
-                self.tool_call(&name, &arguments.stringify());
+                let id = self.tool_call(&name, &arguments.stringify());
+                self.pending_mcp.push((id, event.id, event.exec_id.clone()));
                 self.end = Some(End::ToolCalls);
             }
             _ => {
+                // The git diff bridge is not ported: it is always rejected.
+                let bridge = if event.kind == "exec_git_diff" {
+                    None
+                } else {
+                    tools::bridge(event, &self.tools, self.platform)
+                };
+                let held = if bridge.is_some() {
+                    Held::of(event)
+                } else {
+                    None
+                };
                 if event.kind == "exec_git_diff"
                     || (event.kind == "exec_execute_hook" && event.hook_field()? == 0)
                 {
@@ -961,8 +1084,20 @@ impl Ctx {
                         27
                     });
                 }
-                if let Some(rejection) = event.rejection() {
-                    self.replies.push(rejection);
+                if held.is_none() {
+                    if let Some(rejection) = event.rejection() {
+                        self.replies.push(rejection);
+                    }
+                }
+                if let Some(bridge) = bridge {
+                    let id = self.tool_call(&bridge.name, &bridge.arguments.stringify());
+                    match held {
+                        // Held open: the client's output answers the exec as
+                        // a success on this stream.
+                        Some(held) => self.held.push((id, held)),
+                        None => self.cold_resume = true,
+                    }
+                    self.end = Some(End::ToolCalls);
                 }
             }
         }
@@ -973,8 +1108,15 @@ impl Ctx {
         match delta {
             Delta::Text(text) if !text.is_empty() => {
                 self.role_chunk();
+                // Only what the scrubber clears streams (and counts).
+                let safe = self.scrubber.feed(&text);
+                for call in std::mem::take(&mut self.scrubber.calls) {
+                    self.structured_call(call);
+                }
                 self.received_text = true;
-                self.content(&text);
+                if !safe.is_empty() {
+                    self.content(&safe);
+                }
             }
             Delta::Thinking(text) if !text.is_empty() => {
                 self.role_chunk();
@@ -982,13 +1124,21 @@ impl Ctx {
                 self.received_text = true;
                 if is_composer(&self.model) {
                     let visible = composer_visible(&self.thinking_text);
-                    if visible.len() > self.composer_emitted {
-                        let tail = visible
-                            .get(self.composer_emitted..)
-                            .unwrap_or_default()
-                            .to_owned();
-                        self.composer_emitted = visible.len();
-                        self.content(&tail);
+                    let fed = self
+                        .composer
+                        .as_mut()
+                        .filter(|stream| utf16_len(&visible) > stream.emitted)
+                        .map(|stream| stream.feed(&visible));
+                    if let Some(fed) = fed {
+                        if !fed.safe_delta.is_empty() {
+                            self.content(&fed.safe_delta);
+                        }
+                        if fed.ready && !fed.calls.is_empty() && !self.composer_inline {
+                            self.composer_inline = true;
+                            for call in fed.calls {
+                                self.structured_call(call);
+                            }
+                        }
                     }
                 } else {
                     self.chunk(
@@ -1022,7 +1172,60 @@ impl Ctx {
     }
 
     fn empty_turn(&self) -> bool {
-        self.total_text.is_empty() && self.thinking_text.is_empty() && self.tool_calls.is_empty()
+        self.total_text.is_empty()
+            && self.thinking_text.is_empty()
+            && self.tool_calls.is_empty()
+            && !self.composer_inline
+    }
+
+    /// One complete tool call chunk (the Composer parser's and the
+    /// scrubber's calls).
+    fn structured_call(&mut self, (id, name, arguments): text::Call) {
+        let index = self.tool_index;
+        self.tool_index += 1;
+        self.chunk(
+            &format!(
+                "{{\"tool_calls\":[{{\"index\":{index},\"id\":{},\"type\":\"function\",\"function\":{{\"name\":{},\"arguments\":{}}}}}]}}",
+                json_string(&id),
+                json_string(&name),
+                json_string(&arguments)
+            ),
+            None,
+        );
+        self.tool_calls.push((id, name, arguments));
+    }
+
+    /// The legacy end-of-turn text passes: the Composer inline calls of an
+    /// answer that arrived whole, the scrubber's held text
+    /// (`finalizeKimiTurn`) and a narrated call recovered from the answer
+    /// (`applyKimiToolCallRecovery`).
+    fn finalize_text(&mut self) {
+        if is_composer(&self.model) && !self.composer_inline && !self.total_text.is_empty() {
+            let (content, calls) = text::parse_composer(&self.total_text);
+            if !calls.is_empty() {
+                self.composer_inline = true;
+                self.total_text = content;
+                for call in calls {
+                    self.structured_call(call);
+                }
+            }
+        }
+        let held = self.scrubber.finish();
+        if !held.is_empty() {
+            self.content(&held);
+        }
+        if self.total_text.is_empty() {
+            return;
+        }
+        if self.tool_calls.is_empty() {
+            if let Some((content, calls)) = text::recover(&self.total_text) {
+                self.total_text = content;
+                for call in calls {
+                    self.structured_call(call);
+                }
+            }
+        }
+        self.total_text = text::scrub(&self.total_text);
     }
 
     /// Legacy `buildCursorUsage`, as JSON.
@@ -1108,6 +1311,7 @@ impl Ctx {
         if !self.emitted_role {
             self.chunk("{\"role\":\"assistant\",\"content\":\"\"}", None);
         }
+        self.finalize_text();
         let finish = if self.tool_calls.is_empty() {
             "stop"
         } else {
@@ -1123,10 +1327,11 @@ impl Ctx {
     }
 
     /// Legacy `buildResponseFromCtx`.
-    fn completion(&self, prompt_estimate: u64) -> (u16, String) {
+    fn completion(&mut self, prompt_estimate: u64) -> (u16, String) {
         if let Some(error) = self.terminal_error() {
             return (error.status, error_body(&error.message, error.kind, false));
         }
+        self.finalize_text();
         let mut message = format!(
             "{{\"role\":\"assistant\",\"content\":{}",
             if self.total_text.is_empty() {
@@ -1377,13 +1582,19 @@ fn gunzip(raw: &[u8]) -> Result<Vec<u8>, ()> {
 /// The client SSE of a streaming turn.
 type Chunks = tokio::sync::mpsc::Sender<Result<bytes::Bytes, std::io::Error>>;
 
-/// Legacy `driveCursorH2`: reads Connect frames, answers the server on the
-/// same stream and settles on the first end signal (a Composer KV checkpoint
-/// waits two seconds for a frame already started). `chunks` receives the
-/// client SSE as it is produced.
-async fn drive(stream: &mut Stream, ctx: &mut Ctx, chunks: Option<&Chunks>) -> Result<(), String> {
+/// Legacy `driveCursorH2`: reads Connect frames (after `initial`, the bytes a
+/// previous turn left unread), answers the server on the same stream and
+/// settles on the first end signal (a Composer KV checkpoint waits two
+/// seconds for a frame already started), keeping the unread bytes in
+/// `ctx.leftover`. `chunks` receives the client SSE as it is produced.
+async fn drive(
+    stream: &mut Stream,
+    ctx: &mut Ctx,
+    initial: Vec<u8>,
+    chunks: Option<&Chunks>,
+) -> Result<(), String> {
     let started = Instant::now();
-    let mut buffer: Vec<u8> = Vec::new();
+    let mut buffer: Vec<u8> = initial;
     let mut unknown_deadline: Option<Instant> = None;
     let mut kv_deadline: Option<Instant> = None;
     loop {
@@ -1457,6 +1668,7 @@ async fn drive(stream: &mut Stream, ctx: &mut Ctx, chunks: Option<&Chunks>) -> R
                     kv_deadline.get_or_insert_with(|| Instant::now() + KV_GRACE);
                     break;
                 }
+                ctx.leftover = buffer.split_off(pos);
                 return Ok(());
             }
         }
@@ -1500,7 +1712,10 @@ async fn drive(stream: &mut Stream, ctx: &mut Ctx, chunks: Option<&Chunks>) -> R
                     ctx.unknown_exec_field.unwrap_or_default()
                 ));
             }
-            () = grace, if ctx.end.is_some() => return Ok(()),
+            () = grace, if ctx.end.is_some() => {
+                ctx.leftover = buffer;
+                return Ok(());
+            }
         }
     }
 }
@@ -1649,16 +1864,165 @@ fn json_response(status: u16, body: String) -> reqwest::Response {
     reqwest::Response::from(response)
 }
 
+// ─── Sessions ───────────────────────────────────────────────────────────────
+
+/// An open turn stream kept for the client's tool results (legacy
+/// `CursorSession`).
+struct Session {
+    stream: Stream,
+    blobs: HashMap<Vec<u8>, Vec<u8>>,
+    pending_mcp: Vec<(String, u64, String)>,
+    held: Vec<(String, Held)>,
+    leftover: Vec<u8>,
+    idle_since: Instant,
+    generation: u64,
+}
+
+impl Session {
+    fn new(stream: Stream) -> Self {
+        Session {
+            stream,
+            blobs: HashMap::new(),
+            pending_mcp: Vec::new(),
+            held: Vec::new(),
+            leftover: Vec::new(),
+            idle_since: Instant::now(),
+            generation: 0,
+        }
+    }
+
+    fn pending(&self, id: &str) -> bool {
+        self.held.iter().any(|(call, _)| call == id)
+            || self.pending_mcp.iter().any(|(call, _, _)| call == id)
+    }
+
+    /// Legacy `sendToolResult`: answers the exec behind `id` with the client's
+    /// output. `None` when nothing waits for `id`, `Some(false)` when the
+    /// stream refused the answer.
+    fn answer(&mut self, id: &str, output: &str) -> Option<bool> {
+        let frame = if let Some(index) = self.held.iter().position(|(call, _)| call == id) {
+            self.held.remove(index).1.answer(output)
+        } else {
+            let index = self
+                .pending_mcp
+                .iter()
+                .position(|(call, _, _)| call == id)?;
+            let (_, message, exec) = self.pending_mcp.remove(index);
+            proto::mcp_result(message, &exec, output, false)
+        };
+        Some(
+            self.stream
+                .send
+                .send_data(bytes::Bytes::from(frame), false)
+                .is_ok(),
+        )
+    }
+
+    fn alive(&self) -> bool {
+        !self.stream.connection.is_finished() && self.idle_since.elapsed() < SESSION_IDLE
+    }
+}
+
+/// Sessions awaiting tool results, keyed by account and conversation.
+type Sessions = Mutex<(HashMap<String, Session>, u64)>;
+
+fn sessions() -> &'static Sessions {
+    static SESSIONS: OnceLock<Sessions> = OnceLock::new();
+    SESSIONS.get_or_init(Mutex::default)
+}
+
+fn session_key(provider_id: &str, conversation: &str) -> String {
+    format!("{provider_id}\n{conversation}")
+}
+
+/// Legacy `acquire`, then `findByToolCallIds` for a client without a
+/// conversation id: the session waiting for one of the request's tool
+/// results, taken out of the table while the turn runs.
+fn acquire(provider_id: &str, turn: &Turn) -> Option<(String, Session)> {
+    let mut table = sessions().lock().ok()?;
+    let (entries, _) = &mut *table;
+    entries.retain(|_, session| session.alive());
+    let key = session_key(provider_id, &turn.key);
+    if let Some(session) = entries.remove(&key) {
+        return Some((key, session));
+    }
+    if turn.conversation.is_some() {
+        return None;
+    }
+    let prefix = session_key(provider_id, "");
+    let key = turn.results.iter().find_map(|(id, _)| {
+        entries
+            .iter()
+            .find(|(key, session)| key.starts_with(&prefix) && session.pending(id))
+            .map(|(key, _)| key.clone())
+    })?;
+    entries.remove_entry(&key)
+}
+
+/// Drops the session of a conversation a new stream replaces (legacy `open`).
+fn forget(key: &str) {
+    if let Ok(mut table) = sessions().lock() {
+        table.0.remove(key);
+    }
+}
+
+/// Legacy `finishLifecycle`: a turn that ended on held tool calls keeps its
+/// stream for the follow-up (idle for at most five minutes); any other turn
+/// closes it.
+fn settle(key: String, mut session: Session, ctx: &mut Ctx, errored: bool) {
+    session.pending_mcp.append(&mut ctx.pending_mcp);
+    session.held.append(&mut ctx.held);
+    session.blobs = std::mem::take(&mut ctx.blobs);
+    session.leftover = std::mem::take(&mut ctx.leftover);
+    if errored || ctx.end != Some(End::ToolCalls) || ctx.cold_resume {
+        return;
+    }
+    let Ok(mut table) = sessions().lock() else {
+        return;
+    };
+    let (entries, generation) = &mut *table;
+    entries.retain(|_, session| session.alive());
+    *generation += 1;
+    session.generation = *generation;
+    session.idle_since = Instant::now();
+    let armed = (key.clone(), session.generation);
+    entries.insert(key, session);
+    if entries.len() > SESSION_LIMIT {
+        let oldest = entries
+            .iter()
+            .min_by_key(|(_, session)| session.idle_since)
+            .map(|(key, _)| key.clone());
+        if let Some(oldest) = oldest {
+            entries.remove(&oldest);
+        }
+    }
+    drop(table);
+    // The idle timer: the stream closes when no follow-up claims it.
+    tokio::spawn(async move {
+        tokio::time::sleep(SESSION_IDLE).await;
+        if let Ok(mut table) = sessions().lock() {
+            if table
+                .0
+                .get(&armed.0)
+                .is_some_and(|session| session.generation == armed.1)
+            {
+                table.0.remove(&armed.0);
+            }
+        }
+    });
+}
+
 fn random_hex(bytes: usize) -> String {
     let mut value = vec![0_u8; bytes];
     let _ = getrandom::fill(&mut value);
     hex::encode(value)
 }
 
-/// Legacy `CursorExecutor.execute` for a turn without client tools: resolves
-/// the agent host, runs the turn and answers with OpenAI chunks (or one
-/// completion). `Err(true)` is a header timeout; every other failure is an
-/// answer, as the legacy executor answers it.
+/// Legacy `CursorExecutor.execute`: resolves the agent host (the privacy-mode
+/// host unless the account turned ghost mode off), answers held tool calls on
+/// their live stream or opens a new one, runs the turn and answers with
+/// OpenAI chunks (or one completion). `Err(true)` is a header timeout; every
+/// other failure is an answer, as the legacy executor answers it.
 pub(crate) async fn execute(
     client: &reqwest::Client,
     base: &url::Url,
@@ -1666,6 +2030,7 @@ pub(crate) async fn execute(
     authorization: &str,
     turn: Turn,
     header_timeout: Duration,
+    ghost: bool,
 ) -> Result<reqwest::Response, bool> {
     use sha2::Digest;
     let token = strip_token_prefix(
@@ -1691,7 +2056,7 @@ pub(crate) async fn execute(
     );
     let url = match tokio::time::timeout(
         header_timeout,
-        agent_url(client, base, &cache_key, &token, true),
+        agent_url(client, base, &cache_key, &token, ghost),
     )
     .await
     {
@@ -1722,80 +2087,108 @@ pub(crate) async fn execute(
         ("user-agent", "connect-es/1.6.1".to_owned()),
         ("x-cursor-client-type", "cli".to_owned()),
         ("x-cursor-client-version", CLIENT_VERSION.to_owned()),
-        ("x-ghost-mode", "true".to_owned()),
+        ("x-ghost-mode", ghost.to_string()),
         ("x-original-request-id", request_id.clone()),
         ("x-request-id", request_id),
     ];
+    let mut resumed = None;
+    if turn.follow_up {
+        if let Some((key, mut session)) = acquire(provider_id, &turn) {
+            // Only the results Cursor still waits for are sent; at least one
+            // must match, and a refused write closes the session.
+            let mut matched = 0;
+            let mut failed = false;
+            for (id, output) in &turn.results {
+                match session.answer(id, output) {
+                    None => {}
+                    Some(true) => matched += 1,
+                    Some(false) => {
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+            if matched > 0 && !failed {
+                resumed = Some((key, session));
+            }
+        }
+    }
     let Turn {
         frame,
         model,
         stream: wants_stream,
         prompt_estimate,
+        tools,
+        platform,
+        key,
+        ..
     } = turn;
-    let (status, recv, send, connection) =
-        match tokio::time::timeout(header_timeout, open(&url, headers, frame)).await {
-            Err(_) => return Err(true),
-            Ok(Err(message)) => {
-                return Ok(json_response(
-                    500,
-                    error_body(&sanitize(&message), "connection_error", true),
-                ))
+    let (key, mut session) = match resumed {
+        Some(resumed) => resumed,
+        None => {
+            let (status, recv, send, connection) =
+                match tokio::time::timeout(header_timeout, open(&url, headers, frame)).await {
+                    Err(_) => return Err(true),
+                    Ok(Err(message)) => {
+                        return Ok(json_response(
+                            500,
+                            error_body(&sanitize(&message), "connection_error", true),
+                        ))
+                    }
+                    Ok(Ok(opened)) => opened,
+                };
+            let mut stream = Stream {
+                send,
+                recv,
+                connection,
+            };
+            if status != 200 {
+                return Ok(open_failure(status, &mut stream).await);
             }
-            Ok(Ok(opened)) => opened,
-        };
-    let mut stream = Stream {
-        send,
-        recv,
-        connection,
+            let key = session_key(provider_id, &key);
+            forget(&key);
+            (key, Session::new(stream))
+        }
     };
-    if status != 200 {
-        let body = read_all(&mut stream.recv, MAX_ERROR_BODY_BYTES).await;
-        let text = String::from_utf8_lossy(&body);
-        let text = if text.is_empty() {
-            "Unknown error".into()
-        } else {
-            text
-        };
-        return Ok(json_response(
-            status,
-            error_body(
-                &sanitize(&format!("[{status}]: {text}")),
-                "invalid_request_error",
-                true,
-            ),
-        ));
-    }
     let mut ctx = Ctx::new(&model);
+    ctx.tools = tools;
+    ctx.platform = platform;
+    ctx.blobs = std::mem::take(&mut session.blobs);
+    let initial = std::mem::take(&mut session.leftover);
     if !wants_stream {
-        let outcome = drive(&mut stream, &mut ctx, None).await;
-        drop(stream);
+        let outcome = drive(&mut session.stream, &mut ctx, initial, None).await;
         let (status, body) = match outcome {
             Err(message)
                 if !(benign_cancel(&message)
-                    && (!ctx.total_text.is_empty() || !ctx.tool_calls.is_empty())) =>
+                    && (!ctx.total_text.is_empty() || !ctx.pending_mcp.is_empty())) =>
             {
+                settle(key, session, &mut ctx, true);
                 let classified = classify(&message);
                 (
                     classified.status,
                     error_body(&classified.message, classified.kind, true),
                 )
             }
-            _ => ctx.completion(prompt_estimate),
+            _ => {
+                settle(key, session, &mut ctx, false);
+                ctx.completion(prompt_estimate)
+            }
         };
         return Ok(json_response(status, body));
     }
     let (sender, mut receiver) = tokio::sync::mpsc::channel(32);
     tokio::spawn(async move {
-        let outcome = drive(&mut stream, &mut ctx, Some(&sender)).await;
-        drop(stream);
+        let outcome = drive(&mut session.stream, &mut ctx, initial, Some(&sender)).await;
         match outcome {
             Err(message)
                 if !(benign_cancel(&message)
-                    && (!ctx.total_text.is_empty() || !ctx.tool_calls.is_empty())) =>
+                    && (!ctx.total_text.is_empty() || !ctx.pending_mcp.is_empty())) =>
             {
+                settle(key, session, &mut ctx, true);
                 let _ = sender.send(Err(std::io::Error::other(message))).await;
             }
             _ => {
+                settle(key, session, &mut ctx, false);
                 ctx.finish_stream(prompt_estimate);
                 let text = std::mem::take(&mut ctx.out);
                 let _ = sender.send(Ok(bytes::Bytes::from(text))).await;
@@ -1814,6 +2207,25 @@ pub(crate) async fn execute(
         axum::http::HeaderValue::from_static("no-cache"),
     );
     Ok(reqwest::Response::from(response))
+}
+
+/// The answer to a run request the agent host refused.
+async fn open_failure(status: u16, stream: &mut Stream) -> reqwest::Response {
+    let body = read_all(&mut stream.recv, MAX_ERROR_BODY_BYTES).await;
+    let text = String::from_utf8_lossy(&body);
+    let text = if text.is_empty() {
+        "Unknown error".into()
+    } else {
+        text
+    };
+    json_response(
+        status,
+        error_body(
+            &sanitize(&format!("[{status}]: {text}")),
+            "invalid_request_error",
+            true,
+        ),
+    )
 }
 
 #[cfg(test)]
@@ -2035,5 +2447,190 @@ mod tests {
             .unwrap();
         assert_eq!(composer.end, Some(End::KvAfterText));
         assert_eq!(composer.total_text, "Answer");
+    }
+
+    #[test]
+    fn client_tools_are_declared_called_and_held_like_the_legacy() {
+        let body = r#"{"messages":[{"role":"system","content":"platform: linux"},{"role":"user","content":"go"}],"tool_choice":"required","tools":[{"type":"function","function":{"name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}},{"type":"function","function":{"name":"bash","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}},{"type":"function","function":{"name":"pty_spawn","parameters":{"type":"object","properties":{"command":{"type":"string"},"args":{"type":"array","items":{"type":"string"}},"description":{"type":"string"}}}}}]}"#;
+        let turn = prepare(body.as_bytes(), "composer-2.5").unwrap();
+        assert_eq!(turn.platform, Some(Platform::Posix));
+        assert_eq!(turn.tools.len(), 3);
+        assert!(!turn.follow_up);
+        let parsed: JsJson = serde_json::from_str(body).unwrap();
+        let text = user_text(&parsed);
+        assert!(text.starts_with(tools::TOOL_DIRECTIVE), "{text}");
+        assert!(text.contains("\nYou MUST call at least one of the available tools now; do not answer without calling a tool.\n\nplatform: linux\n\ngo"));
+        assert!(cursor_contains(&turn.frame, b"get_weather"));
+
+        let mut ctx = Ctx::new("composer-2.5");
+        ctx.tools = turn.tools.clone();
+        ctx.platform = turn.platform;
+        let exec = |id: u64, exec_id: &str, field: u64, args: Vec<u8>| {
+            proto::message(
+                2,
+                &[
+                    proto::uint_field(1, id),
+                    proto::string_field(15, exec_id),
+                    proto::message(field, &[args]),
+                ],
+            )
+        };
+        // The request context declares the client tools.
+        ctx.frame(&exec(1, "", 10, Vec::new())).unwrap();
+        let answer = ctx.replies.pop().unwrap();
+        assert!(cursor_contains(&answer, b"get_weather"));
+        assert!(cursor_contains(&answer, b"omniroute"));
+        // An MCP call becomes a tool call awaiting the client's result.
+        let city = proto::encode_value(&JsJson::String("Paris".to_owned()));
+        let args = [
+            proto::string_field(1, "get_weather"),
+            proto::message(
+                2,
+                &[proto::string_field(1, "city"), proto::bytes_field(2, &city)],
+            ),
+        ]
+        .concat();
+        ctx.frame(&exec(2, "x", 11, args)).unwrap();
+        assert_eq!(ctx.end, Some(End::ToolCalls));
+        assert_eq!(ctx.tool_calls[0].1, "get_weather");
+        assert_eq!(ctx.tool_calls[0].2, r#"{"city":"Paris"}"#);
+        assert_eq!(
+            ctx.pending_mcp,
+            vec![(ctx.tool_calls[0].0.clone(), 2, "x".to_owned())]
+        );
+        // A built-in shell is bridged to `bash` and held open (no rejection).
+        ctx.frame(&exec(3, "y", 2, proto::string_field(1, "ls")))
+            .unwrap();
+        assert!(ctx.replies.is_empty());
+        assert_eq!(ctx.held.len(), 1);
+        assert_eq!(ctx.tool_calls[1].1, "bash");
+        assert_eq!(ctx.tool_calls[1].2, r#"{"command":"ls"}"#);
+        assert_eq!(
+            ctx.held[0].1.answer("out"),
+            proto::shell_success(3, "y", "ls", "", "out", 2)
+        );
+        // A background shell goes to `pty_spawn`, is rejected and resumes cold.
+        ctx.frame(&exec(4, "z", 16, proto::string_field(1, "serve")))
+            .unwrap();
+        assert!(ctx.cold_resume);
+        assert_eq!(ctx.replies.len(), 1);
+        assert_eq!(ctx.tool_calls[2].1, "pty_spawn");
+        assert_eq!(
+            ctx.tool_calls[2].2,
+            r#"{"command":"/bin/sh","args":["-lc","serve"],"description":"Run Cursor-requested shell command"}"#
+        );
+        ctx.finish_stream(0);
+        assert!(ctx.out.contains("\"finish_reason\":\"tool_calls\""));
+
+        // A tool result follow-up names the results Cursor may wait for.
+        let follow = r#"{"messages":[{"role":"user","content":"go"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_1","content":[{"type":"text","text":"sunny"}]},{"role":"user","content":"and?"}]}"#;
+        let turn = prepare(follow.as_bytes(), "auto").unwrap();
+        assert!(turn.follow_up);
+        assert_eq!(
+            turn.results,
+            vec![("call_1".to_owned(), "sunny".to_owned())]
+        );
+        assert!(turn.conversation.is_none());
+    }
+
+    fn cursor_contains(haystack: &[u8], needle: &[u8]) -> bool {
+        haystack
+            .windows(needle.len())
+            .any(|window| window == needle)
+    }
+
+    #[test]
+    fn narrated_and_inline_tool_calls_become_structured_calls() {
+        let text =
+            |value: &str| proto::message(1, &[proto::message(1, &[proto::string_field(1, value)])]);
+        // The scrubber holds back the history dialect and surfaces the
+        // narrated call before the text it released.
+        let mut ctx = Ctx::new("auto");
+        ctx.frame(&text(
+            "Checking.\nAssistant called tool get_weather (call_7) with arguments: {\"city\":",
+        ))
+        .unwrap();
+        assert_eq!(ctx.total_text, "Checking.\n");
+        ctx.frame(&text("\"Paris\"}<|close|> Done")).unwrap();
+        assert_eq!(
+            ctx.tool_calls,
+            vec![(
+                "call_7".to_owned(),
+                "get_weather".to_owned(),
+                "{\"city\":\"Paris\"}".to_owned()
+            )]
+        );
+        ctx.frame(&text(" Tool result (call_7): x\nUser:")).unwrap();
+        ctx.finish_stream(0);
+        assert_eq!(ctx.total_text, "Checking.\nDone User:");
+        let content: String = ctx
+            .out
+            .split("\n\n")
+            .filter_map(|event| event.strip_prefix("data: "))
+            .filter(|data| *data != "[DONE]")
+            .filter_map(|data| {
+                serde_json::from_str::<serde_json::Value>(data).unwrap()["choices"][0]["delta"]
+                    ["content"]
+                    .as_str()
+                    .map(str::to_owned)
+            })
+            .collect();
+        assert_eq!(content, "Checking.\nDone User:");
+        assert!(ctx.out.contains("\"finish_reason\":\"tool_calls\""));
+
+        // A narrated call that was never streamed is recovered at the end.
+        let mut ctx = Ctx::new("auto");
+        ctx.scrubber = Scrubber::default();
+        ctx.total_text =
+            "Sure Assistant called tool f (x1) with arguments: {\"a\":1} then".to_owned();
+        let (status, body) = ctx.completion(0);
+        assert_eq!(status, 200);
+        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["choices"][0]["message"]["content"], "Sure\nthen");
+        assert_eq!(
+            body["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
+            "f"
+        );
+
+        // Composer writes its calls inline in the visible thinking text.
+        let mut composer = Ctx::new("composer-2.5");
+        let thinking =
+            |value: &str| proto::message(1, &[proto::message(4, &[proto::string_field(1, value)])]);
+        composer
+            .frame(&thinking("plan</think>Let me look. <\u{ff5c}tool\u{2581}calls\u{2581}begin\u{ff5c}><\u{ff5c}tool\u{2581}call\u{2581}begin\u{ff5c}>read<\u{ff5c}tool\u{2581}sep\u{ff5c}>path a.ts"))
+            .unwrap();
+        assert_eq!(composer.total_text, "Let me look. ");
+        composer
+            .frame(&thinking("<\u{ff5c}tool\u{2581}call\u{2581}end\u{ff5c}><\u{ff5c}tool\u{2581}calls\u{2581}end\u{ff5c}>"))
+            .unwrap();
+        assert!(composer.composer_inline);
+        assert_eq!(composer.tool_calls[0].1, "read");
+        assert_eq!(composer.tool_calls[0].2, "{\"path\":\"a.ts\"}");
+
+        // Prior assistant turns are scrubbed when the history is flattened.
+        let history: JsJson = serde_json::from_str(
+            r#"[{"role":"user","content":"q"},{"role":"assistant","content":"Ok.\nAssistant called tool f (c) with arguments: {}\nDone"},{"role":"user","content":"next"}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            flatten_messages(Some(&history)),
+            "User: q\n\nAssistant: Ok.\nDone\n\nUser: next"
+        );
+    }
+
+    #[test]
+    fn flattened_history_scrubs_assistant_text_like_the_legacy() {
+        let oracle: JsJson = serde_json::from_str(include_str!("cursor_text_oracle.json")).unwrap();
+        let Some(JsJson::Array(cases)) = oracle.get("histories") else {
+            panic!("histories missing");
+        };
+        for case in cases {
+            assert_eq!(
+                flatten_messages(case.get("messages")),
+                case.get("text").and_then(JsJson::as_str).unwrap(),
+                "{}",
+                case.stringify()
+            );
+        }
     }
 }
