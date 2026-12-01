@@ -20,8 +20,10 @@ pub mod claude_adaptive_thinking;
 pub mod claude_classifier_compat;
 pub mod client_key_catalog;
 pub mod client_key_limits;
+mod codex_identity;
 mod codex_request;
 mod codex_stream_peek;
+mod codex_turn_state;
 mod compression_aggressive;
 mod compression_body;
 mod compression_caveman;
@@ -111,6 +113,7 @@ pub mod proxy_family;
 pub mod public_error;
 pub mod quota_reset_parsing;
 pub mod quota_text_cooldowns;
+mod reasoning_input_policy;
 mod reasoning_placeholder;
 mod reasoning_replay;
 pub mod reconcile;
@@ -7426,7 +7429,9 @@ async fn proxy_request(
 ) -> Response {
     let pending = std::sync::Arc::new(std::sync::Mutex::new(None));
     let cache = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let compression = std::sync::Arc::new(std::sync::Mutex::new(None));
+    // Headers the attempts add to the answer (the compression plan, the
+    // Codex turn state).
+    let extra_headers = std::sync::Arc::new(std::sync::Mutex::new(HeaderMap::new()));
     let response = proxy_attempts(
         state,
         request,
@@ -7434,20 +7439,16 @@ async fn proxy_request(
         gemini,
         pending.clone(),
         cache.clone(),
-        compression.clone(),
+        extra_headers.clone(),
     )
     .await;
     let mut response = store_cached_response(response, &cache).await;
-    // Legacy X-OmniRoute-Compression: the plan of a compressed request.
-    if let Some(meta) = compression
-        .lock()
-        .ok()
-        .and_then(|mut meta| meta.take())
-        .and_then(|meta: String| HeaderValue::from_str(&meta).ok())
-    {
-        response
-            .headers_mut()
-            .insert("x-omniroute-compression", meta);
+    if let Ok(mut extra) = extra_headers.lock() {
+        for (name, value) in std::mem::take(&mut *extra) {
+            if let Some(name) = name {
+                response.headers_mut().insert(name, value);
+            }
+        }
     }
     observe_request_log(response, &pending)
 }
@@ -7619,7 +7620,7 @@ async fn proxy_attempts(
     gemini: Option<(String, bool)>,
     pending_log: std::sync::Arc<std::sync::Mutex<Option<request_log::Pending>>>,
     cache_write: std::sync::Arc<std::sync::Mutex<Option<CacheWrite>>>,
-    compression_meta: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    response_headers: std::sync::Arc<std::sync::Mutex<HeaderMap>>,
 ) -> Response {
     let request_started = std::time::Instant::now();
     let original_headers = request.headers().clone();
@@ -8244,7 +8245,9 @@ async fn proxy_attempts(
                 && !(protocol == ProviderProtocol::OpenAi
                     && matches!(
                         route.protocol,
-                        ProviderProtocol::OpenAiToAnthropic | ProviderProtocol::OpenAiToAntigravity
+                        ProviderProtocol::OpenAiToAnthropic
+                            | ProviderProtocol::OpenAiToAntigravity
+                            | ProviderProtocol::OpenAiToResponses
                     ))
         })
     {
@@ -8455,8 +8458,12 @@ async fn proxy_attempts(
                 )
             };
             let outcome = compression_plan::apply_body(&settings, &plan, &mut parsed);
-            if let Ok(mut meta) = compression_meta.lock() {
-                *meta = Some(outcome.header(&plan));
+            // Legacy X-OmniRoute-Compression: the plan of a compressed request.
+            if let (Ok(value), Ok(mut headers)) = (
+                HeaderValue::from_str(&outcome.header(&plan)),
+                response_headers.lock(),
+            ) {
+                headers.insert("x-omniroute-compression", value);
             }
             if outcome.stats.is_some() {
                 let request_id = new_request_log_id();
@@ -9601,15 +9608,19 @@ async fn proxy_attempts(
                 }
             }
         }
-        let codex_attempt = attempt_protocol == ProviderProtocol::OpenAiResponses
-            && target
-                .and_then(|target| target.provider_name.as_deref())
-                .or_else(|| {
-                    live_provider
-                        .as_ref()
-                        .and_then(|provider| provider.provider_name.as_deref())
-                })
-                == Some("codex");
+        // A Codex account serves Responses requests natively and Chat Completions
+        // requests translated to Responses.
+        let codex_attempt = matches!(
+            attempt_protocol,
+            ProviderProtocol::OpenAiResponses | ProviderProtocol::OpenAiToResponses
+        ) && target
+            .and_then(|target| target.provider_name.as_deref())
+            .or_else(|| {
+                live_provider
+                    .as_ref()
+                    .and_then(|provider| provider.provider_name.as_deref())
+            })
+            == Some("codex");
         let codex_account = target
             .and_then(|target| target.codex_account.as_deref())
             .or_else(|| {
@@ -9618,10 +9629,35 @@ async fn proxy_attempts(
                     .and_then(|provider| provider.codex_account.as_deref())
             });
         let codex_account_id = codex_account.and_then(|account| account.account_id.as_deref());
+        // Legacy withCodexFingerprintCredentials: one client identity for the
+        // attempt's headers and body, keyed by the connection.
+        let codex_connection = target
+            .and_then(|target| target.provider_id.as_deref())
+            .or_else(|| {
+                live_provider
+                    .as_ref()
+                    .and_then(|provider| provider.provider_id.as_deref())
+            });
+        let codex_fingerprint =
+            codex_account.map_or(&serde_json::Value::Null, |account| &account.fingerprint);
+        let attempt_identity = codex_attempt
+            .then(|| {
+                codex_identity::for_attempt(
+                    &original_headers,
+                    codex_fingerprint,
+                    codex_connection,
+                    responses_compact,
+                )
+            })
+            .flatten();
         // Legacy CodexExecutor: the backend only streams, so a client that
         // asked for one object gets the stream folded back.
         // A compaction answer is already one JSON object.
+        let codex_translated =
+            codex_attempt && attempt_protocol == ProviderProtocol::OpenAiToResponses;
+        // A translated answer goes back through the Responses adapter instead.
         let codex_folded = codex_attempt
+            && !codex_translated
             && !responses_compact
             && parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true);
         if codex_attempt {
@@ -9631,10 +9667,17 @@ async fn proxy_attempts(
                     let routed = target.map_or(model.as_str(), |target| target.model.as_str());
                     let shape = if responses_compact {
                         codex_request::shape_compact_passthrough
+                    } else if codex_translated {
+                        codex_request::shape_translated
                     } else {
                         codex_request::shape_passthrough
                     };
                     shape(&mut value, routed, codex_account, &codex_service_tier)?;
+                    if let (Some(body), Some(identity)) =
+                        (value.as_object_mut(), attempt_identity.as_ref())
+                    {
+                        codex_identity::apply_client_metadata(body, identity);
+                    }
                     serde_json::to_vec(&value).map_err(|_| ())
                 });
             payload = match shaped {
@@ -9912,6 +9955,29 @@ async fn proxy_attempts(
                     }
                     upstream = upstream.header(name, value);
                 }
+                // Legacy buildHeaders: the client's identity headers (`off`
+                // mode), the converged identity, then the turn-state echo
+                // unless another account minted it.
+                let mut identity_headers = codex_identity::original_headers(
+                    &original_headers,
+                    codex_fingerprint,
+                    responses_compact,
+                );
+                if let Some(identity) = attempt_identity.as_ref() {
+                    codex_identity::apply_headers(&mut identity_headers, identity);
+                }
+                if let Some(echo) = codex_turn_state::echo(&original_headers, codex_connection) {
+                    identity_headers.push((codex_turn_state::HEADER, echo));
+                }
+                // Assigned like the legacy header record: an identity value
+                // replaces the one set above (session_id).
+                let mut assigned = HeaderMap::new();
+                for (name, value) in identity_headers {
+                    if let Ok(value) = HeaderValue::from_str(&value) {
+                        assigned.insert(name, value);
+                    }
+                }
+                upstream = upstream.headers(assigned);
             }
             if let Some(headers) = target
                 .map(|t| &t.custom_headers)
@@ -10164,6 +10230,11 @@ async fn proxy_attempts(
                 ProviderResponse::Streaming(streaming) => codex_stream_peek::peek(streaming).await,
                 other => other,
             };
+        }
+        // Legacy readCodexReasoningReplayRejection: Codex refusing a replayed
+        // reasoning item gets the stable invalid_encrypted_content code.
+        if codex_attempt {
+            response = codex_stream_peek::rewrite_reasoning_replay_rejection(response);
         }
         let credits_retry = attempt_antigravity
             && state.antigravity_credits_mode == AntigravityCreditsMode::Retry
@@ -10809,6 +10880,21 @@ async fn proxy_attempts(
             .is_success()
             .then(|| served_model_header(provider_name, target_model))
             .flatten();
+        // Legacy chatCore: the Codex turn state is relayed with the answer and
+        // its minting connection recorded at this commit point.
+        if codex_attempt {
+            if let Some(turn_state) = codex_turn_state::read(response.headers()) {
+                codex_turn_state::note(
+                    codex_identity::client_session_id(&original_headers).as_deref(),
+                    codex_connection,
+                );
+                if let (Ok(value), Ok(mut headers)) =
+                    (HeaderValue::from_str(&turn_state), response_headers.lock())
+                {
+                    headers.insert(codex_turn_state::HEADER, value);
+                }
+            }
+        }
         final_response = Some(response);
         final_load_guard = load_guard;
         final_signature_context = attempt_signature_context;
