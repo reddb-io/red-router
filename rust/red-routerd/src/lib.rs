@@ -56,6 +56,7 @@ pub mod fastllm_control;
 pub mod fastllm_plan;
 pub mod fastllm_supervisor;
 mod global_settings;
+mod guardrail_filters;
 mod guardrail_pii;
 mod guardrails;
 mod icon_url;
@@ -8078,6 +8079,30 @@ async fn store_cached_response(
     Response::from_parts(parts, Body::from(bytes))
 }
 
+/// The 400 a guardrail block answers with (legacy `errorResponse` /
+/// `createErrorResult`; the content filter carries `content_policy_violation`).
+fn guardrail_block_response(blocked: &guardrails::Blocked) -> Response {
+    let classification = if blocked.guardrail == guardrails::CONTENT_FILTER {
+        public_error::Classification {
+            error_type: Some("invalid_request_error"),
+            code: Some("content_policy_violation"),
+            ..Default::default()
+        }
+    } else {
+        public_error::Classification::default()
+    };
+    (
+        StatusCode::BAD_REQUEST,
+        Json(public_error::build_error_body(
+            400,
+            blocked.message,
+            None,
+            &classification,
+        )),
+    )
+        .into_response()
+}
+
 /// Store a request's guardrail events off the request path.
 fn record_guardrail_events(
     control: Option<&control_plane::ControlPlane>,
@@ -8399,6 +8424,30 @@ async fn proxy_attempts(
         &original_headers,
         credential_redaction,
     );
+    // Legacy createInjectionGuard on the chat, completions and Responses
+    // routes: evaluated before the registry, never opted out by the caller.
+    if matches!(
+        protocol,
+        ProviderProtocol::OpenAi | ProviderProtocol::OpenAiResponses
+    ) {
+        let decision = guardrail_filters::evaluate_injection(
+            &parsed,
+            guardrail_settings.injection_guard_mode(),
+            guardrail_filters::block_threshold(),
+        );
+        if decision.blocked {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": {
+                    "message": "Request blocked: potential prompt injection detected",
+                    "type": "injection_detected",
+                    "code": "SECURITY_001",
+                    "detections": decision.detections.len(),
+                }})),
+            )
+                .into_response();
+        }
+    }
     let pre_guardrails = guardrails::check_request(&mut parsed, &guardrail_context);
     // Legacy streaming pipeline: with PII_RESPONSE_SANITIZATION every
     // streamed answer passes the PII stream masker.
@@ -8411,6 +8460,9 @@ async fn proxy_attempts(
         pre_guardrails.events,
         guardrail_key_id.as_deref(),
     );
+    if let Some(blocked) = &pre_guardrails.blocked {
+        return guardrail_block_response(blocked);
+    }
     if previous_response_id_mode
         .rejects_continuation(protocol == ProviderProtocol::OpenAiResponses, &parsed)
     {
@@ -12140,6 +12192,9 @@ async fn proxy_attempts(
                     post_guardrails.events,
                     guardrail_key_id.as_deref(),
                 );
+                if let Some(blocked) = &post_guardrails.blocked {
+                    return guardrail_block_response(blocked);
+                }
                 if post_guardrails.modified {
                     serde_json::to_vec(&value).unwrap_or(bytes)
                 } else {
@@ -12285,7 +12340,10 @@ async fn proxy_attempts(
                 );
             }
         }
-        let mut result = (StatusCode::OK, Json(value)).into_response();
+        let mut result = match &post_guardrails.blocked {
+            Some(blocked) => guardrail_block_response(blocked),
+            None => (StatusCode::OK, Json(value)).into_response(),
+        };
         attach_served_model(&mut result, final_served_model.as_ref());
         return model_alias_response::rewrite(
             guardrail_pii::wrap_stream(result, pii_stream_mode),
@@ -12378,7 +12436,10 @@ async fn proxy_attempts(
                         );
                     }
                 }
-                let mut result = (StatusCode::OK, Json(value)).into_response();
+                let mut result = match &post_guardrails.blocked {
+                    Some(blocked) => guardrail_block_response(blocked),
+                    None => (StatusCode::OK, Json(value)).into_response(),
+                };
                 attach_served_model(&mut result, final_served_model.as_ref());
                 model_alias_response::rewrite(
                     guardrail_pii::wrap_stream(result, pii_stream_mode),
@@ -12497,7 +12558,10 @@ async fn proxy_attempts(
                         );
                     }
                 }
-                let mut result = (StatusCode::OK, Json(value)).into_response();
+                let mut result = match &post_guardrails.blocked {
+                    Some(blocked) => guardrail_block_response(blocked),
+                    None => (StatusCode::OK, Json(value)).into_response(),
+                };
                 attach_served_model(&mut result, final_served_model.as_ref());
                 model_alias_response::rewrite(
                     guardrail_pii::wrap_stream(result, pii_stream_mode),
