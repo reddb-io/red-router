@@ -150,6 +150,29 @@ impl JsJson {
         matches!(self, JsJson::Array(_) | JsJson::Object(_))
     }
 
+    /// `Object.entries(value)`: array-index keys first, ascending, then the
+    /// others in insertion order (empty for a non-object).
+    pub(crate) fn entries(&self) -> Vec<(&str, &JsJson)> {
+        let JsJson::Object(members) = self else {
+            return Vec::new();
+        };
+        let mut indexed: Vec<(u32, &(String, JsJson))> = members
+            .iter()
+            .filter_map(|member| array_index(&member.0).map(|index| (index, member)))
+            .collect();
+        indexed.sort_by_key(|(index, _)| *index);
+        indexed
+            .into_iter()
+            .map(|(_, member)| member)
+            .chain(
+                members
+                    .iter()
+                    .filter(|member| array_index(&member.0).is_none()),
+            )
+            .map(|(name, value)| (name.as_str(), value))
+            .collect()
+    }
+
     /// `JSON.stringify(value)`.
     pub(crate) fn stringify(&self) -> String {
         let mut out = String::new();

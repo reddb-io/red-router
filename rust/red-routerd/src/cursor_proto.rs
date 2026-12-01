@@ -9,6 +9,7 @@
 use crate::kiro_eventstream::JsJson;
 
 const WT_VARINT: u64 = 0;
+const WT_FIXED64: u64 = 1;
 const WT_LEN: u64 = 2;
 
 // ─── Encoders ───────────────────────────────────────────────────────────────
@@ -458,14 +459,16 @@ pub(crate) fn apply_effort(
 
 // ─── Request ────────────────────────────────────────────────────────────────
 
-/// Legacy `buildAgentRequestBody` for a turn without images, tools or a system
-/// prompt blob: the AgentClientMessage run request in one Connect frame.
+/// Legacy `buildAgentRequestBody` for a turn without images or a system
+/// prompt blob: the AgentClientMessage run request in one Connect frame, the
+/// declared tools in `mcp_tools`.
 pub(crate) fn run_request(
     model: &str,
     effort: Option<&str>,
     user_text: &str,
     conversation_id: &str,
     message_id: &str,
+    tools: &[McpTool],
 ) -> Vec<u8> {
     let (model, parameters) = apply_effort(resolve_model(model), effort);
     let user_message = message(
@@ -495,7 +498,13 @@ pub(crate) fn run_request(
                     string_field(4, &model),
                 ],
             ),
-            message(4, &[]),
+            message(
+                4,
+                &tools
+                    .iter()
+                    .map(|tool| message(1, &[tool.body()]))
+                    .collect::<Vec<_>>(),
+            ),
             string_field(5, conversation_id),
             message(9, &requested),
             uint_field(12, 0),
@@ -503,6 +512,474 @@ pub(crate) fn run_request(
         ],
     );
     connect_frame(&request)
+}
+
+// ─── Client tools ───────────────────────────────────────────────────────────
+
+/// The MCP server name the legacy declares to Cursor for the client's tools
+/// (`OMNIROUTE_MCP_SERVER_IDENTIFIER`).
+pub(crate) const MCP_SERVER_IDENTIFIER: &str = "omniroute";
+
+/// Legacy `encodeProtobufValue`: a JSON value as a google.protobuf.Value body.
+pub(crate) fn encode_value(value: &JsJson) -> Vec<u8> {
+    match value {
+        JsJson::Null => uint_field(1, 0),
+        JsJson::Number(number) => {
+            let mut out = Vec::with_capacity(9);
+            tag(&mut out, 2, WT_FIXED64);
+            out.extend_from_slice(&number.to_le_bytes());
+            out
+        }
+        JsJson::String(text) => string_field(3, text),
+        JsJson::Bool(flag) => bool_field(4, *flag),
+        JsJson::Array(items) => message(
+            6,
+            &items
+                .iter()
+                .map(|item| message(1, &[encode_value(item)]))
+                .collect::<Vec<_>>(),
+        ),
+        JsJson::Object(_) => message(
+            5,
+            &value
+                .entries()
+                .into_iter()
+                .map(|(key, item)| {
+                    message(
+                        1,
+                        &[string_field(1, key), message(2, &[encode_value(item)])],
+                    )
+                })
+                .collect::<Vec<_>>(),
+        ),
+    }
+}
+
+/// Legacy `McpToolDefinition` of a client tool (provider identifier
+/// `omniroute`, tool name = name).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct McpTool {
+    pub(crate) name: String,
+    pub(crate) description: String,
+    pub(crate) schema: Vec<u8>,
+}
+
+impl McpTool {
+    /// Legacy `encodeMcpToolDefinitionBody`.
+    pub(crate) fn body(&self) -> Vec<u8> {
+        [
+            string_field(1, &self.name),
+            string_field(2, &self.description),
+            bytes_field(3, &self.schema),
+            string_field(4, MCP_SERVER_IDENTIFIER),
+            string_field(5, &self.name),
+        ]
+        .concat()
+    }
+}
+
+// ─── Held exec answers ──────────────────────────────────────────────────────
+
+/// Legacy `wrapExecClientMessage`.
+fn exec_answer(id: u64, exec_id: &str, result_field: u64, result: Vec<u8>) -> Vec<u8> {
+    connect_frame(&message(
+        2,
+        &[
+            uint_field(1, id),
+            string_field(15, exec_id),
+            message(result_field, &[result]),
+        ],
+    ))
+}
+
+/// `text.split("\n").length` of a non-empty text, 0 for an empty one.
+fn line_count(text: &str) -> u64 {
+    if text.is_empty() {
+        0
+    } else {
+        text.matches('\n').count() as u64 + 1
+    }
+}
+
+/// Legacy `encodeExecReadSuccess`.
+pub(crate) fn read_success(id: u64, exec_id: &str, path: &str, content: &str) -> Vec<u8> {
+    let success = message(
+        1,
+        &[
+            string_field(1, path),
+            string_field(2, content),
+            uint_field(3, line_count(content)),
+            uint_field(4, content.len() as u64),
+        ],
+    );
+    exec_answer(id, exec_id, 7, success)
+}
+
+/// Legacy `encodeExecReadFileNotFound`.
+pub(crate) fn read_not_found(id: u64, exec_id: &str, path: &str) -> Vec<u8> {
+    exec_answer(id, exec_id, 7, message(4, &[string_field(1, path)]))
+}
+
+/// Legacy `encodeExecWriteSuccess`.
+pub(crate) fn write_success(
+    id: u64,
+    exec_id: &str,
+    path: &str,
+    text: &str,
+    content_after: bool,
+) -> Vec<u8> {
+    let mut parts = vec![
+        string_field(1, path),
+        uint_field(2, line_count(text)),
+        uint_field(3, text.len() as u64),
+    ];
+    if content_after {
+        parts.push(string_field(4, text));
+    }
+    exec_answer(id, exec_id, 3, message(1, &parts))
+}
+
+/// Legacy `encodeExecWriteError`.
+pub(crate) fn write_error(id: u64, exec_id: &str, path: &str) -> Vec<u8> {
+    let error = message(
+        5,
+        &[
+            string_field(1, path),
+            string_field(
+                2,
+                "Client write failed. Read the file and use Edit for existing content.",
+            ),
+        ],
+    );
+    exec_answer(id, exec_id, 3, error)
+}
+
+/// Legacy `encodeExecFetchSuccess`.
+pub(crate) fn fetch_success(id: u64, exec_id: &str, url: &str, content: &str) -> Vec<u8> {
+    let success = message(
+        1,
+        &[
+            string_field(1, url),
+            string_field(2, content),
+            uint_field(3, 200),
+            string_field(4, "text/plain"),
+        ],
+    );
+    exec_answer(id, exec_id, 20, success)
+}
+
+/// Legacy `encodeExecShellSuccess` (`result_field` 2, or 55 for the mini SWE
+/// agent's bash).
+pub(crate) fn shell_success(
+    id: u64,
+    exec_id: &str,
+    command: &str,
+    working_dir: &str,
+    stdout: &str,
+    result_field: u64,
+) -> Vec<u8> {
+    let success = message(
+        1,
+        &[
+            string_field(1, command),
+            string_field(2, working_dir),
+            uint_field(3, 0),
+            string_field(5, stdout),
+        ],
+    );
+    exec_answer(id, exec_id, result_field, success)
+}
+
+/// Legacy `encodeExecShellStreamResult`: start, stdout, exit and the stream
+/// close.
+pub(crate) fn shell_stream_result(
+    id: u64,
+    exec_id: &str,
+    stdout: &str,
+    working_dir: &str,
+) -> Vec<u8> {
+    let mut out = exec_answer(id, exec_id, 14, message(4, &[]));
+    out.extend(exec_answer(
+        id,
+        exec_id,
+        14,
+        message(1, &[string_field(1, stdout)]),
+    ));
+    out.extend(exec_answer(
+        id,
+        exec_id,
+        14,
+        message(3, &[uint_field(1, 0), string_field(2, working_dir)]),
+    ));
+    out.extend(connect_frame(&message(
+        5,
+        &[message(1, &[uint_field(1, id)])],
+    )));
+    out
+}
+
+/// Legacy `encodeExecLsSuccess`.
+pub(crate) fn ls_success(id: u64, exec_id: &str, path: &str, output: &str) -> Vec<u8> {
+    let files: Vec<&str> = output
+        .split('\n')
+        .map(js_trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("Found ") && *line != "No files found")
+        .map(|line| {
+            let cut = line.rfind(['/', '\\']).map_or(0, |index| index + 1);
+            &line[cut..]
+        })
+        .filter(|name| !name.is_empty())
+        .collect();
+    let mut node = vec![string_field(1, path)];
+    node.extend(
+        files
+            .iter()
+            .map(|file| message(3, &[string_field(1, file)])),
+    );
+    node.push(bool_field(4, true));
+    node.push(uint_field(6, files.len() as u64));
+    exec_answer(id, exec_id, 8, message(1, &[message(1, &node)]))
+}
+
+fn grep_error(id: u64, exec_id: &str, error: &str) -> Vec<u8> {
+    exec_answer(id, exec_id, 5, message(2, &[string_field(1, error)]))
+}
+
+/// Legacy `lineNumber` of the grep result parser.
+fn grep_line_number(value: &str) -> Option<u64> {
+    if value.is_empty() || value.len() > 10 || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value
+        .parse::<u64>()
+        .ok()
+        .filter(|number| *number <= 0xffff_ffff)
+}
+
+type GrepFiles = Vec<(String, Vec<(u64, String)>)>;
+
+/// `Map.set`: replaces the value in place, or appends.
+fn grep_set(files: &mut GrepFiles, file: &str, matches: Vec<(u64, String)>) {
+    match files.iter_mut().find(|(name, _)| name == file) {
+        Some(entry) => entry.1 = matches,
+        None => files.push((file.to_owned(), matches)),
+    }
+}
+
+/// Legacy `encodeExecGrepSuccess`: the client's grep output parsed back into
+/// Cursor's per-file results.
+pub(crate) fn grep_success(
+    id: u64,
+    exec_id: &str,
+    pattern: &str,
+    path: &str,
+    output: &str,
+    output_mode: &str,
+) -> Vec<u8> {
+    let file_search = if output_mode.is_empty() {
+        js_trim(pattern).is_empty()
+    } else {
+        output_mode == "files_with_matches"
+    };
+    let mode = if !output_mode.is_empty() {
+        output_mode
+    } else if file_search {
+        "files_with_matches"
+    } else {
+        "content"
+    };
+    if !matches!(mode, "files_with_matches" | "content" | "count") {
+        return grep_error(id, exec_id, "Unsupported grep output mode");
+    }
+    let mut by_file: GrepFiles = Vec::new();
+    let mut current = String::new();
+    let mut recognized = false;
+    for raw in output.split('\n') {
+        let line = js_trim(raw);
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with("Found ") || line == "No matches found" || line == "No files found" {
+            recognized = true;
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("Line ").filter(|_| !current.is_empty()) {
+            let numbered = rest
+                .find(':')
+                .and_then(|colon| grep_line_number(&rest[..colon]).map(|number| (colon, number)));
+            if let Some((colon, number)) = numbered {
+                if let Some(entry) = by_file.iter_mut().find(|(name, _)| *name == current) {
+                    entry
+                        .1
+                        .push((number, js_trim_start(&rest[colon + 1..]).to_owned()));
+                }
+                recognized = true;
+                continue;
+            }
+        }
+        if let Some(file) = line
+            .strip_suffix(':')
+            .filter(|_| !line.starts_with("Line "))
+        {
+            current = file.to_owned();
+            if !by_file.iter().any(|(name, _)| *name == current) {
+                by_file.push((current.clone(), Vec::new()));
+            }
+            recognized = true;
+            continue;
+        }
+        let colons: Vec<usize> = line.match_indices(':').map(|(index, _)| index).collect();
+        for (position, colon) in colons.iter().enumerate() {
+            let Some(next) = colons.get(position + 1) else {
+                break;
+            };
+            let Some(number) = grep_line_number(&line[colon + 1..*next]) else {
+                continue;
+            };
+            if *colon == 0 {
+                continue;
+            }
+            let file = &line[..*colon];
+            let mut matches = by_file
+                .iter()
+                .find(|(name, _)| name == file)
+                .map(|(_, matches)| matches.clone())
+                .unwrap_or_default();
+            matches.push((number, line[next + 1..].to_owned()));
+            grep_set(&mut by_file, file, matches);
+            recognized = true;
+            break;
+        }
+        if file_search && (line.starts_with('/') || !line.contains(' ')) {
+            grep_set(&mut by_file, line, Vec::new());
+            recognized = true;
+        }
+    }
+    if !js_trim(output).is_empty() && !recognized {
+        return grep_error(id, exec_id, "Unrecognized grep result format");
+    }
+    let matched: Vec<&(String, Vec<(u64, String)>)> = by_file
+        .iter()
+        .filter(|(_, matches)| !matches.is_empty())
+        .collect();
+    let total: u64 = matched
+        .iter()
+        .map(|(_, matches)| matches.len() as u64)
+        .sum();
+    let union = if file_search {
+        let mut parts: Vec<Vec<u8>> = by_file
+            .iter()
+            .map(|(file, _)| string_field(1, file))
+            .collect();
+        parts.push(uint_field(2, by_file.len() as u64));
+        message(2, &[parts.concat()])
+    } else if mode == "count" {
+        let mut parts: Vec<Vec<u8>> = matched
+            .iter()
+            .map(|(file, matches)| {
+                message(
+                    1,
+                    &[[string_field(1, file), uint_field(2, matches.len() as u64)].concat()],
+                )
+            })
+            .collect();
+        parts.push(uint_field(2, matched.len() as u64));
+        parts.push(uint_field(3, total));
+        message(1, &[parts.concat()])
+    } else {
+        let mut parts: Vec<Vec<u8>> = matched
+            .iter()
+            .map(|(file, matches)| {
+                let mut entry = vec![string_field(1, file)];
+                entry.extend(matches.iter().map(|(line, text)| {
+                    message(2, &[[uint_field(1, *line), string_field(2, text)].concat()])
+                }));
+                message(1, &[entry.concat()])
+            })
+            .collect();
+        parts.push(uint_field(3, total));
+        message(3, &[parts.concat()])
+    };
+    let key = if !path.is_empty() {
+        path.to_owned()
+    } else {
+        by_file
+            .first()
+            .map(|(file, _)| match file.rfind('/') {
+                Some(index) => file[..index].to_owned(),
+                // `slice(0, -1)`: the last character dropped.
+                None => {
+                    let mut chars = file.chars();
+                    chars.next_back();
+                    chars.as_str().to_owned()
+                }
+            })
+            .unwrap_or_default()
+    };
+    let workspace = message(4, &[[string_field(1, &key), message(2, &[union])].concat()]);
+    let success = message(
+        1,
+        &[[
+            string_field(1, pattern),
+            string_field(2, path),
+            string_field(3, mode),
+            workspace,
+        ]
+        .concat()],
+    );
+    exec_answer(id, exec_id, 5, success)
+}
+
+/// Legacy `encodeExecMcpResult`.
+pub(crate) fn mcp_result(id: u64, exec_id: &str, content: &str, is_error: bool) -> Vec<u8> {
+    let mut success = vec![message(1, &[message(1, &[string_field(1, content)])])];
+    if is_error {
+        success.push(bool_field(2, true));
+    }
+    exec_answer(id, exec_id, 11, message(1, &success))
+}
+
+/// Legacy `encodePiExecResult` (`kind` is one of the PI exec kinds).
+pub(crate) fn pi_result(
+    kind: &str,
+    id: u64,
+    exec_id: &str,
+    output: &str,
+    is_error: bool,
+) -> Vec<u8> {
+    let index = PI_KINDS.iter().position(|pi| *pi == kind).unwrap_or(0) as u64;
+    let result = message(if is_error { 2 } else { 1 }, &[string_field(1, output)]);
+    exec_answer(id, exec_id, 46 + index, result)
+}
+
+/// Legacy `looksLikeFileNotFound`.
+pub(crate) fn looks_like_file_not_found(content: &str) -> bool {
+    let mut units = 0;
+    let head: String = content
+        .chars()
+        .take_while(|ch| {
+            units += ch.len_utf16();
+            units <= 200
+        })
+        .collect();
+    let head = head.to_lowercase();
+    head.starts_with("file not found")
+        || head.contains("enoent")
+        || head.contains("no such file or directory")
+}
+
+/// `String.prototype.trim`.
+pub(crate) fn js_trim(value: &str) -> &str {
+    value.trim_matches(js_space)
+}
+
+/// `String.prototype.trimStart`.
+pub(crate) fn js_trim_start(value: &str) -> &str {
+    value.trim_start_matches(js_space)
+}
+
+fn js_space(ch: char) -> bool {
+    (ch.is_whitespace() && ch != '\u{85}') || ch == '\u{feff}'
 }
 
 // ─── Server messages ────────────────────────────────────────────────────────
@@ -856,8 +1333,67 @@ impl ExecEvent {
         Ok((name, JsJson::Object(args)))
     }
 
-    fn string(&self, number: u64) -> String {
+    /// Legacy `decodeStringField` of the arguments.
+    pub(crate) fn string(&self, number: u64) -> String {
         string_of(&self.variant_bytes, number).unwrap_or_default()
+    }
+
+    /// Legacy `decodeVarintField` of the arguments.
+    pub(crate) fn varint(&self, number: u64) -> u64 {
+        varint_of(&self.variant_bytes, number).unwrap_or(0)
+    }
+
+    /// The last varint member `number` (the legacy decoders overwrite).
+    fn last_varint(&self, number: u64) -> Option<u64> {
+        fields(&self.variant_bytes)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|field| match field {
+                Field::Varint(n, value) if n == number => Some(value),
+                _ => None,
+            })
+            .last()
+    }
+
+    /// `ReadArgs` line range: `offset` (int32) and `limit` (uint32).
+    pub(crate) fn read_range(&self) -> (Option<i64>, Option<u64>) {
+        (
+            self.last_varint(4)
+                .map(|value| i64::from(value as u32 as i32)),
+            self.last_varint(5).map(|value| u64::from(value as u32)),
+        )
+    }
+
+    /// `ShellArgs` timeout and background flag.
+    pub(crate) fn shell_flags(&self) -> (u64, bool) {
+        (
+            self.last_varint(3).unwrap_or(0),
+            self.last_varint(11).is_some_and(|value| value != 0),
+        )
+    }
+
+    /// `WriteArgs`: raw file bytes present, and the content asked back.
+    pub(crate) fn write_flags(&self) -> (bool, bool) {
+        let bytes = fields(&self.variant_bytes)
+            .unwrap_or_default()
+            .into_iter()
+            .any(|field| matches!(field, Field::Len(5, bytes) if !bytes.is_empty()));
+        (bytes, self.varint(4) != 0)
+    }
+
+    /// The PI edit list (`old_text`, `new_text`).
+    pub(crate) fn pi_edits(&self) -> Vec<(String, String)> {
+        fields(&self.variant_bytes)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|field| match field {
+                Field::Len(2, bytes) => Some((
+                    string_of(bytes, 1).unwrap_or_default(),
+                    string_of(bytes, 2).unwrap_or_default(),
+                )),
+                _ => None,
+            })
+            .collect()
     }
 
     fn envelope(&self, result_field: u64, result: Vec<u8>) -> Vec<u8> {
@@ -871,22 +1407,41 @@ impl ExecEvent {
         ))
     }
 
-    /// Legacy `encodeRequestContextResponse` without tools.
-    pub(crate) fn request_context_answer(&self) -> Vec<u8> {
-        self.envelope(10, message(1, &[message(1, &[])]))
+    /// Legacy `encodeRequestContextResponse`: the tools in
+    /// `RequestContext.tools` and the MCP descriptor that makes them
+    /// discoverable through Cursor's dynamic tool meta tools.
+    pub(crate) fn request_context_answer(&self, tools: &[McpTool]) -> Vec<u8> {
+        let mut parts: Vec<Vec<u8>> = Vec::new();
+        if !tools.is_empty() {
+            parts.extend(tools.iter().map(|tool| message(7, &[tool.body()])));
+            let mut descriptor = vec![
+                string_field(1, MCP_SERVER_IDENTIFIER),
+                string_field(2, MCP_SERVER_IDENTIFIER),
+            ];
+            descriptor.extend(tools.iter().map(|tool| {
+                message(
+                    5,
+                    &[
+                        string_field(1, &tool.name),
+                        string_field(3, &tool.description),
+                        bytes_field(4, &tool.schema),
+                    ],
+                )
+            }));
+            parts.push(message(
+                34,
+                &[bool_field(1, true), message(2, &[descriptor.concat()])],
+            ));
+        }
+        self.envelope(10, message(1, &[message(1, &parts)]))
     }
 
-    /// Legacy `encodeMcpStateResponse` declaring one server without tools.
-    pub(crate) fn mcp_state_answer(&self, server: &str) -> Vec<u8> {
-        let server = message(
-            1,
-            &[
-                string_field(1, server),
-                string_field(2, server),
-                string_field(7, "ready"),
-            ],
-        );
-        self.envelope(36, message(1, &[server]))
+    /// Legacy `encodeMcpStateResponse`: one ready server exposing the tools.
+    pub(crate) fn mcp_state_answer(&self, server: &str, tools: &[McpTool]) -> Vec<u8> {
+        let mut parts = vec![string_field(1, server), string_field(2, server)];
+        parts.extend(tools.iter().map(|tool| message(5, &[tool.body()])));
+        parts.push(string_field(7, "ready"));
+        self.envelope(36, message(1, &[message(1, &parts)]))
     }
 
     /// Legacy `encodeExecListMcpResourcesResult`.
@@ -1038,6 +1593,7 @@ mod tests {
                 case["userText"].as_str().unwrap(),
                 case["conversationId"].as_str().unwrap(),
                 case["messageId"].as_str().unwrap(),
+                &[],
             );
             assert_eq!(
                 hex::encode(frame),
@@ -1064,7 +1620,7 @@ mod tests {
                 assert_eq!(event.hook_field().unwrap(), hook);
             }
             let answer = match event.kind {
-                "exec_request_context" => Some(event.request_context_answer()),
+                "exec_request_context" => Some(event.request_context_answer(&[])),
                 "exec_list_mcp_resources" => Some(event.list_mcp_resources_answer()),
                 "exec_mcp_state" => {
                     let identifiers = event.server_identifiers().unwrap();
@@ -1072,7 +1628,7 @@ mod tests {
                         .iter()
                         .find(|id| !id.trim().is_empty())
                         .map_or("omniroute", String::as_str);
-                    Some(event.mcp_state_answer(server))
+                    Some(event.mcp_state_answer(server, &[]))
                 }
                 "exec_mcp" | "exec_unknown" => None,
                 _ => event.rejection(),
