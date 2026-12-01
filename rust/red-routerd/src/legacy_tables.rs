@@ -130,10 +130,10 @@ const INVENTORY: &[(&str, TableClass)] = &[
     ("memory_vec_meta", Dropped("vector index bookkeeping")),
     // Configuration and features without a native importer yet.
     ("redrouter_usage_sinks", Refused("usage sinks")),
-    ("files", Refused("uploaded files")),
+    ("files", Handled),
     ("domain_fallback_chains", Refused("per-model fallback chains")),
-    ("batches", Refused("batch jobs")),
-    ("batch_item_checkpoints", Refused("batch jobs")),
+    ("batches", Handled),
+    ("batch_item_checkpoints", Handled),
     ("video_jobs", Refused("video jobs")),
     ("webhooks", Handled),
     ("memories", Refused("memories")),
