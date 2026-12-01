@@ -68,6 +68,9 @@
 //!   compression plan (`compression_plan`); off unless enabled.
 //! - `response_cache`: the legacy `semanticCacheEnabled`, the exact-match
 //!   response cache (`response_cache_store`); off unless enabled.
+//! - `strip_model_prefix`: the legacy `stripModelPrefix` (off by default),
+//!   which drops the prefix of a `provider/model` request and resolves the
+//!   rest as a bare name (`strip_model_prefix`).
 //! - `routing_policy`: the legacy `transparentModels`, `providerPriority`
 //!   and `delegateRoutingToTenants`, the instance routing policy
 //!   (`routing_policy`); the provider order is stored normalized.
@@ -108,6 +111,7 @@ pub(crate) const PROVIDER_QUOTA_OVERRIDES: &str = "provider_quota_overrides";
 pub(crate) const CODEX_SERVICE_TIER: &str = "codex_service_tier";
 pub(crate) const MODEL_LOCKOUT_POLICY: &str = "model_lockout_policy";
 pub(crate) const COMBO_AUTO_PROMOTE: &str = "combo_auto_promote";
+pub(crate) const STRIP_MODEL_PREFIX: &str = "strip_model_prefix";
 pub(crate) const COMBO_CONNECTION_AWARE_EXPANSION: &str = "combo_connection_aware_expansion";
 pub(crate) const CREDENTIAL_REDACTION: &str = "credential_redaction";
 pub(crate) const CREDENTIAL_HEALTH_INTERVAL_MINUTES: &str = "credential_health_interval_minutes";
@@ -267,6 +271,7 @@ pub(crate) struct Snapshot {
     codex_service_tier: crate::codex_request::CodexServiceTier,
     model_lockout_policy: crate::availability::ModelLockoutPolicy,
     combo_auto_promote: bool,
+    strip_model_prefix: bool,
     combo_connection_aware_expansion: bool,
     credential_redaction: bool,
     credential_health_interval_minutes: Option<u64>,
@@ -462,6 +467,12 @@ impl Snapshot {
         self.combo_auto_promote
     }
 
+    /// Whether a `provider/model` request drops its prefix (legacy
+    /// `stripModelPrefix`).
+    pub(crate) fn strip_model_prefix(&self) -> bool {
+        self.strip_model_prefix
+    }
+
     /// Whether provider-pool combo targets expand per account (legacy
     /// `connectionAwareExpansion`).
     pub(crate) fn combo_connection_aware_expansion(&self) -> bool {
@@ -538,6 +549,7 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
         }
         STREAM_RECOVERY => serde_json::from_value::<crate::stream_recovery::StreamRecovery>(value)
             .ok()
+            .filter(crate::stream_recovery::StreamRecovery::valid)
             .and_then(|recovery| serde_json::to_value(recovery).ok())
             .ok_or("invalid stream recovery"),
         COMBO_STICKY_ROUND_ROBIN_LIMIT => value
@@ -602,6 +614,10 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_boolean()
             .then_some(value)
             .ok_or("invalid OIDC just-in-time admin switch"),
+        STRIP_MODEL_PREFIX => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid model prefix stripping"),
         COMBO_CONNECTION_AWARE_EXPANSION => value
             .is_boolean()
             .then_some(value)
@@ -796,6 +812,9 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             OIDC_JIT_ADMIN => {
                 snapshot.oidc_jit_admin = value == Value::Bool(true);
+            }
+            STRIP_MODEL_PREFIX => {
+                snapshot.strip_model_prefix = value == Value::Bool(true);
             }
             COMBO_CONNECTION_AWARE_EXPANSION => {
                 snapshot.combo_connection_aware_expansion = value == Value::Bool(true);

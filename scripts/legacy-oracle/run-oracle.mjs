@@ -43,9 +43,12 @@ const ORACLES = {
   "error-config": { script: "error-config-oracle", arg: "root-url", hooks: FULL, out: `${src}/error_config_oracle.json` },
   "error-text-classification": { script: "error-text-oracle", arg: "root-url", hooks: FULL, out: `${src}/error_text_classification_oracle.json` },
   "codex-identity": { script: "codex-identity-oracle", arg: "source:open-sse/config", hooks: [], out: `${src}/codex_identity_oracle.json` },
+  "codex-websocket": { script: "codex-websocket-oracle", arg: "source:open-sse", hooks: [], out: `${src}/codex_websocket_oracle.json` },
+  "kiro": { script: "kiro-oracle", arg: "source:open-sse", hooks: [], out: `${src}/kiro_oracle.json` },
   "codex-instructions": { script: "codex-instructions", arg: "module-url:open-sse/config/codexInstructions.ts", hooks: [], out: `${src}/codex_instructions.json` },
   "reasoning-input-policy": { script: "reasoning-policy-oracle", arg: "source:open-sse/services/reasoningInputPolicy.ts", hooks: [], out: `${src}/reasoning_input_policy_oracle.json` },
   "responses-input-sanitizer": { script: "responses-sanitizer-oracle", arg: "module-url:open-sse/services/responsesInputSanitizer.ts", hooks: [], out: `${src}/responses_input_sanitizer_oracle.json` },
+  "stream-recovery": { script: "stream-recovery-oracle", arg: "source:open-sse/services", hooks: [], out: `${src}/stream_recovery_oracle.json` },
   "upstream-error-payload": { script: "upstream-error-oracle", arg: "module-url:src/shared/utils/upstreamError.ts", hooks: [], out: `${src}/upstream_error_payload_oracle.json` },
   "fallback-cooldown": { script: "af-cooldown", arg: "root-url", hooks: FULL, out: `${src}/fallback_cooldown_oracle.json` },
   // The matrix is large; only a subset is committed (see provider-failure).

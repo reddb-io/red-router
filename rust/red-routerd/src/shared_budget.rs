@@ -729,6 +729,7 @@ mod tests {
             &crate::native_usage::UsageAttribution {
                 end_user: Some("alice".to_owned()),
                 tags: Vec::new(),
+                service_tier: None,
             }
         ));
         assert!(applies(
@@ -737,6 +738,7 @@ mod tests {
             &crate::native_usage::UsageAttribution {
                 end_user: None,
                 tags: vec!["team-a".to_owned()],
+                service_tier: None,
             }
         ));
         assert!(!applies(
@@ -982,6 +984,7 @@ mod tests {
         let attribution = crate::native_usage::UsageAttribution {
             end_user: None,
             tags: vec!["team-a".to_owned()],
+            service_tier: None,
         };
         let (left, right) = tokio::join!(
             one.reserve_attributed(&first_hold, &attribution),

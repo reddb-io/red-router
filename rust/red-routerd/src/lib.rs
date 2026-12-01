@@ -20,17 +20,22 @@ pub mod claude_adaptive_thinking;
 pub mod claude_classifier_compat;
 pub mod client_key_catalog;
 pub mod client_key_limits;
+mod cline;
 mod codex_identity;
 mod codex_request;
 mod codex_stream_peek;
 mod codex_turn_state;
+mod codex_websocket;
 mod compression_aggressive;
 mod compression_body;
 mod compression_caveman;
+mod compression_headroom;
 mod compression_lossless;
 mod compression_plan;
+mod compression_relevance;
 mod compression_rtk;
 mod compression_stats;
+mod compression_ultra;
 mod context_compaction;
 pub mod control_plane;
 mod cooldown_retry;
@@ -51,9 +56,13 @@ mod icon_url;
 mod idempotency;
 mod image_edit;
 mod image_generation;
+mod in_flight;
 pub mod ip_utils;
 pub mod json_hash;
 mod kafka_export;
+mod kiro;
+mod kiro_eventstream;
+mod kiro_stream;
 pub mod legacy_aliases;
 pub mod legacy_archive;
 pub mod legacy_batches;
@@ -151,12 +160,14 @@ pub mod shared_budget;
 pub mod shared_usage;
 mod shared_wallet_credits;
 pub mod spa;
+mod spend_windows;
 pub mod storage;
 pub mod stream_error_format;
 mod stream_failure_projection;
 mod stream_recovery;
 pub mod stream_terminal;
 mod strict_system_hoist;
+mod strip_model_prefix;
 mod tool_call_ids;
 mod tool_schemas;
 mod translation;
@@ -389,6 +400,8 @@ pub(crate) struct LiveProvider {
     /// The ChatGPT workspace a Codex account is bound to (legacy
     /// `providerSpecificData.workspaceId`).
     codex_account: Option<Arc<codex_request::CodexAccount>>,
+    /// A Kiro account's auth method and profile ARN.
+    kiro_account: Option<Arc<kiro::KiroAccount>>,
     tenant_id: Arc<str>,
     protocol: ProviderProtocol,
     auth_scheme: ProviderAuthScheme,
@@ -544,6 +557,19 @@ enum UsageAttempt {
 }
 
 impl UsageAttempt {
+    /// The attempt with the tier the answer reported, for native accounting.
+    fn with_reported_tier(mut self, reported: Option<&'static str>) -> Self {
+        if let Self::Native {
+            attribution,
+            provider,
+            ..
+        } = &mut self
+        {
+            native_usage::apply_reported_tier(attribution, provider, reported);
+        }
+        self
+    }
+
     fn event_id(&self) -> &str {
         match self {
             Self::Product { event_id, .. }
@@ -605,12 +631,22 @@ impl UsageAttempt {
 
 pub(crate) struct ProviderLoadGuard {
     counter: Arc<AtomicUsize>,
+    /// The attempt's row in the in-flight view, released with the slot.
+    _in_flight: Option<in_flight::InFlightGuard>,
 }
 
 impl ProviderLoadGuard {
     fn new(counter: Arc<AtomicUsize>) -> Self {
         counter.fetch_add(1, Ordering::AcqRel);
-        Self { counter }
+        Self {
+            counter,
+            _in_flight: None,
+        }
+    }
+
+    fn tracked(mut self, entry: Option<in_flight::InFlightGuard>) -> Self {
+        self._in_flight = entry;
+        self
     }
 }
 
@@ -866,6 +902,7 @@ pub(crate) struct ModelTarget {
     antigravity_profile: crate::antigravity_headers::ClientProfile,
     claude_identity: Option<Arc<ClaudeIdentity>>,
     codex_account: Option<Arc<codex_request::CodexAccount>>,
+    kiro_account: Option<Arc<kiro::KiroAccount>>,
     rate_limit_scope: resilience::RateLimitScope,
     weight: u32,
     input_cost_per_million: Option<f64>,
@@ -2124,6 +2161,7 @@ impl ProxyState {
             antigravity_profile: crate::antigravity_headers::ClientProfile::Cli,
             claude_identity: None,
             codex_account: None,
+            kiro_account: None,
             tenant_id: Arc::from("red"),
             protocol,
             auth_scheme: auth_scheme.resolve(protocol)?,
@@ -2233,6 +2271,7 @@ impl ProxyState {
             antigravity_profile: provider.antigravity_profile,
             claude_identity: provider.claude_identity.clone(),
             codex_account: provider.codex_account.clone(),
+            kiro_account: provider.kiro_account.clone(),
             rate_limit_scope: provider.rate_limit_scope,
             weight: config.weight,
             input_cost_per_million: config.input_cost_per_million,
@@ -2680,6 +2719,7 @@ impl ProxyState {
                     antigravity_profile: crate::antigravity_headers::ClientProfile::Cli,
                     claude_identity: None,
                     codex_account: None,
+                    kiro_account: None,
                     rate_limit_scope: resilience::RateLimitScope::Auto,
                     weight,
                     input_cost_per_million,
@@ -3155,6 +3195,10 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::get_request_explanation),
         )
         .route(
+            "/api/admin/request-log/in-flight",
+            get(control_plane::get_in_flight_requests),
+        )
+        .route(
             "/api/admin/budgets",
             get(control_plane::list_shared_budgets).post(control_plane::create_shared_budget),
         )
@@ -3172,6 +3216,22 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/admin/usage/breakdown",
             get(control_plane::get_usage_breakdown),
+        )
+        .route(
+            "/api/admin/usage/analytics",
+            get(control_plane::get_usage_analytics),
+        )
+        .route(
+            "/api/usage/analytics",
+            get(control_plane::get_usage_analytics),
+        )
+        .route(
+            "/api/usage/model-latency-stats",
+            get(control_plane::get_model_latency_stats),
+        )
+        .route(
+            "/api/admin/usage/model-latency-stats",
+            get(control_plane::get_model_latency_stats),
         )
         .route(
             "/api/admin/legacy-usage",
@@ -7463,7 +7523,11 @@ fn usage_attribution(
             }
         }
     }
-    Ok(native_usage::UsageAttribution { end_user, tags })
+    Ok(native_usage::UsageAttribution {
+        end_user,
+        tags,
+        service_tier: None,
+    })
 }
 
 /// A request log id (`rq_` and 24 hex digits).
@@ -7973,6 +8037,41 @@ async fn proxy_attempts(
         ProviderProtocol::CohereRerank => "rerank",
         _ => "chat",
     };
+    // Legacy validateKeyScheduleAndUsage: a key's daily or weekly spend
+    // limit is checked right after its status and schedule.
+    let spend_limits = policy.spend_limits();
+    if spend_limits.enabled() {
+        let now_ms = unix_time_ms();
+        let exceeded = match (policy.identity(), &state.control_plane) {
+            (Some(identity), Some(control)) => {
+                control
+                    .key_spend_exceeded(identity, spend_limits, now_ms)
+                    .await
+            }
+            _ => Err("client key spend windows unavailable"),
+        };
+        match exceeded {
+            Ok(None) => {}
+            Ok(Some(exceeded)) => {
+                return spend_windows::rejection(
+                    &exceeded,
+                    spend_windows::anthropic_messages_request(
+                        request.headers(),
+                        request.uri().path(),
+                    ),
+                    now_ms,
+                )
+            }
+            Err(reason) => {
+                // Legacy blocks the request when the check fails.
+                eprintln!("client key spend window check failed: {reason}");
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "API key usage limit unavailable",
+                );
+            }
+        }
+    }
     if !policy.endpoint_allowed(category) {
         return error(StatusCode::FORBIDDEN, "Endpoint category is not allowed");
     }
@@ -8156,7 +8255,12 @@ async fn proxy_attempts(
         .is_some_and(|c| c.usage_accounting_enabled());
     let native_usage_identity = policy
         .identity()
-        .filter(|identity| identity.usage_quota.is_some() || state.native_usage_reporting)
+        .filter(|identity| {
+            identity.usage_quota.is_some()
+                || state.native_usage_reporting
+                // Spend windows read the ledger, so their keys always record it.
+                || policy.spend_limits().enabled()
+        })
         .cloned();
     let native_usage_attribution = if native_usage_identity.is_some() {
         match usage_attribution(&original_headers, &parsed) {
@@ -8217,9 +8321,12 @@ async fn proxy_attempts(
                     parsed.get("stream"),
                     None | Some(serde_json::Value::Bool(_))
                 ))
-            || parsed
-                .get("service_tier")
-                .is_some_and(|v| !v.is_null() && v.as_str() != Some("default")))
+            // Native accounting prices a non-default tier like the legacy
+            // router; product accounting stays on the default tier.
+            || (product_usage_accounting
+                && parsed
+                    .get("service_tier")
+                    .is_some_and(|v| !v.is_null() && v.as_str() != Some("default"))))
     {
         return error(
             StatusCode::BAD_REQUEST,
@@ -8307,6 +8414,48 @@ async fn proxy_attempts(
             .get(name)
             .is_some_and(|route| policy.tenant_allowed(&route.tenant_id))
     };
+    // Legacy stripModelPrefix: a `provider/model` request no combo claims
+    // drops its prefix (unless it names a custom compatible connection) and
+    // the rest resolves as a bare name below, through the aliases and the
+    // provider inference. The legacy key gate checks the name as sent; the
+    // native gates below then also check the bare name and its target.
+    let stripped = match &state.control_plane {
+        Some(control)
+            if state.product_combo.is_none()
+                && !state.product_client_keys
+                && !has_route(&model)
+                && !matches!(model.strip_prefix("combo/"), Some(name) if has_route(name)) =>
+        {
+            match control
+                .strip_model_prefix(
+                    policy
+                        .identity()
+                        .map_or("red", |identity| identity.tenant_id.as_ref()),
+                    &model,
+                )
+                .await
+            {
+                Ok(stripped) => stripped,
+                Err(_) => {
+                    return error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Model prefix stripping unavailable",
+                    )
+                }
+            }
+        }
+        _ => None,
+    };
+    let prefix_stripped = stripped.is_some();
+    let (model, requested_model) = match stripped {
+        Some(bare) => {
+            if !policy.target_allowed(&model) {
+                return error(StatusCode::FORBIDDEN, "Model is not allowed");
+            }
+            (bare.clone(), bare)
+        }
+        None => (model, requested_model),
+    };
     let alias_route =
         if !has_route(&model) && state.product_combo.is_none() && !state.product_client_keys {
             match &state.control_plane {
@@ -8384,6 +8533,7 @@ async fn proxy_attempts(
                     &requested_model,
                     protocol,
                     policy,
+                    prefix_stripped,
                 )
                 .await
             {
@@ -9036,7 +9186,8 @@ async fn proxy_attempts(
     // A Codex answer streamed for a client that asked for one object.
     let mut final_codex_folded = false;
     // The answering attempt's own upstream request, kept for stream recovery.
-    let mut final_replay: Option<reqwest::RequestBuilder> = None;
+    let mut final_replay: Option<(reqwest::RequestBuilder, Vec<u8>)> = None;
+    let mut final_cline_folded = false;
     // The connection and model that answered, for combo auto-promotion.
     let mut final_target_identity: Option<(Arc<str>, String)> = None;
     let mut final_accounting = None;
@@ -9457,7 +9608,7 @@ async fn proxy_attempts(
         } else {
             None
         };
-        let accounting_attempt = if product_usage_accounting {
+        let mut accounting_attempt = if product_usage_accounting {
             let connection = if let Some(target) = target {
                 target.product_connection.as_ref()
             } else if product_index > 0 {
@@ -9966,6 +10117,7 @@ async fn proxy_attempts(
             && !responses_compact
             && parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true);
         if codex_attempt {
+            let mut recorded_tier = "standard";
             let shaped = serde_json::from_slice::<serde_json::Value>(&payload)
                 .map_err(|_| ())
                 .and_then(|mut value| {
@@ -9978,6 +10130,7 @@ async fn proxy_attempts(
                         codex_request::shape_passthrough
                     };
                     shape(&mut value, routed, codex_account, &codex_service_tier)?;
+                    recorded_tier = codex_request::recorded_service_tier(&value);
                     if let (Some(body), Some(identity)) =
                         (value.as_object_mut(), attempt_identity.as_ref())
                     {
@@ -9989,7 +10142,104 @@ async fn proxy_attempts(
                 Ok(payload) => payload,
                 Err(()) => return error(StatusCode::BAD_REQUEST, "Invalid Codex request body"),
             };
+            // Legacy resolveEffectiveServiceTier: the outbound Codex tier is
+            // what the usage ledger records.
+            if let Some(UsageAttempt::Native { attribution, .. }) = accounting_attempt.as_mut() {
+                attribution.service_tier = Some(recorded_tier);
+            }
         }
+        // Legacy registry forceStream: the Cline API only streams, so a client
+        // that asked for one object is sent streaming and folded back.
+        let cline_attempt = attempt_protocol == ProviderProtocol::OpenAi
+            && target
+                .and_then(|target| target.provider_name.as_deref())
+                .or_else(|| {
+                    live_provider
+                        .as_ref()
+                        .and_then(|provider| provider.provider_name.as_deref())
+                })
+                == Some("cline");
+        let mut cline_folded = false;
+        if cline_attempt {
+            if let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&payload) {
+                if cline::force_stream(&mut value) {
+                    match serde_json::to_vec(&value) {
+                        Ok(forced) => {
+                            payload = forced;
+                            cline_folded = true;
+                        }
+                        Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
+                    }
+                }
+            }
+        }
+        // Legacy KiroExecutor: the chat request is translated to a
+        // CodeWhisperer conversation and the event stream answer back; a
+        // client that asked for one object gets the stream folded.
+        let kiro_attempt = attempt_protocol == ProviderProtocol::OpenAi
+            && target
+                .and_then(|target| target.provider_name.as_deref())
+                .or_else(|| {
+                    live_provider
+                        .as_ref()
+                        .and_then(|provider| provider.provider_name.as_deref())
+                })
+                == Some("kiro");
+        let kiro_account = target
+            .and_then(|target| target.kiro_account.clone())
+            .or_else(|| {
+                live_provider
+                    .as_ref()
+                    .and_then(|provider| provider.kiro_account.clone())
+            })
+            .unwrap_or_default();
+        let kiro_model = target.map_or(model.as_str(), |target| target.model.as_str());
+        let mut kiro_folded = false;
+        let mut kiro_thinking = false;
+        let mut kiro_tool_names: Vec<(String, String)> = Vec::new();
+        if kiro_attempt {
+            let Ok(value) = serde_json::from_slice::<serde_json::Value>(&payload) else {
+                return error(StatusCode::BAD_REQUEST, "Invalid request body");
+            };
+            // The client's member order, which re-serialized tool results keep.
+            let ordered = serde_json::from_slice::<kiro_eventstream::JsJson>(&payload).ok();
+            kiro_folded = value.get("stream").and_then(serde_json::Value::as_bool) != Some(true);
+            let now_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |elapsed| {
+                    i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+                });
+            let mut translated = match kiro::build_payload(
+                &value,
+                kiro_model,
+                kiro_account.profile_arn.as_deref(),
+                now_ms,
+                Some(&parsed),
+                ordered.as_ref(),
+            ) {
+                Ok(translated) => translated,
+                Err(message) => return error(StatusCode::BAD_REQUEST, message),
+            };
+            kiro_tool_names = kiro::sanitize_tools(&mut translated);
+            kiro_thinking = kiro::thinking_expected(&translated);
+            payload = match serde_json::to_vec(&translated) {
+                Ok(payload) => payload,
+                Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
+            };
+        }
+        let kiro_headers = if kiro_attempt {
+            match request_uuid_v4() {
+                Ok(invocation) => Some(kiro_account.headers(&invocation)),
+                Err(()) => {
+                    return error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Kiro request identity unavailable",
+                    )
+                }
+            }
+        } else {
+            None
+        };
         if attempt_protocol == ProviderProtocol::AntigravityImages {
             let routed = target.map_or(model.as_str(), |target| target.model.as_str());
             let project = target.and_then(|target| target.antigravity_project.as_deref());
@@ -10137,6 +10387,15 @@ async fn proxy_attempts(
         if attempt_antigravity {
             target_url.set_query(Some("alt=sse"));
         }
+        // Legacy Kiro candidate endpoints: the branded gateway first where it
+        // serves the account, then the account's CodeWhisperer runtime.
+        let kiro_fallback = if kiro_attempt {
+            kiro_account
+                .gateway_before(&target_url)
+                .map(|gateway| std::mem::replace(&mut target_url, gateway))
+        } else {
+            None
+        };
         let auth_scheme = target
             .map(|target| target.auth_scheme)
             .or_else(|| live_provider.as_ref().map(|provider| provider.auth_scheme))
@@ -10190,6 +10449,12 @@ async fn proxy_attempts(
                 ProviderAuthScheme::Auto => unreachable!("authentication was resolved"),
             };
             upstream = github_copilot_headers(upstream, attempt_provider_name, attempt_provider_id);
+            // Legacy applyClineAuthHeaders: the Cline client identification.
+            if attempt_provider_name == Some("cline") {
+                for (name, value) in cline::protocol_headers(&original_headers) {
+                    upstream = upstream.header(name, value);
+                }
+            }
             if claude_identity.is_none() {
                 match &anthropic_headers {
                     Some((version, beta)) => {
@@ -10283,6 +10548,10 @@ async fn proxy_attempts(
                     }
                 }
                 upstream = upstream.headers(assigned);
+            }
+            // Assigned, so the Kiro event-stream Accept replaces the client's.
+            if let Some(headers) = kiro_headers.as_ref() {
+                upstream = upstream.headers(headers.clone());
             }
             if let Some(headers) = target
                 .map(|t| &t.custom_headers)
@@ -10388,6 +10657,29 @@ async fn proxy_attempts(
         } else {
             None
         };
+        // Legacy pendingRequests: the attempt shows in the in-flight view
+        // while it holds its provider slot.
+        let in_flight_entry = request_logger.as_ref().and_then(|logger| {
+            let (provider_id, provider_name) = match target {
+                Some(target) => (
+                    target.provider_id.as_deref()?,
+                    target.provider_name.as_deref(),
+                ),
+                None => {
+                    let provider = live_provider.as_ref()?;
+                    (
+                        provider.provider_id.as_deref()?,
+                        provider.provider_name.as_deref(),
+                    )
+                }
+            };
+            Some(logger.control.enter_in_flight(
+                &logger.tenant_id,
+                provider_id,
+                provider_name,
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            ))
+        });
         let load_guard = target
             .map(|target| target.in_flight.clone())
             .or_else(|| {
@@ -10395,44 +10687,57 @@ async fn proxy_attempts(
                     .as_ref()
                     .map(|provider| provider.in_flight.clone())
             })
-            .map(ProviderLoadGuard::new);
+            .map(|counter| ProviderLoadGuard::new(counter).tracked(in_flight_entry));
         let mut include_antigravity_project = true;
         let attempt_started = std::time::Instant::now();
-        let response = match request_dedup::key(
-            policy.identity().map(|identity| identity.id.as_ref()),
-            target_url.as_str(),
-            wants_stream,
-            &payload,
-        ) {
-            // Legacy request dedup: an identical in-flight upstream call of
-            // this key is joined, and each request continues with its copy.
-            Some(key) => {
-                let send = build_upstream(include_antigravity_project, &payload).send();
-                let call = futures_util::FutureExt::boxed(async move {
-                    match tokio::time::timeout(HEADER_TIMEOUT, send).await {
-                        Ok(Ok(response)) => request_dedup::Snapshot::read(response)
-                            .await
-                            .map(std::sync::Arc::new)
-                            .map_err(|()| false),
-                        Ok(Err(_)) => Err(false),
-                        Err(_) => Err(true),
-                    }
-                });
-                request_dedup::deduplicate(key, call)
-                    .await
-                    .0
-                    .map(|snapshot| snapshot.response())
-            }
-            None => match tokio::time::timeout(
+        // Legacy codexTransport = "websocket": the shaped request goes over the
+        // Codex Responses WebSocket (not for compaction).
+        let codex_websocket_attempt = codex_attempt
+            && !responses_compact
+            && codex_account.is_some_and(|account| account.websocket_transport);
+        let response = if codex_websocket_attempt {
+            Ok(codex_websocket::open(
+                build_upstream(include_antigravity_project, &payload),
                 HEADER_TIMEOUT,
-                build_upstream(include_antigravity_project, &payload).send(),
             )
-            .await
-            {
-                Ok(Ok(response)) => Ok(response),
-                Ok(Err(_)) => Err(false),
-                Err(_) => Err(true),
-            },
+            .await)
+        } else {
+            match request_dedup::key(
+                policy.identity().map(|identity| identity.id.as_ref()),
+                target_url.as_str(),
+                wants_stream,
+                &payload,
+            ) {
+                // Legacy request dedup: an identical in-flight upstream call of
+                // this key is joined, and each request continues with its copy.
+                Some(key) => {
+                    let send = build_upstream(include_antigravity_project, &payload).send();
+                    let call = futures_util::FutureExt::boxed(async move {
+                        match tokio::time::timeout(HEADER_TIMEOUT, send).await {
+                            Ok(Ok(response)) => request_dedup::Snapshot::read(response)
+                                .await
+                                .map(std::sync::Arc::new)
+                                .map_err(|()| false),
+                            Ok(Err(_)) => Err(false),
+                            Err(_) => Err(true),
+                        }
+                    });
+                    request_dedup::deduplicate(key, call)
+                        .await
+                        .0
+                        .map(|snapshot| snapshot.response())
+                }
+                None => match tokio::time::timeout(
+                    HEADER_TIMEOUT,
+                    build_upstream(include_antigravity_project, &payload).send(),
+                )
+                .await
+                {
+                    Ok(Ok(response)) => Ok(response),
+                    Ok(Err(_)) => Err(false),
+                    Err(_) => Err(true),
+                },
+            }
         };
         let response = match response {
             Ok(response)
@@ -10449,6 +10754,58 @@ async fn proxy_attempts(
                     Ok(Err(_)) => Err(false),
                     Err(_) => Err(true),
                 }
+            }
+            response => response,
+        };
+        // Legacy Kiro endpoint fallback: 401, 403, 404 or the gateway's
+        // "profileArn is required" 400 retries at the CodeWhisperer runtime.
+        let response = match (response, kiro_fallback.as_ref()) {
+            (Ok(response), Some(regional)) if !response.status().is_success() => {
+                let status = response.status();
+                let mut retry = kiro::fallback_status(status.as_u16());
+                let mut kept = Some(response);
+                if !retry && status == StatusCode::BAD_REQUEST {
+                    if let Some(original) = kept.take() {
+                        let headers = original.headers().clone();
+                        let body = original.bytes().await.unwrap_or_default();
+                        retry = kiro::profile_arn_rejection(status.as_u16(), &body);
+                        let mut rebuilt = axum::http::Response::new(reqwest::Body::from(body));
+                        *rebuilt.status_mut() = status;
+                        *rebuilt.headers_mut() = headers;
+                        kept = Some(reqwest::Response::from(rebuilt));
+                    }
+                }
+                match kept {
+                    Some(kept) if !retry => Ok(kept),
+                    _ => {
+                        let (client, built) =
+                            build_upstream(include_antigravity_project, &payload).build_split();
+                        match built {
+                            Ok(mut request) => {
+                                *request.url_mut() = regional.clone();
+                                match tokio::time::timeout(HEADER_TIMEOUT, client.execute(request))
+                                    .await
+                                {
+                                    Ok(Ok(response)) => Ok(response),
+                                    Ok(Err(_)) => Err(false),
+                                    Err(_) => Err(true),
+                                }
+                            }
+                            Err(_) => Err(false),
+                        }
+                    }
+                }
+            }
+            (response, _) => response,
+        };
+        let response = match response {
+            Ok(response) if kiro_attempt && response.status().is_success() => {
+                Ok(kiro_stream::translate_response(
+                    response,
+                    kiro_model,
+                    kiro_thinking,
+                    kiro_tool_names.clone(),
+                ))
             }
             response => response,
         };
@@ -10562,9 +10919,15 @@ async fn proxy_attempts(
             }
         }
         // The attempt's own upstream request, kept for stream recovery.
-        let attempt_replay = stream_recovery
-            .enabled
-            .then(|| build_upstream(include_antigravity_project, &payload));
+        // A WebSocket answer is not replayed over HTTP.
+        // A Kiro replay would answer an untranslated event stream.
+        let attempt_replay =
+            (stream_recovery.active() && !codex_websocket_attempt && !kiro_attempt).then(|| {
+                (
+                    build_upstream(include_antigravity_project, &payload),
+                    payload.clone(),
+                )
+            });
         // Legacy updateFromHeaders: the upstream's rate headers tune the queue.
         if let Some((settings, rpm_overridden)) = admission.as_ref().and_then(|admission| {
             admission
@@ -11172,6 +11535,7 @@ async fn proxy_attempts(
         final_antigravity_image = attempt_protocol == ProviderProtocol::AntigravityImages;
         final_codex_folded = codex_folded;
         final_replay = attempt_replay;
+        final_cline_folded = cline_folded || kiro_folded;
         final_target_identity = target.and_then(|target| {
             target
                 .provider_id
@@ -11264,6 +11628,36 @@ async fn proxy_attempts(
     if response.status().is_redirection() {
         return error(StatusCode::BAD_GATEWAY, "Upstream redirect refused");
     }
+    // Legacy createRecoverableStream (opt-in), on the upstream stream before it
+    // is relayed, translated or settled: chat, Messages and Responses upstreams,
+    // whose streams end with a terminal marker.
+    let response = match (response, final_replay) {
+        (ProviderResponse::Streaming(streaming), Some((replay, payload)))
+            if stream_recovery.active()
+                && streaming.status().is_success()
+                && !final_antigravity_translated
+                && matches!(
+                    protocol,
+                    ProviderProtocol::OpenAi
+                        | ProviderProtocol::Anthropic
+                        | ProviderProtocol::OpenAiResponses
+                )
+                && streaming
+                    .headers()
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok())
+                    .is_some_and(|value| value.starts_with("text/event-stream")) =>
+        {
+            ProviderResponse::Streaming(stream_recovery::recover_response(
+                streaming,
+                stream_recovery,
+                replay,
+                payload,
+                HEADER_TIMEOUT,
+            ))
+        }
+        (response, _) => response,
+    };
     // Legacy request.completed: a combo target answered.
     if response.status().is_success() && combo_route {
         if let Some(logger) = request_logger.as_ref() {
@@ -11306,7 +11700,7 @@ async fn proxy_attempts(
             }
         }
     }
-    let response = if final_codex_folded && response.status().is_success() {
+    let response = if (final_codex_folded || final_cline_folded) && response.status().is_success() {
         let status = response.status();
         let Some(stream) = response.into_body_stream() else {
             return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
@@ -11321,11 +11715,18 @@ async fn proxy_attempts(
                 }
                 bytes.extend_from_slice(&chunk);
             }
-            let value = codex_request::responses_from_sse(&bytes, &model).ok_or(())?;
-            serde_json::to_vec(&value).map_err(|_| ())
+            let value = if final_cline_folded {
+                response_cache::fold_chat_sse(&bytes)
+            } else {
+                codex_request::responses_from_sse(&bytes, &model)
+            };
+            serde_json::to_vec(&value.ok_or(())?).map_err(|_| ())
         };
         let body = match tokio::time::timeout(HEADER_TIMEOUT, read).await {
             Ok(Ok(body)) => body,
+            _ if final_cline_folded => {
+                return error(StatusCode::BAD_GATEWAY, "Invalid provider response stream")
+            }
             _ => return error(StatusCode::BAD_GATEWAY, "Invalid Codex response stream"),
         };
         let mut headers = HeaderMap::new();
@@ -11866,14 +12267,18 @@ async fn proxy_attempts(
                         .await
                 }
                 token_attempt @ (UsageAttempt::Product { .. } | UsageAttempt::Native { .. }) => {
+                    let native = matches!(token_attempt, UsageAttempt::Native { .. });
+                    let mut reported_tier = None;
                     let usage = serde_json::from_slice::<serde_json::Value>(&bytes)
                         .ok()
                         .and_then(|v| {
                             if v.get("service_tier").is_some_and(|tier| {
                                 !tier.is_null() && tier.as_str() != Some("default")
-                            }) {
+                            }) && !native
+                            {
                                 return None;
                             }
+                            reported_tier = codex_request::reported_service_tier(&v);
                             match protocol {
                                 ProviderProtocol::OpenAiEmbeddings => {
                                     accounting::ChatUsage::from_embedding_response(&v).ok()
@@ -11902,7 +12307,10 @@ async fn proxy_attempts(
                             "Provider response is missing valid token usage",
                         );
                     };
-                    token_attempt.record(product_access.as_ref(), &usage).await
+                    token_attempt
+                        .with_reported_tier(reported_tier)
+                        .record(product_access.as_ref(), &usage)
+                        .await
                 }
             };
             if recorded.is_err() {
@@ -12033,12 +12441,6 @@ async fn proxy_attempts(
                 | ProviderProtocol::Anthropic
                 | ProviderProtocol::OpenAiResponses
         );
-    // Legacy createRecoverableStream (opt-in): a cut inside the opening window
-    // re-sends the same upstream request before any byte reaches the client.
-    let stream = match final_replay.filter(|_| passthrough_event_stream) {
-        Some(replay) => stream_recovery::recoverable(stream, replay, HEADER_TIMEOUT),
-        None => stream,
-    };
     let stream = if passthrough_event_stream {
         stream_failure_projection::project(stream)
     } else {
@@ -12915,6 +13317,7 @@ mod address_tests {
             antigravity_profile: crate::antigravity_headers::ClientProfile::Cli,
             claude_identity: None,
             codex_account: None,
+            kiro_account: None,
             rate_limit_scope: resilience::RateLimitScope::Model,
             weight: 1,
             input_cost_per_million: None,

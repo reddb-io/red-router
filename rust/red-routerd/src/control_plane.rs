@@ -39,6 +39,10 @@ pub mod compression_analytics;
 pub mod fallback_chains;
 #[path = "files_api.rs"]
 pub mod files_api;
+#[path = "github_token_renewal.rs"]
+mod github_token_renewal;
+#[path = "kiro_refresh.rs"]
+mod kiro_refresh;
 #[path = "learned_queue_limits.rs"]
 pub mod learned_queue_limits;
 #[path = "legacy_combo_adoption.rs"]
@@ -246,6 +250,8 @@ struct Inner {
     availability: RwLock<HashMap<String, Arc<ProviderAvailability>>>,
     /// Legacy credential health cache and sweep timing (memory only).
     credential_health: StdMutex<crate::credential_health::State>,
+    /// Upstream attempts in flight (legacy `pendingRequests`, memory only).
+    in_flight: Arc<crate::in_flight::InFlight>,
     /// One sweep at a time (legacy `sweepInProgress`).
     credential_sweep: tokio::sync::Mutex<()>,
     webhook_alerts: StdMutex<webhooks::AlertDedup>,
@@ -292,6 +298,10 @@ struct OAuthRefreshConfig {
     claude_client_id: String,
     agy_endpoint: reqwest::Url,
     github_endpoint: reqwest::Url,
+    github_oauth_endpoint: reqwest::Url,
+    cline_endpoint: reqwest::Url,
+    /// The test server standing in for every Kiro refresh endpoint.
+    kiro_test_endpoint: Option<reqwest::Url>,
     xai_endpoint: reqwest::Url,
     xai_client_id: String,
     xai_provider_endpoint: reqwest::Url,
@@ -491,6 +501,7 @@ struct DirectAccount {
     antigravity_profile: crate::antigravity_headers::ClientProfile,
     claude_identity: Option<Arc<crate::ClaudeIdentity>>,
     codex_account: Option<Arc<crate::codex_request::CodexAccount>>,
+    kiro_account: Option<Arc<crate::kiro::KiroAccount>>,
     quota: Arc<TargetQuota>,
     synced_models: Option<Arc<SyncedModelInventory>>,
     model_rules: Option<Arc<provider_rules::ModelRules>>,
@@ -989,6 +1000,12 @@ pub struct ClientKeyInput {
     /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
     /// beyond the minute and the day).
     pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
+    /// Omitted keeps the daily spend limit in USD (03:00 UTC days); 0
+    /// removes it.
+    pub daily_spend_limit_usd: Option<f64>,
+    /// Omitted keeps the weekly spend limit in USD (weekly quota windows);
+    /// 0 removes it.
+    pub weekly_spend_limit_usd: Option<f64>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -1039,6 +1056,12 @@ pub struct ClientKeyIssueInput {
     /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
     /// beyond the minute and the day).
     pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
+    /// Omitted keeps the daily spend limit in USD (03:00 UTC days); 0
+    /// removes it.
+    pub daily_spend_limit_usd: Option<f64>,
+    /// Omitted keeps the weekly spend limit in USD (weekly quota windows);
+    /// 0 removes it.
+    pub weekly_spend_limit_usd: Option<f64>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -1198,6 +1221,8 @@ impl ClientKeyIssueInput {
             response_cache_bypass: self.response_cache_bypass,
             compression_disabled: self.compression_disabled,
             rate_windows: self.rate_windows,
+            daily_spend_limit_usd: self.daily_spend_limit_usd,
+            weekly_spend_limit_usd: self.weekly_spend_limit_usd,
             enabled: self.enabled,
             expires_at_unix: self.expires_at_unix,
             access_schedule: self.access_schedule,
@@ -1237,6 +1262,10 @@ pub struct ClientKeyView {
     pub compression_disabled: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rate_windows: Vec<crate::client_key_limits::RateWindow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub daily_spend_limit_usd: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weekly_spend_limit_usd: Option<f64>,
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
     pub access_schedule: Option<AccessScheduleConfig>,
@@ -2097,6 +2126,13 @@ impl OAuthRefreshConfig {
                 .map_err(|_| "invalid Antigravity OAuth token URL")?,
             github_endpoint: reqwest::Url::parse(GITHUB_COPILOT_TOKEN_URL)
                 .map_err(|_| "invalid GitHub Copilot token URL")?,
+            github_oauth_endpoint: reqwest::Url::parse(
+                github_token_renewal::GITHUB_OAUTH_TOKEN_URL,
+            )
+            .map_err(|_| "invalid GitHub OAuth token URL")?,
+            cline_endpoint: reqwest::Url::parse(crate::cline::REFRESH_URL)
+                .map_err(|_| "invalid Cline OAuth refresh URL")?,
+            kiro_test_endpoint: None,
             xai_endpoint: reqwest::Url::parse(XAI_OAUTH_TOKEN_URL)
                 .map_err(|_| "invalid xAI OAuth token URL")?,
             xai_client_id,
@@ -2193,6 +2229,14 @@ impl OAuthRefreshConfig {
         github_endpoint.set_path("/copilot-token");
         github_endpoint.set_query(None);
         github_endpoint.set_fragment(None);
+        let mut github_oauth_endpoint = codex_endpoint.clone();
+        github_oauth_endpoint.set_path("/github-oauth-token");
+        github_oauth_endpoint.set_query(None);
+        github_oauth_endpoint.set_fragment(None);
+        let mut cline_endpoint = codex_endpoint.clone();
+        cline_endpoint.set_path("/cline-refresh");
+        cline_endpoint.set_query(None);
+        cline_endpoint.set_fragment(None);
         let mut xai_endpoint = codex_endpoint.clone();
         xai_endpoint.set_path("/xai-token");
         xai_endpoint.set_query(None);
@@ -2213,6 +2257,7 @@ impl OAuthRefreshConfig {
         openference_userinfo_endpoint.set_path("/openference-userinfo");
         openference_userinfo_endpoint.set_query(None);
         openference_userinfo_endpoint.set_fragment(None);
+        let kiro_test_endpoint = Some(codex_endpoint.clone());
         Self {
             codex_provider_endpoint,
             codex_endpoint: codex_endpoint.clone(),
@@ -2227,6 +2272,9 @@ impl OAuthRefreshConfig {
             claude_client_id: CLAUDE_OAUTH_CLIENT_ID.to_owned(),
             agy_endpoint: codex_endpoint,
             github_endpoint,
+            github_oauth_endpoint,
+            cline_endpoint,
+            kiro_test_endpoint,
             xai_endpoint,
             xai_client_id: "test-xai-client".to_owned(),
             xai_provider_endpoint,
@@ -2615,6 +2663,7 @@ impl ControlPlane {
             oauth_provider_ids: RwLock::new(oauth_provider_ids),
             availability: RwLock::new(availability),
             credential_health: StdMutex::new(crate::credential_health::State::default()),
+            in_flight: Arc::default(),
             credential_sweep: tokio::sync::Mutex::new(()),
             webhook_alerts: StdMutex::new(webhooks::AlertDedup::default()),
             webhook_subscriptions: StdMutex::new(webhooks::Subscriptions::default()),
@@ -3609,10 +3658,40 @@ impl ControlPlane {
             crate::antigravity_headers::ClientProfile::Cli,
             |(profile, _)| profile,
         );
-        match self
-            .exchange_oauth_token(&oauth.oauth_provider, refresh_token.as_str(), agy_profile)
-            .await
-        {
+        // A GitHub account renews its GitHub token first when it is due (legacy
+        // refreshGitHubToken), then mints the Copilot token from it.
+        let mut kiro_client = None;
+        let (exchanged, github_renewed) = if oauth.oauth_provider == "github" {
+            match self
+                .exchange_github_with_renewal(&provider, refresh_token.as_str())
+                .await
+            {
+                Ok((tokens, renewed)) => (Ok(tokens), renewed),
+                Err(failure) => (Err(failure), None),
+            }
+        } else if oauth.oauth_provider == "kiro" {
+            match self
+                .exchange_kiro_token(&provider, refresh_token.as_str())
+                .await
+            {
+                Ok((tokens, client)) => {
+                    kiro_client = client;
+                    (Ok(tokens), None)
+                }
+                Err(failure) => (Err(failure), None),
+            }
+        } else {
+            (
+                self.exchange_oauth_token(
+                    &oauth.oauth_provider,
+                    refresh_token.as_str(),
+                    agy_profile,
+                )
+                .await,
+                None,
+            )
+        };
+        match exchanged {
             Ok(tokens) => {
                 let access_ciphertext = encrypt_async(
                     tokens.access_token.as_str(),
@@ -3662,6 +3741,14 @@ impl ControlPlane {
                     _ => None,
                 };
                 let _mutation = self.0.mutation.lock().await;
+                if let Some(renewed) = github_renewed.as_ref() {
+                    // The rotated GitHub refresh token must outlive this refresh.
+                    self.persist_github_renewal(&provider, renewed).await?;
+                }
+                if let Some(client) = kiro_client.as_ref() {
+                    // The re-registered OIDC client refreshes the next time.
+                    self.persist_kiro_client(&provider, client).await?;
+                }
                 if let Some(project) = agy_project.as_deref() {
                     // Best effort, as the legacy persistence: the rotated token stands either way.
                     let _ = self.persist_agy_session_project(&provider, project).await;
@@ -3735,6 +3822,9 @@ impl ControlPlane {
     ) -> Result<OAuthTokenPair, OAuthExchangeFailure> {
         if oauth_provider == "github" {
             return self.exchange_github_copilot_token(refresh_token).await;
+        }
+        if oauth_provider == "cline" {
+            return self.exchange_cline_token(refresh_token).await;
         }
         let (endpoint, client_id, client_secret, claude) = match oauth_provider {
             "codex" => (
@@ -3888,6 +3978,72 @@ impl ControlPlane {
             access_token: Zeroizing::new(access_token),
             refresh_token: Zeroizing::new(refresh_token),
             expires_at_unix: now.saturating_add(expires_in),
+        })
+    }
+
+    /// Legacy `refreshClineToken`: a JSON refresh grant answered in camelCase.
+    async fn exchange_cline_token(
+        &self,
+        refresh_token: &str,
+    ) -> Result<OAuthTokenPair, OAuthExchangeFailure> {
+        let refresh_token = validate_oauth_token(refresh_token)?;
+        let response = self
+            .0
+            .oauth_refresh_client
+            .post(self.0.oauth_refresh.cline_endpoint.clone())
+            .header(header::ACCEPT.as_str(), "application/json")
+            .json(&crate::cline::refresh_body(&refresh_token))
+            .send()
+            .await
+            .map_err(|error| OAuthExchangeFailure::Transient {
+                category: if error.is_timeout() {
+                    "timeout"
+                } else {
+                    "unavailable"
+                },
+                status: None,
+            })?;
+        let status = response.status().as_u16();
+        let body = read_bounded_response(response, OAUTH_REFRESH_MAX_BODY_BYTES)
+            .await
+            .map_err(|category| OAuthExchangeFailure::Transient {
+                category,
+                status: Some(status),
+            })?;
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+        if !(200..300).contains(&status) {
+            let code = oauth_error_code(&value);
+            if oauth_terminal_error("cline", status, &code) {
+                return Err(OAuthExchangeFailure::Terminal { code, status });
+            }
+            return Err(OAuthExchangeFailure::Transient {
+                category: if status == 429 {
+                    "rate_limited"
+                } else if status >= 500 {
+                    "upstream_error"
+                } else {
+                    "request_rejected"
+                },
+                status: Some(status),
+            });
+        }
+        let now = unix_time_seconds()
+            .ok()
+            .and_then(|value| i64::try_from(value).ok())
+            .ok_or(OAuthExchangeFailure::Transient {
+                category: "invalid_response",
+                status: Some(status),
+            })?;
+        let refreshed = crate::cline::parse_refresh(&value, &refresh_token, now).ok_or(
+            OAuthExchangeFailure::Transient {
+                category: "invalid_response",
+                status: Some(status),
+            },
+        )?;
+        Ok(OAuthTokenPair {
+            access_token: Zeroizing::new(validate_oauth_token(&refreshed.access_token)?),
+            refresh_token: Zeroizing::new(validate_oauth_token(&refreshed.refresh_token)?),
+            expires_at_unix: refreshed.expires_at_unix,
         })
     }
 
@@ -4292,6 +4448,61 @@ impl ControlPlane {
             .map(Some)
     }
 
+    /// The key's first exceeded spend window, daily before weekly, or none
+    /// (legacy `getApiKeyUsageLimitStatus`; see `spend_windows`). The week
+    /// is anchored on the weekly quota resets of the key tenant's enabled
+    /// provider connections. Only windows with a limit are read.
+    pub(crate) async fn key_spend_exceeded(
+        &self,
+        identity: &crate::policy::ClientIdentity,
+        limits: crate::spend_windows::SpendLimits,
+        now_ms: i64,
+    ) -> Result<Option<crate::spend_windows::Exceeded>, &'static str> {
+        let usage = self
+            .0
+            .native_usage
+            .read()
+            .await
+            .clone()
+            .ok_or("native usage storage unavailable")?;
+        let (daily_start, daily_reset) = crate::spend_windows::daily_window(now_ms);
+        let daily = match limits.daily_microusd {
+            Some(_) => usage.key_spend_since(&identity.id, daily_start).await?,
+            None => crate::spend_windows::WindowSpend::default(),
+        };
+        let weekly = match limits.weekly_microusd {
+            Some(_) => {
+                let active: HashSet<String> = self
+                    .0
+                    .database
+                    .providers()
+                    .await?
+                    .into_iter()
+                    .filter(|provider| {
+                        provider.enabled && *provider.tenant_id == *identity.tenant_id
+                    })
+                    .map(|provider| provider.id)
+                    .collect();
+                let resets = self
+                    .0
+                    .database
+                    .provider_quotas()
+                    .await?
+                    .into_iter()
+                    .filter(|quota| active.contains(&quota.provider_id))
+                    .map(|quota| quota.weekly_reset_unix_ms);
+                let (start, reset) = crate::spend_windows::weekly_window(now_ms, resets);
+                (usage.key_spend_since(&identity.id, start).await?, reset)
+            }
+            None => (crate::spend_windows::WindowSpend::default(), None),
+        };
+        Ok(crate::spend_windows::exceeded(
+            limits,
+            (daily, daily_reset),
+            weekly,
+        ))
+    }
+
     pub(crate) async fn maintain_native_usage(
         &self,
         actor: Option<&str>,
@@ -4492,6 +4703,25 @@ impl ControlPlane {
             .sql_pool()
             .ok_or("request log requires SQLite storage")?;
         crate::request_log::summary(pool, query).await
+    }
+
+    pub(crate) async fn request_latency_stats(
+        &self,
+        query: &crate::request_log::Query,
+        provider: Option<&str>,
+        model: Option<&str>,
+        min_samples: usize,
+        max_rows: i64,
+    ) -> Result<Vec<crate::request_log::LatencyStats>, &'static str> {
+        if self.0.native_usage.read().await.is_none() {
+            return Err("request log requires SQLite storage");
+        }
+        let pool = self
+            .0
+            .database
+            .sql_pool()
+            .ok_or("request log requires SQLite storage")?;
+        crate::request_log::latency_stats(pool, query, provider, model, min_samples, max_rows).await
     }
 
     pub(crate) async fn request_explanation(
@@ -5127,6 +5357,7 @@ impl ControlPlane {
                 runtime.antigravity_profile = account.antigravity_profile;
                 runtime.claude_identity = account.claude_identity.clone();
                 runtime.codex_account = account.codex_account.clone();
+                runtime.kiro_account = account.kiro_account.clone();
                 let circuit = self.circuit_for(&provider.id, &provider.upstream_url).await;
                 runtime.in_flight = circuit.in_flight();
                 runtime.circuit = Some(circuit);
@@ -5236,14 +5467,16 @@ impl ControlPlane {
     /// bare model name, when that provider has accounts for the tenant. An
     /// operator-selected active provider keeps receiving bare names, and any
     /// other outcome (ambiguous, unknown or inactive) leaves the request to
-    /// the existing path.
+    /// the existing path. A name left by `stripModelPrefix` is always
+    /// inferred, as the legacy `getModelInfoCore` does for every bare name.
     async fn infer_bare_model_provider(
         &self,
         tenant: &str,
         requested: &str,
         policy: &ClientPolicy,
+        stripped: bool,
     ) -> Result<Option<(String, String)>, &'static str> {
-        if self.0.current.read().await.is_some() {
+        if !stripped && self.0.current.read().await.is_some() {
             return Ok(None);
         }
         if !crate::valid_model_identifier(requested)
@@ -5297,16 +5530,18 @@ impl ControlPlane {
 
     /// Compile a provider/model request against the current tenant's account
     /// pool. Provider clients are cached per snapshot, not recreated per call.
-    /// A bare model name takes the provider the legacy inference picks.
+    /// A bare model name takes the provider the legacy inference picks;
+    /// `stripped` marks a name `stripModelPrefix` left.
     pub(crate) async fn direct_provider_route(
         &self,
         tenant: &str,
         requested: &str,
         request_protocol: ProviderProtocol,
         policy: &ClientPolicy,
+        stripped: bool,
     ) -> Result<Option<Arc<ModelRoute>>, &'static str> {
         Ok(self
-            .direct_provider_targets(tenant, requested, request_protocol, policy)
+            .direct_provider_targets_for(tenant, requested, request_protocol, policy, stripped)
             .await?
             .map(|targets| {
                 Arc::new(direct_model_route(
@@ -5327,12 +5562,24 @@ impl ControlPlane {
         request_protocol: ProviderProtocol,
         policy: &ClientPolicy,
     ) -> Result<Option<Vec<crate::ModelTarget>>, &'static str> {
+        self.direct_provider_targets_for(tenant, requested, request_protocol, policy, false)
+            .await
+    }
+
+    async fn direct_provider_targets_for(
+        &self,
+        tenant: &str,
+        requested: &str,
+        request_protocol: ProviderProtocol,
+        policy: &ClientPolicy,
+        stripped: bool,
+    ) -> Result<Option<Vec<crate::ModelTarget>>, &'static str> {
         let inferred;
         let (prefix, model) = match requested.split_once('/') {
             Some(parts) => parts,
             None => {
                 let Some(found) = self
-                    .infer_bare_model_provider(tenant, requested, policy)
+                    .infer_bare_model_provider(tenant, requested, policy, stripped)
                     .await?
                 else {
                     return Ok(None);
@@ -7171,7 +7418,14 @@ impl ControlPlane {
                     .ok_or("OAuth provider is required")?;
                 if !matches!(
                     oauth_provider,
-                    "codex" | "claude" | "agy" | "github" | "xai-oauth" | "openference"
+                    "codex"
+                        | "claude"
+                        | "agy"
+                        | "github"
+                        | "xai-oauth"
+                        | "openference"
+                        | "cline"
+                        | "kiro"
                 ) {
                     return Err("unsupported OAuth provider");
                 }
@@ -8614,6 +8868,25 @@ impl ControlPlane {
             .await
     }
 
+    async fn native_usage_analytics(
+        &self,
+        tenant_id: Option<&str>,
+        key_ids: &[String],
+        from_unix_ms: i64,
+        to_unix_ms: i64,
+    ) -> Result<crate::native_usage::UsageAnalytics, &'static str> {
+        let usage = self
+            .0
+            .native_usage
+            .read()
+            .await
+            .clone()
+            .ok_or("native usage storage unavailable")?;
+        usage
+            .analytics(tenant_id, key_ids, from_unix_ms, to_unix_ms)
+            .await
+    }
+
     async fn native_usage_report(
         &self,
         tenant_id: Option<&str>,
@@ -8992,7 +9265,17 @@ impl ControlPlane {
                 if let Some(windows) = input.rate_windows.clone() {
                     limits.rate_windows = windows;
                 }
+                if let Some(usd) = input.daily_spend_limit_usd {
+                    limits.daily_spend_limit_microusd = crate::spend_windows::limit_micros(usd)?;
+                }
+                if let Some(usd) = input.weekly_spend_limit_usd {
+                    limits.weekly_spend_limit_microusd = crate::spend_windows::limit_micros(usd)?;
+                }
                 limits.validate()?;
+                // Spend windows read the native usage ledger.
+                if limits.spend_limits().enabled() && self.0.native_usage.read().await.is_none() {
+                    return Err("client key spend limits require SQLite storage");
+                }
                 limits.encode()
             },
             model_access_mode: effective_model_access_mode(
@@ -10772,6 +11055,7 @@ impl ControlPlane {
         let antigravity_projects = self.antigravity_projects().await?;
         let claude_identities = self.claude_identities().await?;
         let codex_accounts = self.codex_accounts().await?;
+        let kiro_accounts = self.kiro_accounts().await?;
         let live = match self.0.database.active_provider().await? {
             Some(record) => {
                 let rate_limit_scope = resilience
@@ -10818,6 +11102,9 @@ impl ControlPlane {
                     .get(&(record.id.clone(), record.updated_at))
                     .cloned();
                 live.codex_account = codex_accounts
+                    .get(&(record.id.clone(), record.updated_at))
+                    .cloned();
+                live.kiro_account = kiro_accounts
                     .get(&(record.id.clone(), record.updated_at))
                     .cloned();
                 live.custom_headers = self.request_headers(&record).await?;
@@ -10963,6 +11250,7 @@ impl ControlPlane {
         let antigravity_projects = self.antigravity_projects().await?;
         let claude_identities = self.claude_identities().await?;
         let codex_accounts = self.codex_accounts().await?;
+        let kiro_accounts = self.kiro_accounts().await?;
         let pins: HashMap<_, _> = self
             .0
             .database
@@ -11066,6 +11354,9 @@ impl ControlPlane {
                         .get(&(provider.id.clone(), provider.updated_at))
                         .cloned();
                     runtime.codex_account = codex_accounts
+                        .get(&(provider.id.clone(), provider.updated_at))
+                        .cloned();
+                    runtime.kiro_account = kiro_accounts
                         .get(&(provider.id.clone(), provider.updated_at))
                         .cloned();
                     runtime.tenant_id = Arc::from(provider.tenant_id.clone());
@@ -11269,6 +11560,7 @@ impl ControlPlane {
                 ),
                 claude_identity: claude_identities.get(&key).cloned(),
                 codex_account: codex_accounts.get(&key).cloned(),
+                kiro_account: kiro_accounts.get(&key).cloned(),
                 quota: self.quota_state(&provider.id).await,
                 synced_models,
                 model_rules: model_rules.get(&provider.id).cloned(),
@@ -11696,7 +11988,14 @@ impl ControlPlane {
             .map(|record| {
                 if !matches!(
                     record.oauth_provider.as_str(),
-                    "codex" | "claude" | "agy" | "github" | "xai-oauth" | "openference"
+                    "codex"
+                        | "claude"
+                        | "agy"
+                        | "github"
+                        | "xai-oauth"
+                        | "openference"
+                        | "cline"
+                        | "kiro"
                 ) || record.generation < 0
                     || record.refresh_token_ciphertext.is_empty()
                 {
@@ -12667,6 +12966,29 @@ impl ControlPlane {
         self.0.global_settings.read().await.combo_auto_promote()
     }
 
+    /// The bare model a `provider/model` request re-resolves as under the
+    /// legacy `stripModelPrefix` setting, or none when the setting is off or
+    /// the prefix is one of the tenant's custom compatible connections (a
+    /// provider node, by prefix or id).
+    pub(crate) async fn strip_model_prefix(
+        &self,
+        tenant: &str,
+        requested: &str,
+    ) -> Result<Option<String>, &'static str> {
+        if !requested.contains('/') || !self.0.global_settings.read().await.strip_model_prefix() {
+            return Ok(None);
+        }
+        let nodes = self.0.database.provider_nodes().await?;
+        Ok(
+            crate::strip_model_prefix::stripped_model(requested, |prefix| {
+                nodes.iter().any(|node| {
+                    node.tenant_id == tenant && (node.prefix == prefix || node.id == prefix)
+                })
+            })
+            .map(str::to_owned),
+        )
+    }
+
     /// Legacy `promoteSuccessfulComboModel`: the stored combo's first target
     /// naming this connection and model moves to the front, and routes
     /// recompile. Already first, or absent, changes nothing.
@@ -12724,6 +13046,20 @@ impl ControlPlane {
             .await
             .model_lockout_policy()
             .clone()
+    }
+
+    /// Counts one upstream attempt in the in-flight view until the guard
+    /// drops.
+    pub(crate) fn enter_in_flight(
+        &self,
+        tenant_id: &str,
+        provider_id: &str,
+        provider_name: Option<&str>,
+        model: &str,
+    ) -> crate::in_flight::InFlightGuard {
+        self.0
+            .in_flight
+            .enter(tenant_id, provider_id, provider_name, model)
     }
 
     /// The Codex service tier policy (legacy `codexServiceTier`).
@@ -13522,6 +13858,12 @@ fn client_view(record: &StoredClientKey) -> Result<ClientKeyView, &'static str> 
         response_cache_bypass: limits.response_cache_bypass,
         compression_disabled: limits.compression_disabled,
         rate_windows: limits.rate_windows.clone(),
+        daily_spend_limit_usd: limits
+            .daily_spend_limit_microusd
+            .map(|micros| micros as f64 / 1_000_000.0),
+        weekly_spend_limit_usd: limits
+            .weekly_spend_limit_microusd
+            .map(|micros| micros as f64 / 1_000_000.0),
         blocked_models: parse_list(&record.blocked_models_json)?,
         allowed_provider_ids: parse_list(&record.allowed_provider_ids_json)?,
         max_concurrent_requests: positive_u64(record.max_concurrent)?,
@@ -14477,13 +14819,7 @@ fn stored_policy(record: &StoredClientKey) -> Result<StoredPolicy, &'static str>
             list_auto_combos: view.list_auto_combos,
             public_models_only: view.public_models_only,
         },
-        limits: crate::client_key_limits::KeyRuntimeLimits {
-            max_sessions: view.max_sessions,
-            throttle_delay_ms: view.throttle_delay_ms,
-            response_cache_bypass: view.response_cache_bypass,
-            compression_disabled: view.compression_disabled,
-            rate_windows: view.rate_windows.clone(),
-        },
+        limits: crate::client_key_limits::KeyRuntimeLimits::decode(&record.limits_json)?,
         key_hash,
         enabled: record.enabled,
         expires_at_unix: view.expires_at_unix,
@@ -15176,6 +15512,8 @@ fn oauth_rotation_group(provider: &str) -> Result<&'static str, &'static str> {
         "github" => Ok("github-copilot-oauth"),
         "xai-oauth" => Ok("xai-oauth"),
         "openference" => Ok("openference-oauth"),
+        "cline" => Ok("cline-workos"),
+        "kiro" => Ok("kiro-aws"),
         _ => Err("unsupported OAuth provider"),
     }
 }
@@ -15714,6 +16052,11 @@ fn oauth_terminal_error(provider: &str, status: u16, code: &str) -> bool {
         "openference" => {
             status == 401 || matches!(code, "invalid_grant" | "token_expired" | "invalid_token")
         }
+        "cline" => crate::cline::terminal_refresh_error(code),
+        "kiro" => matches!(
+            code,
+            "InvalidGrantException" | "ExpiredTokenException" | "invalid_grant" | "invalid_client"
+        ),
         _ => false,
     }
 }
@@ -16983,6 +17326,212 @@ pub async fn get_usage_breakdown(
             let mut response =
                 Json(serde_json::json!({"breakdown":{"by":query.by,"groups":groups}}))
                     .into_response();
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store, max-age=0"),
+            );
+            response
+        }
+        Err("invalid usage report query") => {
+            api_error(StatusCode::BAD_REQUEST, "Invalid usage report query")
+        }
+        Err(_) => api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Usage reporting unavailable",
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct UsageAnalyticsQuery {
+    range: Option<String>,
+    #[serde(rename = "startDate")]
+    start_date: Option<String>,
+    #[serde(rename = "endDate")]
+    end_date: Option<String>,
+    #[serde(rename = "apiKeyIds")]
+    api_key_ids: Option<String>,
+    tenant_id: Option<String>,
+}
+
+/// A legacy analytics date: an ISO instant, or a calendar date at UTC
+/// midnight.
+fn legacy_analytics_instant(value: &str) -> Option<i64> {
+    if let Ok(instant) = chrono::DateTime::parse_from_rfc3339(value) {
+        return Some(instant.timestamp_millis());
+    }
+    chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        .ok()?
+        .and_hms_opt(0, 0, 0)
+        .map(|midnight| midnight.and_utc().timestamp_millis())
+}
+
+/// Legacy `getRangeStartIso` (in UTC), `startDate` and `endDate`: the
+/// `[from, to)` window of an analytics query; `all` and unknown ranges
+/// start at the first ledger timestamp.
+fn legacy_analytics_window(query: &UsageAnalyticsQuery, now: i64) -> Option<(i64, i64)> {
+    const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
+    let to = match query.end_date.as_deref().filter(|value| !value.is_empty()) {
+        Some(end) => legacy_analytics_instant(end)?.saturating_add(1),
+        None => now.saturating_add(1),
+    };
+    let from = match query
+        .start_date
+        .as_deref()
+        .filter(|value| !value.is_empty())
+    {
+        Some(start) => legacy_analytics_instant(start)?,
+        None => {
+            let days = match query.range.as_deref().unwrap_or("30d") {
+                "1d" => Some(1),
+                "7d" => Some(7),
+                "30d" => Some(30),
+                "90d" => Some(90),
+                "180d" => Some(180),
+                "365d" => Some(365),
+                _ => None,
+            };
+            match (days, query.range.as_deref()) {
+                (Some(days), _) => now.saturating_sub(days * DAY_MS),
+                (None, Some("ytd")) => {
+                    let year = chrono::DateTime::from_timestamp_millis(now)?
+                        .format("%Y")
+                        .to_string();
+                    legacy_analytics_instant(&format!("{year}-01-01"))?
+                }
+                (None, _) => crate::native_usage::MIN_USAGE_TIMESTAMP_MS,
+            }
+        }
+    };
+    Some((from.max(crate::native_usage::MIN_USAGE_TIMESTAMP_MS), to))
+}
+
+/// Legacy `roundCost`: dollars rounded to the micro-dollar.
+fn legacy_cost(usd: f64) -> f64 {
+    (usd * 1_000_000.0 + 0.5).floor() / 1_000_000.0
+}
+
+/// `GET /api/usage/analytics` (and `/api/admin/usage/analytics`): the
+/// legacy analytics summary totals, `byServiceTier` and the weekly pattern
+/// from the usage ledger, for `range` (30 days by default) or
+/// `startDate`/`endDate`, and `apiKeyIds`.
+pub async fn get_usage_analytics(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    Query(query): Query<UsageAnalyticsQuery>,
+) -> Response {
+    let Some(control) = &state.control_plane else {
+        return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    let Some(scope) = control.management_scope(&headers).await else {
+        return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
+    };
+    let tenant_id = match (scope.tenant_id.as_deref(), query.tenant_id.as_deref()) {
+        (Some(tenant), Some(requested)) if tenant != requested => {
+            return api_error(StatusCode::BAD_REQUEST, "Invalid usage report query");
+        }
+        (Some(tenant), _) => Some(tenant),
+        (None, requested) => requested,
+    };
+    let Ok(now) = unix_time_ms() else {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Usage reporting unavailable",
+        );
+    };
+    let Some((from_unix_ms, to_unix_ms)) = legacy_analytics_window(&query, now) else {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid usage report query");
+    };
+    let key_ids: Vec<String> = query
+        .api_key_ids
+        .as_deref()
+        .unwrap_or("")
+        .split(',')
+        .filter(|key| !key.is_empty())
+        .map(str::to_owned)
+        .collect();
+    match control
+        .native_usage_analytics(tenant_id, &key_ids, from_unix_ms, to_unix_ms)
+        .await
+    {
+        Ok(analytics) => {
+            let tier = |name: &str| {
+                analytics
+                    .by_service_tier
+                    .iter()
+                    .find(|row| row.service_tier == name)
+            };
+            let requests = |name: &str| tier(name).map_or(0, |row| row.request_count);
+            let cost = |name: &str| legacy_cost(tier(name).map_or(0.0, |row| row.cost_usd));
+            let total_cost: f64 = analytics
+                .by_service_tier
+                .iter()
+                .map(|row| row.cost_usd)
+                .sum();
+            let flex_savings = tier("flex").map_or(0.0, |row| row.savings_usd);
+            let flex_tokens = tier("flex").map_or(0.0, |row| row.usage_savings_tokens);
+            let fast_share = if analytics.request_count > 0 {
+                (requests("priority") as f64 / analytics.request_count as f64 * 10_000.0).round()
+                    / 100.0
+            } else {
+                0.0
+            };
+            let by_service_tier: Vec<serde_json::Value> = analytics
+                .by_service_tier
+                .iter()
+                .map(|row| {
+                    serde_json::json!({
+                        "serviceTier": row.service_tier,
+                        "label": row.service_tier,
+                        "requests": row.request_count,
+                        "promptTokens": row.tokens_input,
+                        "completionTokens": row.tokens_output,
+                        "totalTokens": row.tokens_input.saturating_add(row.tokens_output),
+                        "cost": legacy_cost(row.cost_usd),
+                        "savings": legacy_cost(row.savings_usd),
+                        "usageSavingsTokens": (row.usage_savings_tokens + 0.5).floor() as i64,
+                    })
+                })
+                .collect();
+            let weekly_pattern: Vec<serde_json::Value> = analytics
+                .weekly_pattern
+                .iter()
+                .map(|day| {
+                    serde_json::json!({
+                        "day": day.day,
+                        "avgTokens": if day.active_days > 0 {
+                            (day.total_tokens as f64 / day.active_days as f64).round() as i64
+                        } else {
+                            0
+                        },
+                        "totalTokens": day.total_tokens,
+                    })
+                })
+                .collect();
+            let mut response = Json(serde_json::json!({
+                "summary": {
+                    "totalRequests": analytics.request_count,
+                    "promptTokens": analytics.tokens_input,
+                    "completionTokens": analytics.tokens_output,
+                    "totalTokens": analytics.tokens_input.saturating_add(analytics.tokens_output),
+                    "totalCost": legacy_cost(total_cost),
+                    "fastRequests": requests("priority"),
+                    "fastCost": cost("priority"),
+                    "flexRequests": requests("flex"),
+                    "flexCost": cost("flex"),
+                    "flexSavings": legacy_cost(flex_savings),
+                    "flexUsageSavingsTokens": (flex_tokens + 0.5).floor() as i64,
+                    "standardRequests": requests("standard"),
+                    "standardCost": cost("standard"),
+                    "fastRequestSharePct": fast_share,
+                },
+                "byServiceTier": by_service_tier,
+                "weeklyPattern": weekly_pattern,
+                "weeklyTokens": analytics.weekly_pattern.iter().map(|day| day.total_tokens).collect::<Vec<_>>(),
+                "weeklyCounts": analytics.weekly_pattern.iter().map(|day| day.request_count).collect::<Vec<_>>(),
+                "window": {"from_unix_ms": from_unix_ms, "to_unix_ms": to_unix_ms},
+            }))
+            .into_response();
             response.headers_mut().insert(
                 header::CACHE_CONTROL,
                 HeaderValue::from_static("no-store, max-age=0"),
@@ -18905,6 +19454,137 @@ pub async fn get_request_log_summary(
                 .headers_mut()
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             response
+        }
+        Err("request log requires SQLite storage") => api_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "The request log requires SQLite storage",
+        ),
+        Err(_) => api_error(StatusCode::SERVICE_UNAVAILABLE, "Request log unavailable"),
+    }
+}
+
+/// `GET /api/admin/request-log/in-flight`: the upstream attempts in flight
+/// now by tenant, provider account and model (legacy usage stats
+/// `activeRequests` from `pendingRequests`); a tenant identity sees its
+/// tenant.
+pub async fn get_in_flight_requests(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(control) = &state.control_plane else {
+        return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    let Some(scope) = control.management_scope(&headers).await else {
+        return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
+    };
+    let rows = control.0.in_flight.rows(scope.tenant_id.as_deref());
+    let total: usize = rows.iter().map(|row| row.count).sum();
+    let mut response =
+        Json(serde_json::json!({ "activeRequests": rows, "total": total })).into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+#[derive(Deserialize)]
+pub struct LatencyStatsParams {
+    #[serde(rename = "windowHours")]
+    window_hours: Option<f64>,
+    #[serde(rename = "minSamples")]
+    min_samples: Option<usize>,
+    #[serde(rename = "maxRows")]
+    max_rows: Option<i64>,
+    provider: Option<String>,
+    model: Option<String>,
+    tenant_id: Option<String>,
+}
+
+/// `GET /api/usage/model-latency-stats` (and
+/// `/api/admin/usage/model-latency-stats`): legacy `getModelLatencyStats`
+/// from the request log, over `windowHours` (24 by default, at most 720).
+pub async fn get_model_latency_stats(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    Query(params): Query<LatencyStatsParams>,
+) -> Response {
+    let Some(control) = &state.control_plane else {
+        return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    let Some(scope) = control.management_scope(&headers).await else {
+        return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
+    };
+    if scope.tenant_id.as_deref().is_some_and(|tenant| {
+        params
+            .tenant_id
+            .as_deref()
+            .is_some_and(|asked| asked != tenant)
+    }) {
+        return api_error(StatusCode::FORBIDDEN, "Tenant is outside this identity");
+    }
+    let window_hours = params.window_hours.unwrap_or(24.0);
+    let provider = params.provider.as_deref().map(str::trim);
+    let model = params.model.as_deref().map(str::trim);
+    if !window_hours.is_finite()
+        || window_hours <= 0.0
+        || window_hours > 720.0
+        || params.min_samples == Some(0)
+        || provider.is_some_and(|value| value.is_empty() || value.chars().count() > 64)
+        || model.is_some_and(|value| value.is_empty() || value.chars().count() > 256)
+    {
+        return api_error(StatusCode::BAD_REQUEST, "Invalid request log query");
+    }
+    let Ok(now) = unix_time_ms() else {
+        return api_error(StatusCode::SERVICE_UNAVAILABLE, "Request log unavailable");
+    };
+    let query = crate::request_log::Query {
+        tenant_id: scope.tenant_id.clone().or(params.tenant_id),
+        from_unix_ms: now.saturating_sub((window_hours * 3_600_000.0) as i64),
+        to_unix_ms: now.saturating_add(1),
+        limit: 1,
+        ..Default::default()
+    };
+    match control
+        .request_latency_stats(
+            &query,
+            provider,
+            model,
+            params.min_samples.unwrap_or(1),
+            params
+                .max_rows
+                .unwrap_or(crate::request_log::DEFAULT_LATENCY_ROWS),
+        )
+        .await
+    {
+        Ok(entries) => {
+            let window = if window_hours.fract() == 0.0 {
+                serde_json::json!(window_hours as i64)
+            } else {
+                serde_json::json!(window_hours)
+            };
+            let generated_at = chrono::DateTime::from_timestamp_millis(now)
+                .map(|instant| instant.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string());
+            let entries: Vec<serde_json::Value> = entries
+                .into_iter()
+                .map(|entry| {
+                    let mut value = serde_json::to_value(entry).unwrap_or_default();
+                    value["windowHours"] = window.clone();
+                    value
+                })
+                .collect();
+            let mut response = Json(serde_json::json!({
+                "entries": entries,
+                "windowHours": window,
+                "generatedAt": generated_at,
+            }))
+            .into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        Err("invalid request log query") => {
+            api_error(StatusCode::BAD_REQUEST, "Invalid request log query")
         }
         Err("request log requires SQLite storage") => api_error(
             StatusCode::NOT_IMPLEMENTED,
