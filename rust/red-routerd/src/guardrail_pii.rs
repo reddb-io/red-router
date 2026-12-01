@@ -424,7 +424,7 @@ pub(crate) fn sanitize(
     let mut sanitized = text.to_owned();
     if redacting && !ranges.is_empty() {
         // Right to left (a stable sort, as the legacy), merging overlaps.
-        ranges.sort_by(|a, b| b.0.cmp(&a.0));
+        ranges.sort_by_key(|range| std::cmp::Reverse(range.0));
         let mut merged: Vec<(usize, usize, &'static str)> = Vec::new();
         for (start, end, replacement, _) in ranges {
             match merged.last_mut() {
@@ -476,7 +476,7 @@ fn valid_luhn(value: &str) -> bool {
         sum += digit;
         double = !double;
     }
-    sum % 10 == 0
+    sum.is_multiple_of(10)
 }
 
 /// Legacy `isValidCPF`.
@@ -508,8 +508,8 @@ fn valid_cnpj(value: &str) -> bool {
     let check = |size: usize| {
         let mut sum = 0u32;
         let mut pos = size as u32 - 7;
-        for index in 0..size {
-            sum += digits[index] * pos;
+        for digit in digits.iter().take(size) {
+            sum += digit * pos;
             pos -= 1;
             if pos < 2 {
                 pos = 9;
