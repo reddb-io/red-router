@@ -411,9 +411,13 @@ impl KiroStream {
                 return false;
             }
             self.total_content_length += content.encode_utf16().count();
-            match self.thinking.as_mut() {
-                Some(thinking) => {
-                    for piece in thinking.split(&content) {
+            let pieces = self
+                .thinking
+                .as_mut()
+                .map(|thinking| thinking.split(&content));
+            match pieces {
+                Some(pieces) => {
+                    for piece in pieces {
                         match piece {
                             Piece::Content(text) => self.emit_content(out, &text),
                             Piece::Reasoning(text) => self.emit_reasoning(out, &text),
@@ -697,7 +701,8 @@ impl KiroStream {
             return out;
         }
         self.flush_buffered_tool_args(&mut out);
-        if let Some(piece) = self.thinking.as_mut().and_then(Thinking::flush) {
+        let leftover = self.thinking.as_mut().and_then(Thinking::flush);
+        if let Some(piece) = leftover {
             let delta = match piece {
                 Piece::Content(text) => format!("{{\"content\":{}}}", json_string(&text)),
                 Piece::Reasoning(text) => {

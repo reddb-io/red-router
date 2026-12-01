@@ -712,9 +712,10 @@ fn convert_messages(messages: &[Value]) -> (Vec<Turn>, String) {
             &mut pending_assistant,
         );
     }
-    let current_content = match history.last() {
-        Some(turn) if turn.user => history.pop().map(|turn| turn.content).unwrap_or_default(),
-        _ => "...".to_owned(),
+    let current_content = if history.last().is_some_and(|turn| turn.user) {
+        history.pop().map(|turn| turn.content).unwrap_or_default()
+    } else {
+        "...".to_owned()
     };
     let mut merged: Vec<Turn> = Vec::new();
     for turn in history {
