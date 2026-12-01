@@ -498,7 +498,7 @@ fn object(body: &[u8]) -> Result<Map<String, Value>, Fail> {
 enum Resolution {
     Direct,
     /// The picked entry, its scope and its scope id.
-    Via(StoredProxy, &'static str, String),
+    Via(Box<StoredProxy>, &'static str, String),
     Blocked,
 }
 
@@ -1308,7 +1308,7 @@ impl ControlPlane {
                 .into_iter()
                 .nth(index)
                 .ok_or(sqlx::Error::RowNotFound)?;
-            return Ok(Resolution::Via(proxy, scope, rotation_id));
+            return Ok(Resolution::Via(Box::new(proxy), scope, rotation_id));
         }
         Ok(if blocked {
             Resolution::Blocked
@@ -1325,7 +1325,7 @@ impl ControlPlane {
         provider: Option<&str>,
     ) -> AccountProxy {
         let proxy = match self.resolve_account_proxy(account, provider).await {
-            Ok(Resolution::Via(proxy, _, _)) => proxy,
+            Ok(Resolution::Via(proxy, _, _)) => *proxy,
             Ok(Resolution::Direct) => return AccountProxy::Direct,
             Err(error) => {
                 eprintln!("Outbound proxy resolution failed; the attempt goes direct: {error}");
