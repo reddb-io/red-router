@@ -521,8 +521,18 @@ async fn adopt_oauth(
             crate::product::decrypt(stored, Some(legacy_key))
         };
         let access = token("access_token")?;
+        // A GitHub account renews its Copilot token with the GitHub token; an
+        // expiring GitHub user token also carries its own refresh token (legacy
+        // refreshGitHubToken), kept in the session.
+        let github_refresh = if provider == "github" {
+            match text("refresh_token")?.filter(|value| !value.is_empty()) {
+                Some(stored) => Some(crate::product::decrypt(stored, Some(legacy_key))?),
+                None => None,
+            }
+        } else {
+            None
+        };
         let refresh = if provider == "github" {
-            if text("refresh_token")?.is_some_and(|value| !value.is_empty()) { return Err("legacy GitHub token renewal requires migration"); }
             Zeroizing::new(access.to_string())
         } else {
             token("refresh_token")?
@@ -637,7 +647,17 @@ async fn adopt_oauth(
             };
             let scope = text("scope")?.filter(|value| !value.is_empty());
             if scope.is_some_and(|value| value.len() > 4096 || value.chars().any(char::is_control)) { return Err("invalid legacy GitHub scope"); }
-            let session = Zeroizing::new(serde_json::json!({"scope":scope,"github":specific}).to_string());
+            let mut session = serde_json::json!({"scope":scope,"github":specific});
+            if let Some(github_refresh) = github_refresh.as_ref() {
+                if !(1..=8192).contains(&github_refresh.len()) || reqwest::header::HeaderValue::from_str(github_refresh.as_str()).is_err() { return Err("invalid legacy GitHub refresh token"); }
+                session["githubRefreshToken"] = serde_json::json!(github_refresh.as_str());
+                // The GitHub token's own expiry, when the legacy row records one.
+                if let Some(value) = text("token_expires_at")?.filter(|value| !value.is_empty()).or(text("expires_at")?.filter(|value| !value.is_empty())) {
+                    let expiry = time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).map_err(|_| "invalid legacy GitHub token expiry")?.unix_timestamp();
+                    session["githubTokenExpiresAt"] = serde_json::json!(expiry);
+                }
+            }
+            let session = Zeroizing::new(session.to_string());
             if session.len() > 65_536 { return Err("legacy GitHub identity is too large"); }
             (copilot, github_token, session, expiry, None, "https://api.githubcopilot.com/chat/completions")
         } else if matches!(provider, "xai-oauth" | "openference") {
