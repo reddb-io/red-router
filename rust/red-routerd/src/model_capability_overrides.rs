@@ -308,7 +308,9 @@ fn coerce_positive_integer(value: &serde_json::Value) -> Option<u64> {
 
 /// The timestamp of a write, in the legacy `datetime('now')` form.
 fn now_text() -> String {
-    chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string()
+    chrono::DateTime::<chrono::Utc>::from(SystemTime::now())
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string()
 }
 
 /// One public row (legacy `PublicOverride`).
