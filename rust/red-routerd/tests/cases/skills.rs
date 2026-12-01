@@ -201,3 +201,205 @@ async fn skills_are_installed_listed_switched_and_deleted() {
     );
     gateway_task.abort();
 }
+
+// Legacy skills on the request path (memorySkillsInjection.ts and
+// handleToolCallExecution): a client key's skills join its non-streaming
+// chat request as tools sorted by name, a call of one runs server-side (no
+// handler is ported, so it answers the legacy `Handler not found` error) and
+// is recorded; streaming requests and the skills switch off get no skills.
+#[tokio::test]
+async fn skills_are_offered_on_chat_requests_and_their_calls_run_server_side() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("skill-calls.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let seen: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let observed = seen.clone();
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(move |Json(body): Json<serde_json::Value>| {
+            let observed = observed.clone();
+            async move {
+                let skill = body["tools"]
+                    .as_array()
+                    .and_then(|tools| {
+                        tools
+                            .iter()
+                            .filter_map(|tool| tool["function"]["name"].as_str())
+                            .find(|name| name.starts_with("omr_skill_"))
+                    })
+                    .map(str::to_owned);
+                observed.lock().unwrap().push(body);
+                let message = match skill {
+                    Some(name) => serde_json::json!({"role":"assistant","content":null,"tool_calls":[
+                        {"id":"call_1","type":"function","function":{"name":name,"arguments":"{\"path\":\"src\"}"}},
+                        {"id":"call_2","type":"function","function":{"name":"read_file","arguments":"{}"}}
+                    ]}),
+                    None => serde_json::json!({"role":"assistant","content":"done"}),
+                };
+                Json(serde_json::json!({
+                    "id":"chat-1",
+                    "object":"chat.completion",
+                    "model":"skill-model",
+                    "choices":[{"index":0,"message":message,"finish_reason":"tool_calls"}],
+                    "usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
+                }))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let upstream_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let admin = |method: reqwest::Method, path: &str, body: serde_json::Value| {
+        client
+            .request(method, format!("{base}{path}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&body)
+            .send()
+    };
+    for (path, body) in [
+        (
+            "/api/admin/providers/skills",
+            serde_json::json!({
+                "provider":"openai-compatible",
+                "upstream_url":format!("http://{address}/v1/chat/completions"),
+                "api_key":"skills-secret"
+            }),
+        ),
+        (
+            "/api/admin/client-keys/skill-client",
+            serde_json::json!({"label":"Skills", "api_key":RUST_CLIENT_KEY, "enabled":true}),
+        ),
+        (
+            "/api/admin/combos/skill-combo",
+            serde_json::json!({
+                "strategy":"priority",
+                "targets":[{"provider_id":"skills","model":"skill-model"}]
+            }),
+        ),
+    ] {
+        assert_eq!(
+            admin(reqwest::Method::PUT, path, body)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK,
+            "{path}"
+        );
+    }
+    let installed = admin(
+        reqwest::Method::POST,
+        "/api/admin/skills/install",
+        serde_json::json!({
+            "name": "lint",
+            "description": "Lint source files",
+            "schema": {"input": {"path": "string"}},
+            "handlerCode": "lint-handler",
+            "apiKeyId": "skill-client"
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(installed.status(), StatusCode::OK);
+    let ask = |stream: bool| {
+        client
+            .post(format!("{base}/v1/chat/completions"))
+            .bearer_auth(RUST_CLIENT_KEY)
+            .json(&serde_json::json!({
+                "model":"skill-combo",
+                "stream": stream,
+                "messages":[{"role":"user","content":"lint the code"}],
+                "tools":[
+                    {"type":"function","function":{"name":"zeta","parameters":{}}},
+                    {"type":"function","function":{"name":"read_file","parameters":{}}}
+                ]
+            }))
+            .send()
+    };
+
+    let answer: serde_json::Value = ask(false).await.unwrap().json().await.unwrap();
+    let names: Vec<String> = seen.lock().unwrap()[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["function"]["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(names, ["omr_skill_bGludEAxLjAuMA", "read_file", "zeta"]);
+    assert_eq!(
+        seen.lock().unwrap()[0]["tools"][0]["function"]["parameters"],
+        serde_json::json!({"type":"object","properties":{"path":{"type":"string"}}})
+    );
+    assert_eq!(
+        answer["tool_results"],
+        serde_json::json!([{
+            "tool_call_id":"call_1",
+            "output":"{\"error\":\"Handler not found: lint-handler\"}"
+        }])
+    );
+    assert_eq!(
+        answer["choices"][0]["message"]["tool_calls"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let history: serde_json::Value = client
+        .get(format!(
+            "{base}/api/admin/skills/executions?apiKeyId=skill-client"
+        ))
+        .bearer_auth(ADMIN_KEY)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(history["total"], 1);
+    assert_eq!(history["data"][0]["status"], "error");
+    assert_eq!(
+        history["data"][0]["input"],
+        serde_json::json!({"path":"src"})
+    );
+    assert_eq!(
+        history["data"][0]["errorMessage"],
+        "Handler not found: lint-handler"
+    );
+
+    // A streaming request is not offered skills.
+    if let Ok(streamed) = ask(true).await {
+        let _ = streamed.bytes().await;
+    }
+    let names: Vec<String> = seen.lock().unwrap()[1]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["function"]["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(names, ["read_file", "zeta"]);
+
+    // With the switch off, no skill is offered or run.
+    assert_eq!(
+        admin(
+            reqwest::Method::PUT,
+            "/api/admin/global-settings/skills",
+            serde_json::json!({"enabled": false}),
+        )
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::OK
+    );
+    let answer: serde_json::Value = ask(false).await.unwrap().json().await.unwrap();
+    assert!(answer.get("tool_results").is_none());
+    assert_eq!(
+        seen.lock().unwrap()[2]["tools"].as_array().unwrap().len(),
+        2
+    );
+    gateway_task.abort();
+    upstream_task.abort();
+}

@@ -340,6 +340,189 @@ impl ControlPlane {
     }
 }
 
+/// The owners whose skills every client key sees (legacy
+/// `GLOBAL_SKILL_OWNER_IDS`).
+pub(crate) const GLOBAL_OWNERS: [&str; 3] = ["system", "skillsmp", "skillssh"];
+
+/// The legacy builtin handlers (`src/lib/skills/builtins.ts`); none is
+/// ported, so a skill naming one answers like any unknown handler.
+pub(crate) const LEGACY_BUILTIN_HANDLERS: [&str; 7] = [
+    "file_read",
+    "file_write",
+    "http_request",
+    "web_search",
+    "web_fetch",
+    "eval_code",
+    "execute_command",
+];
+
+/// Legacy `compareVersions`: major, minor, patch as numbers.
+fn compare_versions(left: &str, right: &str) -> std::cmp::Ordering {
+    let parts = |version: &str| -> Vec<Option<f64>> {
+        version
+            .split('.')
+            .map(|part| part.parse::<f64>().ok())
+            .chain(std::iter::repeat(None))
+            .take(3)
+            .collect()
+    };
+    for (a, b) in parts(left).into_iter().zip(parts(right)) {
+        // A NaN difference compares as equal, like the legacy subtraction.
+        if let (Some(a), Some(b)) = (a, b) {
+            if let Some(order) = a.partial_cmp(&b).filter(|order| order.is_ne()) {
+                return order;
+            }
+        }
+    }
+    std::cmp::Ordering::Equal
+}
+
+/// Legacy `getSkill` over the skills a key sees: by id, by `name@version`,
+/// else the newest version of the name.
+pub(crate) fn find_skill<'a>(skills: &[&'a Skill], identifier: &str) -> Option<&'a Skill> {
+    if let Some(skill) = skills.iter().copied().find(|skill| skill.id == identifier) {
+        return Some(skill);
+    }
+    let mut parts = identifier.split('@');
+    let name = parts.next().unwrap_or_default();
+    if identifier.contains('@') {
+        let version = parts.next().unwrap_or_default();
+        return skills
+            .iter()
+            .find(|skill| skill.name == name && skill.version == version)
+            .copied();
+    }
+    let mut versions: Vec<&Skill> = skills
+        .iter()
+        .copied()
+        .filter(|skill| skill.name == identifier)
+        .collect();
+    versions.sort_by(|a, b| compare_versions(&b.version, &a.version));
+    versions.first().copied()
+}
+
+/// Legacy `toSafeSkillErrorMessage`.
+fn safe_error(message: &str) -> String {
+    let safe = crate::error_sanitization::sanitize_error_message(message);
+    if safe.is_empty() {
+        "Skill execution failed".to_owned()
+    } else {
+        safe
+    }
+}
+
+/// Legacy `skillExecutor.execute` of one call: a disabled skill refuses
+/// without history; otherwise the run is recorded in
+/// `redrouter_skill_executions`. No handler is ported, so the run fails
+/// with the legacy `Handler not found` error.
+async fn execute(
+    pool: &AnyPool,
+    skill: &Skill,
+    identifier: &str,
+    api_key_id: &str,
+    session_id: &str,
+    input: &Value,
+) -> Value {
+    if !skill.enabled {
+        return serde_json::json!({"error": safe_error(&format!("Skill is disabled: {identifier}"))});
+    }
+    let started = std::time::Instant::now();
+    let (Ok(id), Ok(created_at)) = (random_uuid_v4(), now_iso()) else {
+        return serde_json::json!({"error": "Skill execution failed"});
+    };
+    let recorded = sqlx::query("INSERT INTO redrouter_skill_executions (id, skill_id, api_key_id, session_id, input, status, created_at) VALUES (?, ?, ?, ?, ?, 'running', ?)")
+        .bind(&id)
+        .bind(&skill.id)
+        .bind(api_key_id)
+        .bind((!session_id.is_empty()).then_some(session_id))
+        .bind(input.to_string())
+        .bind(&created_at)
+        .execute(pool)
+        .await;
+    if recorded.is_err() {
+        return serde_json::json!({"error": "Skill execution failed"});
+    }
+    let error = safe_error(&format!("Handler not found: {}", skill.handler));
+    let duration = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+    let _ = sqlx::query("UPDATE redrouter_skill_executions SET status = 'error', error_message = ?, duration_ms = ? WHERE id = ?")
+        .bind(&error)
+        .bind(duration)
+        .bind(&id)
+        .execute(pool)
+        .await;
+    serde_json::json!({ "error": error })
+}
+
+impl ControlPlane {
+    /// The skills a client key sees when skills are on (legacy
+    /// `memorySettings.skillsEnabled` and `skillRegistry.list(apiKeyId)`);
+    /// `None` when skills are off or the store is unavailable.
+    pub(crate) async fn offered_skills(&self, api_key_id: &str) -> Option<Vec<Skill>> {
+        if !self.skills_settings().await.enabled {
+            return None;
+        }
+        let pool = self.skill_pool().await.ok()?;
+        let skills = list_all(pool).await.ok()?;
+        Some(
+            crate::skill_injection::scoped(&skills, api_key_id)
+                .into_iter()
+                .cloned()
+                .collect(),
+        )
+    }
+
+    /// Legacy `handleToolCallExecution` with custom skill execution on: the
+    /// answer's calls of skills the key sees run server-side and their
+    /// results join the answer; other tool calls are left to the client.
+    /// `true` when the answer changed.
+    pub(crate) async fn run_skill_calls(
+        &self,
+        answer: &mut Value,
+        provider: crate::skill_injection::ToolProvider,
+        api_key_id: &str,
+        session_id: &str,
+    ) -> bool {
+        let Some(skills) = self.offered_skills(api_key_id).await else {
+            return false;
+        };
+        let Ok(pool) = self.skill_pool().await else {
+            return false;
+        };
+        let visible: Vec<&Skill> = skills.iter().collect();
+        let calls: Vec<(crate::skill_injection::ToolCall, String, &Skill)> =
+            crate::skill_injection::tool_calls(answer, provider)
+                .into_iter()
+                .filter(|call| !call.name.is_empty())
+                .filter_map(|call| {
+                    let identifier = crate::skill_injection::called_skill(&call.name);
+                    let skill = find_skill(&visible, &identifier)?;
+                    Some((call, identifier, skill))
+                })
+                .collect();
+        if calls.is_empty() {
+            return false;
+        }
+        let mut results = Vec::with_capacity(calls.len());
+        for (call, identifier, skill) in &calls {
+            results.push(
+                execute(
+                    pool,
+                    skill,
+                    identifier,
+                    api_key_id,
+                    session_id,
+                    &call.arguments,
+                )
+                .await,
+            );
+        }
+        let calls: Vec<crate::skill_injection::ToolCall> =
+            calls.into_iter().map(|(call, _, _)| call).collect();
+        crate::skill_injection::apply_results(answer, provider, &calls, &results);
+        true
+    }
+}
+
 fn storage_error(error: &'static str) -> Response {
     let message = if error == "skill storage unavailable" {
         "Skills require the SQLite store"

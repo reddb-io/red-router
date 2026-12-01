@@ -9,7 +9,10 @@
 //! that does not parse is kept as stored. A schema that does not parse
 //! refuses, as the legacy registry could not load it. Run history
 //! (`skill_executions`) and the tool-call fence (`server_tool_executions`)
-//! are archived by `legacy_archive`. The destination table must be empty.
+//! are archived by `legacy_archive`. An offered skill (enabled, not `off`)
+//! whose handler is a legacy builtin (`file_read`, `http_request`, the
+//! sandbox runners...) refuses, since no builtin handler is ported. The
+//! destination table must be empty.
 use crate::control_plane::skill_registry;
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
 use std::collections::HashSet;
@@ -165,6 +168,14 @@ async fn copy(
                 .is_some_and(|text| !valid_text(text, 1 << 20))
         {
             return Err("invalid legacy skill");
+        }
+        // The legacy builtin handlers run files, HTTP, search and sandboxed
+        // code; an offered skill naming one would lose its behavior.
+        if enabled == 1
+            && crate::skills::stored_mode(&mode) != "off"
+            && skill_registry::LEGACY_BUILTIN_HANDLERS.contains(&handler.as_str())
+        {
+            return Err("legacy builtin skill handlers are not ported");
         }
         let skill = skill_registry::Skill {
             id,

@@ -178,6 +178,7 @@ mod session_stickiness;
 pub mod shared_budget;
 pub mod shared_usage;
 mod shared_wallet_credits;
+mod skill_injection;
 mod skills;
 pub mod spa;
 mod spend_windows;
@@ -8430,7 +8431,8 @@ async fn proxy_request(
     )
     .await;
     let response = store_cached_response(response, &hooks.cache).await;
-    let mut response = tap_memory_extraction(response, &hooks.memory);
+    let response = tap_memory_extraction(response, &hooks.memory);
+    let mut response = run_skill_calls(response, &hooks.skills).await;
     if let Ok(mut extra) = extra_headers.lock() {
         for (name, value) in std::mem::take(&mut *extra) {
             if let Some(name) = name {
@@ -8457,6 +8459,71 @@ struct CacheWrite {
 struct AnswerHooks {
     cache: std::sync::Mutex<Option<CacheWrite>>,
     memory: std::sync::Mutex<Option<control_plane::memories::ExtractionWrite>>,
+    skills: std::sync::Mutex<Option<SkillCalls>>,
+}
+
+/// A non-streaming chat answer whose skill calls run server-side.
+struct SkillCalls {
+    control: ControlPlane,
+    api_key_id: String,
+    session_id: String,
+    provider: skill_injection::ToolProvider,
+}
+
+/// The longest answer read for skill calls; a longer one passes untouched.
+const MAX_SKILL_ANSWER_BYTES: usize = 8 << 20;
+
+/// Legacy `handleToolCallExecution` on a successful non-streaming answer:
+/// the calls of skills the key sees run and their results join the answer
+/// (after the answer guardrails, which the legacy ran afterwards).
+async fn run_skill_calls(
+    response: Response,
+    slot: &std::sync::Mutex<Option<SkillCalls>>,
+) -> Response {
+    let Some(calls) = slot.lock().ok().and_then(|mut slot| slot.take()) else {
+        return response;
+    };
+    let json = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.trim_start().starts_with("application/json"));
+    if response.status() != StatusCode::OK || !json {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let mut stream = body.into_data_stream();
+    let mut buffered = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let Ok(chunk) = chunk else {
+            return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
+        };
+        buffered.extend_from_slice(&chunk);
+        if buffered.len() > MAX_SKILL_ANSWER_BYTES {
+            let head = futures_util::stream::once(std::future::ready(Ok::<_, axum::Error>(
+                Bytes::from(buffered),
+            )));
+            return Response::from_parts(parts, Body::from_stream(head.chain(stream)));
+        }
+    }
+    let Ok(mut answer) = serde_json::from_slice::<serde_json::Value>(&buffered) else {
+        return Response::from_parts(parts, Body::from(buffered));
+    };
+    if !calls
+        .control
+        .run_skill_calls(
+            &mut answer,
+            calls.provider,
+            &calls.api_key_id,
+            &calls.session_id,
+        )
+        .await
+    {
+        return Response::from_parts(parts, Body::from(buffered));
+    }
+    parts.headers.remove(header::CONTENT_LENGTH);
+    let body = serde_json::to_vec(&answer).unwrap_or(buffered);
+    Response::from_parts(parts, Body::from(body))
 }
 
 /// The longest answer copied for memory extraction.
@@ -9845,6 +9912,64 @@ async fn proxy_attempts(
         _ => None,
     };
     let mut memory_unrouted_injected = false;
+    // Legacy injectMemoryAndSkills (chatCore): with skills on, the skills a
+    // client key sees are offered as tools on its non-streaming chat
+    // requests and their calls run server-side on the answer
+    // (`x-omniroute-no-memory` opts out, as it clears the legacy memory
+    // owner); every request's tools are then sorted by name. Responses
+    // requests are not offered skills (the legacy wrote chat-format tools
+    // into their body).
+    if matches!(
+        protocol,
+        ProviderProtocol::OpenAi | ProviderProtocol::Anthropic | ProviderProtocol::OpenAiResponses
+    ) {
+        if let (Some(control), Some(identity)) = (&state.control_plane, policy.identity()) {
+            if protocol != ProviderProtocol::OpenAiResponses
+                && parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true)
+                && !memory::no_memory_requested(&original_headers)
+            {
+                if let Some(skills) = control.offered_skills(identity.id.as_ref()).await {
+                    let format = if protocol == ProviderProtocol::Anthropic {
+                        "claude"
+                    } else {
+                        "openai"
+                    };
+                    let visible: Vec<&control_plane::skill_registry::Skill> =
+                        skills.iter().collect();
+                    skill_injection::inject_into(
+                        &mut parsed,
+                        &visible,
+                        format,
+                        Some(requested_model.as_str()),
+                    );
+                    // Legacy pipelineSessionId: the caller's session, else a
+                    // fresh request id.
+                    let session_id = original_headers
+                        .get("x-omniroute-session-id")
+                        .and_then(|value| value.to_str().ok())
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_owned)
+                        .or_else(|| request_uuid_v4().ok());
+                    if let (Some(session_id), Ok(mut slot)) =
+                        (session_id, answer_hooks.skills.lock())
+                    {
+                        *slot = Some(SkillCalls {
+                            control: control.clone(),
+                            api_key_id: identity.id.to_string(),
+                            session_id,
+                            provider: skill_injection::ToolProvider::for_format(format),
+                        });
+                    }
+                }
+            }
+        }
+        if let Some(tools) = parsed
+            .get_mut("tools")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            skill_injection::sort_tools(tools);
+        }
+    }
     // Legacy prompt compression (chatCore): with the setting on, a
     // `messages[]` body (or a Responses `input`, through the legacy body
     // adaptation) runs the plan's engines before translation, after the
