@@ -5359,6 +5359,11 @@ async fn embeddings(State(state): State<ProxyState>, request: Request) -> Respon
 /// Legacy audioTranscription route: the multipart upload becomes the JSON body
 /// the OpenRouter speech-to-text endpoint takes, then follows the ordinary path.
 async fn audio_transcriptions(State(state): State<ProxyState>, request: Request) -> Response {
+    if let Some(refusal) =
+        authenticate_before_body(&state, &request, ProviderProtocol::OpenAiTranscriptions).await
+    {
+        return refusal;
+    }
     let Some(boundary) = request
         .headers()
         .get(header::CONTENT_TYPE)
@@ -5393,12 +5398,22 @@ async fn audio_transcriptions(State(state): State<ProxyState>, request: Request)
 }
 
 async fn images_generations(State(state): State<ProxyState>, request: Request) -> Response {
+    // The body checks run inside the proxy path after authentication, like the
+    // legacy authz pipeline then the route.
+    // PROMPT INJECTION GUARD HOOK (Track L): the legacy route is wrapped in
+    // withInjectionGuard, which runs here, after authentication and before the
+    // body checks. Wire the native guardrail entry point at this line.
     proxy_request(state, request, ProviderProtocol::OpenAiImages, None).await
 }
 
 /// Legacy `/v1/images/edits`: a multipart form or a JSON body with data URL
 /// images becomes OpenRouter's reference image request.
 async fn images_edits(State(state): State<ProxyState>, request: Request) -> Response {
+    if let Some(refusal) =
+        authenticate_before_body(&state, &request, ProviderProtocol::OpenAiImageEdits).await
+    {
+        return refusal;
+    }
     let content_type = request
         .headers()
         .get(header::CONTENT_TYPE)
@@ -5441,6 +5456,44 @@ async fn images_edits(State(state): State<ProxyState>, request: Request) -> Resp
     proxy_request(state, request, ProviderProtocol::OpenAiImageEdits, None).await
 }
 
+/// Legacy authz pipeline (`clientApiPolicy`): a client API request is
+/// authenticated before its route reads the body, so a missing or unknown key
+/// answers 401 before any body check. The key's policy (endpoint category,
+/// scope, model, budget), the legacy `enforceApiKeyPolicy` that runs after
+/// the route's body validation, stays on the proxy path. A batch line (its
+/// key resolved in process) and product keys authenticate there too.
+async fn authenticate_before_body(
+    state: &ProxyState,
+    request: &Request,
+    protocol: ProviderProtocol,
+) -> Option<Response> {
+    if state.product_client_keys
+        || request
+            .extensions()
+            .get::<control_plane::batches_api::BatchPrincipal>()
+            .is_some()
+    {
+        return None;
+    }
+    let control_clients = match &state.control_plane {
+        Some(control) => match control.client_policies().await {
+            Ok(policies) => policies,
+            Err(_) => {
+                return Some(error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Client key policy unavailable",
+                ))
+            }
+        },
+        None => None,
+    };
+    let clients = control_clients.as_deref().unwrap_or(state.clients.as_ref());
+    if clients.authenticate(request.headers(), protocol).is_none() {
+        return Some(error(StatusCode::UNAUTHORIZED, "Invalid API key"));
+    }
+    None
+}
+
 /// Reads a media route's body under the configured request limit; none when
 /// it is larger.
 async fn read_route_body(
@@ -5476,6 +5529,14 @@ async fn proxy_json_body(
 /// Legacy `/v1/audio/speech`: the OpenAI-compatible speech body; the
 /// provider's audio passes through.
 async fn audio_speech_handler(State(state): State<ProxyState>, request: Request) -> Response {
+    if let Some(refusal) =
+        authenticate_before_body(&state, &request, ProviderProtocol::OpenAiSpeech).await
+    {
+        return refusal;
+    }
+    // PROMPT INJECTION GUARD HOOK (Track L): the legacy route is wrapped in
+    // withInjectionGuard, which runs here, after authentication and before the
+    // body checks. Wire the native guardrail entry point at this line.
     let Some((parts, bytes)) = read_route_body(&state, request).await else {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
     };
@@ -5492,6 +5553,11 @@ async fn audio_speech_handler(State(state): State<ProxyState>, request: Request)
 /// Legacy `/v1/audio/translations`: the Whisper upload is kept as JSON for
 /// routing, and each attempt sends it again as a multipart upload.
 async fn audio_translations(State(state): State<ProxyState>, request: Request) -> Response {
+    if let Some(refusal) =
+        authenticate_before_body(&state, &request, ProviderProtocol::OpenAiTranslations).await
+    {
+        return refusal;
+    }
     let Some(boundary) = request
         .headers()
         .get(header::CONTENT_TYPE)
@@ -5515,6 +5581,14 @@ async fn audio_translations(State(state): State<ProxyState>, request: Request) -
 
 /// Legacy `/v1/moderations`: the registry model and the input.
 async fn moderations_handler(State(state): State<ProxyState>, request: Request) -> Response {
+    if let Some(refusal) =
+        authenticate_before_body(&state, &request, ProviderProtocol::OpenAiModerations).await
+    {
+        return refusal;
+    }
+    // PROMPT INJECTION GUARD HOOK (Track L): the legacy route is wrapped in
+    // withInjectionGuard, which runs here, after authentication and before the
+    // body checks. Wire the native guardrail entry point at this line.
     let Some((parts, bytes)) = read_route_body(&state, request).await else {
         return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
     };
