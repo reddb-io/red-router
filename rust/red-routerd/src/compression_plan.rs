@@ -1,7 +1,9 @@
 //! The prompt compression plan of a request, ported from the legacy
 //! `planFromHeader`, `deriveDefaultPlanFromConfig`, `deriveDefaultPlan`,
 //! `isCompressionExcluded` and `resolveCompressionHeader`, for the engines
-//! ported so far (`lite`, `session-dedup`, `rtk`, `caveman` and `aggressive`).
+//! ported so far (`lite`, `session-dedup`, `rtk`, `headroom`, `relevance`,
+//! `caveman`, `aggressive`, `llmlingua` (its fallback without a model) and
+//! `ultra`).
 //!
 //! Compression is the `compression` global setting, off unless enabled; on,
 //! a plan still has to come from a per-request header
@@ -14,15 +16,26 @@
 use crate::compression_aggressive::{AggressiveOptions, Fraction, Thresholds, ToolStrategies};
 use crate::compression_caveman::{CavemanOptions, Intensity, LanguageOptions};
 use crate::compression_rtk::{RtkIntensity, RtkOptions};
+use crate::compression_ultra::UltraOptions;
 use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The engines ported so far, in the legacy catalog order (which is also
-/// their stack order: session-dedup 3, lite 5, rtk 10, caveman 20,
-/// aggressive 30).
-const ENGINES: [&str; 5] = ["session-dedup", "lite", "rtk", "caveman", "aggressive"];
+/// their stack order: session-dedup 3, lite 5, rtk 10, headroom 15,
+/// relevance 18, caveman 20, aggressive 30, llmlingua 35, ultra 40).
+const ENGINES: [&str; 9] = [
+    "session-dedup",
+    "lite",
+    "rtk",
+    "headroom",
+    "relevance",
+    "caveman",
+    "aggressive",
+    "llmlingua",
+    "ultra",
+];
 /// The seeded legacy default combo, `[session-dedup, lite]`.
 const DEFAULT_COMBO_ID: &str = "default-caveman";
 const DEFAULT_COMBO_NAME: &str = "standard savings";
@@ -41,6 +54,8 @@ pub(crate) enum DefaultMode {
     Rtk,
     /// Aggressive alone.
     Aggressive,
+    /// Ultra alone.
+    Ultra,
     /// The legacy default combo.
     Stacked,
 }
@@ -149,6 +164,73 @@ fn default_max_tokens_per_message() -> u32 {
 
 fn default_min_savings() -> Fraction {
     Fraction(0.05)
+}
+
+/// Legacy `ultra` (`DEFAULT_ULTRA_CONFIG` when unset).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct UltraSettings {
+    /// Whether `engine:ultra` is offered without an explicit engines map.
+    #[serde(default)]
+    pub(crate) enabled: bool,
+    /// The fraction of words kept.
+    #[serde(default = "default_compression_rate")]
+    pub(crate) compression_rate: Fraction,
+    /// Words scoring under this are prune candidates.
+    #[serde(default = "default_min_score")]
+    pub(crate) min_score_threshold: Fraction,
+    /// With a model path, the legacy SLM tier's fallback when the model is
+    /// unavailable (always, here): aggressive, else the heuristic.
+    #[serde(default = "enabled")]
+    pub(crate) slm_fallback_to_aggressive: bool,
+    /// The legacy local SLM model; the daemon does not load it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) model_path: Option<String>,
+    /// Messages up to this many tokens are left alone (0: none are).
+    #[serde(default)]
+    pub(crate) max_tokens_per_message: u32,
+}
+
+impl Default for UltraSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            compression_rate: default_compression_rate(),
+            min_score_threshold: default_min_score(),
+            slm_fallback_to_aggressive: true,
+            model_path: None,
+            max_tokens_per_message: 0,
+        }
+    }
+}
+
+fn default_compression_rate() -> Fraction {
+    Fraction(0.5)
+}
+
+fn default_min_score() -> Fraction {
+    Fraction(0.3)
+}
+
+/// Legacy `headroom` (`DEFAULT_HEADROOM_CONFIG` when unset).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct HeadroomSettings {
+    /// The fewest objects an array needs to be compacted.
+    #[serde(default = "default_min_rows")]
+    pub(crate) min_rows: u32,
+}
+
+impl Default for HeadroomSettings {
+    fn default() -> Self {
+        Self {
+            min_rows: default_min_rows(),
+        }
+    }
+}
+
+fn default_min_rows() -> u32 {
+    crate::compression_headroom::DEFAULT_MIN_ROWS
 }
 
 /// Legacy `languageConfig`: which caveman rule pack runs.
@@ -304,6 +386,10 @@ pub(crate) struct CompressionSettings {
     #[serde(default)]
     pub(crate) aggressive: AggressiveSettings,
     #[serde(default)]
+    pub(crate) ultra: UltraSettings,
+    #[serde(default)]
+    pub(crate) headroom: HeadroomSettings,
+    #[serde(default)]
     pub(crate) language: LanguageSettings,
     #[serde(default)]
     pub(crate) default_combo: DefaultCombo,
@@ -324,6 +410,8 @@ impl Default for CompressionSettings {
             caveman: CavemanSettings::default(),
             rtk: RtkSettings::default(),
             aggressive: AggressiveSettings::default(),
+            ultra: UltraSettings::default(),
+            headroom: HeadroomSettings::default(),
             language: LanguageSettings::default(),
             default_combo: DefaultCombo::Lossless,
             exclusions: Vec::new(),
@@ -367,6 +455,15 @@ impl CompressionSettings {
             .any(|threshold| !(1..=100).contains(threshold))
             || !(256..=32_768).contains(&self.aggressive.max_tokens_per_message)
             || !(0.0..=1.0).contains(&self.aggressive.min_savings_threshold.0)
+            || !(2..=10_000).contains(&self.headroom.min_rows)
+            || !(0.0..=1.0).contains(&self.ultra.compression_rate.0)
+            || !(0.0..=1.0).contains(&self.ultra.min_score_threshold.0)
+            || self.ultra.max_tokens_per_message > 32_768
+            || self
+                .ultra
+                .model_path
+                .as_ref()
+                .is_some_and(|path| path.len() > 4096)
             || self.rtk.max_lines_per_result > 100_000
             || self.rtk.max_chars_per_result > 1_000_000
             || self.rtk.enabled_filters.len() > 200
@@ -412,6 +509,12 @@ impl CompressionSettings {
             }
         }
         self.exclusions = exclusions;
+        self.ultra.model_path = self
+            .ultra
+            .model_path
+            .take()
+            .map(|path| path.trim().to_owned())
+            .filter(|path| !path.is_empty());
         Ok(self)
     }
 
@@ -428,6 +531,9 @@ impl CompressionSettings {
             None if id == "aggressive" => {
                 self.aggressive.enabled || self.default_mode == DefaultMode::Aggressive
             }
+            None if id == "ultra" => self.ultra.enabled || self.default_mode == DefaultMode::Ultra,
+            // Structural: on when in the default combo, which never holds it.
+            None if id == "headroom" || id == "relevance" || id == "llmlingua" => false,
             None => ENGINES.contains(&id),
         }
     }
@@ -462,6 +568,16 @@ impl CompressionSettings {
             summarizer_enabled: self.aggressive.summarizer_enabled,
             max_tokens_per_message: self.aggressive.max_tokens_per_message as usize,
             min_savings_threshold: self.aggressive.min_savings_threshold.0,
+            preserve_system_prompt: self.preserve_system_prompt,
+        }
+    }
+
+    /// The options of an ultra run (legacy `ultraCompressHeuristic`).
+    fn ultra_options(&self) -> UltraOptions {
+        UltraOptions {
+            compression_rate: self.ultra.compression_rate.0,
+            min_score_threshold: self.ultra.min_score_threshold.0,
+            max_tokens_per_message: self.ultra.max_tokens_per_message as usize,
             preserve_system_prompt: self.preserve_system_prompt,
         }
     }
@@ -515,6 +631,10 @@ pub(crate) enum Engine {
     /// Caveman with its step level.
     Caveman(Option<Intensity>),
     Aggressive,
+    Ultra,
+    Headroom,
+    Relevance,
+    Llmlingua,
 }
 
 /// A resolved plan (legacy `DerivedPlan` with its source).
@@ -565,6 +685,10 @@ fn engine_of(settings: &CompressionSettings, id: &str) -> Option<Engine> {
             settings.level(id).and_then(Intensity::parse),
         )),
         "aggressive" => Some(Engine::Aggressive),
+        "ultra" => Some(Engine::Ultra),
+        "headroom" => Some(Engine::Headroom),
+        "relevance" => Some(Engine::Relevance),
+        "llmlingua" => Some(Engine::Llmlingua),
         _ => None,
     }
 }
@@ -588,6 +712,7 @@ fn derive(settings: &CompressionSettings, on: &[&str], source: &'static str) -> 
         ["caveman"] => single("standard", source),
         ["rtk"] => single("rtk", source),
         ["aggressive"] => single("aggressive", source),
+        ["ultra"] => single("ultra", source),
         _ => Plan::stacked(
             on.iter().filter_map(|id| engine_of(settings, id)).collect(),
             source,
@@ -612,6 +737,7 @@ fn default_plan(settings: &CompressionSettings, source: &'static str) -> Plan {
             DefaultMode::Standard => single("standard", source),
             DefaultMode::Rtk => single("rtk", source),
             DefaultMode::Aggressive => single("aggressive", source),
+            DefaultMode::Ultra => single("ultra", source),
             DefaultMode::Stacked => Plan::stacked(vec![Engine::SessionDedup, Engine::Lite], source),
         },
     }
@@ -811,6 +937,47 @@ fn run_aggressive(settings: &CompressionSettings, body: &Value) -> Option<(Value
     Some((next, result.savings_percent > 0.0))
 }
 
+/// An ultra run on a `messages[]` body: the compressed body and whether it
+/// saved anything (legacy `savingsPercent > 0`); `None` without messages.
+fn run_ultra(settings: &CompressionSettings, body: &Value) -> Option<(Value, bool)> {
+    let messages = body.get("messages").and_then(Value::as_array)?;
+    if messages.is_empty() {
+        return None;
+    }
+    let result = crate::compression_ultra::compress(messages, &settings.ultra_options());
+    let mut next = body.clone();
+    next["messages"] = Value::Array(result.messages);
+    Some((next, result.savings_percent > 0.0))
+}
+
+/// A headroom step on a `messages[]` body: the compacted body when an
+/// array was compacted (legacy `headroomEngine.apply`).
+fn run_headroom(settings: &CompressionSettings, body: &Value) -> Option<Value> {
+    let messages = body.get("messages").and_then(Value::as_array)?;
+    if messages.is_empty() {
+        return None;
+    }
+    let crushed =
+        crate::compression_headroom::crush_messages(messages, settings.headroom.min_rows)?;
+    let mut next = body.clone();
+    next["messages"] = Value::Array(crushed);
+    Some(next)
+}
+
+/// A relevance step on a `messages[]` body (legacy `relevanceEngine.apply`,
+/// which the stacked runner gives no settings): the body when a user message
+/// lost a sentence.
+fn run_relevance(body: &Value) -> Option<Value> {
+    let messages = body.get("messages").and_then(Value::as_array)?;
+    let kept = crate::compression_relevance::compress(
+        messages,
+        &crate::compression_relevance::RelevanceOptions::default(),
+    )?;
+    let mut next = body.clone();
+    next["messages"] = Value::Array(kept);
+    Some(next)
+}
+
 fn run_session_dedup(settings: &CompressionSettings, body: &Value) -> Option<(Value, usize)> {
     let (next, count) = crate::compression_lossless::apply_session_dedup(
         body,
@@ -922,6 +1089,38 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                 },
             }
         }
+        // Legacy `applyUltraAsync`: a configured model is the SLM tier, which
+        // the daemon does not run, so the legacy fallback for an unavailable
+        // model applies (aggressive, or the heuristic).
+        "ultra"
+            if settings.ultra.model_path.is_some() && settings.ultra.slm_fallback_to_aggressive =>
+        {
+            apply(settings, &single("aggressive", plan.source), body)
+        }
+        "ultra" => match run_ultra(settings, body) {
+            Some((next, compressed)) => {
+                let stats = Stats {
+                    engine: "ultra",
+                    original_tokens: estimate(body),
+                    compressed_tokens: estimate(&next),
+                    rules: Vec::new(),
+                    duration_ms: None,
+                    breakdown: Vec::new(),
+                    fallback_applied: false,
+                };
+                if compressed {
+                    *body = next;
+                }
+                Outcome {
+                    compressed,
+                    stats: Some(stats),
+                }
+            }
+            None => Outcome {
+                compressed: false,
+                stats: None,
+            },
+        },
         "aggressive" => match run_aggressive(settings, body) {
             Some((next, compressed)) => {
                 let stats = Stats {
@@ -1018,6 +1217,92 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                             }
                             None => breakdown.push(Step {
                                 engine: "rtk",
+                                original_tokens: 0,
+                                compressed_tokens: 0,
+                                duration_ms: None,
+                            }),
+                        }
+                        continue;
+                    }
+                    Engine::Ultra => {
+                        // Legacy `ultraEngine.apply`: the heuristic, stats
+                        // whenever there are messages.
+                        match run_ultra(settings, &current) {
+                            Some((next, advanced)) => {
+                                breakdown.push(Step {
+                                    engine: "ultra",
+                                    original_tokens: estimate(&current),
+                                    compressed_tokens: estimate(&next),
+                                    duration_ms: None,
+                                });
+                                if advanced {
+                                    current = next;
+                                    compressed = true;
+                                }
+                            }
+                            None => breakdown.push(Step {
+                                engine: "ultra",
+                                original_tokens: 0,
+                                compressed_tokens: 0,
+                                duration_ms: None,
+                            }),
+                        }
+                        continue;
+                    }
+                    Engine::Llmlingua => {
+                        // Legacy `llmlinguaEngine.applyAsync` without its local
+                        // ONNX model: the worker backend fails open to the
+                        // original text, so nothing is compressed and the
+                        // step leaves an empty breakdown entry.
+                        breakdown.push(Step {
+                            engine: "llmlingua",
+                            original_tokens: 0,
+                            compressed_tokens: 0,
+                            duration_ms: None,
+                        });
+                        continue;
+                    }
+                    Engine::Relevance => {
+                        match run_relevance(&current) {
+                            Some(next) => {
+                                breakdown.push(Step {
+                                    engine: "relevance",
+                                    original_tokens: estimate(&current),
+                                    compressed_tokens: estimate(&next),
+                                    duration_ms: None,
+                                });
+                                current = next;
+                                compressed = true;
+                            }
+                            None => breakdown.push(Step {
+                                engine: "relevance",
+                                original_tokens: 0,
+                                compressed_tokens: 0,
+                                duration_ms: None,
+                            }),
+                        }
+                        continue;
+                    }
+                    Engine::Headroom => {
+                        // Legacy `headroomEngine.apply`: stats (with its
+                        // rule) only when an array was compacted.
+                        match run_headroom(settings, &current) {
+                            Some(next) => {
+                                let rule = crate::compression_headroom::RULE.to_owned();
+                                if !rules.contains(&rule) {
+                                    rules.push(rule);
+                                }
+                                breakdown.push(Step {
+                                    engine: "headroom",
+                                    original_tokens: estimate(&current),
+                                    compressed_tokens: estimate(&next),
+                                    duration_ms: Some(rounded_millis(step_started)),
+                                });
+                                current = next;
+                                compressed = true;
+                            }
+                            None => breakdown.push(Step {
+                                engine: "headroom",
                                 original_tokens: 0,
                                 compressed_tokens: 0,
                                 duration_ms: None,
@@ -1179,7 +1464,7 @@ mod tests {
             "stacked; source=default"
         );
         assert!(serde_json::from_value::<CompressionSettings>(
-            serde_json::json!({"engines": {"headroom": {"enabled": true}}})
+            serde_json::json!({"engines": {"ccr": {"enabled": true}}})
         )
         .unwrap()
         .normalized()
@@ -1467,6 +1752,148 @@ b"
         assert_ne!(stacked["messages"][1]["content"], log.as_str());
         assert!(serde_json::from_value::<CompressionSettings>(
             serde_json::json!({"rtk": {"deduplicateThreshold": 1}})
+        )
+        .unwrap()
+        .normalized()
+        .is_err());
+    }
+
+    #[test]
+    fn ultra_runs_alone_as_a_stacked_step_and_falls_back_without_its_model() {
+        let prose = "The quick brown fox is very really quite fast and it was also there in the garden, but we never said that you must not go. ".repeat(4);
+        let body = || {
+            serde_json::json!({"model": "m", "messages": [
+                {"role": "system", "content": "You are the assistant of the user."},
+                {"role": "user", "content": prose}
+            ]})
+        };
+        let ultra = settings(serde_json::json!({"enabled": true, "defaultMode": "ultra"}));
+        let plan = resolve(&ultra, None);
+        assert_eq!(plan.meta(), "ultra; source=default");
+        let mut alone = body();
+        let outcome = apply(&ultra, &plan, &mut alone);
+        assert!(outcome.compressed);
+        assert_eq!(outcome.stats.as_ref().unwrap().engine, "ultra");
+        let pruned = alone["messages"][1]["content"].as_str().unwrap();
+        assert!(
+            pruned.contains("never") && pruned.contains("must not"),
+            "{pruned}"
+        );
+        assert!(pruned.len() < prose.len(), "{pruned}");
+        assert_eq!(
+            alone["messages"][0]["content"],
+            "You are the assistant of the user."
+        );
+        let panel = settings(serde_json::json!({
+            "enabled": true,
+            "engines": {"lite": {"enabled": true}, "ultra": {"enabled": true}}
+        }));
+        let plan = resolve(&panel, None);
+        assert_eq!(plan.pipeline, vec![Engine::Lite, Engine::Ultra]);
+        let mut stacked = body();
+        assert!(apply(&panel, &plan, &mut stacked).compressed);
+        let modelled = settings(serde_json::json!({
+            "enabled": true,
+            "defaultMode": "ultra",
+            "ultra": {"modelPath": " /models/slm.onnx "}
+        }));
+        assert_eq!(
+            modelled.ultra.model_path.as_deref(),
+            Some("/models/slm.onnx")
+        );
+        let mut fallback = body();
+        let outcome = apply(&modelled, &resolve(&modelled, None), &mut fallback);
+        assert_eq!(
+            outcome.stats.as_ref().map(|stats| stats.engine),
+            Some("aggressive")
+        );
+        assert!(serde_json::from_value::<CompressionSettings>(
+            serde_json::json!({"ultra": {"compressionRate": 1.5}})
+        )
+        .unwrap()
+        .normalized()
+        .is_err());
+    }
+
+    #[test]
+    fn llmlingua_without_its_model_leaves_the_body_alone() {
+        let panel = settings(serde_json::json!({
+            "enabled": true,
+            "engines": {"lite": {"enabled": true}, "llmlingua": {"enabled": true}}
+        }));
+        let plan = resolve(&panel, None);
+        assert_eq!(plan.pipeline, vec![Engine::Lite, Engine::Llmlingua]);
+        let body = serde_json::json!({"model": "m", "messages": [
+            {"role": "user", "content": "plain words"}
+        ]});
+        let mut untouched = body.clone();
+        let outcome = apply(&panel, &plan, &mut untouched);
+        assert!(!outcome.compressed);
+        assert_eq!(untouched, body);
+    }
+
+    #[test]
+    fn relevance_keeps_the_sentences_about_the_query() {
+        let text = "The cache keeps answers. Weather is sunny today. Lunch was good. Cache entries expire.";
+        let body = serde_json::json!({"model": "m", "messages": [
+            {"role": "user", "content": text},
+            {"role": "assistant", "content": text},
+            {"role": "user", "content": "How do cache entries expire?"}
+        ]});
+        let panel = settings(serde_json::json!({
+            "enabled": true,
+            "engines": {"relevance": {"enabled": true}}
+        }));
+        let plan = resolve(&panel, None);
+        assert_eq!(plan.pipeline, vec![Engine::Relevance]);
+        let mut kept = body.clone();
+        assert!(apply(&panel, &plan, &mut kept).compressed);
+        let first = kept["messages"][0]["content"].as_str().unwrap();
+        assert!(
+            first.contains("Cache entries expire.") && !first.contains("Lunch"),
+            "{first}"
+        );
+        assert_eq!(kept["messages"][1]["content"], text);
+    }
+
+    #[test]
+    fn headroom_compacts_json_arrays_as_a_stacked_step() {
+        let rows: Vec<Value> = (0..12)
+            .map(|index| serde_json::json!({"id": index, "city": "Lisbon", "ok": true}))
+            .collect();
+        let table = serde_json::to_string(&rows).unwrap();
+        let body = || {
+            serde_json::json!({"model": "m", "messages": [
+                {"role": "system", "content": table},
+                {"role": "user", "content": table}
+            ]})
+        };
+        let alone = settings(serde_json::json!({
+            "enabled": true,
+            "engines": {"headroom": {"enabled": true}}
+        }));
+        let plan = resolve(&alone, None);
+        assert_eq!(plan.mode, "stacked");
+        assert_eq!(plan.pipeline, vec![Engine::Headroom]);
+        let mut compacted = body();
+        let outcome = apply(&alone, &plan, &mut compacted);
+        assert!(outcome.compressed);
+        let stats = outcome.stats.unwrap();
+        assert_eq!(stats.rules, vec!["tabular-compaction".to_owned()]);
+        assert_eq!(compacted["messages"][0]["content"], table.as_str());
+        assert!(compacted["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("```"));
+        let strict = settings(serde_json::json!({
+            "enabled": true,
+            "engines": {"headroom": {"enabled": true}},
+            "headroom": {"minRows": 20}
+        }));
+        let mut untouched = body();
+        assert!(!apply(&strict, &resolve(&strict, None), &mut untouched).compressed);
+        assert!(serde_json::from_value::<CompressionSettings>(
+            serde_json::json!({"headroom": {"minRows": 1}})
         )
         .unwrap()
         .normalized()

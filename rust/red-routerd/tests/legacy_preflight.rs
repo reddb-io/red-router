@@ -1013,3 +1013,239 @@ async fn custom_node_model_import_preserves_tenant_and_requires_matching_definit
         "a changed endpoint must not be mistaken for the imported definition"
     );
 }
+
+#[tokio::test]
+async fn legacy_capability_overrides_import_once_onto_native_providers() {
+    use red_routerd::{
+        legacy_capability_overrides,
+        storage::{Backend, Database},
+    };
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("source.sqlite");
+    let destination = dir.path().join("destination.sqlite");
+    let mut legacy = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    for statement in [
+        "CREATE TABLE model_capability_overrides (provider TEXT NOT NULL, model_id TEXT NOT NULL, override_key TEXT NOT NULL, override_value TEXT NOT NULL, refreshed_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (provider, model_id, override_key)) WITHOUT ROWID",
+        "CREATE TABLE provider_nodes (id TEXT PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL, prefix TEXT, api_type TEXT, base_url TEXT, chat_path TEXT, models_path TEXT, custom_headers_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+        "INSERT INTO provider_nodes (id,type,name,prefix,created_at,updated_at) VALUES ('openai-compatible-node1','openai-compatible','Node','mynode','2026-01-01','2026-01-01')",
+        "INSERT INTO model_capability_overrides VALUES ('codex','gpt-5.6','max_output_tokens','64000','2026-11-30 10:00:00')",
+        "INSERT INTO model_capability_overrides VALUES ('antigravity','gemini-3-pro','reasoning_efforts','[\"low\",\"high\"]','2026-11-30 11:00:00')",
+        "INSERT INTO model_capability_overrides VALUES ('openai-compatible-node1','llama-4','max_input_tokens','120000','2026-11-30 12:00:00')",
+        "INSERT INTO model_capability_overrides VALUES ('openai-compatible-removed','llama-4','max_input_tokens','1','2026-11-30 12:00:00')",
+        "INSERT INTO model_capability_overrides VALUES ('codex','gpt-5.6','max_input_tokens','-3','2026-11-30 12:00:00')",
+        "CREATE TABLE model_context_overrides (provider TEXT NOT NULL, model_id TEXT NOT NULL, real_context INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'manual', refreshed_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (provider, model_id)) WITHOUT ROWID",
+        "INSERT INTO model_context_overrides VALUES ('cc','claude-opus-4-8',500000,'manual','2026-11-30 09:00:00')",
+        "INSERT INTO model_context_overrides VALUES ('openrouter','some/model',32000,'auto:discovery','2026-11-30 09:30:00')",
+    ] {
+        sqlx::query(statement).execute(&mut legacy).await.unwrap();
+    }
+    legacy.close().await.unwrap();
+    let file = Url::from_file_path(&destination).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    let first = legacy_capability_overrides::import(&source, &destination)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            first.found,
+            first.imported,
+            first.dropped,
+            first.already_present
+        ),
+        (7, 4, 3, false)
+    );
+    let second = legacy_capability_overrides::import(&source, &destination)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            second.found,
+            second.imported,
+            second.dropped,
+            second.already_present
+        ),
+        (7, 0, 3, true)
+    );
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    let stored = db.model_capability_overrides().await.unwrap().unwrap();
+    let entries: serde_json::Value = serde_json::from_str(&stored.config_json).unwrap();
+    assert_eq!(
+        entries,
+        serde_json::json!([
+            {"provider":"mynode","model_id":"llama-4","key":"max_input_tokens","value":120000,"refreshed_at":"2026-11-30 12:00:00"},
+            {"provider":"agy","model_id":"gemini-3-pro","key":"reasoning_efforts","value":["low","high"],"refreshed_at":"2026-11-30 11:00:00"},
+            {"provider":"codex","model_id":"gpt-5.6","key":"max_output_tokens","value":64000,"refreshed_at":"2026-11-30 10:00:00"},
+            {"provider":"claude","model_id":"claude-opus-4-8","key":"context_length","value":500000,"refreshed_at":"2026-11-30 09:00:00"}
+        ])
+    );
+    db.close().await.unwrap();
+    let mut legacy = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE model_capability_overrides SET override_value='32000' WHERE provider='codex' AND override_key='max_output_tokens'")
+        .execute(&mut legacy)
+        .await
+        .unwrap();
+    legacy.close().await.unwrap();
+    assert_eq!(
+        legacy_capability_overrides::import(&source, &destination)
+            .await
+            .unwrap_err(),
+        "destination contains different model capability overrides"
+    );
+}
+
+/// On a custom OpenAI-compatible Chat connection the legacy resolver skips
+/// apiFormat "responses", and targetFormat "openai" is the connection's own
+/// format, so both import; a format that changes the protocol stays refused.
+#[tokio::test]
+async fn custom_node_models_import_formats_that_dispatch_as_chat() {
+    use red_routerd::{
+        legacy_models, legacy_provider_nodes,
+        storage::{Backend, Database},
+    };
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("legacy-formats.sqlite");
+    let destination = dir.path().join("native-formats.sqlite");
+    let id = "openai-compatible-chat-12345678-1234-1234-1234-123456789abd";
+    let mut input = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql("CREATE TABLE key_value (namespace TEXT, key TEXT, value TEXT, PRIMARY KEY(namespace,key)); CREATE TABLE provider_nodes (id TEXT PRIMARY KEY, type TEXT, name TEXT, prefix TEXT, base_url TEXT, tenant_id TEXT);").execute(&mut input).await.unwrap();
+    sqlx::query("INSERT INTO provider_nodes VALUES (?,'openai-compatible','Gateway','acme-gateway','https://gateway.example/v1','acme')").bind(id).execute(&mut input).await.unwrap();
+    sqlx::query("INSERT INTO key_value VALUES ('customModels',?,?)").bind(id).bind(r#"[{"id":"responses-model","name":"Responses","source":"manual","apiFormat":"responses","supportedEndpoints":["chat"]},{"id":"openai-model","source":"manual","apiFormat":"chat-completions","targetFormat":"openai"},{"id":"auto-model","source":"manual","targetFormat":""}]"#).execute(&mut input).await.unwrap();
+    input.close().await.unwrap();
+    let file = Url::from_file_path(&destination).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    let mut target =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO redrouter_control_tenants VALUES ('acme','acme','Acme',1,1)")
+        .execute(&mut target)
+        .await
+        .unwrap();
+    target.close().await.unwrap();
+    legacy_provider_nodes::import(&source, &destination, "test-storage-key-at-least-16-bytes")
+        .await
+        .unwrap();
+    let report = legacy_models::import(&source, &destination).await.unwrap();
+    assert_eq!(report.imported, 3);
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    let mut ids: Vec<String> = db
+        .provider_models()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|model| model.metadata.id)
+        .collect();
+    ids.sort();
+    assert_eq!(ids, ["auto-model", "openai-model", "responses-model"]);
+    db.close().await.unwrap();
+    let mut input = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE key_value SET value=? WHERE namespace='customModels' AND key=?")
+        .bind(r#"[{"id":"claude-model","source":"manual","targetFormat":"claude"}]"#)
+        .bind(id)
+        .execute(&mut input)
+        .await
+        .unwrap();
+    input.close().await.unwrap();
+    assert_eq!(
+        legacy_models::import(&source, &destination).await.err(),
+        Some("legacy model routing or provenance requires migration")
+    );
+}
+
+/// The legacy per-model fallback chains import as stored; a malformed chain
+/// refuses the import.
+#[tokio::test]
+async fn legacy_fallback_chains_import_as_stored() {
+    use red_routerd::{
+        legacy_fallback_chains,
+        storage::{Backend, Database},
+    };
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("legacy-chains.sqlite");
+    let destination = dir.path().join("native-chains.sqlite");
+    let mut input = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(r#"CREATE TABLE domain_fallback_chains (model TEXT PRIMARY KEY, chain TEXT NOT NULL);
+        INSERT INTO domain_fallback_chains VALUES ('gpt-4o','[{"provider":"groq","priority":0,"enabled":true},{"provider":"openai","priority":2,"enabled":false}]');"#)
+        .execute(&mut input)
+        .await
+        .unwrap();
+    input.close().await.unwrap();
+    let file = Url::from_file_path(&destination).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    let report = legacy_fallback_chains::import(&source, &destination)
+        .await
+        .unwrap();
+    assert_eq!(report.chains, 1);
+    let mut output =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
+            .await
+            .unwrap();
+    let stored: (String, String) =
+        sqlx::query_as("SELECT model, chain_json FROM redrouter_fallback_chains")
+            .fetch_one(&mut output)
+            .await
+            .unwrap();
+    output.close().await.unwrap();
+    assert_eq!(stored.0, "gpt-4o");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&stored.1).unwrap(),
+        serde_json::json!([
+            {"provider": "groq", "priority": 0, "enabled": true},
+            {"provider": "openai", "priority": 2, "enabled": false}
+        ])
+    );
+    let mut input = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE domain_fallback_chains SET chain='not json'")
+        .execute(&mut input)
+        .await
+        .unwrap();
+    input.close().await.unwrap();
+    assert_eq!(
+        legacy_fallback_chains::import(&source, &destination)
+            .await
+            .err(),
+        Some("invalid legacy fallback chain")
+    );
+}

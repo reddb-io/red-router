@@ -716,9 +716,10 @@ fn frontmatter_end(text: &str) -> Option<usize> {
     )
 }
 
-struct Preserved {
-    text: String,
-    blocks: Vec<(String, String)>,
+pub(crate) struct Preserved {
+    pub(crate) text: String,
+    /// Each placeholder with the content it stands for.
+    pub(crate) blocks: Vec<(String, String)>,
 }
 
 /// Legacy `replacePattern`: every non-empty match without a sentinel
@@ -735,7 +736,7 @@ fn preserve_matches(text: &str, pattern: &JsRegex, add: &mut dyn FnMut(&str) -> 
 }
 
 /// Legacy `extractPreservedBlocks`.
-fn extract_preserved(text: &str, custom: &[JsRegex]) -> Preserved {
+pub(crate) fn extract_preserved(text: &str, custom: &[JsRegex]) -> Preserved {
     let mut seed = [0_u8; 8];
     let _ = getrandom::fill(&mut seed);
     let seed = format!("r{}", hex::encode(seed));

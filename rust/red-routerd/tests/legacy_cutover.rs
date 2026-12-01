@@ -358,8 +358,8 @@ async fn cutover_restores_prior_stages_when_alias_behavior_is_unsupported() {
         SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
             .await
             .unwrap();
-    // Prefix stripping has no Rust equivalent yet; glob aliases now migrate.
-    sqlx::query("INSERT INTO key_value VALUES ('settings','stripModelPrefix','true')")
+    // A settings alias without a string destination has no Rust equivalent.
+    sqlx::query("INSERT INTO key_value VALUES ('settings','modelAliases','{\"router-alias\":42}')")
         .execute(&mut source_db)
         .await
         .unwrap();
@@ -740,8 +740,8 @@ async fn legacy_compression_settings_import_onto_the_native_setting() {
 
     for (setup, expected) in [
         (
-            "UPDATE key_value SET value = '\"ultra\"' WHERE namespace = 'compression' AND key = 'defaultMode'",
-            "compression mode ultra (defaultMode) is not ported",
+            "UPDATE key_value SET value = '\"omniglyph\"' WHERE namespace = 'compression' AND key = 'defaultMode'",
+            "compression mode omniglyph (defaultMode) is not ported",
         ),
         (
             "INSERT INTO key_value VALUES ('compression', 'liveZone', '{\"enabled\":true}')",

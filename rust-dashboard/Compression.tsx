@@ -1,8 +1,17 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { rustAdminFetch } from "./api/browserClient";
 
-type DefaultMode = "off" | "lite" | "standard" | "rtk" | "aggressive" | "stacked";
-type EngineId = "session-dedup" | "lite" | "rtk" | "caveman" | "aggressive";
+type DefaultMode = "off" | "lite" | "standard" | "rtk" | "aggressive" | "ultra" | "stacked";
+type EngineId =
+  | "session-dedup"
+  | "lite"
+  | "rtk"
+  | "headroom"
+  | "relevance"
+  | "caveman"
+  | "aggressive"
+  | "llmlingua"
+  | "ultra";
 type Intensity = "lite" | "full" | "ultra";
 type RtkIntensity = "minimal" | "standard" | "aggressive";
 type Rtk = {
@@ -46,6 +55,10 @@ type Settings = {
 };
 type Draft = {
   aggressive: boolean;
+  ultra: boolean;
+  headroom: boolean;
+  relevance: boolean;
+  llmlingua: boolean;
   rtk: boolean;
   rtkLevel: RtkIntensity | "";
   rtkIntensity: RtkIntensity;
@@ -152,6 +165,10 @@ function draftOf(settings: Settings): Draft {
     caveman: settings.engines?.caveman?.enabled ?? false,
     cavemanLevel: (settings.engines?.caveman?.level as Intensity | undefined) ?? "",
     aggressive: settings.engines?.aggressive?.enabled ?? false,
+    ultra: settings.engines?.ultra?.enabled ?? false,
+    headroom: settings.engines?.headroom?.enabled ?? false,
+    relevance: settings.engines?.relevance?.enabled ?? false,
+    llmlingua: settings.engines?.llmlingua?.enabled ?? false,
     rtk: settings.engines?.rtk?.enabled ?? false,
     rtkLevel: (settings.engines?.rtk?.level as RtkIntensity | undefined) ?? "",
     rtkIntensity: settings.rtk.intensity,
@@ -202,7 +219,11 @@ function settingsOf(draft: Draft, base: Settings): Settings {
           "session-dedup": { enabled: draft.sessionDedup },
           lite: { enabled: draft.lite },
           rtk: draft.rtkLevel ? { enabled: draft.rtk, level: draft.rtkLevel } : { enabled: draft.rtk },
+          headroom: { enabled: draft.headroom },
+          relevance: { enabled: draft.relevance },
+          llmlingua: { enabled: draft.llmlingua },
           aggressive: { enabled: draft.aggressive },
+          ultra: { enabled: draft.ultra },
           caveman: draft.cavemanLevel
             ? { enabled: draft.caveman, level: draft.cavemanLevel }
             : { enabled: draft.caveman },
@@ -392,6 +413,7 @@ export default function Compression() {
                 <option value="standard">Caveman</option>
                 <option value="rtk">RTK</option>
                 <option value="aggressive">Aggressive</option>
+                <option value="ultra">Ultra</option>
                 <option value="stacked">Stacked (the default combo)</option>
               </select>
             </label>
@@ -471,11 +493,48 @@ export default function Compression() {
               <label className="block">
                 <input
                   type="checkbox"
+                  checked={draft.headroom}
+                  disabled={!draft.explicitEngines}
+                  onChange={(event) => update({ headroom: event.target.checked })}
+                />{" "}
+                Headroom: compacts JSON arrays of objects into tables (lossless)
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.relevance}
+                  disabled={!draft.explicitEngines}
+                  onChange={(event) => update({ relevance: event.target.checked })}
+                />{" "}
+                Relevance: keeps the user-message sentences about the last question (lossy)
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.llmlingua}
+                  disabled={!draft.explicitEngines}
+                  onChange={(event) => update({ llmlingua: event.target.checked })}
+                />{" "}
+                LLMLingua: semantic pruning by a local model (no model is loaded, so it passes text
+                through)
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
                   checked={draft.aggressive}
                   disabled={!draft.explicitEngines}
                   onChange={(event) => update({ aggressive: event.target.checked })}
                 />{" "}
                 Aggressive: tool-result summaries and aging of older turns (lossy)
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.ultra}
+                  disabled={!draft.explicitEngines}
+                  onChange={(event) => update({ ultra: event.target.checked })}
+                />{" "}
+                Ultra: prunes low-value words from long prose, keeping code and URLs (lossy)
               </label>
               <label className="block">
                 <span className="text-sm font-medium">Caveman level in the stack</span>

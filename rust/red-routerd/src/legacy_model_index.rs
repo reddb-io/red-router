@@ -30,8 +30,8 @@ pub(crate) fn static_providers_for_model(model: &str) -> &'static [String] {
         .unwrap_or(&[])
 }
 
-/// Legacy `KNOWN_MODEL_IDS`, read by the exact-model-id rule (not ported yet).
-#[allow(dead_code)]
+/// Legacy `KNOWN_MODEL_IDS`, read by the exact-model-id rule
+/// (`strip_model_prefix`).
 pub(crate) fn is_known_model(model: &str) -> bool {
     MODEL_TO_PROVIDERS.contains_key(model)
 }
