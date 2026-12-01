@@ -146,3 +146,60 @@ async fn the_output_token_budget_skips_small_targets_and_caps_output_fields() {
     gateway_task.abort();
     upstream_task.abort();
 }
+
+// The unrouted active-provider path is checked too: the request's model at
+// the active provider (here the legacy `openai` registry window, 128000).
+#[tokio::test]
+async fn the_output_token_budget_covers_the_active_provider_path() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("budget-live.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (upstream_url, bodies, upstream_task) = captured_provider("live-secret", "ok").await;
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/providers/live-account"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "provider":"openai",
+                "upstream_url":upstream_url,
+                "api_key":"live-secret"
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let send = |content: String| {
+        chat_model_with_body(
+            &client,
+            &base,
+            CLIENT_KEY,
+            serde_json::json!({
+                "model":"fixture-model",
+                "max_tokens":500000,
+                "messages":[{"role":"user","content":content}]
+            }),
+        )
+    };
+    let response = send("a".repeat(400)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(bodies.lock().unwrap()[0]["max_tokens"], 128000 - 108);
+    let refused = send("b".repeat(600_000)).await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let refused: serde_json::Value = refused.json().await.unwrap();
+    assert_eq!(refused["error"]["code"], "context_length_exceeded");
+    assert!(refused["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("estimated 150008 input tokens, limit 128000."));
+    assert_eq!(bodies.lock().unwrap().len(), 1);
+    gateway_task.abort();
+    upstream_task.abort();
+}

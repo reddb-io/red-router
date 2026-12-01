@@ -7440,37 +7440,49 @@ struct BudgetCatalog {
     models: Option<Arc<control_plane::provider_models::ModelOverrides>>,
 }
 
-/// What the target and the catalog know about a target's model limits.
-fn budget_model_limits(
-    target: &ModelTarget,
-    provider: &str,
-    tenant: &str,
-    catalog: Option<&BudgetCatalog>,
+/// One destination the output-token budget checks: a routed target, or the
+/// active provider of an unrouted request.
+struct BudgetSubject<'a> {
+    provider: Option<&'a str>,
+    model: &'a str,
+    context_window_tokens: Option<u64>,
+    protocol: ProviderProtocol,
+}
+
+/// What the output-token budget knows about the request.
+struct BudgetScope<'a> {
+    tenant: &'a str,
+    catalog: Option<&'a BudgetCatalog>,
     combo_target: bool,
+    checks_disabled: bool,
+}
+
+/// What the destination and the catalog know about its model limits.
+fn budget_model_limits(
+    subject: &BudgetSubject<'_>,
+    scope: &BudgetScope<'_>,
 ) -> output_token_budget::ModelLimits {
-    let metadata = catalog
-        .filter(|_| target.provider_name.is_some())
-        .and_then(|catalog| match &catalog.models {
-            Some(models) => models
-                .model(&catalog.catalog, tenant, provider, &target.model)
-                .ok()
-                .flatten(),
-            None => catalog
-                .catalog
-                .model(provider, &target.model)
-                .ok()
-                .flatten(),
-        });
+    let model = subject.model;
+    let (catalog, provider) = match (scope.catalog, subject.provider) {
+        (Some(catalog), Some(provider)) => (Some(catalog), provider),
+        _ => (None, ""),
+    };
+    let metadata = catalog.and_then(|catalog| match &catalog.models {
+        Some(models) => models
+            .model(&catalog.catalog, scope.tenant, provider, model)
+            .ok()
+            .flatten(),
+        None => catalog.catalog.model(provider, model).ok().flatten(),
+    });
     let limit = metadata
         .as_ref()
         .and_then(|metadata| metadata.limit.as_ref());
     // Legacy getModelCapabilityOverride: the exact provider/model target.
     let capabilities = catalog
         .and_then(|catalog| catalog.models.as_ref())
-        .filter(|_| target.provider_name.is_some())
-        .and_then(|models| models.capabilities().get(provider, &target.model));
+        .and_then(|models| models.capabilities().get(provider, model));
     output_token_budget::ModelLimits {
-        catalog_context: target
+        catalog_context: subject
             .context_window_tokens
             .or_else(|| limit.and_then(|limit| limit.context)),
         catalog_input: limit.and_then(|limit| limit.input),
@@ -7478,7 +7490,48 @@ fn budget_model_limits(
         input_override: capabilities.and_then(|capabilities| capabilities.max_input_tokens),
         output_override: capabilities.and_then(|capabilities| capabilities.max_output_tokens),
         context_override: capabilities.and_then(|capabilities| capabilities.context_length),
-        combo_target,
+        combo_target: scope.combo_target,
+    }
+}
+
+/// Legacy `enforceOutputTokenBudget` for one destination: the output field
+/// adjustments and the model's output cap, or the refusal message.
+fn budget_for(
+    subject: &BudgetSubject<'_>,
+    scope: &BudgetScope<'_>,
+    body: Option<&serde_json::Map<String, serde_json::Value>>,
+    estimated_input_tokens: u64,
+) -> Result<(Vec<output_token_budget::Adjustment>, Option<u64>), String> {
+    let provider = subject.provider.unwrap_or("unknown");
+    let limits = budget_model_limits(subject, scope);
+    let figures = output_token_budget::target_budget(
+        provider,
+        subject.model,
+        &limits,
+        scope.checks_disabled,
+        &output_token_budget::process_env,
+    );
+    // Legacy DEFAULT_MAX_TOKENS rule: an OpenAI request translated for a
+    // Claude target gets the translator's default output.
+    let default_output = if subject.protocol == ProviderProtocol::OpenAiToAnthropic {
+        translation::DEFAULT_MAX_TOKENS
+    } else {
+        0
+    };
+    match output_token_budget::enforce(
+        body,
+        estimated_input_tokens,
+        figures.context_limit,
+        default_output,
+        figures.output_cap,
+        figures.input_cap,
+    ) {
+        output_token_budget::Budget::Accepted { adjustments, .. } => {
+            Ok((adjustments, figures.output_cap))
+        }
+        output_token_budget::Budget::Rejected(rejection) => {
+            Err(rejection.message(provider, subject.model))
+        }
     }
 }
 
@@ -9165,44 +9218,37 @@ async fn proxy_attempts(
                 }
             }
         }
-        let (budget_adjustments, budget_output_cap) = match (budget_input_tokens, target) {
-            (Some(estimated), Some(target)) => {
-                let provider = target.provider_name.as_deref().unwrap_or("unknown");
-                let limits = budget_model_limits(
-                    target,
-                    provider,
-                    budget_tenant,
-                    budget_catalog.as_ref(),
-                    combo_route,
-                );
-                let figures = output_token_budget::target_budget(
-                    provider,
-                    &target.model,
-                    &limits,
-                    budget_checks_disabled,
-                    &output_token_budget::process_env,
-                );
-                // Legacy DEFAULT_MAX_TOKENS rule: an OpenAI request translated
-                // for a Claude target gets the translator's default output.
-                let default_output = if target.protocol == ProviderProtocol::OpenAiToAnthropic {
-                    translation::DEFAULT_MAX_TOKENS
-                } else {
-                    0
+        // An unrouted request is checked against the active provider and the
+        // model it names, as the legacy handler checks every request.
+        let budget_subject = match target {
+            Some(target) => Some(BudgetSubject {
+                provider: target.provider_name.as_deref(),
+                model: &target.model,
+                context_window_tokens: target.context_window_tokens,
+                protocol: target.protocol,
+            }),
+            None => live_provider
+                .as_ref()
+                .and_then(|provider| provider.provider_name.as_deref())
+                .map(|provider| BudgetSubject {
+                    provider: Some(provider),
+                    model: model.as_str(),
+                    context_window_tokens: None,
+                    protocol,
+                }),
+        };
+        let (budget_adjustments, budget_output_cap) = match (budget_input_tokens, budget_subject) {
+            (Some(estimated), Some(subject)) => {
+                let scope = BudgetScope {
+                    tenant: budget_tenant,
+                    catalog: budget_catalog.as_ref(),
+                    combo_target: combo_route,
+                    checks_disabled: budget_checks_disabled,
                 };
-                match output_token_budget::enforce(
-                    parsed.as_object(),
-                    estimated,
-                    figures.context_limit,
-                    default_output,
-                    figures.output_cap,
-                    figures.input_cap,
-                ) {
-                    output_token_budget::Budget::Accepted { adjustments, .. } => {
-                        (adjustments, figures.output_cap)
-                    }
-                    output_token_budget::Budget::Rejected(rejection) => {
-                        budget_rejection
-                            .get_or_insert_with(|| rejection.message(provider, &target.model));
+                match budget_for(&subject, &scope, parsed.as_object(), estimated) {
+                    Ok(accepted) => accepted,
+                    Err(message) => {
+                        budget_rejection.get_or_insert(message);
                         continue;
                     }
                 }
@@ -9657,6 +9703,9 @@ async fn proxy_attempts(
                 )
             }
             None => {
+                // The budget's adjustments of an unrouted request.
+                let budget_rewrote = !budget_adjustments.is_empty();
+                output_token_budget::apply(&mut parsed, &budget_adjustments);
                 if protocol == ProviderProtocol::Antigravity {
                     if let Some(project) = live_provider
                         .as_ref()
@@ -9696,7 +9745,7 @@ async fn proxy_attempts(
                         Ok(payload) => payload,
                         Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid JSON request"),
                     }
-                } else if state.product_client_keys || body_redacted {
+                } else if state.product_client_keys || body_redacted || budget_rewrote {
                     match serde_json::to_vec(&parsed) {
                         Ok(payload) => payload,
                         Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid JSON request"),
