@@ -437,8 +437,10 @@ pub(crate) fn estimate_tokens(body: &Value) -> i64 {
 }
 
 /// The `savingsPercent` of legacy `createCompressionStats`: two decimals,
-/// 0 for an empty original.
-pub(crate) fn savings_percent(original: i64, compressed: i64) -> f64 {
+/// 0 for an empty original. Neither the header nor the analytics read it;
+/// it is pinned for the engines that will.
+#[cfg(test)]
+fn savings_percent(original: i64, compressed: i64) -> f64 {
     if original <= 0 {
         return 0.0;
     }
