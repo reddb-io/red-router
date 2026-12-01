@@ -12466,6 +12466,11 @@ impl ControlPlane {
         self.0.global_settings.read().await.provider_cooldown()
     }
 
+    /// The passthrough stream recovery policy (legacy `streamRecovery`).
+    pub(crate) async fn stream_recovery(&self) -> crate::stream_recovery::StreamRecovery {
+        self.0.global_settings.read().await.stream_recovery()
+    }
+
     /// The Responses `previous_response_id` policy (legacy
     /// `responsesPreviousResponseIdMode`).
     pub(crate) async fn previous_response_id_mode(

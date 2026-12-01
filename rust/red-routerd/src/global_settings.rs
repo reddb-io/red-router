@@ -28,6 +28,9 @@
 //! - `provider_cooldown`: the legacy opt-in `providerCooldown` section, the
 //!   growing cooldown a failed combo target's connection gets
 //!   (`provider_cooldown`).
+//! - `stream_recovery`: the legacy opt-in `streamRecovery` section, the
+//!   transparent retry of a passthrough stream cut inside its opening window
+//!   (`stream_recovery`).
 //! - `combo_sticky_round_robin_limit`: the legacy `comboStickyRoundRobinLimit`,
 //!   the batch a round-robin combo sends to one target before rotating
 //!   (unset, the provider pools' `stickyRoundRobinLimit`).
@@ -83,6 +86,7 @@ pub(crate) const CLAUDE_FAST_MODE: &str = "claude_fast_mode";
 pub(crate) const WAIT_FOR_COOLDOWN: &str = "wait_for_cooldown";
 pub(crate) const COMBO_COOLDOWN_WAIT: &str = "combo_cooldown_wait";
 pub(crate) const PROVIDER_COOLDOWN: &str = "provider_cooldown";
+pub(crate) const STREAM_RECOVERY: &str = "stream_recovery";
 pub(crate) const COMBO_STICKY_ROUND_ROBIN_LIMIT: &str = "combo_sticky_round_robin_limit";
 pub(crate) const PROMPT_CACHE_AFFINITY: &str = "prompt_cache_affinity";
 pub(crate) const SESSION_STICKINESS: &str = "session_stickiness";
@@ -258,6 +262,7 @@ pub(crate) struct Snapshot {
     wait_for_cooldown: crate::cooldown_retry::WaitForCooldown,
     combo_cooldown_wait: crate::cooldown_retry::ComboCooldownWait,
     provider_cooldown: crate::provider_cooldown::ProviderCooldown,
+    stream_recovery: crate::stream_recovery::StreamRecovery,
     combo_sticky_round_robin_limit: Option<u32>,
     prompt_cache_affinity_disabled: bool,
     session_stickiness_disabled: bool,
@@ -368,6 +373,11 @@ impl Snapshot {
     /// The combo provider cooldown policy.
     pub(crate) fn provider_cooldown(&self) -> crate::provider_cooldown::ProviderCooldown {
         self.provider_cooldown
+    }
+
+    /// The passthrough stream recovery policy.
+    pub(crate) fn stream_recovery(&self) -> crate::stream_recovery::StreamRecovery {
+        self.stream_recovery
     }
 
     /// The Claude Fast Mode request policy.
@@ -492,6 +502,10 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
                 .and_then(|cooldown| serde_json::to_value(cooldown).ok())
                 .ok_or("invalid provider cooldown")
         }
+        STREAM_RECOVERY => serde_json::from_value::<crate::stream_recovery::StreamRecovery>(value)
+            .ok()
+            .and_then(|recovery| serde_json::to_value(recovery).ok())
+            .ok_or("invalid stream recovery"),
         COMBO_STICKY_ROUND_ROBIN_LIMIT => value
             .as_u64()
             .filter(|limit| (1..=MAX_COMBO_STICKY_LIMIT).contains(limit))
@@ -687,6 +701,10 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             PROVIDER_COOLDOWN => {
                 snapshot.provider_cooldown =
                     serde_json::from_value(value).map_err(|_| "invalid provider cooldown")?;
+            }
+            STREAM_RECOVERY => {
+                snapshot.stream_recovery =
+                    serde_json::from_value(value).map_err(|_| "invalid stream recovery")?;
             }
             COMBO_STICKY_ROUND_ROBIN_LIMIT => {
                 snapshot.combo_sticky_round_robin_limit =

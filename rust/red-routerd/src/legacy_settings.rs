@@ -353,6 +353,22 @@ pub(crate) fn legacy_provider_cooldown(
     }
 }
 
+/// Legacy `normalizeStreamRecoverySettings` over the stored
+/// `resilienceSettings.streamRecovery`: only a boolean `enabled` turns the
+/// early retry on (the default is off).
+pub(crate) fn legacy_stream_recovery(
+    rows: &[(String, String)],
+) -> crate::stream_recovery::StreamRecovery {
+    let stored = rows
+        .iter()
+        .find(|(key, _)| key == "resilienceSettings")
+        .and_then(|(_, raw)| parse_value(raw).get("streamRecovery").cloned())
+        .unwrap_or(Value::Null);
+    crate::stream_recovery::StreamRecovery {
+        enabled: to_boolean(stored.get("enabled"), false),
+    }
+}
+
 /// Legacy `comboStickyRoundRobinLimit` through
 /// `clampStickyRoundRobinTargetLimit`: unset when null or absent.
 fn legacy_combo_sticky_limit(raw: &str) -> Option<u32> {
@@ -701,6 +717,20 @@ pub(crate) fn resilience_import_with(
         // native combo compiler refuses, so it is inert for any importable
         // combo set.
         if section == "quotaShareConcurrencyLimit" {
+            continue;
+        }
+        // The early retry is native (`stream_recovery`, imported below); the
+        // mid-stream continuation and the throughput watchdog are not.
+        if section == "streamRecovery" {
+            let mut resolved = merged(default, value);
+            if let (Some(resolved), Some(enabled)) =
+                (resolved.as_object_mut(), default.get("enabled"))
+            {
+                resolved.insert("enabled".to_owned(), enabled.clone());
+            }
+            if resolved != *default {
+                return Err("legacy stream recovery continuation and watchdog have no native equivalent yet");
+            }
             continue;
         }
         if merged(default, value) != *default {
@@ -1452,6 +1482,13 @@ pub async fn import(
             crate::global_settings::PROVIDER_QUOTA_OVERRIDES,
             serde_json::to_value(provider_quota_overrides)
                 .map_err(|_| "invalid legacy provider quota overrides")?,
+        ));
+    }
+    let stream_recovery = legacy_stream_recovery(&rows);
+    if stream_recovery != crate::stream_recovery::StreamRecovery::default() {
+        global.push((
+            crate::global_settings::STREAM_RECOVERY,
+            serde_json::to_value(stream_recovery).map_err(|_| "invalid legacy stream recovery")?,
         ));
     }
     let provider_cooldown = legacy_provider_cooldown(&rows);
@@ -2274,9 +2311,31 @@ mod tests {
         );
         assert_eq!(interval(r#"{"credentialHealthCheck":{}}"#), None);
         assert_eq!(interval(r#"{"connectionCooldown":{}}"#), None);
+        // The early retry imports; the continuation and the watchdog refuse.
+        assert!(resilience_import(r#"{"streamRecovery":{"enabled":true}}"#).is_ok());
         assert_eq!(
-            resilience_import(r#"{"streamRecovery":{"enabled":true}}"#),
-            Err("legacy resilience section has no native equivalent yet")
+            resilience_import(r#"{"streamRecovery":{"enabled":true,"continueMidStream":true}}"#)
+                .err(),
+            Some("legacy stream recovery continuation and watchdog have no native equivalent yet")
+        );
+        assert_eq!(
+            resilience_import(r#"{"streamRecovery":{"throughputWatchdog":{"enabled":true}}}"#)
+                .err(),
+            Some("legacy stream recovery continuation and watchdog have no native equivalent yet")
+        );
+        assert_eq!(
+            legacy_stream_recovery(&[(
+                "resilienceSettings".to_owned(),
+                r#"{"streamRecovery":{"enabled":true}}"#.to_owned()
+            )]),
+            crate::stream_recovery::StreamRecovery { enabled: true }
+        );
+        assert_eq!(
+            legacy_stream_recovery(&[(
+                "resilienceSettings".to_owned(),
+                r#"{"streamRecovery":{"enabled":"yes"}}"#.to_owned()
+            )]),
+            crate::stream_recovery::StreamRecovery::default()
         );
         assert_eq!(
             resilience_import(r#"{"somethingNew":{}}"#),

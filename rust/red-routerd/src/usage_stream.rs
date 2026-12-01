@@ -307,13 +307,18 @@ pub(crate) fn forward(
     permits: (OwnedSemaphorePermit, Option<OwnedSemaphorePermit>),
     provider_load: Option<ProviderLoadGuard>,
 ) -> Body {
-    forward_source(
-        response.bytes_stream(),
+    // Legacy passthroughTailProcessor: a failure event after the first byte
+    // reaches the client from its public pieces only, and ends the stream.
+    let source = response.bytes_stream().boxed();
+    let source = if matches!(
         protocol,
-        usage,
-        permits,
-        provider_load,
-    )
+        ProviderProtocol::OpenAi | ProviderProtocol::Anthropic | ProviderProtocol::OpenAiResponses
+    ) {
+        crate::stream_failure_projection::project(source)
+    } else {
+        source
+    };
+    forward_source(source, protocol, usage, permits, provider_load)
 }
 
 /// `forward` over any byte stream, so a translated stream (whose frames follow
