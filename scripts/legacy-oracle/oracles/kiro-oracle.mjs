@@ -4,12 +4,14 @@
 // buildKiroFinishChunk and ensureKiroUsage from open-sse/executors/kiro.ts,
 // kiroThinking.ts and kiroToolCallValidation.ts), the runtime region
 // (open-sse/services/kiroRegion.ts), the External IdP helpers
-// (open-sse/services/kiroExternalIdp.ts) and the text-only request shape of
-// buildKiroPayload (open-sse/translator/request/openai-to-kiro.ts).
+// (open-sse/services/kiroExternalIdp.ts), buildKiroPayload
+// (open-sse/translator/request/openai-to-kiro.ts) and the chatCore tool
+// sanitizer (open-sse/utils/kiroSanitizer.ts).
 //
 // The functions are cut out of their sources by name and run with Node's type
 // stripping; the registry lookup of a model's context window is replaced by
-// the registry's own table and Date.now is pinned. argv[2] is the legacy
+// the registry's own table, the model capability caps by the static model
+// specs of the Kiro adaptive-thinking models and Date.now is pinned. argv[2] is the legacy
 // open-sse directory, argv[3] the output file.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -97,11 +99,24 @@ const uuidUrl = pathToFileURL(join(here, "..", "legacy-deps", "node_modules", "u
 const helpersUrl = write("messageHelpers.ts", read("translator/request/openai-to-kiro/messageHelpers.ts"));
 const adaptiveUrl = write("adaptiveThinking.ts", read("translator/request/openai-to-kiro/adaptiveThinking.ts"));
 let translator = read("translator/request/openai-to-kiro.ts");
+// capMaxOutputTokens / capThinkingBudget of src/lib/modelCapabilities.ts for a
+// bare model id: the static spec's maxOutputTokens and thinkingBudgetCap
+// (src/shared/constants/modelSpecs.ts); only the adaptive models reach them.
+const KIRO_CAPS = `
+const KIRO_MODEL_CAPS = { "claude-opus-5": [128000, 120000], "claude-sonnet-5": [128000, 120000] };
+const capMaxOutputTokens = (model, requested) => {
+  const cap = KIRO_MODEL_CAPS[model]?.[0] ?? null;
+  const hasRequested = typeof requested === "number" && Number.isFinite(requested);
+  if (cap === null) return hasRequested ? requested : null;
+  return hasRequested ? Math.min(requested, cap) : cap;
+};
+const capThinkingBudget = (model, budget) => Math.min(budget, KIRO_MODEL_CAPS[model]?.[1] ?? budget);
+`;
 const replacements = [
   ['import { register } from "../registry.ts";', "const register = () => {};"],
   ['import { FORMATS } from "../formats.ts";', "const FORMATS = { OPENAI: 'openai', KIRO: 'kiro' };"],
   ['from "uuid";', `from "${uuidUrl}";`],
-  ['import { capMaxOutputTokens, capThinkingBudget } from "@/lib/modelCapabilities";', "const capMaxOutputTokens = (_m, v) => v; const capThinkingBudget = (_m, v) => v;"],
+  ['import { capMaxOutputTokens, capThinkingBudget } from "@/lib/modelCapabilities";', KIRO_CAPS],
   ['from "./openai-to-kiro/messageHelpers.ts";', `from "${helpersUrl}";`],
   ['from "./openai-to-kiro/adaptiveThinking.ts";', `from "${adaptiveUrl}";`],
 ];
@@ -110,6 +125,7 @@ for (const [from, to] of replacements) {
   translator = translator.replace(from, () => to);
 }
 const { buildKiroPayload } = await import(write("openaiToKiro.ts", translator));
+const { sanitizeKiroTools } = await import(write("kiroSanitizer.ts", read("utils/kiroSanitizer.ts")));
 
 // ── Frame encoding ──
 const encoder = new TextEncoder();
@@ -279,7 +295,7 @@ const refreshParams = [
   }
 });
 
-// ── Text-only request payloads ──
+// ── Request payloads ──
 const conversations = [
   [{ role: "user", content: "hello" }],
   [{ role: "system", content: "be brief" }, { role: "user", content: "hello" }],
@@ -300,6 +316,53 @@ bodies.push({ messages: conversations[0], max_tokens: 100, temperature: 0.5, top
 bodies.push({ messages: conversations[0], max_completion_tokens: 50, temperature: null });
 bodies.push({ messages: conversations[0], max_tokens: 0, top_p: 0 });
 bodies.push({ messages: conversations[3], stream: true, model: "ignored", tools: [] });
+// Tool, tool-result, image and effort conversations, each with its model.
+const lsTool = { type: "function", function: { name: "ls", description: "List files", parameters: { type: "object", properties: { path: { type: "string", additionalProperties: false }, opts: { type: "object", properties: { deep: { type: "boolean" } }, required: [], additionalProperties: {} } }, required: ["path"], additionalProperties: false } } };
+const readTool = { name: "read", description: "  ", input_schema: { type: "object", properties: { file: { type: "string" } }, anyOf: [{ required: [] }, { type: "object", additionalProperties: true }] } };
+const bareTool = { type: "function", function: { name: "noop" } };
+const longDescription = "d".repeat(10001);
+const longTool = { type: "function", function: { name: "big", description: longDescription, parameters: { type: "object", properties: {} } } };
+const longToolTwo = { type: "function", function: { name: "huge", description: "é".repeat(5000) + "😀".repeat(1), parameters: null } };
+const call = (id, name, args) => ({ ...(id === undefined ? {} : { id }), type: "function", function: { name, arguments: args } });
+const png = "data:image/png;base64,iVBORw0KGgo=";
+const toolBodies = [
+  ["claude-sonnet-4-5", { messages: [{ role: "system", content: "sys" }, { role: "user", content: "list files" }, { role: "assistant", content: null, tool_calls: [call("call_1", "ls", '{"path":"."}')] }, { role: "tool", tool_call_id: "call_1", content: "a.txt\nb.txt" }, { role: "user", content: "thanks" }], tools: [lsTool] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: "list files" }, { role: "assistant", content: "Let me look.", tool_calls: [call("call_1", "ls", '{"path":"."}')] }, { role: "tool", tool_call_id: "call_1", content: "" }], tools: [lsTool, readTool, bareTool] }],
+  ["glm-5", { messages: [{ role: "user", content: "go" }, { role: "assistant", content: "", tool_calls: [call("c1", "ls", { path: "/" }), call(undefined, "ls", "not json"), call("", "read", "  "), call("c4", "read", "[1]"), { type: "function", function: { arguments: "{}" } }] }, { role: "tool", tool_call_id: "c1", content: [{ type: "text", text: "one" }, { type: "text", text: "" }, { type: "image_url", image_url: { url: png } }] }, { role: "tool", tool_call_id: "c4", content: { b: 1, a: [2, { d: 3, c: 4 }] } }, { role: "tool", content: null }] }],
+  ["claude-sonnet-4.5", { messages: [{ role: "user", content: [{ type: "text", text: "read x" }] }, { role: "assistant", content: [{ type: "text", text: "Let me" }, { type: "tool_use", id: "tu1", name: "read", input: { file: "x" } }, { type: "tool_use", id: "tu2", name: "read", input: '{"file":"y"}' }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "tu1", content: [{ type: "text", text: "data" }, { type: "image", source: { media_type: "image/png" } }, { type: "image" }, { z: 1, a: 2, type: "json", "1": "one", "0": "zero" }, {}, null, 7, [] ] }, { type: "tool_result", tool_use_id: "tu2", is_error: true, content: { b: 1, "10": 2, "2": 3, a: 4 } }, { type: "text", text: "go on" }] }] }],
+  ["claude-opus-4-20250514", { messages: [{ role: "user", content: "q" }, { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "a", input: {} }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "" }, { type: "tool_result", tool_use_id: "t9", content: null }, { type: "tool_result", content: 0 }] }] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "tool", tool_call_id: "x", content: "orphan" }, { role: "user", content: "q" }] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: "hi" }, { role: "tool", tool_call_id: "y", content: "late" }] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: "hi" }, { role: "assistant", content: "ok" }, { role: "tool", content: "noid" }] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: "both" }, { role: "assistant", content: null, tool_calls: [call("a", "ls", "{}"), call("b", "ls", "{}")] }, { role: "tool", tool_call_id: "a", content: "ra" }, { role: "assistant", content: "interim" }, { role: "tool", tool_call_id: "b", content: "rb" }, { role: "assistant", content: "final" }], tools: [lsTool] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: "both" }, { role: "assistant", content: null, tool_calls: [call("a", "ls", "{}"), call("b", "ls", "{}")] }, { role: "tool", tool_call_id: "a", content: "ra" }, { role: "assistant", content: [{ type: "text", text: " interim " }, { text: "x" }] }, { role: "assistant", content: "more" }, { role: "tool", tool_call_id: "b", content: "rb" }, { role: "user", content: "next" }], tools: [lsTool] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: "both" }, { role: "assistant", content: null, tool_calls: [call("a", "ls", "{}"), call("b", "ls", "{}")] }, { role: "tool", tool_call_id: "a", content: "ra" }, { role: "assistant", content: "interim" }, { role: "user", content: [{ type: "tool_result", tool_use_id: "b", content: "rb" }] }, { role: "assistant", content: "done" }, { role: "user", content: "again" }] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: "both" }, { role: "assistant", content: null, tool_calls: [call("a", "ls", "{}")] }, { role: "tool", tool_call_id: "a", content: "ra" }, { role: "assistant", content: "interim" }, { role: "user", content: [{ type: "tool_result", tool_use_id: "b", content: "rb" }, { type: "text", text: "real" }] }] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: "use big" }], tools: [longTool, longToolTwo, lsTool] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: "use big" }, { role: "assistant", content: "sure" }, { role: "user", content: "again" }], tools: [longTool] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "assistant", content: "hi" }], tools: [longTool, bareTool] }],
+  ["claude-sonnet-4-5", { messages: [], tools: [lsTool] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "assistant", content: null, tool_calls: [call("z", "ls", "{}")] }, { role: "tool", tool_call_id: "z", content: "r" }], tools: [lsTool] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: [{ type: "text", text: "see" }, { type: "image_url", image_url: { url: png } }, { type: "image_url", image_url: { url: "https://x/y.png" } }, { type: "image_url", image_url: { url: "data:image/webp;base64,AAA,BBB" } }, { type: "image_url", image_url: { url: "data:;base64," } }, { type: "image", source: { type: "base64", media_type: "image/gif", data: "R0lG" } }, { type: "image", source: { type: "base64", data: "" } }, { type: "image", source: { type: "base64", media_type: "", data: "Zm9v" } }, { type: "image", image: "data:image/jpeg;base64,/9j/" }, { type: "image", image: "nope" }] }] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: png } }] }, { role: "assistant", content: "nice" }, { role: "user", content: [{ type: "image_url", image_url: { url: "data:image/x;base64,QQ" } }] }] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: [{ type: "text", text: "first" }, { type: "image_url", image_url: { url: png } }] }, { role: "user", content: "second" }, { role: "assistant", content: null, tool_calls: [call("q", "ls", "{}")] }, { role: "tool", tool_call_id: "q", content: "r" }, { role: "user", content: [{ type: "image_url", image_url: { url: png } }] }, { role: "user", content: "after" }] }],
+  ["glm-5", { messages: [{ role: "user", content: [{ type: "text", text: "see" }, { type: "image_url", image_url: { url: png } }] }] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: "x" }, { role: "assistant", content: "y", tool_calls: [] }, { role: "user", content: "z" }], tools: [] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: "x" }, { role: "assistant", content: null, tool_calls: [call("k", "ls", "{}")] }, { role: "tool", tool_call_id: "k", content: [{ type: "text", text: "part" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "QUJD" } }] }, { role: "system", content: [{ type: "text", text: "late system" }] }] }],
+  ["claude-sonnet-4-5", { messages: [{ role: "user", content: "x" }, { role: "assistant", content: null, tool_calls: [call("k", "ls", "{}")] }, { role: "assistant", content: null, tool_calls: [call("m", "read", "{}")] }, { role: "tool", tool_call_id: "k", content: "rk" }, { role: "tool", tool_call_id: "m", content: "rm" }] }],
+  ["claude-sonnet-5", { messages: [{ role: "user", content: "think" }], reasoning_effort: "high", max_tokens: 200000, temperature: 0.2, top_p: 0.5 }],
+  ["claude-opus-5", { messages: [{ role: "user", content: "think" }], thinking: { type: "enabled", budget_tokens: 16000 }, max_tokens: 500.7, top_p: 0.5 }],
+  ["claude-sonnet-5-thinking", { messages: [{ role: "user", content: "think" }], tools: [longTool] }],
+  ["claude-opus-5", { messages: [{ role: "user", content: "think" }], reasoning_effort: "max" }],
+  ["claude-opus-5", { messages: [{ role: "user", content: "think" }], output_config: { effort: "XHIGH" }, max_tokens: "300" }],
+  ["claude-opus-5", { messages: [{ role: "user", content: "think" }], thinking: { type: "enabled", budget_tokens: "40000" }, max_tokens: 0, temperature: 1 }],
+  ["claude-sonnet-5", { messages: [{ role: "user", content: "think" }], thinking: { type: "adaptive" }, max_completion_tokens: 2048, temperature: 0.1 }],
+  ["claude-sonnet-5", { messages: [{ role: "user", content: "think" }], reasoning_effort: "minimal" }],
+  ["claude-sonnet-5", { messages: [{ role: "user", content: "think" }], reasoning_effort: "bogus", thinking: { type: "enabled", budget_tokens: 100 } }],
+  ["gpt-5.6-sol", { messages: [{ role: "user", content: "think" }], reasoning_effort: "minimal", temperature: 0.3 }],
+  ["gpt-5.6-terra", { messages: [{ role: "user", content: "think" }], output_config: { effort: "max" }, max_tokens: 10 }],
+  ["claude-sonnet-4.5", { messages: [{ role: "user", content: "think" }], reasoning_effort: "high", temperature: 0.3 }],
+];
 const payloadModels = ["claude-sonnet-4-5", "claude-sonnet-4.5", "claude-opus-4-20250514", "glm-5", "claude-3-7-sonnet", "claude-haiku-4-10"];
 const credentials = [{}, { providerSpecificData: { profileArn: "arn:aws:codewhisperer:us-east-1:1:profile/P" } }];
 const payloads = [];
@@ -311,6 +374,21 @@ bodies.forEach((body, index) => {
   const withOriginal = { ...credential, _preCompressionBody: structuredClone(body) };
   payloads.push({ model, body, profileArn, preCompression: true, payload: buildKiroPayload(model, structuredClone(body), true, withOriginal) });
 });
+toolBodies.forEach(([model, body], index) => {
+  const credential = credentials[index % credentials.length];
+  const profileArn = credential.providerSpecificData?.profileArn ?? null;
+  payloads.push({ model, body, profileArn, preCompression: false, payload: buildKiroPayload(model, structuredClone(body), true, credential) });
+});
+
+// ── chatCore's Kiro tool sanitizer ──
+const sanitizerCases = [
+  [{ toolSpecification: { name: "short", description: "d", inputSchema: { json: { type: "object", properties: { a: { anyOf: [{ type: "string" }], $ref: "#/x", items: [{ not: {}, required: [] }, 3] } }, $defs: {}, if: {}, then: {}, else: {} } } } }],
+  [{ toolSpecification: { name: "n".repeat(64), inputSchema: { json: { type: "object", required: ["a"], properties: {} } } } }, { toolSpecification: { name: "mcp__server__" + "very_long_tool_name_".repeat(4), description: "x", inputSchema: { json: { type: "object", required: null } } } }, { toolSpecification: { name: "é".repeat(70), inputSchema: { json: [1] } } }],
+  [{ toolSpecification: { name: "x", inputSchema: {} } }, { other: 1 }, null, { toolSpecification: { inputSchema: { json: { unevaluatedProperties: false, contentEncoding: "b", contentMediaType: "c", $schema: "s", $id: "i", definitions: {}, unevaluatedItems: 1, oneOf: [], allOf: [] } } } }],
+].map((tools) => {
+  const { tools: sanitized, nameMap } = sanitizeKiroTools(structuredClone(tools));
+  return { tools, sanitized, nameMap: [...nameMap.entries()] };
+});
 const modelErrors = ["claude-x-agentic", "auto-kiro", "glm-5-thinking", "claude[1m]"].map((model) => {
   try {
     buildKiroPayload(model, { messages: conversations[0] }, true, {});
@@ -320,5 +398,5 @@ const modelErrors = ["claude-x-agentic", "auto-kiro", "glm-5-thinking", "claude[
   }
 });
 
-writeFileSync(process.argv[3], JSON.stringify({ now: NOW, frames, crc, queueOps, streams, regions, hosts, discovery, authMethods, endpoints, scopes, refreshParams, payloads, modelErrors }));
+writeFileSync(process.argv[3], JSON.stringify({ now: NOW, frames, crc, queueOps, streams, regions, hosts, discovery, authMethods, endpoints, scopes, refreshParams, payloads, modelErrors, sanitizerCases }));
 console.log("ok", frames.length, streams.length, regions.length, payloads.length);

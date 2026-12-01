@@ -9729,26 +9729,31 @@ async fn proxy_attempts(
         let kiro_model = target.map_or(model.as_str(), |target| target.model.as_str());
         let mut kiro_folded = false;
         let mut kiro_thinking = false;
+        let mut kiro_tool_names: Vec<(String, String)> = Vec::new();
         if kiro_attempt {
             let Ok(value) = serde_json::from_slice::<serde_json::Value>(&payload) else {
                 return error(StatusCode::BAD_REQUEST, "Invalid request body");
             };
+            // The client's member order, which re-serialized tool results keep.
+            let ordered = serde_json::from_slice::<kiro_eventstream::JsJson>(&payload).ok();
             kiro_folded = value.get("stream").and_then(serde_json::Value::as_bool) != Some(true);
             let now_ms = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |elapsed| {
                     i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
                 });
-            let translated = match kiro::build_payload(
+            let mut translated = match kiro::build_payload(
                 &value,
                 kiro_model,
                 kiro_account.profile_arn.as_deref(),
                 now_ms,
                 Some(&parsed),
+                ordered.as_ref(),
             ) {
                 Ok(translated) => translated,
                 Err(message) => return error(StatusCode::BAD_REQUEST, message),
             };
+            kiro_tool_names = kiro::sanitize_tools(&mut translated);
             kiro_thinking = kiro::thinking_expected(&translated);
             payload = match serde_json::to_vec(&translated) {
                 Ok(payload) => payload,
@@ -10304,9 +10309,14 @@ async fn proxy_attempts(
             (response, _) => response,
         };
         let response = match response {
-            Ok(response) if kiro_attempt && response.status().is_success() => Ok(
-                kiro_stream::translate_response(response, kiro_model, kiro_thinking),
-            ),
+            Ok(response) if kiro_attempt && response.status().is_success() => {
+                Ok(kiro_stream::translate_response(
+                    response,
+                    kiro_model,
+                    kiro_thinking,
+                    kiro_tool_names.clone(),
+                ))
+            }
             response => response,
         };
         let response = match response {

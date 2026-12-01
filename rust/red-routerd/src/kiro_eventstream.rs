@@ -177,8 +177,20 @@ impl JsJson {
                 out.push(']');
             }
             JsJson::Object(members) => {
+                // A JavaScript object lists its array-index keys first, in
+                // ascending order, then the others in insertion order.
+                let mut indexed: Vec<(u32, &(String, JsJson))> = members
+                    .iter()
+                    .filter_map(|member| array_index(&member.0).map(|index| (index, member)))
+                    .collect();
+                indexed.sort_by_key(|(index, _)| *index);
+                let ordered = indexed.into_iter().map(|(_, member)| member).chain(
+                    members
+                        .iter()
+                        .filter(|member| array_index(&member.0).is_none()),
+                );
                 out.push('{');
-                for (index, (name, value)) in members.iter().enumerate() {
+                for (index, (name, value)) in ordered.enumerate() {
                     if index > 0 {
                         out.push(',');
                     }
@@ -196,6 +208,18 @@ impl JsJson {
     pub(crate) fn to_value(&self) -> serde_json::Value {
         serde_json::from_str(&self.stringify()).unwrap_or_default()
     }
+}
+
+/// The value of an ECMAScript array-index key (a canonical decimal below
+/// 2^32 - 1).
+fn array_index(key: &str) -> Option<u32> {
+    if key.is_empty() || (key.len() > 1 && key.starts_with('0')) {
+        return None;
+    }
+    if !key.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    key.parse::<u32>().ok().filter(|index| *index != u32::MAX)
 }
 
 /// A JSON string literal, escaped as `JSON.stringify` escapes it.
@@ -434,5 +458,15 @@ mod tests {
         let value: JsJson =
             serde_json::from_str(r#"{ "z": 1, "a": [1.5, {"y":"q"}], "z": 2, "e": "é" }"#).unwrap();
         assert_eq!(value.stringify(), r#"{"z":2,"a":[1.5,{"y":"q"}],"e":"é"}"#);
+        // Array-index keys lead in ascending order, as a JavaScript object
+        // lists them; other numeric-looking keys keep their place.
+        let value: JsJson = serde_json::from_str(
+            r#"{"b":1,"10":2,"2":3,"01":4,"-1":5,"4294967295":6,"4294967294":7,"a":8}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            value.stringify(),
+            r#"{"2":3,"10":2,"4294967294":7,"b":1,"01":4,"-1":5,"4294967295":6,"a":8}"#
+        );
     }
 }

@@ -174,6 +174,8 @@ pub(crate) struct KiroStream {
     usage: Option<Usage>,
     reasoning_chunks: usize,
     terminated: bool,
+    /// Truncated request tool names with their originals.
+    tool_names: Vec<(String, String)>,
 }
 
 impl KiroStream {
@@ -207,7 +209,31 @@ impl KiroStream {
             usage: None,
             reasoning_chunks: 0,
             terminated: false,
+            tool_names: Vec::new(),
         }
+    }
+
+    /// The request's hash-truncated tool names with their originals: the
+    /// answer's tool calls are named back (legacy `restoreOpenAIToolNames`
+    /// with the Kiro name map, exact then case-insensitive).
+    pub(crate) fn with_tool_names(mut self, tool_names: Vec<(String, String)>) -> Self {
+        self.tool_names = tool_names;
+        self
+    }
+
+    fn restored_name(&self, name: &str) -> String {
+        let exact = self
+            .tool_names
+            .iter()
+            .find(|(truncated, _)| truncated == name);
+        let lower = name.to_lowercase();
+        exact
+            .or_else(|| {
+                self.tool_names
+                    .iter()
+                    .find(|(truncated, _)| truncated.to_lowercase() == lower)
+            })
+            .map_or_else(|| name.to_owned(), |(_, original)| original.clone())
     }
 
     /// True once an invalid tool call ended the stream.
@@ -255,6 +281,7 @@ impl KiroStream {
     }
 
     fn emit_tool_start(&mut self, out: &mut String, id: &str, name: &str, index: usize) {
+        let name = self.restored_name(name);
         let role = if self.chunk_index == 0 {
             "\"role\":\"assistant\","
         } else {
@@ -263,7 +290,7 @@ impl KiroStream {
         let delta = format!(
             "{{{role}\"tool_calls\":[{{\"index\":{index},\"id\":{},\"type\":\"function\",\"function\":{{\"name\":{},\"arguments\":\"\"}}}}]}}",
             json_string(id),
-            json_string(name)
+            json_string(&name)
         );
         self.emit(out, &delta);
     }
@@ -783,6 +810,7 @@ pub(crate) fn translate_response(
     response: reqwest::Response,
     model: &str,
     thinking_expected: bool,
+    tool_names: Vec<(String, String)>,
 ) -> reqwest::Response {
     use futures_util::StreamExt;
     let now = std::time::SystemTime::now()
@@ -794,7 +822,8 @@ pub(crate) fn translate_response(
         created,
         model,
         thinking_expected,
-    );
+    )
+    .with_tool_names(tool_names);
     let upstream = response.bytes_stream();
     type Item = Result<axum::body::Bytes, std::io::Error>;
     let frames = futures_util::stream::unfold(Some((state, upstream)), |current| async move {
@@ -893,5 +922,33 @@ mod tests {
             vec!["R:x", "C:y"]
         );
         assert!(thinking.flush().is_none());
+    }
+
+    #[test]
+    fn truncated_tool_names_are_named_back() {
+        let oracle: Value = serde_json::from_str(include_str!("kiro_oracle.json")).unwrap();
+        let case = oracle["streams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["name"] == "stringTool")
+            .unwrap();
+        let bytes = hex::decode(case["bytes"].as_str().unwrap()).unwrap();
+        for (names, expected) in [
+            (vec![("Bash", "original_tool")], "original_tool"),
+            (vec![("bash", "lower_match")], "lower_match"),
+            (vec![("Other", "x")], "Bash"),
+        ] {
+            let names = names
+                .into_iter()
+                .map(|(truncated, original)| (truncated.to_owned(), original.to_owned()))
+                .collect();
+            let mut stream =
+                KiroStream::new("chatcmpl-1".to_owned(), 1, "claude-sonnet-4.5", false)
+                    .with_tool_names(names);
+            let mut out = stream.push(&bytes);
+            out.push_str(&stream.finish());
+            assert!(out.contains(&format!(r#""name":"{expected}""#)), "{out}");
+        }
     }
 }

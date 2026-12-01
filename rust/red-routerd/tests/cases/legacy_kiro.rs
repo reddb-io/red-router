@@ -3,7 +3,9 @@
 // Center session adopts onto its profile region's CodeWhisperer runtime,
 // refreshes through AWS SSO OIDC (re-registering a refused client once and
 // keeping the new one), and serves chat as a CodeWhisperer conversation whose
-// AWS EventStream answer is translated back, streamed or folded.
+// AWS EventStream answer is translated back, streamed or folded; tool calls
+// and results travel as Kiro toolUses/toolResults, and a tool name too long
+// for Kiro is hash-truncated upstream and named back in the answer.
 
 fn kiro_test_crc32(bytes: &[u8]) -> u32 {
     let mut crc = 0xffff_ffffu32;
@@ -179,8 +181,17 @@ async fn staged_kiro_session_refreshes_and_serves_translated_chat() {
             post(move |headers: HeaderMap, Json(body): Json<serde_json::Value>| {
                 let observed = on_request.clone();
                 async move {
+                    let tool = body["conversationState"]["currentMessage"]["userInputMessage"]
+                        ["userInputMessageContext"]["tools"][0]["toolSpecification"]["name"]
+                        .as_str()
+                        .map(str::to_owned);
                     observed.lock().unwrap().push((headers, body));
                     let mut stream = Vec::new();
+                    if let Some(name) = tool {
+                        stream.extend(kiro_test_frame("toolUseEvent", serde_json::json!({"name":name,"toolUseId":"tool-1","input":"{\"q\":1}"})));
+                        stream.extend(kiro_test_frame("toolUseEvent", serde_json::json!({"name":name,"toolUseId":"tool-1","stop":true})));
+                        return ([(header::CONTENT_TYPE, "application/vnd.amazon.eventstream")], stream).into_response();
+                    }
                     stream.extend(kiro_test_frame("assistantResponseEvent", serde_json::json!({"content":"Hello"})));
                     stream.extend(kiro_test_frame("assistantResponseEvent", serde_json::json!({"content":" Kiro"})));
                     stream.extend(kiro_test_frame("metadataEvent", serde_json::json!({"usage":{"inputTokens":11,"outputTokens":2}})));
@@ -293,17 +304,50 @@ async fn staged_kiro_session_refreshes_and_serves_translated_chat() {
     assert_eq!(status, StatusCode::OK, "{text}");
     assert!(text.contains(r#""delta":{"content":" Kiro"}"#), "{text}");
     assert!(text.trim_end().ends_with("data: [DONE]"), "{text}");
-    // Tool calling waits for the full translator.
+    // A tool round trip: the history's call and result become toolUses and
+    // toolResults, and the over-long tool name is truncated for Kiro and
+    // named back in the answer.
+    let long_name = format!("mcp__workspace__{}", "a".repeat(60));
     let response = client
         .post(format!("{base}/v1/chat/completions"))
         .bearer_auth(CLIENT_KEY)
-        .json(&serde_json::json!({"model":"kiro-sonnet","messages":[{"role":"user","content":"x"}],"tools":[{"type":"function","function":{"name":"f","parameters":{}}}]}))
+        .json(&serde_json::json!({"model":"kiro-sonnet","stream":true,"messages":[
+            {"role":"user","content":"x"},
+            {"role":"assistant","content":null,"tool_calls":[{"id":"call_a","type":"function","function":{"name":"f","arguments":"{}"}}]},
+            {"role":"tool","tool_call_id":"call_a","content":"done"}
+        ],"tools":[
+            {"type":"function","function":{"name":long_name,"description":"long","parameters":{"type":"object","properties":{"q":{"anyOf":[{"type":"number"}]}},"additionalProperties":false}}},
+            {"type":"function","function":{"name":"f","parameters":{}}}
+        ]}))
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert!(text.contains(&format!(r#""name":"{long_name}""#)), "{text}");
+    assert!(text.contains(r#""finish_reason":"tool_calls""#), "{text}");
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(requests.len(), 3);
+    {
+        let state = &requests[2].1["conversationState"];
+        let current = &state["currentMessage"]["userInputMessage"];
+        let context = &current["userInputMessageContext"];
+        assert_eq!(context["toolResults"][0]["toolUseId"], "call_a");
+        assert_eq!(context["toolResults"][0]["content"][0]["text"], "done");
+        let spec = &context["tools"][0]["toolSpecification"];
+        let truncated = spec["name"].as_str().unwrap();
+        assert_eq!(truncated.len(), 64);
+        assert!(truncated.starts_with(&long_name[..56]), "{truncated}");
+        assert_eq!(
+            spec["inputSchema"]["json"],
+            serde_json::json!({"type":"object","properties":{"q":{}},"required":[]})
+        );
+        assert_eq!(
+            state["history"][1]["assistantResponseMessage"]["toolUses"][0],
+            serde_json::json!({"toolUseId":"call_a","name":"f","input":{}})
+        );
+    }
     let (headers, body) = &requests[0];
     assert_eq!(headers[header::AUTHORIZATION], "Bearer kiro-rotated");
     assert_eq!(
