@@ -2755,6 +2755,7 @@ impl ControlPlane {
             plane.spawn_oauth_refresh_sync(oauth_refresh_cadence);
             plane.spawn_provider_quota_sync(quota_cadence);
             plane.spawn_usage_maintenance(USAGE_MAINTENANCE_INTERVAL);
+            plane.spawn_memory_cleanup();
             plane.spawn_model_auto_sync();
         }
         // Restored availability and breaker state feeds the webhook alerts too.

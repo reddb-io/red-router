@@ -8,6 +8,8 @@
 //! the newest such row (legacy `createMemory` upsert), merging its metadata.
 //! Timestamps stay ISO 8601 text like the legacy rows, and a full-text index
 //! (`redrouter_memory_fts`, FTS5 over content and key) follows every write.
+//! Memories older than the legacy `memoryEntries` retention (180 days) are
+//! deleted by the legacy cleanup schedule.
 //!
 //! Routes, under `/api` and `/api/admin`, instance admins only:
 //! `GET|POST /memory`, `GET|PUT|DELETE /memory/{id}`, `GET|PUT
@@ -759,6 +761,62 @@ impl ControlPlane {
     }
 }
 
+/// Legacy `memoryEntries` retention default (days); the cutover refuses a
+/// changed legacy value.
+const ENTRY_RETENTION_DAYS: i64 = 180;
+/// Legacy `startCleanupScheduler`: 30 s after startup, then every 6 hours.
+const CLEANUP_DELAY: Duration = Duration::from_secs(30);
+const CLEANUP_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// Legacy `cleanupMemoryEntries`: delete the memories created before the
+/// retention cutoff (the legacy text comparison), then compact the
+/// full-text index after a deletion.
+pub(crate) async fn delete_old_entries(pool: &AnyPool, now: i64) -> Result<u64, &'static str> {
+    let cutoff =
+        iso(now - ENTRY_RETENTION_DAYS * 24 * 60 * 60 * 1_000).ok_or("cannot read the clock")?;
+    let deleted = sqlx::query("DELETE FROM redrouter_memories WHERE created_at < ?")
+        .bind(cutoff)
+        .execute(pool)
+        .await
+        .map_err(|_| "cannot delete memory")?
+        .rows_affected();
+    if deleted > 0 {
+        // Best effort, like the legacy compaction.
+        let _ = sqlx::query(
+            "INSERT INTO redrouter_memory_fts(redrouter_memory_fts) VALUES('optimize')",
+        )
+        .execute(pool)
+        .await;
+    }
+    Ok(deleted)
+}
+
+impl ControlPlane {
+    /// The legacy cleanup scheduler's memory pass (`autoCleanupEnabled` is
+    /// on by default).
+    pub(crate) fn spawn_memory_cleanup(&self) {
+        let weak = Arc::downgrade(&self.0);
+        tokio::spawn(async move {
+            tokio::time::sleep(CLEANUP_DELAY).await;
+            let mut ticker = tokio::time::interval(CLEANUP_INTERVAL);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                ticker.tick().await;
+                let Some(inner) = weak.upgrade() else {
+                    return;
+                };
+                let plane = ControlPlane(inner);
+                let Ok(pool) = plane.memory_pool().await else {
+                    continue;
+                };
+                if let Err(error) = delete_old_entries(pool, now_ms()).await {
+                    eprintln!("Rust memory cleanup failed: {error}");
+                }
+            }
+        });
+    }
+}
+
 fn memory_error(error: &'static str) -> Response {
     let message = if error == "memory storage unavailable" {
         "Memories require the SQLite store"
@@ -1262,5 +1320,38 @@ mod tests {
         let patch: MemoryPatch = serde_json::from_value(serde_json::json!({"key": ""})).unwrap();
         assert_eq!(patch.invalid_field(), Some("key"));
         assert!(serde_json::from_value::<MemoryPatch>(serde_json::json!({"x": 1})).is_err());
+    }
+
+    #[tokio::test]
+    async fn entries_past_the_legacy_retention_are_deleted() {
+        let pool = pool().await;
+        let now = now_ms();
+        let day = 24 * 60 * 60 * 1_000;
+        for (id, age_days) in [("old", 181), ("kept", 179)] {
+            let at = iso(now - age_days * day).unwrap();
+            insert(
+                &pool,
+                &Memory {
+                    id: id.into(),
+                    api_key_id: "k1".into(),
+                    session_id: None,
+                    memory_type: "factual".into(),
+                    key: Some(format!("k:{id}")),
+                    content: format!("{id} memory"),
+                    metadata: None,
+                    created_at: at.clone(),
+                    updated_at: at,
+                    expires_at: None,
+                    access_count: 0,
+                    last_accessed_at: None,
+                },
+            )
+            .await
+            .unwrap();
+        }
+        assert_eq!(delete_old_entries(&pool, now).await.unwrap(), 1);
+        assert!(get(&pool, "old").await.unwrap().is_none());
+        assert!(get(&pool, "kept").await.unwrap().is_some());
+        assert_eq!(delete_old_entries(&pool, now).await.unwrap(), 0);
     }
 }
