@@ -12512,6 +12512,8 @@ include!("cases/legacy_openference.rs");
 
 include!("cases/legacy_cline.rs");
 
+include!("cases/legacy_kiro.rs");
+
 include!("cases/legacy_github.rs");
 include!("cases/github_token_renewal.rs");
 
