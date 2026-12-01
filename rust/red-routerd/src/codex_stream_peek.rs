@@ -82,6 +82,48 @@ fn failure(status: StatusCode, message: &str) -> ProviderResponse {
     })
 }
 
+/// Legacy `readCodexReasoningReplayRejection` and its rewrite in
+/// `CodexExecutor.execute`: a 400 refusing a replayed reasoning item becomes
+/// `errorResponse(400, message, {type: "invalid_request_error", code:
+/// "invalid_encrypted_content"})`; any other answer is kept.
+pub(crate) fn rewrite_reasoning_replay_rejection(response: ProviderResponse) -> ProviderResponse {
+    let buffered = match response {
+        ProviderResponse::Buffered(buffered) => buffered,
+        other => return other,
+    };
+    let message = (buffered.status == StatusCode::BAD_REQUEST)
+        .then(|| {
+            buffered
+                .body
+                .as_deref()
+                .and_then(crate::codex_request::reasoning_replay_rejection)
+        })
+        .flatten();
+    let Some(message) = message else {
+        return ProviderResponse::Buffered(buffered);
+    };
+    let body = crate::public_error::build_error_body(
+        400,
+        &crate::error_sanitization::sanitize_error_message(&message),
+        None,
+        &crate::public_error::Classification {
+            error_type: Some("invalid_request_error"),
+            code: Some(crate::codex_request::REASONING_REPLAY_ERROR_CODE),
+            ..crate::public_error::Classification::default()
+        },
+    );
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    ProviderResponse::Buffered(BufferedProviderResponse {
+        status: StatusCode::BAD_REQUEST,
+        headers,
+        body: Some(Bytes::from(body.to_string())),
+    })
+}
+
 /// Legacy `peekCodexSseTransientError` applied to a Codex answer.
 pub(crate) async fn peek(response: reqwest::Response) -> ProviderResponse {
     peek_with(response, PEEK_READ_TIMEOUT).await

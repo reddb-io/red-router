@@ -95,6 +95,10 @@ pub(crate) struct CodexAccount {
     pub(crate) free_plan: bool,
     /// Legacy `openaiStoreEnabled`: the account keeps Responses state.
     pub(crate) store_enabled: bool,
+    /// The fingerprint inputs of `codex_identity` (legacy
+    /// `providerSpecificData`): the imported legacy record as it was, else
+    /// the native account's workspace.
+    pub(crate) fingerprint: Value,
 }
 
 impl CodexAccount {
@@ -112,8 +116,16 @@ impl CodexAccount {
                 .and_then(Value::as_str),
         };
         let plan = plan.map(str::to_owned).or_else(|| id_token_plan(session));
+        let fingerprint = match legacy {
+            Some(Value::Object(record)) => Value::Object(record.clone()),
+            _ => match account_id.as_deref() {
+                Some(workspace) => json!({"workspaceId": workspace}),
+                None => json!({}),
+            },
+        };
         Self {
             account_id,
+            fingerprint,
             free_plan: plan.is_some_and(|plan| plan.trim().eq_ignore_ascii_case("free")),
             store_enabled: legacy.and_then(|data| data.get("openaiStoreEnabled"))
                 == Some(&Value::Bool(true)),
@@ -249,10 +261,12 @@ fn tool_name(value: Option<&Value>) -> String {
         .unwrap_or_default()
 }
 
-/// Legacy `normalizeCodexTools` for a native passthrough (custom tools kept,
-/// no default `strict`): Codex accepts flat function tools with a name,
-/// namespaces, native custom tools and hosted tools.
-pub(crate) fn normalize_tools(body: &mut Map<String, Value>, drop_image_generation: bool) {
+/// Legacy `normalizeCodexTools`: Codex accepts flat function tools with a
+/// name, namespaces, native custom tools and hosted tools. A native passthrough
+/// keeps custom tools and sets no default `strict`; a translated request
+/// (`native` unset) drops custom tools and makes function tools non-strict
+/// unless they say otherwise.
+fn normalize_tools_for(body: &mut Map<String, Value>, drop_image_generation: bool, native: bool) {
     let Some(Value::Array(tools)) = body.get_mut("tools") else {
         return;
     };
@@ -277,7 +291,7 @@ pub(crate) fn normalize_tools(body: &mut Map<String, Value>, drop_image_generati
             }
             return true;
         }
-        if kind == "custom" {
+        if kind == "custom" && native {
             let name = tool_name(record.get("name"));
             if name.is_empty() {
                 return false;
@@ -339,7 +353,8 @@ pub(crate) fn normalize_tools(body: &mut Map<String, Value>, drop_image_generati
                     .and_then(|function| function.get("strict"))
                     .filter(|value| value.is_boolean())
             })
-            .cloned();
+            .cloned()
+            .or_else(|| (!native).then_some(Value::Bool(false)));
         let parameters = strip_redundant_one_of_const_enum(
             crate::tool_schemas::strip_unsupported_regex_patterns(parameters),
         );
@@ -933,7 +948,7 @@ pub(crate) fn shape_passthrough(
     account: Option<&CodexAccount>,
     service_tier: &CodexServiceTier,
 ) -> Result<(), ()> {
-    shape(payload, model, account, service_tier, false)
+    shape(payload, model, account, service_tier, Mode::Passthrough)
 }
 
 /// Legacy `CodexExecutor.transformRequest` for `/responses/compact`: the same
@@ -945,7 +960,123 @@ pub(crate) fn shape_compact_passthrough(
     account: Option<&CodexAccount>,
     service_tier: &CodexServiceTier,
 ) -> Result<(), ()> {
-    shape(payload, model, account, service_tier, true)
+    shape(payload, model, account, service_tier, Mode::Compact)
+}
+
+/// Legacy `CodexExecutor.transformRequest` for a translated Chat Completions
+/// request (no `_nativeCodexPassthrough`): commentary frames dropped and agent
+/// messages converted, the full Codex instructions for a request with tools
+/// (a neutral line otherwise), custom tools dropped and function tools
+/// non-strict by default, verbosity folded into `text`, and only the
+/// Responses fields the backend accepts kept.
+pub(crate) fn shape_translated(
+    payload: &mut Value,
+    model: &str,
+    account: Option<&CodexAccount>,
+    service_tier: &CodexServiceTier,
+) -> Result<(), ()> {
+    shape(payload, model, account, service_tier, Mode::Translated)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Passthrough,
+    Compact,
+    Translated,
+}
+
+/// Legacy `CODEX_DEFAULT_INSTRUCTIONS` and `CODEX_CHAT_DEFAULT_INSTRUCTIONS`
+/// (`codex_instructions.json`, generated from the legacy module).
+static DEFAULT_INSTRUCTIONS: LazyLock<(String, String)> = LazyLock::new(|| {
+    let value: Value =
+        serde_json::from_str(include_str!("codex_instructions.json")).unwrap_or_default();
+    let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
+    (text("default"), text("chat"))
+});
+
+/// Legacy `RESPONSES_API_ALLOWLIST` of the translated request.
+const TRANSLATED_FIELDS: [&str; 15] = [
+    "model",
+    "input",
+    "instructions",
+    "tools",
+    "tool_choice",
+    "stream",
+    "store",
+    "reasoning",
+    "service_tier",
+    "include",
+    "previous_response_id",
+    "prompt_cache_key",
+    "client_metadata",
+    "text",
+    "parallel_tool_calls",
+];
+
+/// Legacy `normalizeCodexVerbosity`: `verbosity` (Chat, winning) or
+/// `text.verbosity` (Responses) folded into one validated `text.verbosity`,
+/// other `text` keys kept.
+fn normalize_verbosity(body: &mut Map<String, Value>) {
+    let level = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .map(str::to_lowercase)
+            .filter(|level| matches!(level.as_str(), "low" | "medium" | "high"))
+    };
+    let text = body.get("text").and_then(Value::as_object).cloned();
+    let mut verbosity = text.as_ref().and_then(|text| level(text.get("verbosity")));
+    if let Some(top) = level(body.get("verbosity")) {
+        verbosity = Some(top);
+    }
+    body.remove("verbosity");
+    let mut next = text.unwrap_or_default();
+    match verbosity {
+        Some(verbosity) => {
+            next.insert("verbosity".to_owned(), Value::String(verbosity));
+        }
+        None => {
+            next.remove("verbosity");
+        }
+    }
+    if next.is_empty() {
+        body.remove("text");
+    } else {
+        body.insert("text".to_owned(), Value::Object(next));
+    }
+}
+
+/// Legacy `CODEX_REASONING_REPLAY_ERROR_CODE`.
+pub(crate) const REASONING_REPLAY_ERROR_CODE: &str = "invalid_encrypted_content";
+static REPLAY_MESSAGE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)(?-u:\b)encrypted[ _]content(?-u:\b).{0,200}(?-u:\b)could not be (?:verified|decrypted)(?-u:\b)",
+    )
+    .expect("static pattern")
+});
+
+/// Legacy `readCodexReasoningReplayRejection` over a 400 body: Codex refusing a
+/// replayed reasoning item it cannot verify (code `invalid_encrypted_content`
+/// or the "encrypted content ... could not be verified" wording). The message,
+/// cut at 2,000 characters, or a default when it is empty.
+pub(crate) fn reasoning_replay_rejection(body: &[u8]) -> Option<String> {
+    let parsed: Value = serde_json::from_slice(body).ok()?;
+    let error = parsed.get("error")?.as_object()?;
+    let text: String = error
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .chars()
+        .take(2_000)
+        .collect();
+    let matches = error.get("code").and_then(Value::as_str) == Some(REASONING_REPLAY_ERROR_CODE)
+        || REPLAY_MESSAGE.is_match(&text);
+    matches.then(|| {
+        if text.is_empty() {
+            "Codex rejected a replayed reasoning item".to_owned()
+        } else {
+            text
+        }
+    })
 }
 
 fn shape(
@@ -953,8 +1084,10 @@ fn shape(
     model: &str,
     account: Option<&CodexAccount>,
     service_tier: &CodexServiceTier,
-    compact: bool,
+    mode: Mode,
 ) -> Result<(), ()> {
+    let compact = mode == Mode::Compact;
+    let translated = mode == Mode::Translated;
     let body = payload.as_object_mut().ok_or(())?;
     let account_id = account.and_then(|account| account.account_id.as_deref());
     body.remove("_omnirouteResponsesStore");
@@ -994,7 +1127,7 @@ fn shape(
     normalize_input(body);
     // Legacy sanitizeCodexResponsesInput for the native passthrough: commentary
     // frames and agent messages stay, Grok Build reasoning goes.
-    crate::responses_input_sanitizer::sanitize_codex_input(body, true);
+    crate::responses_input_sanitizer::sanitize_codex_input(body, !translated);
     strip_orphaned_function_call_outputs(body);
     repair_missing_tool_call_outputs(body);
     system_to_developer(body);
@@ -1004,7 +1137,18 @@ fn shape(
         other => !truthy(other),
     };
     if blank_instructions {
-        body.insert("instructions".to_owned(), json!(PASSTHROUGH_INSTRUCTIONS));
+        let instructions = if !translated {
+            PASSTHROUGH_INSTRUCTIONS
+        } else if body
+            .get("tools")
+            .and_then(Value::as_array)
+            .is_some_and(|tools| !tools.is_empty())
+        {
+            DEFAULT_INSTRUCTIONS.0.as_str()
+        } else {
+            DEFAULT_INSTRUCTIONS.1.as_str()
+        };
+        body.insert("instructions".to_owned(), json!(instructions));
     }
     // Codex rejects store=true unless the account opts in (legacy
     // openaiStoreEnabled); compaction rejects the field.
@@ -1016,9 +1160,10 @@ fn shape(
             Value::Bool(account.is_some_and(|account| account.store_enabled)),
         );
     }
-    normalize_tools(
+    normalize_tools_for(
         body,
         account.is_some_and(|account| account.free_plan) || spark_scope(model),
+        !translated,
     );
     body.remove("messages");
     body.remove("prompt");
@@ -1116,16 +1261,17 @@ fn shape(
     body.remove("session_id");
     body.remove("conversation_id");
 
-    // Legacy applyReasoningInputPolicy: an empty turn continues.
-    if body
-        .get("input")
-        .and_then(Value::as_array)
-        .is_some_and(Vec::is_empty)
-    {
-        body.insert(
-            "input".to_owned(),
-            json!([{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "continue"}]}]),
-        );
+    // Legacy applyReasoningInputPolicy with the Codex (opaque) transport:
+    // plaintext reasoning goes, an empty turn continues.
+    crate::reasoning_input_policy::apply(
+        body,
+        crate::reasoning_input_policy::InputFormat::Responses,
+        crate::reasoning_input_policy::resolve_transport(Some("codex"), false),
+        false,
+    );
+    if translated {
+        normalize_verbosity(body);
+        body.retain(|key, _| TRANSLATED_FIELDS.contains(&key.as_str()));
     }
     Ok(())
 }
@@ -1875,12 +2021,19 @@ mod tests {
         );
         assert_eq!(account.reasoning_effort, Some("high"));
         assert_eq!(account.service_tier, Some("priority"));
+        let legacy = json!({"legacyCodex": {"requestDefaults": {"reasoningEffort": "ultra", "serviceTier": "turbo"}}});
         assert_eq!(
-            CodexAccount::new(
-                None,
-                &json!({"legacyCodex": {"requestDefaults": {"reasoningEffort": "ultra", "serviceTier": "turbo"}}})
-            ),
-            CodexAccount::default()
+            CodexAccount::new(None, &legacy),
+            CodexAccount {
+                // The imported legacy record is the fingerprint input as it was.
+                fingerprint: legacy["legacyCodex"].clone(),
+                ..CodexAccount::default()
+            }
+        );
+        // A native account fingerprints from its workspace.
+        assert_eq!(
+            CodexAccount::new(Some("ws".to_owned()), &json!({})).fingerprint,
+            json!({"workspaceId": "ws"})
         );
         let mut body = json!({"input": "x"});
         shape_passthrough(
@@ -2125,6 +2278,7 @@ mod tests {
         let mut body = json!({"input": [
             {"type": "reasoning", "id": "rs_0f8fad5b-d9cb-469f-a165-70867728950e", "encrypted_content": "gAAA"},
             {"type": "reasoning", "id": "rs_keep", "summary": []},
+            {"type": "reasoning", "id": "rs_opaque", "encrypted_content": "gAAB"},
             {"type": "message", "role": "assistant", "phase": "commentary", "id": "fc_wrong", "content": [{"type": "image_url", "image_url": {"url": "https://x/a.png"}}]},
             {"type": "message", "role": "user", "content": [{"type": "image_url", "image_url": {"url": "https://x/b.png", "detail": "high"}}]},
             {"type": "agent_message", "author": "parent", "content": "task"},
@@ -2135,7 +2289,9 @@ mod tests {
         assert_eq!(
             body["input"],
             json!([
-                {"type": "reasoning", "id": "rs_keep", "summary": []},
+                // The reasoning policy then drops a summary-only item of an
+                // unstored request and gives the opaque one an empty summary.
+                {"type": "reasoning", "id": "rs_opaque", "encrypted_content": "gAAB", "summary": []},
                 {"type": "message", "role": "assistant", "phase": "commentary", "content": [{"type": "output_text", "text": "[Image: https://x/a.png]"}]},
                 {"type": "message", "role": "user", "content": [{"type": "input_image", "image_url": "https://x/b.png", "detail": "high"}]},
                 {"type": "agent_message", "author": "parent", "content": "task"},
@@ -2143,6 +2299,114 @@ mod tests {
                 {"type": "function_call_output", "call_id": "c1", "output": [{"type": "input_text", "text": "ok"}]}
             ])
         );
+    }
+
+    // Legacy CodexExecutor.transformRequest without _nativeCodexPassthrough: a
+    // Chat Completions request translated to Responses for a Codex account.
+    #[test]
+    fn translated_requests_follow_the_legacy_codex_shaping() {
+        let mut body = json!({
+            "model": "gpt-5.5",
+            "input": [
+                {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "be brief"}]},
+                {"type": "message", "role": "assistant", "phase": "commentary", "content": [{"type": "output_text", "text": "internal"}]},
+                {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]},
+                {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "plaintext thought"}]}
+            ],
+            "verbosity": "LOW",
+            "text": {"format": {"type": "text"}},
+            "temperature": 0.2,
+            "max_completion_tokens": 10,
+            "stop": ["x"],
+            "user": "u"
+        });
+        shape_translated(&mut body, "gpt-5.5", None, &CodexServiceTier::default()).unwrap();
+        assert_eq!(body["instructions"], json!("You are a ChatGPT agent."));
+        assert_eq!(
+            body["text"],
+            json!({"format": {"type": "text"}, "verbosity": "low"})
+        );
+        assert_eq!(body["stream"], json!(true));
+        assert_eq!(body["store"], json!(false));
+        for key in [
+            "temperature",
+            "max_completion_tokens",
+            "stop",
+            "user",
+            "verbosity",
+        ] {
+            assert!(body.get(key).is_none(), "{key}: {body}");
+        }
+        // Commentary is dropped, system becomes developer, plaintext reasoning goes.
+        assert_eq!(
+            body["input"],
+            json!([
+                {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "be brief"}]},
+                {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hi"}]}
+            ])
+        );
+        // With tools: the full Codex instructions, custom tools dropped, function
+        // tools non-strict by default.
+        let mut body = json!({
+            "model": "gpt-5.5",
+            "input": "x",
+            "tools": [
+                {"type": "function", "name": "read", "parameters": {"type": "object"}},
+                {"type": "function", "name": "write", "parameters": {"type": "object"}, "strict": true},
+                {"type": "custom", "name": "apply_patch"}
+            ]
+        });
+        shape_translated(&mut body, "gpt-5.5", None, &CodexServiceTier::default()).unwrap();
+        assert!(body["instructions"]
+            .as_str()
+            .unwrap()
+            .starts_with("You are Codex, based on GPT-5."));
+        assert_eq!(body["tools"].as_array().unwrap().len(), 2);
+        assert_eq!(body["tools"][0]["strict"], json!(false));
+        assert_eq!(body["tools"][1]["strict"], json!(true));
+        // The native passthrough keeps custom tools and sets no default strict.
+        let mut body = json!({
+            "model": "gpt-5.5",
+            "input": "x",
+            "tools": [
+                {"type": "function", "name": "read", "parameters": {"type": "object"}},
+                {"type": "custom", "name": "apply_patch"}
+            ]
+        });
+        shape(&mut body, "gpt-5.5", None).unwrap();
+        assert_eq!(body["tools"].as_array().unwrap().len(), 2);
+        assert!(body["tools"][0].get("strict").is_none());
+        assert_eq!(body["instructions"], json!(PASSTHROUGH_INSTRUCTIONS));
+    }
+
+    // Ported from tests/unit/codex-reasoning-replay-rejection.test.ts
+    // (readCodexReasoningReplayRejection).
+    #[test]
+    fn reasoning_replay_rejections_are_recognized() {
+        let wording = br#"{"error":{"type":"invalid_request_error","code":"","message":"The encrypted content for item rs_123 could not be verified. Reason: Encrypted content could not be decrypted or parsed."}}"#;
+        assert_eq!(
+            reasoning_replay_rejection(wording).as_deref(),
+            Some("The encrypted content for item rs_123 could not be verified. Reason: Encrypted content could not be decrypted or parsed.")
+        );
+        assert_eq!(
+            reasoning_replay_rejection(br#"{"error":{"code":"invalid_encrypted_content"}}"#)
+                .as_deref(),
+            Some("Codex rejected a replayed reasoning item")
+        );
+        assert_eq!(
+            reasoning_replay_rejection(
+                br#"{"error":{"message":"Encrypted_Content was bad and could not be decrypted"}}"#
+            )
+            .as_deref(),
+            Some("Encrypted_Content was bad and could not be decrypted")
+        );
+        for body in [
+            br#"{"error":{"message":"Invalid model"}}"#.as_slice(),
+            br#"{"error":"encrypted content could not be verified"}"#.as_slice(),
+            br#"not json"#.as_slice(),
+        ] {
+            assert_eq!(reasoning_replay_rejection(body), None);
+        }
     }
 
     // Ported from tests/unit/codex-orphaned-tool-outputs-2928.test.ts and the
