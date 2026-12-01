@@ -1007,6 +1007,15 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
     if DIAGNOSTIC.contains(&key) {
         return SettingClass::Diagnostic;
     }
+    // The `memory` global setting; the memory features without a native
+    // port refuse with a named reason while configured.
+    if let Some(class) = crate::memory::classify_legacy_setting(key, &parse_value(raw)) {
+        return match class {
+            crate::memory::LegacySetting::AtDefault => SettingClass::AtDefault,
+            crate::memory::LegacySetting::Imported => SettingClass::Imported,
+            crate::memory::LegacySetting::Refused(reason) => SettingClass::Refused { reason },
+        };
+    }
     match key {
         "resilienceSettings" => {
             return match resilience_import(raw) {
@@ -1577,6 +1586,18 @@ pub async fn import(
         global.push((
             crate::global_settings::GUARDRAILS,
             serde_json::to_value(guardrails).map_err(|_| "invalid legacy guardrail settings")?,
+        ));
+    }
+    let memory_rows: serde_json::Map<String, Value> = rows
+        .iter()
+        .filter(|(key, _)| crate::memory::LEGACY_KEYS.contains(&key.as_str()))
+        .map(|(key, raw)| (key.clone(), parse_value(raw)))
+        .collect();
+    let memory = crate::memory::legacy_settings(&memory_rows);
+    if memory != crate::memory::MemorySettings::default() {
+        global.push((
+            crate::global_settings::MEMORY,
+            serde_json::to_value(memory).map_err(|_| "invalid legacy memory settings")?,
         ));
     }
     if rows.iter().any(|(key, raw)| {
