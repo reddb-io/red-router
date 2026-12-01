@@ -57,6 +57,10 @@ pub mod log_export;
 pub mod managed_model_aliases;
 #[path = "quota_pools.rs"]
 pub mod quota_pools;
+#[path = "quota_schedules.rs"]
+pub mod quota_schedules;
+#[path = "quota_share.rs"]
+pub mod quota_share;
 #[path = "response_cache_store.rs"]
 pub mod response_cache_store;
 #[path = "routing_api.rs"]
@@ -4901,8 +4905,13 @@ impl ControlPlane {
                 usd,
                 requests: 1.0,
             };
-            self.quota_pool_record(&identity.id, connection_id, record.provider, cost)
-                .await;
+            let attempt = quota_pools::Attempt {
+                api_key_id: &identity.id,
+                connection_id,
+                provider: record.provider,
+                model: Some(record.model),
+            };
+            self.quota_pool_record(attempt, cost).await;
         }
         Ok(())
     }

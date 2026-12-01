@@ -8,11 +8,14 @@ import {
   listRustClientKeys,
   listRustProviders,
   listRustQuotaGroups,
+  listRustQuotaKeyScopes,
   listRustQuotaPools,
+  listRustQuotaSchedules,
   readRustQuotaPlan,
   readRustQuotaPoolUsage,
   renameRustQuotaGroup,
   replaceRustQuotaPlan,
+  replaceRustQuotaSchedules,
   updateRustQuotaPool,
   type RustClientKey,
   type RustProvider,
@@ -40,6 +43,7 @@ type Draft = {
   groupId: string;
   connectionIds: string[];
   allocations: Record<string, AllocationDraft>;
+  exclusive: boolean;
 };
 
 const emptyDraft: Draft = {
@@ -48,6 +52,7 @@ const emptyDraft: Draft = {
   groupId: "group-demo",
   connectionIds: [],
   allocations: {},
+  exclusive: false,
 };
 
 function allocations(draft: Draft): RustQuotaAllocation[] {
@@ -67,8 +72,9 @@ function allocations(draft: Draft): RustQuotaAllocation[] {
   });
 }
 
-function fromPool(pool: RustQuotaPool): Draft {
+function fromPool(pool: RustQuotaPool, exclusive: boolean): Draft {
   return {
+    exclusive,
     id: pool.id,
     name: pool.name,
     groupId: pool.groupId,
@@ -89,6 +95,88 @@ function fromPool(pool: RustQuotaPool): Draft {
 
 function formatAmount(value: number): string {
   return value <= Number.EPSILON ? "unset" : value.toLocaleString(undefined, { maximumFractionDigits: 4 });
+}
+
+const scheduleExample = `[
+  {
+    "label": "Office hours",
+    "days": [1, 2, 3, 4, 5],
+    "startMinute": 540,
+    "endMinute": 1080,
+    "timezone": "America/Sao_Paulo",
+    "mode": "allow",
+    "reserves": [{ "window": "weekly", "percent": 30 }],
+    "budgetValue": 500,
+    "budgetUnit": "requests",
+    "budgetWindow": "daily"
+  }
+]`;
+
+function PoolSchedules({ poolId }: { poolId: string }) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void listRustQuotaSchedules(poolId)
+      .then((schedules) => {
+        if (active) setText(JSON.stringify(schedules, null, 2));
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : "Cannot load schedules");
+      });
+    return () => {
+      active = false;
+    };
+  }, [poolId]);
+
+  const save = async () => {
+    setError("");
+    setNotice("");
+    try {
+      const parsed: unknown = JSON.parse(text.trim() === "" ? "[]" : text);
+      if (!Array.isArray(parsed)) throw new Error("Schedules must be a JSON array.");
+      const saved = await replaceRustQuotaSchedules(poolId, parsed);
+      setText(JSON.stringify(saved, null, 2));
+      setNotice("Schedules saved.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Cannot save schedules");
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <h3 className="font-medium">Schedules</h3>
+      <p className="text-xs text-text-muted">
+        When the pool may be used: days 0 (Sunday) to 6, minutes from midnight in the zone (an end at
+        or before the start wraps past midnight). A block window wins over allow windows; with allow
+        windows the pool is closed outside them. Reserves keep a share of the account free; a budget
+        caps the gateway&apos;s own use inside the window. Changing the pool&apos;s connections clears them.
+      </p>
+      {error && (
+        <p role="alert" className="text-error">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="text-success">
+          {notice}
+        </p>
+      )}
+      <textarea
+        className={`${inputClass} font-mono text-xs`}
+        rows={8}
+        aria-label="Schedules (JSON)"
+        placeholder={scheduleExample}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
+      <button type="button" onClick={() => void save()}>
+        Save schedules
+      </button>
+    </div>
+  );
 }
 
 function PoolDetails({ pool, keys }: { pool: RustQuotaPool; keys: RustClientKey[] }) {
@@ -231,6 +319,7 @@ function PoolDetails({ pool, keys }: { pool: RustQuotaPool; keys: RustClientKey[
           Save plan
         </button>
       </div>
+      <PoolSchedules poolId={pool.id} />
       {usage && usage.dimensions.length > 0 && (
         <table className="w-full text-left text-sm">
           <thead>
@@ -272,6 +361,7 @@ export default function QuotaShare() {
   const [pools, setPools] = useState<RustQuotaPool[]>([]);
   const [providers, setProviders] = useState<RustProvider[]>([]);
   const [keys, setKeys] = useState<RustClientKey[]>([]);
+  const [scopes, setScopes] = useState<Array<{ apiKeyId: string; allowedQuotas: string[] }>>([]);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [groupName, setGroupName] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -287,6 +377,7 @@ export default function QuotaShare() {
         listRustQuotaPools(),
         listRustProviders(),
         listRustClientKeys(),
+        listRustQuotaKeyScopes(),
       ]),
     []
   );
@@ -294,12 +385,13 @@ export default function QuotaShare() {
   useEffect(() => {
     let active = true;
     void fetchAll()
-      .then(([groupRows, poolRows, providerRows, keyRows]) => {
+      .then(([groupRows, poolRows, providerRows, keyRows, scopeRows]) => {
         if (!active) return;
         setGroups(groupRows);
         setPools(poolRows);
         setProviders(providerRows);
         setKeys(keyRows);
+        setScopes(scopeRows);
       })
       .catch((cause) => {
         if (active) setError(cause instanceof Error ? cause.message : "Cannot load quota pools");
@@ -313,12 +405,20 @@ export default function QuotaShare() {
   }, [fetchAll]);
 
   const load = async () => {
-    const [groupRows, poolRows, providerRows, keyRows] = await fetchAll();
+    const [groupRows, poolRows, providerRows, keyRows, scopeRows] = await fetchAll();
     setGroups(groupRows);
     setPools(poolRows);
     setProviders(providerRows);
     setKeys(keyRows);
+    setScopes(scopeRows);
   };
+
+  const isExclusive = (pool: RustQuotaPool) =>
+    pool.allocations.some((allocation) =>
+      scopes.some(
+        (scope) => scope.apiKeyId === allocation.apiKeyId && scope.allowedQuotas.includes(pool.id)
+      )
+    );
 
   const run = async (action: () => Promise<void>, done: string) => {
     setBusy(true);
@@ -348,8 +448,9 @@ export default function QuotaShare() {
         groupId: draft.groupId,
         allocations: allocations(draft),
       };
-      if (draft.id) await updateRustQuotaPool(draft.id, input);
-      else await createRustQuotaPool(input);
+      // Like the legacy wizard: create, then set the exclusivity.
+      const poolId = draft.id ?? (await createRustQuotaPool(input)).id;
+      await updateRustQuotaPool(poolId, { ...input, exclusive: draft.exclusive });
       setDraft(emptyDraft);
     }, "Quota pool saved.");
 
@@ -479,6 +580,14 @@ export default function QuotaShare() {
         </fieldset>
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Client keys</legend>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={draft.exclusive}
+              onChange={(event) => setDraft({ ...draft, exclusive: event.target.checked })}
+            />
+            Exclusive: these keys may only use this pool group&apos;s qtSd/&lt;group&gt;/&lt;provider&gt;/&lt;model&gt; models
+          </label>
           <p className="text-xs text-text-muted">
             Weights are percentages of the pool; when every weight is 0 the keys split it equally.
           </p>
@@ -576,7 +685,7 @@ export default function QuotaShare() {
                 <button type="button" onClick={() => setOpen(open === pool.id ? null : pool.id)}>
                   {open === pool.id ? "Hide plan" : "Plan and usage"}
                 </button>
-                <button type="button" onClick={() => setDraft(fromPool(pool))}>
+                <button type="button" onClick={() => setDraft(fromPool(pool, isExclusive(pool)))}>
                   Edit
                 </button>
                 <button
