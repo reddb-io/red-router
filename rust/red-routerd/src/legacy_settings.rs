@@ -839,6 +839,8 @@ const CONSUMED: &[(&str, &str)] = &[
     ("disabledModels", "legacy_keys"),
     ("modelVisibilityAllowlist", "legacy_keys"),
     ("modelVisibilityDenylist", "legacy_keys"),
+    ("prometheusMetricsEnabled", "legacy_prometheus"),
+    ("_prometheusMetricsToken", "legacy_prometheus"),
 ];
 
 /// Personal dashboard preferences: layout, branding and onboarding state the
