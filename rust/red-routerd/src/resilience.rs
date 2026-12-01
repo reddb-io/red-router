@@ -665,6 +665,7 @@ fn api_key_provider(provider: &str) -> bool {
             | "xai-oauth"
             | "openference"
             | "cline"
+            | "kiro"
     )
 }
 

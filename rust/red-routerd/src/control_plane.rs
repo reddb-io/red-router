@@ -41,6 +41,8 @@ pub mod fallback_chains;
 pub mod files_api;
 #[path = "github_token_renewal.rs"]
 mod github_token_renewal;
+#[path = "kiro_refresh.rs"]
+mod kiro_refresh;
 #[path = "learned_queue_limits.rs"]
 pub mod learned_queue_limits;
 #[path = "legacy_combo_adoption.rs"]
@@ -51,12 +53,16 @@ pub mod legacy_usage_sink_adoption;
 pub mod log_export;
 #[path = "managed_model_aliases.rs"]
 pub mod managed_model_aliases;
+#[path = "quota_pools.rs"]
+pub mod quota_pools;
 #[path = "response_cache_store.rs"]
 pub mod response_cache_store;
 #[path = "routing_api.rs"]
 pub mod routing_api;
 #[path = "tenant_portal.rs"]
 pub mod tenant_portal;
+#[path = "tenant_profiles.rs"]
+pub mod tenant_profiles;
 #[path = "tenant_users.rs"]
 pub mod tenant_users;
 
@@ -296,6 +302,8 @@ struct OAuthRefreshConfig {
     github_endpoint: reqwest::Url,
     github_oauth_endpoint: reqwest::Url,
     cline_endpoint: reqwest::Url,
+    /// The test server standing in for every Kiro refresh endpoint.
+    kiro_test_endpoint: Option<reqwest::Url>,
     xai_endpoint: reqwest::Url,
     xai_client_id: String,
     xai_provider_endpoint: reqwest::Url,
@@ -495,6 +503,7 @@ struct DirectAccount {
     antigravity_profile: crate::antigravity_headers::ClientProfile,
     claude_identity: Option<Arc<crate::ClaudeIdentity>>,
     codex_account: Option<Arc<crate::codex_request::CodexAccount>>,
+    kiro_account: Option<Arc<crate::kiro::KiroAccount>>,
     quota: Arc<TargetQuota>,
     synced_models: Option<Arc<SyncedModelInventory>>,
     model_rules: Option<Arc<provider_rules::ModelRules>>,
@@ -637,6 +646,8 @@ pub(crate) struct NativeUsageRecord<'a> {
     pub(crate) usage: &'a crate::accounting::ChatUsage,
     pub(crate) prices: Option<&'a crate::accounting::TokenPrices>,
     pub(crate) attribution: &'a crate::native_usage::UsageAttribution,
+    /// The provider connection that served the attempt, for quota pools.
+    pub(crate) connection_id: Option<&'a str>,
 }
 
 pub(crate) struct NativeRerankUsageRecord<'a> {
@@ -2125,6 +2136,7 @@ impl OAuthRefreshConfig {
             .map_err(|_| "invalid GitHub OAuth token URL")?,
             cline_endpoint: reqwest::Url::parse(crate::cline::REFRESH_URL)
                 .map_err(|_| "invalid Cline OAuth refresh URL")?,
+            kiro_test_endpoint: None,
             xai_endpoint: reqwest::Url::parse(XAI_OAUTH_TOKEN_URL)
                 .map_err(|_| "invalid xAI OAuth token URL")?,
             xai_client_id,
@@ -2249,6 +2261,7 @@ impl OAuthRefreshConfig {
         openference_userinfo_endpoint.set_path("/openference-userinfo");
         openference_userinfo_endpoint.set_query(None);
         openference_userinfo_endpoint.set_fragment(None);
+        let kiro_test_endpoint = Some(codex_endpoint.clone());
         Self {
             codex_provider_endpoint,
             codex_endpoint: codex_endpoint.clone(),
@@ -2265,6 +2278,7 @@ impl OAuthRefreshConfig {
             github_endpoint,
             github_oauth_endpoint,
             cline_endpoint,
+            kiro_test_endpoint,
             xai_endpoint,
             xai_client_id: "test-xai-client".to_owned(),
             xai_provider_endpoint,
@@ -3650,12 +3664,24 @@ impl ControlPlane {
         );
         // A GitHub account renews its GitHub token first when it is due (legacy
         // refreshGitHubToken), then mints the Copilot token from it.
+        let mut kiro_client = None;
         let (exchanged, github_renewed) = if oauth.oauth_provider == "github" {
             match self
                 .exchange_github_with_renewal(&provider, refresh_token.as_str())
                 .await
             {
                 Ok((tokens, renewed)) => (Ok(tokens), renewed),
+                Err(failure) => (Err(failure), None),
+            }
+        } else if oauth.oauth_provider == "kiro" {
+            match self
+                .exchange_kiro_token(&provider, refresh_token.as_str())
+                .await
+            {
+                Ok((tokens, client)) => {
+                    kiro_client = client;
+                    (Ok(tokens), None)
+                }
                 Err(failure) => (Err(failure), None),
             }
         } else {
@@ -3722,6 +3748,10 @@ impl ControlPlane {
                 if let Some(renewed) = github_renewed.as_ref() {
                     // The rotated GitHub refresh token must outlive this refresh.
                     self.persist_github_renewal(&provider, renewed).await?;
+                }
+                if let Some(client) = kiro_client.as_ref() {
+                    // The re-registered OIDC client refreshes the next time.
+                    self.persist_kiro_client(&provider, client).await?;
                 }
                 if let Some(project) = agy_project.as_deref() {
                     // Best effort, as the legacy persistence: the rotated token stands either way.
@@ -4856,6 +4886,22 @@ impl ControlPlane {
             )
             .await?;
         self.notify_budget_spend(&identity.tenant_id, &identity.id, record.attribution);
+        if let Some(connection_id) = record.connection_id {
+            // Legacy buildConsumptionCost: prompt plus completion tokens, the
+            // priced cost (0 when unpriced) and one request.
+            let usd = record
+                .prices
+                .and_then(|prices| prices.cost_usd(record.usage).ok())
+                .filter(|usd| *usd > 0.0)
+                .unwrap_or(0.0);
+            let cost = quota_pools::PoolCost {
+                tokens: record.usage.input.saturating_add(record.usage.output) as f64,
+                usd,
+                requests: 1.0,
+            };
+            self.quota_pool_record(&identity.id, connection_id, record.provider, cost)
+                .await;
+        }
         Ok(())
     }
 
@@ -5331,6 +5377,7 @@ impl ControlPlane {
                 runtime.antigravity_profile = account.antigravity_profile;
                 runtime.claude_identity = account.claude_identity.clone();
                 runtime.codex_account = account.codex_account.clone();
+                runtime.kiro_account = account.kiro_account.clone();
                 let circuit = self.circuit_for(&provider.id, &provider.upstream_url).await;
                 runtime.in_flight = circuit.in_flight();
                 runtime.circuit = Some(circuit);
@@ -7391,7 +7438,14 @@ impl ControlPlane {
                     .ok_or("OAuth provider is required")?;
                 if !matches!(
                     oauth_provider,
-                    "codex" | "claude" | "agy" | "github" | "xai-oauth" | "openference" | "cline"
+                    "codex"
+                        | "claude"
+                        | "agy"
+                        | "github"
+                        | "xai-oauth"
+                        | "openference"
+                        | "cline"
+                        | "kiro"
                 ) {
                     return Err("unsupported OAuth provider");
                 }
@@ -8101,7 +8155,14 @@ impl ControlPlane {
                 secure: browser.secure_cookies(),
             });
         }
-        let bindings = self.0.database.identity_bindings().await?;
+        let mut bindings = self.0.database.identity_bindings().await?;
+        if self
+            .oidc_jit_admin_applies(&identity, verifier.policy(), &bindings)
+            .await
+        {
+            self.bind_oidc_jit_admin(&identity).await?;
+            bindings = self.0.database.identity_bindings().await?;
+        }
         let binding = identity
             .binding_subjects()
             .find_map(|subject| {
@@ -8148,6 +8209,59 @@ impl ControlPlane {
             csrf,
             secure: browser.secure_cookies(),
         })
+    }
+
+    /// The `oidc_jit_admin` setting: an identity that passed a non-empty
+    /// claim policy (legacy `hasOidcAccessPolicy`) and has no binding at
+    /// all, enabled or not, under any of its subjects. An existing binding,
+    /// disabled or of another role, is never replaced.
+    async fn oidc_jit_admin_applies(
+        &self,
+        identity: &crate::oidc::VerifiedOidcIdentity,
+        policy: &crate::oidc::OidcPolicy,
+        bindings: &[StoredIdentityBinding],
+    ) -> bool {
+        let has_policy = !policy.required_claims.is_empty()
+            || policy
+                .allowed_subjects
+                .iter()
+                .any(|subject| !subject.trim().is_empty());
+        has_policy
+            && self.0.global_settings.read().await.oidc_jit_admin()
+            && !identity
+                .binding_subjects()
+                .any(|subject| bindings.iter().any(|binding| binding.subject == subject))
+    }
+
+    /// Bind a verified identity as an instance admin of the default tenant,
+    /// audited as a binding it created for itself.
+    async fn bind_oidc_jit_admin(
+        &self,
+        identity: &crate::oidc::VerifiedOidcIdentity,
+    ) -> Result<(), &'static str> {
+        let subject = identity
+            .binding_subjects()
+            .next()
+            .ok_or("OIDC subject is missing")?
+            .to_owned();
+        let id = format!(
+            "oidc-jit-{}",
+            &hex::encode(Sha256::digest(subject.as_bytes()))[..24]
+        );
+        self.configure_identity_binding_as(
+            &id,
+            IdentityBindingInput {
+                subject: Some(subject.clone()),
+                oidc_issuer: None,
+                oidc_subject: None,
+                tenant_id: "red".to_owned(),
+                role: "admin".to_owned(),
+                enabled: true,
+            },
+            &subject,
+        )
+        .await
+        .map(|_| ())
     }
 
     async fn create_local_admin_session(
@@ -10961,6 +11075,7 @@ impl ControlPlane {
         let antigravity_projects = self.antigravity_projects().await?;
         let claude_identities = self.claude_identities().await?;
         let codex_accounts = self.codex_accounts().await?;
+        let kiro_accounts = self.kiro_accounts().await?;
         let live = match self.0.database.active_provider().await? {
             Some(record) => {
                 let rate_limit_scope = resilience
@@ -11007,6 +11122,9 @@ impl ControlPlane {
                     .get(&(record.id.clone(), record.updated_at))
                     .cloned();
                 live.codex_account = codex_accounts
+                    .get(&(record.id.clone(), record.updated_at))
+                    .cloned();
+                live.kiro_account = kiro_accounts
                     .get(&(record.id.clone(), record.updated_at))
                     .cloned();
                 live.custom_headers = self.request_headers(&record).await?;
@@ -11152,6 +11270,7 @@ impl ControlPlane {
         let antigravity_projects = self.antigravity_projects().await?;
         let claude_identities = self.claude_identities().await?;
         let codex_accounts = self.codex_accounts().await?;
+        let kiro_accounts = self.kiro_accounts().await?;
         let pins: HashMap<_, _> = self
             .0
             .database
@@ -11255,6 +11374,9 @@ impl ControlPlane {
                         .get(&(provider.id.clone(), provider.updated_at))
                         .cloned();
                     runtime.codex_account = codex_accounts
+                        .get(&(provider.id.clone(), provider.updated_at))
+                        .cloned();
+                    runtime.kiro_account = kiro_accounts
                         .get(&(provider.id.clone(), provider.updated_at))
                         .cloned();
                     runtime.tenant_id = Arc::from(provider.tenant_id.clone());
@@ -11458,6 +11580,7 @@ impl ControlPlane {
                 ),
                 claude_identity: claude_identities.get(&key).cloned(),
                 codex_account: codex_accounts.get(&key).cloned(),
+                kiro_account: kiro_accounts.get(&key).cloned(),
                 quota: self.quota_state(&provider.id).await,
                 synced_models,
                 model_rules: model_rules.get(&provider.id).cloned(),
@@ -11885,7 +12008,14 @@ impl ControlPlane {
             .map(|record| {
                 if !matches!(
                     record.oauth_provider.as_str(),
-                    "codex" | "claude" | "agy" | "github" | "xai-oauth" | "openference" | "cline"
+                    "codex"
+                        | "claude"
+                        | "agy"
+                        | "github"
+                        | "xai-oauth"
+                        | "openference"
+                        | "cline"
+                        | "kiro"
                 ) || record.generation < 0
                     || record.refresh_token_ciphertext.is_empty()
                 {
@@ -15403,6 +15533,7 @@ fn oauth_rotation_group(provider: &str) -> Result<&'static str, &'static str> {
         "xai-oauth" => Ok("xai-oauth"),
         "openference" => Ok("openference-oauth"),
         "cline" => Ok("cline-workos"),
+        "kiro" => Ok("kiro-aws"),
         _ => Err("unsupported OAuth provider"),
     }
 }
@@ -15942,6 +16073,10 @@ fn oauth_terminal_error(provider: &str, status: u16, code: &str) -> bool {
             status == 401 || matches!(code, "invalid_grant" | "token_expired" | "invalid_token")
         }
         "cline" => crate::cline::terminal_refresh_error(code),
+        "kiro" => matches!(
+            code,
+            "InvalidGrantException" | "ExpiredTokenException" | "invalid_grant" | "invalid_client"
+        ),
         _ => false,
     }
 }

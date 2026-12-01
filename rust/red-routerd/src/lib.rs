@@ -62,6 +62,9 @@ mod in_flight;
 pub mod ip_utils;
 pub mod json_hash;
 mod kafka_export;
+mod kiro;
+mod kiro_eventstream;
+mod kiro_stream;
 pub mod legacy_aliases;
 pub mod legacy_archive;
 pub mod legacy_batches;
@@ -79,6 +82,7 @@ pub mod legacy_prometheus;
 pub mod legacy_provider_nodes;
 pub mod legacy_providers;
 pub mod legacy_quota;
+pub mod legacy_quota_pools;
 pub mod legacy_routing;
 pub mod legacy_settings;
 pub mod legacy_tables;
@@ -399,6 +403,8 @@ pub(crate) struct LiveProvider {
     /// The ChatGPT workspace a Codex account is bound to (legacy
     /// `providerSpecificData.workspaceId`).
     codex_account: Option<Arc<codex_request::CodexAccount>>,
+    /// A Kiro account's auth method and profile ARN.
+    kiro_account: Option<Arc<kiro::KiroAccount>>,
     tenant_id: Arc<str>,
     protocol: ProviderProtocol,
     auth_scheme: ProviderAuthScheme,
@@ -541,6 +547,8 @@ enum UsageAttempt {
         model: String,
         prices: Option<accounting::TokenPrices>,
         event_id: String,
+        /// The provider connection that served the attempt, for quota pools.
+        connection_id: Option<String>,
     },
     NativeRerank {
         control: control_plane::ControlPlane,
@@ -604,6 +612,7 @@ impl UsageAttempt {
                 model,
                 prices,
                 event_id,
+                connection_id,
             } => Ok(usage_stream::UsageContext::Native {
                 control,
                 identity,
@@ -612,6 +621,7 @@ impl UsageAttempt {
                 model,
                 prices,
                 event_id,
+                connection_id,
             }),
             Self::NativeRerank { .. } => Err("rerank usage is not a token stream"),
         }
@@ -899,6 +909,7 @@ pub(crate) struct ModelTarget {
     antigravity_profile: crate::antigravity_headers::ClientProfile,
     claude_identity: Option<Arc<ClaudeIdentity>>,
     codex_account: Option<Arc<codex_request::CodexAccount>>,
+    kiro_account: Option<Arc<kiro::KiroAccount>>,
     rate_limit_scope: resilience::RateLimitScope,
     weight: u32,
     input_cost_per_million: Option<f64>,
@@ -2157,6 +2168,7 @@ impl ProxyState {
             antigravity_profile: crate::antigravity_headers::ClientProfile::Cli,
             claude_identity: None,
             codex_account: None,
+            kiro_account: None,
             tenant_id: Arc::from("red"),
             protocol,
             auth_scheme: auth_scheme.resolve(protocol)?,
@@ -2266,6 +2278,7 @@ impl ProxyState {
             antigravity_profile: provider.antigravity_profile,
             claude_identity: provider.claude_identity.clone(),
             codex_account: provider.codex_account.clone(),
+            kiro_account: provider.kiro_account.clone(),
             rate_limit_scope: provider.rate_limit_scope,
             weight: config.weight,
             input_cost_per_million: config.input_cost_per_million,
@@ -2713,6 +2726,7 @@ impl ProxyState {
                     antigravity_profile: crate::antigravity_headers::ClientProfile::Cli,
                     claude_identity: None,
                     codex_account: None,
+                    kiro_account: None,
                     rate_limit_scope: resilience::RateLimitScope::Auto,
                     weight,
                     input_cost_per_million,
@@ -3293,6 +3307,45 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::log_export::status),
         )
         .route(
+            "/api/quota/groups",
+            get(control_plane::quota_pools::list_groups_route)
+                .post(control_plane::quota_pools::create_group_route),
+        )
+        .route(
+            "/api/quota/groups/{id}",
+            axum::routing::patch(control_plane::quota_pools::rename_group_route)
+                .delete(control_plane::quota_pools::delete_group_route),
+        )
+        .route(
+            "/api/quota/pools",
+            get(control_plane::quota_pools::list_pools_route)
+                .post(control_plane::quota_pools::create_pool_route),
+        )
+        .route(
+            "/api/quota/pools/{id}",
+            get(control_plane::quota_pools::get_pool_route)
+                .patch(control_plane::quota_pools::update_pool_route)
+                .delete(control_plane::quota_pools::delete_pool_route),
+        )
+        .route(
+            "/api/quota/pools/{id}/usage",
+            get(control_plane::quota_pools::pool_usage_route),
+        )
+        .route(
+            "/api/quota/pools/{id}/log",
+            get(control_plane::quota_pools::pool_log_route),
+        )
+        .route(
+            "/api/quota/plans",
+            get(control_plane::quota_pools::list_plans_route),
+        )
+        .route(
+            "/api/quota/plans/{connection_id}",
+            get(control_plane::quota_pools::get_plan_route)
+                .put(control_plane::quota_pools::put_plan_route)
+                .delete(control_plane::quota_pools::delete_plan_route),
+        )
+        .route(
             "/api/usage-sinks/{id}/deliveries",
             get(control_plane::get_usage_export_deliveries),
         )
@@ -3504,6 +3557,15 @@ pub fn router(state: ProxyState) -> Router {
             axum::routing::delete(control_plane::tenant_users::delete_tenant_user_sessions),
         )
         .route(
+            "/api/tenants/{id}/profile",
+            get(control_plane::tenant_profiles::get_tenant_profile)
+                .put(control_plane::tenant_profiles::put_tenant_profile),
+        )
+        .route(
+            "/api/access/users",
+            get(control_plane::tenant_profiles::list_access_users),
+        )
+        .route(
             "/api/tenants/{id}/routing",
             get(control_plane::routing_api::get_tenant_routing)
                 .put(control_plane::routing_api::put_tenant_routing),
@@ -3601,6 +3663,26 @@ async fn ready(State(state): State<ProxyState>) -> StatusCode {
         Some(control) if !control.ready().await => StatusCode::SERVICE_UNAVAILABLE,
         _ => StatusCode::OK,
     }
+}
+
+/// Legacy quota share refusal: `buildErrorBody(429, reason)` with the
+/// optional `Retry-After`.
+fn quota_pool_error(block: control_plane::quota_pools::PoolBlock) -> Response {
+    let mut response = (
+        StatusCode::TOO_MANY_REQUESTS,
+        Json(serde_json::json!({"error": {
+            "message": block.message,
+            "type": "rate_limit_error",
+            "code": "rate_limit_exceeded",
+        }})),
+    )
+        .into_response();
+    if let Some(seconds) = block.retry_after_seconds {
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+    }
+    response
 }
 
 fn error(status: StatusCode, message: &'static str) -> Response {
@@ -6709,6 +6791,7 @@ async fn execute_fusion_panel_target(
                 model: target.model.clone(),
                 prices,
                 event_id,
+                connection_id: None,
             })
         }
         _ => None,
@@ -9217,6 +9300,9 @@ async fn proxy_attempts(
     // An Antigravity account skipped for lacking a Cloud Code project; true
     // when Google asked for a manually entered project.
     let mut saw_missing_agy_project: Option<bool> = None;
+    // Legacy enforceQuotaShare: the last quota pool refusal, answered when
+    // no other target serves.
+    let mut quota_pool_block: Option<control_plane::quota_pools::PoolBlock> = None;
     // Legacy providerCooldown applies to combo targets only.
     let provider_cooldown_applies = provider_cooldown.enabled
         && state.product_combo.is_none()
@@ -9502,6 +9588,33 @@ async fn proxy_attempts(
                 _ => (Vec::new(), None, None),
             };
         let target_model = target.map_or(model.as_str(), |target| target.model.as_str());
+        // Legacy enforceQuotaShare: a key allocated to a quota pool with this
+        // connection as a member is checked against its share first; a
+        // refused attempt moves on to the next target. A request without a
+        // route target is served by the live provider.
+        let attempt_connection = match target {
+            Some(target) => (
+                target.provider_id.as_deref(),
+                target.provider_name.as_deref(),
+            ),
+            None => live_provider.as_ref().map_or((None, None), |provider| {
+                (
+                    provider.provider_id.as_deref(),
+                    provider.provider_name.as_deref(),
+                )
+            }),
+        };
+        if let (Some(control), Some(identity)) = (state.control_plane.as_ref(), policy.identity()) {
+            if let (Some(connection_id), Some(provider)) = attempt_connection {
+                if let Some(block) = control
+                    .quota_pool_check(&identity.id, connection_id, provider)
+                    .await
+                {
+                    quota_pool_block = Some(block);
+                    continue;
+                }
+            }
+        }
         let availability = target
             .and_then(|target| target.availability.as_ref())
             .or_else(|| {
@@ -9747,6 +9860,7 @@ async fn proxy_attempts(
                     model: target_model.to_owned(),
                     prices,
                     event_id,
+                    connection_id: attempt_connection.0.map(str::to_owned),
                 })
             }
         } else {
@@ -10157,6 +10271,73 @@ async fn proxy_attempts(
                 }
             }
         }
+        // Legacy KiroExecutor: the chat request is translated to a
+        // CodeWhisperer conversation and the event stream answer back; a
+        // client that asked for one object gets the stream folded.
+        let kiro_attempt = attempt_protocol == ProviderProtocol::OpenAi
+            && target
+                .and_then(|target| target.provider_name.as_deref())
+                .or_else(|| {
+                    live_provider
+                        .as_ref()
+                        .and_then(|provider| provider.provider_name.as_deref())
+                })
+                == Some("kiro");
+        let kiro_account = target
+            .and_then(|target| target.kiro_account.clone())
+            .or_else(|| {
+                live_provider
+                    .as_ref()
+                    .and_then(|provider| provider.kiro_account.clone())
+            })
+            .unwrap_or_default();
+        let kiro_model = target.map_or(model.as_str(), |target| target.model.as_str());
+        let mut kiro_folded = false;
+        let mut kiro_thinking = false;
+        let mut kiro_tool_names: Vec<(String, String)> = Vec::new();
+        if kiro_attempt {
+            let Ok(value) = serde_json::from_slice::<serde_json::Value>(&payload) else {
+                return error(StatusCode::BAD_REQUEST, "Invalid request body");
+            };
+            // The client's member order, which re-serialized tool results keep.
+            let ordered = serde_json::from_slice::<kiro_eventstream::JsJson>(&payload).ok();
+            kiro_folded = value.get("stream").and_then(serde_json::Value::as_bool) != Some(true);
+            let now_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |elapsed| {
+                    i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+                });
+            let mut translated = match kiro::build_payload(
+                &value,
+                kiro_model,
+                kiro_account.profile_arn.as_deref(),
+                now_ms,
+                Some(&parsed),
+                ordered.as_ref(),
+            ) {
+                Ok(translated) => translated,
+                Err(message) => return error(StatusCode::BAD_REQUEST, message),
+            };
+            kiro_tool_names = kiro::sanitize_tools(&mut translated);
+            kiro_thinking = kiro::thinking_expected(&translated);
+            payload = match serde_json::to_vec(&translated) {
+                Ok(payload) => payload,
+                Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
+            };
+        }
+        let kiro_headers = if kiro_attempt {
+            match request_uuid_v4() {
+                Ok(invocation) => Some(kiro_account.headers(&invocation)),
+                Err(()) => {
+                    return error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Kiro request identity unavailable",
+                    )
+                }
+            }
+        } else {
+            None
+        };
         if attempt_protocol == ProviderProtocol::AntigravityImages {
             let routed = target.map_or(model.as_str(), |target| target.model.as_str());
             let project = target.and_then(|target| target.antigravity_project.as_deref());
@@ -10304,6 +10485,15 @@ async fn proxy_attempts(
         if attempt_antigravity {
             target_url.set_query(Some("alt=sse"));
         }
+        // Legacy Kiro candidate endpoints: the branded gateway first where it
+        // serves the account, then the account's CodeWhisperer runtime.
+        let kiro_fallback = if kiro_attempt {
+            kiro_account
+                .gateway_before(&target_url)
+                .map(|gateway| std::mem::replace(&mut target_url, gateway))
+        } else {
+            None
+        };
         let auth_scheme = target
             .map(|target| target.auth_scheme)
             .or_else(|| live_provider.as_ref().map(|provider| provider.auth_scheme))
@@ -10456,6 +10646,10 @@ async fn proxy_attempts(
                     }
                 }
                 upstream = upstream.headers(assigned);
+            }
+            // Assigned, so the Kiro event-stream Accept replaces the client's.
+            if let Some(headers) = kiro_headers.as_ref() {
+                upstream = upstream.headers(headers.clone());
             }
             if let Some(headers) = target
                 .map(|t| &t.custom_headers)
@@ -10661,6 +10855,58 @@ async fn proxy_attempts(
             }
             response => response,
         };
+        // Legacy Kiro endpoint fallback: 401, 403, 404 or the gateway's
+        // "profileArn is required" 400 retries at the CodeWhisperer runtime.
+        let response = match (response, kiro_fallback.as_ref()) {
+            (Ok(response), Some(regional)) if !response.status().is_success() => {
+                let status = response.status();
+                let mut retry = kiro::fallback_status(status.as_u16());
+                let mut kept = Some(response);
+                if !retry && status == StatusCode::BAD_REQUEST {
+                    if let Some(original) = kept.take() {
+                        let headers = original.headers().clone();
+                        let body = original.bytes().await.unwrap_or_default();
+                        retry = kiro::profile_arn_rejection(status.as_u16(), &body);
+                        let mut rebuilt = axum::http::Response::new(reqwest::Body::from(body));
+                        *rebuilt.status_mut() = status;
+                        *rebuilt.headers_mut() = headers;
+                        kept = Some(reqwest::Response::from(rebuilt));
+                    }
+                }
+                match kept {
+                    Some(kept) if !retry => Ok(kept),
+                    _ => {
+                        let (client, built) =
+                            build_upstream(include_antigravity_project, &payload).build_split();
+                        match built {
+                            Ok(mut request) => {
+                                *request.url_mut() = regional.clone();
+                                match tokio::time::timeout(HEADER_TIMEOUT, client.execute(request))
+                                    .await
+                                {
+                                    Ok(Ok(response)) => Ok(response),
+                                    Ok(Err(_)) => Err(false),
+                                    Err(_) => Err(true),
+                                }
+                            }
+                            Err(_) => Err(false),
+                        }
+                    }
+                }
+            }
+            (response, _) => response,
+        };
+        let response = match response {
+            Ok(response) if kiro_attempt && response.status().is_success() => {
+                Ok(kiro_stream::translate_response(
+                    response,
+                    kiro_model,
+                    kiro_thinking,
+                    kiro_tool_names.clone(),
+                ))
+            }
+            response => response,
+        };
         let response = match response {
             Ok(response) => response,
             Err(false) => {
@@ -10772,12 +11018,14 @@ async fn proxy_attempts(
         }
         // The attempt's own upstream request, kept for stream recovery.
         // A WebSocket answer is not replayed over HTTP.
-        let attempt_replay = (stream_recovery.active() && !codex_websocket_attempt).then(|| {
-            (
-                build_upstream(include_antigravity_project, &payload),
-                payload.clone(),
-            )
-        });
+        // A Kiro replay would answer an untranslated event stream.
+        let attempt_replay =
+            (stream_recovery.active() && !codex_websocket_attempt && !kiro_attempt).then(|| {
+                (
+                    build_upstream(include_antigravity_project, &payload),
+                    payload.clone(),
+                )
+            });
         // Legacy updateFromHeaders: the upstream's rate headers tune the queue.
         if let Some((settings, rpm_overridden)) = admission.as_ref().and_then(|admission| {
             admission
@@ -11385,7 +11633,7 @@ async fn proxy_attempts(
         final_antigravity_image = attempt_protocol == ProviderProtocol::AntigravityImages;
         final_codex_folded = codex_folded;
         final_replay = attempt_replay;
-        final_cline_folded = cline_folded;
+        final_cline_folded = cline_folded || kiro_folded;
         final_target_identity = target.and_then(|target| {
             target
                 .provider_id
@@ -11452,6 +11700,9 @@ async fn proxy_attempts(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Provider credentials failed their health check",
             );
+        }
+        if let Some(block) = quota_pool_block {
+            return quota_pool_error(block);
         }
         if let Some(requires_manual) = saw_missing_agy_project {
             return antigravity_missing_project_error(requires_manual);
@@ -12014,6 +12265,7 @@ async fn proxy_attempts(
                         model,
                         prices,
                         event_id,
+                        connection_id,
                     } => usage_stream::UsageContext::Native {
                         control,
                         identity,
@@ -12022,6 +12274,7 @@ async fn proxy_attempts(
                         model,
                         prices,
                         event_id,
+                        connection_id,
                     },
                     UsageAttempt::NativeRerank { .. } => {
                         return error(
@@ -13167,6 +13420,7 @@ mod address_tests {
             antigravity_profile: crate::antigravity_headers::ClientProfile::Cli,
             claude_identity: None,
             codex_account: None,
+            kiro_account: None,
             rate_limit_scope: resilience::RateLimitScope::Model,
             weight: 1,
             input_cost_per_million: None,

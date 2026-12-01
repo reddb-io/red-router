@@ -451,6 +451,17 @@ pub async fn adopt_cline(
     adopt_oauth(destination, id, storage_key, legacy_key, "cline").await
 }
 
+/// Preserve a staged Kiro (Amazon Q Developer / CodeWhisperer) OAuth session,
+/// or a long-lived Kiro API key login, without contacting the provider.
+pub async fn adopt_kiro(
+    destination: &Path,
+    id: &str,
+    storage_key: &str,
+    legacy_key: &str,
+) -> Result<ProviderImport, &'static str> {
+    adopt_oauth(destination, id, storage_key, legacy_key, "kiro").await
+}
+
 /// Adopt GitHub sessions only when the GitHub token can refresh Copilot directly.
 pub async fn adopt_github(
     destination: &Path,
@@ -506,7 +517,14 @@ async fn adopt_oauth(
         let staged_provider = text("provider")?;
         let provider_matches = staged_provider == Some(provider) || (provider == "agy" && staged_provider == Some("antigravity"));
         let ide_profile = provider == "agy" && staged_provider == Some("antigravity");
-        if text("id")? != Some(id) || !provider_matches || text("auth_type")? != Some("oauth") { return Err("staged provider is not the expected OAuth session"); }
+        // A Kiro API key login (legacy /api/oauth/kiro/api-key) is stored as an API key
+        // connection, or as an OAuth one by older imports, with authMethod "api_key".
+        let kiro_api_key = provider == "kiro"
+            && text("provider_specific_data")?
+                .and_then(|data| serde_json::from_str::<serde_json::Value>(data).ok())
+                .is_some_and(|data| data.get("authMethod").and_then(serde_json::Value::as_str) == Some("api_key"));
+        let auth_type_matches = text("auth_type")? == Some("oauth") || (kiro_api_key && text("auth_type")? == Some("apikey"));
+        if text("id")? != Some(id) || !provider_matches || !auth_type_matches { return Err("staged provider is not the expected OAuth session"); }
         let active = match object.get("is_active").and_then(serde_json::Value::as_i64) { Some(0) => false, Some(1) => true, _ => return Err("invalid staged provider status") };
         let priority = match object.get("priority") {
             Some(serde_json::Value::Null) => 0,
@@ -550,7 +568,7 @@ async fn adopt_oauth(
         // A transient cooldown (rate_limited_until) and the last error's
         // diagnostics are runtime health, not configuration: the adopted
         // connection starts with fresh availability state.
-        if text("api_key")?.is_some_and(|value| !value.trim().is_empty()) { return Err("legacy provider configuration requires migration"); }
+        if !kiro_api_key && text("api_key")?.is_some_and(|value| !value.trim().is_empty()) { return Err("legacy provider configuration requires migration"); }
         // The account group is a label with no routing effect (provider_groups).
         let group = legacy_group(text("group")?)?;
         let terminal = terminal_status_code(text("test_status")?)?;
@@ -566,7 +584,16 @@ async fn adopt_oauth(
             let stored = text(name)?.filter(|value| !value.is_empty()).ok_or("legacy OAuth token is missing")?;
             crate::product::decrypt(stored, Some(legacy_key))
         };
-        let access = token("access_token")?;
+        // A Kiro API key authenticates with the key (legacy `apiKey || accessToken`) and
+        // never refreshes.
+        let access = if kiro_api_key {
+            match text("api_key")?.filter(|value| !value.is_empty()) {
+                Some(stored) => crate::product::decrypt(stored, Some(legacy_key))?,
+                None => token("access_token")?,
+            }
+        } else {
+            token("access_token")?
+        };
         // A GitHub account renews its Copilot token with the GitHub token; an
         // expiring GitHub user token also carries its own refresh token (legacy
         // refreshGitHubToken), kept in the session.
@@ -580,6 +607,8 @@ async fn adopt_oauth(
         };
         let refresh = if provider == "github" {
             Zeroizing::new(access.to_string())
+        } else if kiro_api_key {
+            Zeroizing::new(String::new())
         } else {
             token("refresh_token")?
         };
@@ -590,6 +619,8 @@ async fn adopt_oauth(
         let specific = specific.as_object_mut().ok_or("invalid legacy OAuth metadata")?;
         let model_rules = crate::control_plane::provider_rules::take_legacy(specific)?;
         let auto_sync = crate::control_plane::provider_rules::take_model_sync_flags(specific)?;
+        // A Kiro account's runtime host follows its profile region.
+        let mut kiro_upstream: Option<String> = None;
         let (access, refresh, session, parsed_expiry, parsed_email, upstream) = if provider == "codex" {
             let id_token = token("id_token")?;
             let parsed = crate::control_plane::parse_codex_auth(serde_json::json!({"auth_mode":"chatgpt", "tokens": {"access_token":access.as_str(),"refresh_token":refresh.as_str(),"id_token":id_token.as_str()}}))?;
@@ -724,6 +755,47 @@ async fn adopt_oauth(
             let session = Zeroizing::new(serde_json::json!({"cline":specific}).to_string());
             if session.len() > 65_536 { return Err("legacy Cline identity is too large"); }
             (access, refresh, session, expiry, None, crate::cline::PROVIDER_URL)
+        } else if provider == "kiro" {
+            // Legacy Kiro providerSpecificData: the login kind, the Q Developer profile and the
+            // OIDC client or External IdP settings its refresh needs (an API key login has no
+            // refresh); an unlisted key needs review.
+            if !(1..=8192).contains(&access.len()) || !(kiro_api_key || (1..=8192).contains(&refresh.len())) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
+            if specific.keys().any(|key| !matches!(key.as_str(), "authMethod" | "provider" | "profileArn" | "region" | "clientId" | "clientSecret" | "clientSecretExpiresAt" | "tokenEndpoint" | "scope" | "scopes" | "issuerUrl")) { return Err("legacy Kiro configuration requires migration"); }
+            if text("project_id")?.is_some_and(|value| !value.trim().is_empty()) || text("id_token")?.is_some_and(|value| !value.is_empty()) { return Err("legacy Kiro identity requires migration"); }
+            let short_text = |key: &str, limit: usize| -> Result<Option<&str>, &'static str> {
+                match specific.get(key) {
+                    None | Some(serde_json::Value::Null) => Ok(None),
+                    Some(serde_json::Value::String(value)) if value.len() <= limit && !value.chars().any(char::is_control) => Ok(Some(value.as_str()).filter(|value| !value.is_empty())),
+                    _ => Err("invalid legacy Kiro metadata"),
+                }
+            };
+            short_text("authMethod", 64)?;
+            if kiro_api_key && specific.keys().any(|key| !matches!(key.as_str(), "authMethod" | "provider" | "profileArn" | "region")) { return Err("legacy Kiro API key configuration requires migration"); }
+            for key in ["provider", "profileArn", "clientId", "issuerUrl"] { short_text(key, 2048)?; }
+            short_text("clientSecret", 8192)?;
+            if short_text("region", 64)?.is_some_and(|region| !crate::kiro::valid_region(region)) { return Err("invalid legacy Kiro region"); }
+            if specific.get("clientSecretExpiresAt").is_some_and(|value| !value.is_null() && !value.is_number()) { return Err("invalid legacy Kiro metadata"); }
+            if crate::kiro::is_external_idp(specific.get("authMethod")) {
+                // The refresh grant posts the refresh token to the IdP endpoint: it must be an
+                // allow-listed identity provider, with the client id and scope the grant sends.
+                if crate::kiro::external_idp_refresh(refresh.as_str(), specific).is_err() { return Err("legacy Kiro External IdP configuration requires migration"); }
+            } else if specific.contains_key("tokenEndpoint") || specific.contains_key("scope") || specific.contains_key("scopes") {
+                return Err("legacy Kiro configuration requires migration");
+            }
+            // A Kiro API key does not expire (the legacy stamps a cosmetic expiry a year out).
+            let expiry = if kiro_api_key {
+                1
+            } else {
+                let expiry = text("token_expires_at")?.filter(|value| !value.is_empty()).or(text("expires_at")?.filter(|value| !value.is_empty())).ok_or("legacy OAuth expiry is missing")?;
+                let expiry = time::OffsetDateTime::parse(expiry, &time::format_description::well_known::Rfc3339).map_err(|_| "invalid legacy OAuth expiry")?.unix_timestamp();
+                u64::try_from(expiry).map_err(|_| "invalid legacy OAuth expiry")?
+            };
+            let region = crate::kiro::resolve_runtime_region(specific.get("profileArn"), specific.get("region"));
+            let upstream = format!("{}/generateAssistantResponse", crate::kiro::runtime_host(&region));
+            let session = Zeroizing::new(serde_json::json!({"kiro":specific}).to_string());
+            if session.len() > 65_536 { return Err("legacy Kiro identity is too large"); }
+            kiro_upstream = Some(upstream);
+            (access, refresh, session, expiry, None, crate::kiro::US_EAST_1_URL)
         } else if matches!(provider, "xai-oauth" | "openference") {
             if !(1..=8192).contains(&access.len()) || !(1..=8192).contains(&refresh.len()) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
             if specific.keys().any(|key| !matches!(key.as_str(), "scope" | "tokenType")) { return Err("legacy OAuth configuration requires migration"); }
@@ -794,6 +866,7 @@ async fn adopt_oauth(
         let mut expires = i64::try_from(parsed_expiry).map_err(|_| "invalid legacy OAuth expiry")?;
         if expires <= 0 { return Err("invalid legacy OAuth expiry"); }
         for field in ["expires_at", "token_expires_at"] {
+            if kiro_api_key { break; }
             if let Some(value) = text(field)?.filter(|value| !value.trim().is_empty()) {
                 let parsed = time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).map_err(|_| "invalid legacy OAuth expiry")?;
                 let candidate = parsed.unix_timestamp();
@@ -801,6 +874,8 @@ async fn adopt_oauth(
                 expires = expires.min(candidate);
             }
         }
+        // A Kiro API key's bearer never expires (0) and has no refresh token.
+        if kiro_api_key { expires = 0; }
         let label = text("display_name")?.filter(|value| !value.trim().is_empty()).or(text("name")?.filter(|value| !value.trim().is_empty())).unwrap_or(id).trim();
         let email = text("email")?.filter(|value| !value.trim().is_empty()).or(parsed_email.as_deref()).unwrap_or("").trim();
         if crate::control_plane::validate_provider_label(label).is_err() || email.len() > 320 || email.chars().any(char::is_control) { return Err("invalid legacy provider identity"); }
@@ -809,7 +884,12 @@ async fn adopt_oauth(
         let session_cipher = crate::control_plane::encrypt(session.as_str(), &format!("{id}:oauth-session"), storage_key)?;
         sqlx::query("CREATE TABLE IF NOT EXISTS redrouter_legacy_provider_migration (provider_id TEXT PRIMARY KEY,source_enabled BIGINT NOT NULL)").execute(&mut db).await.map_err(|_| "cannot initialize provider migration state")?;
         sqlx::query("INSERT INTO redrouter_legacy_provider_migration VALUES (?,?)").bind(id).bind(i64::from(active)).execute(&mut db).await.map_err(|_| "provider migration state already exists")?;
+        let upstream = kiro_upstream.as_deref().unwrap_or(upstream);
         sqlx::query("INSERT INTO redrouter_control_providers VALUES (?,?,?,?,0,1)").bind(id).bind(provider).bind(upstream).bind(access_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth provider")?;
+        if provider == "kiro" {
+            // generateAssistantResponse is not an OpenAI path: the chat protocol is explicit.
+            sqlx::query("INSERT INTO redrouter_control_provider_protocols (record_id,provider_id,protocol,revision) VALUES (?,?,'openai',1)").bind(format!("{id}:1")).bind(id).execute(&mut db).await.map_err(|_| "cannot write provider protocol")?;
+        }
         record_imported_availability(&mut db, id, terminal, cooldown_until, backoff_level).await?;
         record_imported_concurrency(&mut db, id, max_concurrent).await?;
         record_imported_health_interval(&mut db, id, health_check_interval).await?;
@@ -831,9 +911,11 @@ async fn adopt_oauth(
                 .bind(id).bind(tenant).bind(json).execute(&mut db).await.map_err(|_| "cannot preserve legacy model exclusions")?;
         }
         sqlx::query("INSERT INTO redrouter_control_provider_auth VALUES (?,?,'bearer',?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(label).bind(email).bind(expires).execute(&mut db).await.map_err(|_| "cannot write provider identity")?;
-        sqlx::query("INSERT INTO redrouter_control_provider_oauth VALUES (?,?,?,0,1)").bind(id).bind(provider).bind(refresh_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth refresh token")?;
+        if !kiro_api_key {
+            sqlx::query("INSERT INTO redrouter_control_provider_oauth VALUES (?,?,?,0,1)").bind(id).bind(provider).bind(refresh_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth refresh token")?;
+        }
         sqlx::query("INSERT INTO redrouter_control_provider_sessions VALUES (?,?,?,1)").bind(id).bind(provider).bind(session_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth session")?;
-        let scope = if matches!(provider, "github" | "xai-oauth" | "openference" | "cline") { "model" } else { "connection" };
+        let scope = if matches!(provider, "github" | "xai-oauth" | "openference" | "cline" | "kiro") { "model" } else { "connection" };
         sqlx::query("INSERT INTO redrouter_provider_resilience VALUES (?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(scope).execute(&mut db).await.map_err(|_| "cannot write provider resilience")?;
         Ok(ProviderImport { imported: 1, enabled: false, source_enabled: active })
     }.await;
