@@ -84,14 +84,7 @@ impl NativeContext<'_> {
         if let Some(canonical) = crate::model_permissions::legacy_provider_id(prefix) {
             // The legacy IDE-profile Antigravity accounts adopt as the native
             // `agy` provider (`legacy_providers::adopt_antigravity`).
-            return Some(
-                if canonical == "antigravity" {
-                    "agy"
-                } else {
-                    canonical
-                }
-                .to_owned(),
-            );
+            return Some(crate::model_permissions::native_provider_type(canonical).to_owned());
         }
         if let Some(node) = self.nodes.iter().find(|node| {
             node.tenant_id == LEGACY_COMBO_TENANT && (node.id == prefix || node.prefix == prefix)
