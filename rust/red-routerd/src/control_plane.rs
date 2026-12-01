@@ -32,6 +32,8 @@ pub mod files_api;
 pub mod legacy_combo_adoption;
 #[path = "log_export.rs"]
 pub mod log_export;
+#[path = "managed_model_aliases.rs"]
+pub mod managed_model_aliases;
 #[path = "response_cache_store.rs"]
 pub mod response_cache_store;
 #[path = "routing_api.rs"]

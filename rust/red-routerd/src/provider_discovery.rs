@@ -1215,6 +1215,17 @@ impl ControlPlane {
                 *self.0.routes.write().await = RouteSnapshot::Unavailable;
                 return Err(error);
             }
+            // Legacy importManagedModels: managed aliases follow the inventory.
+            let inventory: Vec<managed_model_aliases::InventoryModel<'_>> = models
+                .iter()
+                .map(|model| managed_model_aliases::InventoryModel {
+                    id: &model.id,
+                    model_type: model.model_type.as_deref(),
+                    supported_endpoints: model.supported_endpoints.as_deref(),
+                })
+                .collect();
+            self.sync_managed_aliases_locked(&provider, &inventory)
+                .await?;
         }
         Ok(models)
     }

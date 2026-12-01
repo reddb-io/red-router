@@ -285,6 +285,7 @@ pub async fn import(source: &Path, destination: &Path) -> Result<AliasImport, &'
             let mut imported = 0;
             let mut already_present = 0;
             let mut custom_providers: HashMap<String, String> = HashMap::new();
+            let mut routed_names = HashSet::new();
             for (alias,value) in aliases {
                 let (legacy_provider, model) = alias_destination(&value).ok_or("legacy alias destination requires migration")?;
                 let provider = crate::model_permissions::legacy_provider_id(legacy_provider).unwrap_or(legacy_provider);
@@ -311,6 +312,7 @@ pub async fn import(source: &Path, destination: &Path) -> Result<AliasImport, &'
                 let namespace = serde_json::to_string(&(&record.tenant_id,&record.alias)).map_err(|_| "invalid alias identity")?;
                 let document = serde_json::to_string(&record).map_err(|_| "invalid legacy alias")?;
                 let inserted = sqlx::query("INSERT INTO redrouter_control_model_aliases (id,tenant_id,namespace,config_json,revision) VALUES (?,?,?,?,1) ON CONFLICT DO NOTHING").bind(&record.id).bind(&record.tenant_id).bind(&namespace).bind(&document).execute(&mut *target).await.map_err(|_| "cannot import alias")?.rows_affected();
+                routed_names.insert(record.alias.clone());
                 if inserted == 1 { imported += 1; } else {
                     let existing: Option<String> = sqlx::query_scalar("SELECT config_json FROM redrouter_control_model_aliases WHERE id=? AND tenant_id=? AND namespace=?").bind(&record.id).bind(&record.tenant_id).bind(&namespace).fetch_optional(&mut *target).await.map_err(|_| "cannot verify alias")?;
                     if existing.as_deref() != Some(&document) { return Err("destination contains conflicting alias"); }
@@ -343,6 +345,12 @@ pub async fn import(source: &Path, destination: &Path) -> Result<AliasImport, &'
                 for name in &names {
                     sqlx::query("INSERT INTO redrouter_legacy_managed_alias_names (alias) VALUES (?) ON CONFLICT (alias) DO NOTHING").bind(name).execute(&mut *target).await.map_err(|_| "cannot stage managed alias names")?;
                     staged_managed_alias_names += 1;
+                }
+                // The native model sync prunes only the aliases it manages:
+                // carry the provenance of the imported managed aliases over.
+                sqlx::query("CREATE TABLE IF NOT EXISTS redrouter_managed_model_aliases (tenant_id TEXT NOT NULL, alias TEXT NOT NULL, PRIMARY KEY (tenant_id, alias))").execute(&mut *target).await.map_err(|_| "cannot initialize managed alias state")?;
+                for name in names.iter().filter(|name| routed_names.contains(*name)) {
+                    sqlx::query("INSERT INTO redrouter_managed_model_aliases (tenant_id,alias) VALUES ('red',?) ON CONFLICT (tenant_id,alias) DO NOTHING").bind(name).execute(&mut *target).await.map_err(|_| "cannot write managed alias state")?;
                 }
             }
             Ok(AliasImport { imported, already_present, staged_provider_aliases, staged_managed_alias_names })
