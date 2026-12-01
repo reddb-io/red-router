@@ -26,6 +26,8 @@ pub mod webhooks;
 pub mod batches_api;
 #[path = "files_api.rs"]
 pub mod files_api;
+#[path = "legacy_combo_adoption.rs"]
+pub mod legacy_combo_adoption;
 #[path = "log_export.rs"]
 pub mod log_export;
 #[path = "response_cache_store.rs"]
