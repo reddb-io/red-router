@@ -4,26 +4,28 @@
 //! (`compression_plan::CompressionSettings`).
 //!
 //! The rows the native plan honors are imported: `enabled`, `defaultMode`
-//! (`off`, `lite`, `standard` or `stacked`), a stored `engines` map of the
-//! ported engines (`session-dedup`, `lite`, `caveman` with its level),
-//! `preserveSystemPrompt` with its mode, `lite`, `sessionDedup`,
-//! `cavemanConfig` and `exclusions`. Settings of engines that are not ported
-//! (`rtkConfig`, `ultra`, …) only act when such an engine runs, which the
+//! (`off`, `lite`, `standard`, `rtk` or `stacked`), a stored `engines` map
+//! of the ported engines (`session-dedup`, `lite`, `rtk` and `caveman` with
+//! their levels), `preserveSystemPrompt` with its mode, `lite`,
+//! `sessionDedup`, `cavemanConfig`, `rtkConfig`, `languageConfig` and
+//! `exclusions`, and the pipeline of the seeded default combo (lossless, or
+//! RTK + Caveman on older installs). Settings of engines that are not ported
+//! (`ultra`, `headroom`, …) only act when such an engine runs, which the
 //! import refuses, so any value passes. Everything else must
 //! be at its default: a mode or an enabled engine that is not ported, auto
 //! trigger, combo overrides or an active combo, output styles, the context
-//! budget, context editing, the live zone, fuzzy dedup, per-language
-//! caveman rules (`languageConfig`) and the cache-aware
-//! system prompt preservation (`whenNoCache`) refuse the cutover. A stacked
-//! default runs the default compression combo, so it must be the lossless
-//! `[session-dedup, lite]` one (older installs seeded RTK + Caveman).
+//! budget, context editing, the live zone, fuzzy dedup, the rtk stages that
+//! are not ported (renderers, grouping, code blocks, raw-output retention)
+//! and the cache-aware system prompt preservation (`whenNoCache`) refuse the
+//! cutover.
 //! Rows the legacy loader skips (a NULL or unparseable value) are skipped.
 
-use crate::compression_caveman::Intensity;
+use crate::compression_caveman::{Intensity, LANGUAGES};
 use crate::compression_plan::{
-    CavemanSettings, CompressionSettings, DefaultMode, EngineToggle, LiteSettings,
-    SessionDedupSettings,
+    CavemanSettings, CompressionSettings, DefaultCombo, DefaultMode, EngineToggle,
+    LanguageSettings, LiteSettings, RtkSettings, SessionDedupSettings,
 };
+use crate::compression_rtk::RtkIntensity;
 use serde_json::Value;
 use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
 use std::collections::BTreeMap;
@@ -72,8 +74,7 @@ const PIPELINE_ENGINES: [&str; 12] = [
     "omniglyph",
 ];
 /// Settings of engines and features the import never runs.
-const INERT: [&str; 14] = [
-    "rtkConfig",
+const INERT: [&str; 13] = [
     "codexResponsesConfig",
     "aggressive",
     "aggressiveConfig",
@@ -89,6 +90,8 @@ const INERT: [&str; 14] = [
     "mcpDescriptionCompressionEnabled",
 ];
 const LOSSLESS_COMBO: &str = r#"[{"engine":"session-dedup"},{"engine":"lite"}]"#;
+const RTK_CAVEMAN_COMBO: &str =
+    r#"[{"engine":"rtk","intensity":"standard"},{"engine":"caveman","intensity":"full"}]"#;
 
 /// JavaScript truthiness of a JSON value.
 fn truthy(value: &Value) -> bool {
@@ -142,6 +145,112 @@ fn caveman(value: &Value) -> CavemanSettings {
             .and_then(Intensity::parse)
             .unwrap_or(defaults.intensity),
     }
+}
+
+fn bounded(value: Option<&Value>, default: u32, min: f64, max: f64) -> u32 {
+    value
+        .and_then(floor_number)
+        .map_or(default, |number| number.clamp(min, max) as u32)
+}
+
+/// Legacy `normalizeRtkConfig`; the stages the daemon does not run refuse.
+fn rtk(value: &Value) -> Result<RtkSettings, &'static str> {
+    let on = |key: &str| value.get(key) == Some(&Value::Bool(true));
+    if on("applyToCodeBlocks") {
+        return Err("rtk code-block stripping");
+    }
+    if on("enableRenderers") {
+        return Err("rtk renderers");
+    }
+    if on("enableGrouping") {
+        return Err("rtk line grouping");
+    }
+    if value
+        .get("rawOutputRetention")
+        .and_then(Value::as_str)
+        .is_some_and(|retention| retention == "failures" || retention == "always")
+    {
+        return Err("rtk raw-output retention");
+    }
+    let defaults = RtkSettings::default();
+    let flag =
+        |key: &str, default: bool| value.get(key).and_then(Value::as_bool).unwrap_or(default);
+    Ok(RtkSettings {
+        enabled: flag("enabled", false),
+        intensity: value
+            .get("intensity")
+            .and_then(Value::as_str)
+            .and_then(RtkIntensity::parse)
+            .unwrap_or_default(),
+        apply_to_tool_results: flag("applyToToolResults", true),
+        apply_to_assistant_messages: flag("applyToAssistantMessages", false),
+        enabled_filters: strings(value.get("enabledFilters")).unwrap_or_default(),
+        disabled_filters: strings(value.get("disabledFilters")).unwrap_or_default(),
+        max_lines_per_result: bounded(
+            value.get("maxLinesPerResult"),
+            defaults.max_lines_per_result,
+            0.0,
+            100_000.0,
+        ),
+        max_chars_per_result: bounded(
+            value.get("maxCharsPerResult"),
+            defaults.max_chars_per_result,
+            0.0,
+            1_000_000.0,
+        ),
+        deduplicate_threshold: bounded(
+            value.get("deduplicateThreshold"),
+            defaults.deduplicate_threshold,
+            2.0,
+            100.0,
+        ),
+    })
+}
+
+/// Legacy `normalizeLanguageConfig`; packs without a rule set can never be
+/// selected and are dropped.
+fn language(value: &Value) -> Result<LanguageSettings, &'static str> {
+    let default_language = value
+        .get("defaultLanguage")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|language| !language.is_empty())
+        .unwrap_or("en")
+        .to_owned();
+    let enabled = value
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if enabled && !LANGUAGES.contains(&default_language.as_str()) {
+        return Err("a caveman default language without a rule pack");
+    }
+    let mut packs: Vec<String> = Vec::new();
+    for pack in strings(value.get("enabledPacks")).unwrap_or_else(|| vec!["en".to_owned()]) {
+        let pack = pack.trim().to_owned();
+        if LANGUAGES.contains(&pack.as_str()) && !packs.contains(&pack) {
+            packs.push(pack);
+        }
+    }
+    if packs.is_empty() {
+        packs.push(if LANGUAGES.contains(&default_language.as_str()) {
+            default_language.clone()
+        } else {
+            "en".to_owned()
+        });
+    }
+    Ok(LanguageSettings {
+        enabled,
+        default_language: if LANGUAGES.contains(&default_language.as_str()) {
+            default_language
+        } else {
+            "en".to_owned()
+        },
+        auto_detect: value
+            .get("autoDetect")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        enabled_packs: packs,
+    })
 }
 
 fn floor_number(value: &Value) -> Option<f64> {
@@ -204,6 +313,7 @@ fn convert(
                 Some("off") => settings.default_mode = DefaultMode::Off,
                 Some("lite") => settings.default_mode = DefaultMode::Lite,
                 Some("standard") => settings.default_mode = DefaultMode::Standard,
+                Some("rtk") => settings.default_mode = DefaultMode::Rtk,
                 Some("stacked") => settings.default_mode = DefaultMode::Stacked,
                 Some(mode) => return refused(&format!("compression mode {mode}")),
                 None => {}
@@ -243,11 +353,14 @@ fn convert(
                 }
             }
             "cavemanConfig" => settings.caveman = caveman(&value),
-            "languageConfig" => {
-                if value.get("enabled") == Some(&Value::Bool(true)) {
-                    return refused("per-language caveman rules");
-                }
-            }
+            "rtkConfig" => match rtk(&value) {
+                Ok(rtk) => settings.rtk = rtk,
+                Err(what) => return refused(what),
+            },
+            "languageConfig" => match language(&value) {
+                Ok(language) => settings.language = language,
+                Err(what) => return refused(what),
+            },
             "cavemanOutputMode" => {
                 if value.get("enabled") == Some(&Value::Bool(true)) {
                     return refused("the caveman output mode");
@@ -338,17 +451,24 @@ fn convert(
                                 },
                             );
                         }
-                        "caveman" => {
-                            let level = match level {
-                                None => None,
-                                Some(level) => match Intensity::parse(level) {
-                                    Some(level) => Some(level),
-                                    None => {
-                                        return refused(&format!("caveman level {level}"));
-                                    }
+                        "caveman" | "rtk" => {
+                            let valid = level.is_none_or(|level| match id {
+                                "caveman" => Intensity::parse(level).is_some(),
+                                _ => RtkIntensity::parse(level).is_some(),
+                            });
+                            if !valid {
+                                return refused(&format!(
+                                    "{id} level {}",
+                                    level.unwrap_or_default()
+                                ));
+                            }
+                            map.insert(
+                                id.to_owned(),
+                                EngineToggle {
+                                    enabled,
+                                    level: level.map(str::to_owned),
                                 },
-                            };
-                            map.insert(id.to_owned(), EngineToggle { enabled, level });
+                            );
                         }
                         _ if enabled => return refused(&format!("compression engine {id}")),
                         _ => {}
@@ -394,16 +514,16 @@ fn convert(
             )
         }
     }
-    let settings = settings
+    let mut settings = settings
         .normalized()
         .map_err(|error| format!("{error} (exclusions or limits out of range)"))?;
-    let plan = crate::compression_plan::resolve(&settings, None);
-    if plan.combo.is_some() && combo != Some(LOSSLESS_COMBO) {
-        return Err(
-            "a stacked default runs the default compression combo, which is not the lossless [session-dedup, lite] pipeline"
-                .to_owned(),
-        );
-    }
+    // Without a default combo row the legacy stacked default runs the
+    // built-in pipeline, which is the RTK + Caveman one.
+    settings.default_combo = match combo {
+        Some(LOSSLESS_COMBO) => DefaultCombo::Lossless,
+        Some(RTK_CAVEMAN_COMBO) | None => DefaultCombo::RtkCaveman,
+        Some(_) => return Err("a customized default compression combo is not ported".to_owned()),
+    };
     if settings == CompressionSettings::default() {
         return Ok(None);
     }
@@ -524,44 +644,86 @@ mod tests {
         ]));
         // A later row wins, as the legacy loader applies them in order.
         let value = convert(&configured, Some(RTK_COMBO)).unwrap().unwrap();
+        assert_eq!(value["enabled"], true);
+        assert_eq!(value["defaultMode"], "lite");
         assert_eq!(
-            value,
+            value["engines"],
             serde_json::json!({
-                "enabled": true, "defaultMode": "lite",
-                "engines": {
-                    "caveman": {"enabled": true, "level": "full"},
-                    "lite": {"enabled": false},
-                    "session-dedup": {"enabled": true}
-                },
-                "preserveSystemPrompt": false,
-                "lite": {"compressToolResults": false, "maxToolLength": 4096},
-                "sessionDedup": {"minBlockChars": 120},
-                "caveman": {
-                    "enabled": true, "compressRoles": ["user"], "skipRules": [],
-                    "minMessageLength": 50, "preservePatterns": [], "intensity": "lite"
-                },
-                "exclusions": ["gpt-4*", "o4-mini"]
+                "caveman": {"enabled": true, "level": "full"},
+                "lite": {"enabled": false},
+                "rtk": {"enabled": false},
+                "session-dedup": {"enabled": true}
             })
         );
-        // A stacked default needs the lossless default combo.
+        assert_eq!(value["preserveSystemPrompt"], false);
+        assert_eq!(
+            value["lite"],
+            serde_json::json!({"compressToolResults": false, "maxToolLength": 4096})
+        );
+        assert_eq!(
+            value["sessionDedup"],
+            serde_json::json!({"minBlockChars": 120})
+        );
+        assert_eq!(value["rtk"]["enabled"], true);
+        assert_eq!(value["rtk"]["intensity"], "minimal");
+        assert_eq!(
+            value["exclusions"],
+            serde_json::json!(["gpt-4*", "o4-mini"])
+        );
+        assert_eq!(value["defaultCombo"], "rtk-caveman");
+        // The default combo follows the store; without a row the legacy
+        // stacked default runs the built-in RTK + Caveman pipeline.
         let stacked = rows(&[("enabled", "true"), ("defaultMode", "\"stacked\"")]);
-        assert!(convert(&stacked, Some(RTK_COMBO)).is_err());
-        assert!(convert(&stacked, None).is_err());
-        assert!(convert(&stacked, Some(LOSSLESS_COMBO)).unwrap().is_some());
+        let combo = |pipeline: Option<&str>| {
+            convert(&stacked, pipeline).unwrap().unwrap()["defaultCombo"].clone()
+        };
+        assert_eq!(combo(Some(RTK_COMBO)), "rtk-caveman");
+        assert_eq!(combo(None), "rtk-caveman");
+        assert_eq!(combo(Some(LOSSLESS_COMBO)), "lossless");
+        assert!(convert(&stacked, Some("[]")).is_err());
+        // rtk settings and languages.
+        let tuned = convert(
+            &rows(&[
+                ("rtkConfig", r#"{"intensity":"aggressive","maxLinesPerResult":40.9,"deduplicateThreshold":1,"disabledFilters":["generic-output"],"customFiltersEnabled":true}"#),
+                ("languageConfig", r#"{"enabled":true,"defaultLanguage":"de","autoDetect":false,"enabledPacks":["de"," xx ","de"]}"#),
+            ]),
+            Some(LOSSLESS_COMBO),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(tuned["rtk"]["intensity"], "aggressive");
+        assert_eq!(tuned["rtk"]["maxLinesPerResult"], 40);
+        assert_eq!(tuned["rtk"]["deduplicateThreshold"], 2);
+        assert_eq!(
+            tuned["rtk"]["disabledFilters"],
+            serde_json::json!(["generic-output"])
+        );
+        assert_eq!(
+            tuned["language"],
+            serde_json::json!({"enabled": true, "defaultLanguage": "de", "autoDetect": false, "enabledPacks": ["de"]})
+        );
         // Skipped rows, as the legacy loader skips them.
         let skipped = vec![
             ("enabled".to_owned(), None),
             ("defaultMode".to_owned(), Some("not json".to_owned())),
         ];
-        assert_eq!(convert(&skipped, None), Ok(None));
+        assert_eq!(convert(&skipped, Some(LOSSLESS_COMBO)), Ok(None));
     }
 
     #[test]
     fn behavior_without_a_native_counterpart_refuses() {
         for (key, value) in [
             ("defaultMode", "\"aggressive\""),
-            ("languageConfig", r#"{"enabled":true}"#),
+            (
+                "languageConfig",
+                r#"{"enabled":true,"defaultLanguage":"xx"}"#,
+            ),
             ("engines", r#"{"caveman":{"enabled":true,"level":"max"}}"#),
+            ("engines", r#"{"rtk":{"enabled":true,"level":"ultra"}}"#),
+            ("rtkConfig", r#"{"applyToCodeBlocks":true}"#),
+            ("rtkConfig", r#"{"enableRenderers":true}"#),
+            ("rtkConfig", r#"{"enableGrouping":true}"#),
+            ("rtkConfig", r#"{"rawOutputRetention":"failures"}"#),
             ("autoTriggerTokens", "4000"),
             ("comboOverrides", r#"{"my-combo":"lite"}"#),
             ("activeComboId", "\"default-caveman\""),
@@ -572,7 +734,7 @@ mod tests {
             ("contextEditing", r#"{"enabled":true}"#),
             ("liveZone", r#"{"enabled":true}"#),
             ("sessionDedup", r#"{"fuzzy":true}"#),
-            ("engines", r#"{"rtk":{"enabled":true}}"#),
+            ("engines", r#"{"headroom":{"enabled":true}}"#),
             ("preserveSystemPrompt", "false"),
             ("preserveSystemPromptMode", "\"whenNoCache\""),
             ("futureKey", "1"),
@@ -593,7 +755,11 @@ mod tests {
             ("preserveSystemPromptMode", "\"always\""),
             ("engines", "{}"),
         ] {
-            assert_eq!(convert(&rows(&[(key, value)]), None), Ok(None), "{key}");
+            assert_eq!(
+                convert(&rows(&[(key, value)]), Some(LOSSLESS_COMBO)),
+                Ok(None),
+                "{key}"
+            );
         }
     }
 }

@@ -1,9 +1,28 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { rustAdminFetch } from "./api/browserClient";
 
-type DefaultMode = "off" | "lite" | "standard" | "stacked";
-type EngineId = "session-dedup" | "lite" | "caveman";
+type DefaultMode = "off" | "lite" | "standard" | "rtk" | "stacked";
+type EngineId = "session-dedup" | "lite" | "rtk" | "caveman";
 type Intensity = "lite" | "full" | "ultra";
+type RtkIntensity = "minimal" | "standard" | "aggressive";
+type Rtk = {
+  enabled: boolean;
+  intensity: RtkIntensity;
+  applyToToolResults: boolean;
+  applyToAssistantMessages: boolean;
+  enabledFilters: string[];
+  disabledFilters: string[];
+  maxLinesPerResult: number;
+  maxCharsPerResult: number;
+  deduplicateThreshold: number;
+};
+type Language = {
+  enabled: boolean;
+  defaultLanguage: string;
+  autoDetect: boolean;
+  enabledPacks: string[];
+};
+const languages = ["de", "en", "es", "fr", "hu", "id", "it", "ja", "pt-BR", "ru", "zh"];
 type Caveman = {
   enabled: boolean;
   compressRoles: string[];
@@ -15,14 +34,28 @@ type Caveman = {
 type Settings = {
   enabled: boolean;
   defaultMode: DefaultMode;
-  engines: Partial<Record<EngineId, { enabled: boolean; level?: Intensity }>> | null;
+  engines: Partial<Record<EngineId, { enabled: boolean; level?: string }>> | null;
   preserveSystemPrompt: boolean;
   lite: { compressToolResults: boolean; maxToolLength: number | null };
   sessionDedup: { minBlockChars: number };
   caveman: Caveman;
+  rtk: Rtk;
+  language: Language;
+  defaultCombo: "lossless" | "rtk-caveman";
   exclusions: string[];
 };
 type Draft = {
+  rtk: boolean;
+  rtkLevel: RtkIntensity | "";
+  rtkIntensity: RtkIntensity;
+  rtkAssistant: boolean;
+  rtkMaxLines: string;
+  rtkMaxChars: string;
+  languageEnabled: boolean;
+  languageDefault: string;
+  languageAuto: boolean;
+  languagePacks: string[];
+  defaultCombo: "lossless" | "rtk-caveman";
   enabled: boolean;
   defaultMode: DefaultMode;
   explicitEngines: boolean;
@@ -78,8 +111,29 @@ const defaults: Settings = {
     ],
     intensity: "lite",
   },
+  rtk: {
+    enabled: false,
+    intensity: "minimal",
+    applyToToolResults: true,
+    applyToAssistantMessages: false,
+    enabledFilters: [],
+    disabledFilters: [],
+    maxLinesPerResult: 120,
+    maxCharsPerResult: 12000,
+    deduplicateThreshold: 3,
+  },
+  language: { enabled: false, defaultLanguage: "en", autoDetect: true, enabledPacks: ["en"] },
+  defaultCombo: "lossless",
   exclusions: [],
 };
+/** Stored settings over the defaults, nested blocks included. */
+const withDefaults = (stored?: Partial<Settings>): Settings => ({
+  ...defaults,
+  ...stored,
+  caveman: { ...defaults.caveman, ...stored?.caveman },
+  rtk: { ...defaults.rtk, ...stored?.rtk },
+  language: { ...defaults.language, ...stored?.language },
+});
 const lines = (text: string) =>
   text
     .split("\n")
@@ -95,7 +149,18 @@ function draftOf(settings: Settings): Draft {
     sessionDedup: settings.engines?.["session-dedup"]?.enabled ?? true,
     lite: settings.engines?.lite?.enabled ?? true,
     caveman: settings.engines?.caveman?.enabled ?? false,
-    cavemanLevel: settings.engines?.caveman?.level ?? "",
+    cavemanLevel: (settings.engines?.caveman?.level as Intensity | undefined) ?? "",
+    rtk: settings.engines?.rtk?.enabled ?? false,
+    rtkLevel: (settings.engines?.rtk?.level as RtkIntensity | undefined) ?? "",
+    rtkIntensity: settings.rtk.intensity,
+    rtkAssistant: settings.rtk.applyToAssistantMessages,
+    rtkMaxLines: settings.rtk.maxLinesPerResult.toString(),
+    rtkMaxChars: settings.rtk.maxCharsPerResult.toString(),
+    languageEnabled: settings.language.enabled,
+    languageDefault: settings.language.defaultLanguage,
+    languageAuto: settings.language.autoDetect,
+    languagePacks: settings.language.enabledPacks,
+    defaultCombo: settings.defaultCombo,
     cavemanStacked: settings.caveman.enabled,
     cavemanIntensity: settings.caveman.intensity,
     cavemanAssistant: settings.caveman.compressRoles.includes("assistant"),
@@ -110,15 +175,31 @@ function draftOf(settings: Settings): Draft {
   };
 }
 
-function settingsOf(draft: Draft): Settings {
+function settingsOf(draft: Draft, base: Settings): Settings {
   const maxToolLength = draft.maxToolLength.trim();
   return {
+    ...base,
+    rtk: {
+      ...base.rtk,
+      intensity: draft.rtkIntensity,
+      applyToAssistantMessages: draft.rtkAssistant,
+      maxLinesPerResult: Number(draft.rtkMaxLines.trim() || "120"),
+      maxCharsPerResult: Number(draft.rtkMaxChars.trim() || "12000"),
+    },
+    language: {
+      enabled: draft.languageEnabled,
+      defaultLanguage: draft.languageDefault,
+      autoDetect: draft.languageAuto,
+      enabledPacks: draft.languagePacks.length > 0 ? draft.languagePacks : ["en"],
+    },
+    defaultCombo: draft.defaultCombo,
     enabled: draft.enabled,
     defaultMode: draft.defaultMode,
     engines: draft.explicitEngines
       ? {
           "session-dedup": { enabled: draft.sessionDedup },
           lite: { enabled: draft.lite },
+          rtk: draft.rtkLevel ? { enabled: draft.rtk, level: draft.rtkLevel } : { enabled: draft.rtk },
           caveman: draft.cavemanLevel
             ? { enabled: draft.caveman, level: draft.cavemanLevel }
             : { enabled: draft.caveman },
@@ -187,6 +268,7 @@ function StatsTable({ title, rows }: { title: string; rows: Record<string, ModeS
 /** Prompt compression settings and savings (legacy Context & cache > Compression). */
 export default function Compression() {
   const [draft, setDraft] = useState<Draft>(draftOf(defaults));
+  const [base, setBase] = useState<Settings>(defaults);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -202,9 +284,9 @@ export default function Compression() {
       .then(({ global_settings }: { global_settings?: Record<string, unknown> }) => {
         if (!active) return;
         const stored = global_settings?.compression as Partial<Settings> | undefined;
-        setDraft(
-          draftOf({ ...defaults, ...stored, caveman: { ...defaults.caveman, ...stored?.caveman } })
-        );
+        const settings = withDefaults(stored);
+        setBase(settings);
+        setDraft(draftOf(settings));
       })
       .catch((cause) => {
         if (active) setError(cause instanceof Error ? cause.message : "Could not load settings.");
@@ -246,12 +328,12 @@ export default function Compression() {
       const { value } = await request("/api/admin/global-settings/compression", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settingsOf(draft)),
+        body: JSON.stringify(settingsOf(draft, base)),
       });
       const saved = value as Partial<Settings>;
-      setDraft(
-        draftOf({ ...defaults, ...saved, caveman: { ...defaults.caveman, ...saved.caveman } })
-      );
+      const settings = withDefaults(saved);
+      setBase(settings);
+      setDraft(draftOf(settings));
       setNotice("Compression settings saved.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save settings.");
@@ -305,7 +387,21 @@ export default function Compression() {
                 <option value="off">Off (only per-request headers)</option>
                 <option value="lite">Lite</option>
                 <option value="standard">Caveman</option>
-                <option value="stacked">Stacked (session dedup, then lite)</option>
+                <option value="rtk">RTK</option>
+                <option value="stacked">Stacked (the default combo)</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-sm font-medium">Default combo (stacked mode and its header)</span>
+              <select
+                className={fieldClass}
+                value={draft.defaultCombo}
+                onChange={(event) =>
+                  update({ defaultCombo: event.target.value as "lossless" | "rtk-caveman" })
+                }
+              >
+                <option value="lossless">Session dedup, then lite</option>
+                <option value="rtk-caveman">RTK standard, then caveman full (older installs)</option>
               </select>
             </label>
             <fieldset className="space-y-2 rounded border border-border p-3">
@@ -344,6 +440,29 @@ export default function Compression() {
                   onChange={(event) => update({ caveman: event.target.checked })}
                 />{" "}
                 Caveman: rule-based removal of filler (lossy)
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.rtk}
+                  disabled={!draft.explicitEngines}
+                  onChange={(event) => update({ rtk: event.target.checked })}
+                />{" "}
+                RTK: command-aware filtering of tool output (lossy)
+              </label>
+              <label className="block">
+                <span className="text-sm font-medium">RTK level in the stack</span>
+                <select
+                  className={fieldClass}
+                  value={draft.rtkLevel}
+                  disabled={!draft.explicitEngines || !draft.rtk}
+                  onChange={(event) => update({ rtkLevel: event.target.value as RtkIntensity | "" })}
+                >
+                  <option value="">RTK intensity below</option>
+                  <option value="minimal">Minimal</option>
+                  <option value="standard">Standard</option>
+                  <option value="aggressive">Aggressive</option>
+                </select>
               </label>
               <label className="block">
                 <span className="text-sm font-medium">Caveman level in the stack</span>
@@ -455,6 +574,98 @@ export default function Compression() {
                   rows={4}
                   value={draft.preservePatterns}
                   onChange={(event) => update({ preservePatterns: event.target.value })}
+                />
+              </label>
+            </fieldset>
+            <fieldset className="space-y-2 rounded border border-border p-3">
+              <legend className="text-sm font-medium">Caveman languages</legend>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.languageEnabled}
+                  onChange={(event) => update({ languageEnabled: event.target.checked })}
+                />{" "}
+                Use the language settings below (otherwise English)
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.languageAuto}
+                  onChange={(event) => update({ languageAuto: event.target.checked })}
+                />{" "}
+                Detect the language of each message
+              </label>
+              <label className="block">
+                <span className="text-sm font-medium">Default language</span>
+                <select
+                  className={fieldClass}
+                  value={draft.languageDefault}
+                  onChange={(event) => update({ languageDefault: event.target.value })}
+                >
+                  {languages.map((language) => (
+                    <option key={language} value={language}>
+                      {language}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex flex-wrap gap-3" role="group" aria-label="Enabled packs">
+                {languages.map((language) => (
+                  <label key={language}>
+                    <input
+                      type="checkbox"
+                      checked={draft.languagePacks.includes(language)}
+                      onChange={(event) =>
+                        update({
+                          languagePacks: event.target.checked
+                            ? [...draft.languagePacks, language]
+                            : draft.languagePacks.filter((pack) => pack !== language),
+                        })
+                      }
+                    />{" "}
+                    {language}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="space-y-2 rounded border border-border p-3">
+              <legend className="text-sm font-medium">RTK</legend>
+              <label className="block">
+                <span className="text-sm font-medium">Intensity</span>
+                <select
+                  className={fieldClass}
+                  value={draft.rtkIntensity}
+                  onChange={(event) => update({ rtkIntensity: event.target.value as RtkIntensity })}
+                >
+                  <option value="minimal">Minimal (1.5x the line budget)</option>
+                  <option value="standard">Standard</option>
+                  <option value="aggressive">Aggressive (half the line budget)</option>
+                </select>
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.rtkAssistant}
+                  onChange={(event) => update({ rtkAssistant: event.target.checked })}
+                />{" "}
+                Also filter assistant messages
+              </label>
+              <label className="block">
+                <span className="text-sm font-medium">Line budget per tool result</span>
+                <input
+                  className={fieldClass}
+                  inputMode="numeric"
+                  value={draft.rtkMaxLines}
+                  onChange={(event) => update({ rtkMaxLines: event.target.value })}
+                />
+              </label>
+              <label className="block">
+                <span className="text-sm font-medium">Character budget per tool result</span>
+                <input
+                  className={fieldClass}
+                  inputMode="numeric"
+                  value={draft.rtkMaxChars}
+                  onChange={(event) => update({ rtkMaxChars: event.target.value })}
                 />
               </label>
             </fieldset>
