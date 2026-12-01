@@ -84,6 +84,7 @@ pub mod legacy_cutover;
 pub mod legacy_fallback_chains;
 pub mod legacy_keys;
 pub mod legacy_log_exports;
+pub mod legacy_memories;
 mod legacy_model_index;
 pub mod legacy_models;
 pub mod legacy_oidc;
@@ -103,6 +104,7 @@ pub mod legacy_usage_sinks;
 pub mod legacy_webhooks;
 mod log_redaction;
 mod login_guard;
+mod memory;
 mod mistral_ambiguous_auth;
 mod model_alias_response;
 mod model_endpoint_policy;
@@ -3701,6 +3703,39 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/admin/guardrails/events",
             get(control_plane::guardrail_events::get_guardrail_events),
+        )
+        .route(
+            "/api/memory",
+            get(control_plane::memories::list_memories)
+                .post(control_plane::memories::create_memory),
+        )
+        .route(
+            "/api/memory/{id}",
+            get(control_plane::memories::get_memory)
+                .put(control_plane::memories::update_memory)
+                .delete(control_plane::memories::delete_memory),
+        )
+        .route(
+            "/api/settings/memory",
+            get(control_plane::memories::get_memory_settings)
+                .put(control_plane::memories::put_memory_settings),
+        )
+        // The same routes under the admin prefix the dashboard calls.
+        .route(
+            "/api/admin/memory",
+            get(control_plane::memories::list_memories)
+                .post(control_plane::memories::create_memory),
+        )
+        .route(
+            "/api/admin/memory/{id}",
+            get(control_plane::memories::get_memory)
+                .put(control_plane::memories::update_memory)
+                .delete(control_plane::memories::delete_memory),
+        )
+        .route(
+            "/api/admin/settings/memory",
+            get(control_plane::memories::get_memory_settings)
+                .put(control_plane::memories::put_memory_settings),
         )
         .route(
             "/api/context/analytics/engine",
