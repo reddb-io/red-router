@@ -985,6 +985,12 @@ pub struct ClientKeyInput {
     /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
     /// beyond the minute and the day).
     pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
+    /// Omitted keeps the daily spend limit in USD (03:00 UTC days); 0
+    /// removes it.
+    pub daily_spend_limit_usd: Option<f64>,
+    /// Omitted keeps the weekly spend limit in USD (weekly quota windows);
+    /// 0 removes it.
+    pub weekly_spend_limit_usd: Option<f64>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -1035,6 +1041,12 @@ pub struct ClientKeyIssueInput {
     /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
     /// beyond the minute and the day).
     pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
+    /// Omitted keeps the daily spend limit in USD (03:00 UTC days); 0
+    /// removes it.
+    pub daily_spend_limit_usd: Option<f64>,
+    /// Omitted keeps the weekly spend limit in USD (weekly quota windows);
+    /// 0 removes it.
+    pub weekly_spend_limit_usd: Option<f64>,
     #[serde(default = "enabled_by_default")]
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -1194,6 +1206,8 @@ impl ClientKeyIssueInput {
             response_cache_bypass: self.response_cache_bypass,
             compression_disabled: self.compression_disabled,
             rate_windows: self.rate_windows,
+            daily_spend_limit_usd: self.daily_spend_limit_usd,
+            weekly_spend_limit_usd: self.weekly_spend_limit_usd,
             enabled: self.enabled,
             expires_at_unix: self.expires_at_unix,
             access_schedule: self.access_schedule,
@@ -1233,6 +1247,10 @@ pub struct ClientKeyView {
     pub compression_disabled: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rate_windows: Vec<crate::client_key_limits::RateWindow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub daily_spend_limit_usd: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weekly_spend_limit_usd: Option<f64>,
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
     pub access_schedule: Option<AccessScheduleConfig>,
@@ -4286,6 +4304,61 @@ impl ControlPlane {
             .admit_request(&identity.id, minute, day, unix_time_ms()?)
             .await
             .map(Some)
+    }
+
+    /// The key's first exceeded spend window, daily before weekly, or none
+    /// (legacy `getApiKeyUsageLimitStatus`; see `spend_windows`). The week
+    /// is anchored on the weekly quota resets of the key tenant's enabled
+    /// provider connections. Only windows with a limit are read.
+    pub(crate) async fn key_spend_exceeded(
+        &self,
+        identity: &crate::policy::ClientIdentity,
+        limits: crate::spend_windows::SpendLimits,
+        now_ms: i64,
+    ) -> Result<Option<crate::spend_windows::Exceeded>, &'static str> {
+        let usage = self
+            .0
+            .native_usage
+            .read()
+            .await
+            .clone()
+            .ok_or("native usage storage unavailable")?;
+        let (daily_start, daily_reset) = crate::spend_windows::daily_window(now_ms);
+        let daily = match limits.daily_microusd {
+            Some(_) => usage.key_spend_since(&identity.id, daily_start).await?,
+            None => crate::spend_windows::WindowSpend::default(),
+        };
+        let weekly = match limits.weekly_microusd {
+            Some(_) => {
+                let active: HashSet<String> = self
+                    .0
+                    .database
+                    .providers()
+                    .await?
+                    .into_iter()
+                    .filter(|provider| {
+                        provider.enabled && *provider.tenant_id == *identity.tenant_id
+                    })
+                    .map(|provider| provider.id)
+                    .collect();
+                let resets = self
+                    .0
+                    .database
+                    .provider_quotas()
+                    .await?
+                    .into_iter()
+                    .filter(|quota| active.contains(&quota.provider_id))
+                    .map(|quota| quota.weekly_reset_unix_ms);
+                let (start, reset) = crate::spend_windows::weekly_window(now_ms, resets);
+                (usage.key_spend_since(&identity.id, start).await?, reset)
+            }
+            None => (crate::spend_windows::WindowSpend::default(), None),
+        };
+        Ok(crate::spend_windows::exceeded(
+            limits,
+            (daily, daily_reset),
+            weekly,
+        ))
     }
 
     pub(crate) async fn maintain_native_usage(
@@ -8925,7 +8998,17 @@ impl ControlPlane {
                 if let Some(windows) = input.rate_windows.clone() {
                     limits.rate_windows = windows;
                 }
+                if let Some(usd) = input.daily_spend_limit_usd {
+                    limits.daily_spend_limit_microusd = crate::spend_windows::limit_micros(usd)?;
+                }
+                if let Some(usd) = input.weekly_spend_limit_usd {
+                    limits.weekly_spend_limit_microusd = crate::spend_windows::limit_micros(usd)?;
+                }
                 limits.validate()?;
+                // Spend windows read the native usage ledger.
+                if limits.spend_limits().enabled() && self.0.native_usage.read().await.is_none() {
+                    return Err("client key spend limits require SQLite storage");
+                }
                 limits.encode()
             },
             model_access_mode: effective_model_access_mode(
@@ -13445,6 +13528,12 @@ fn client_view(record: &StoredClientKey) -> Result<ClientKeyView, &'static str> 
         response_cache_bypass: limits.response_cache_bypass,
         compression_disabled: limits.compression_disabled,
         rate_windows: limits.rate_windows.clone(),
+        daily_spend_limit_usd: limits
+            .daily_spend_limit_microusd
+            .map(|micros| micros as f64 / 1_000_000.0),
+        weekly_spend_limit_usd: limits
+            .weekly_spend_limit_microusd
+            .map(|micros| micros as f64 / 1_000_000.0),
         blocked_models: parse_list(&record.blocked_models_json)?,
         allowed_provider_ids: parse_list(&record.allowed_provider_ids_json)?,
         max_concurrent_requests: positive_u64(record.max_concurrent)?,
@@ -14400,13 +14489,7 @@ fn stored_policy(record: &StoredClientKey) -> Result<StoredPolicy, &'static str>
             list_auto_combos: view.list_auto_combos,
             public_models_only: view.public_models_only,
         },
-        limits: crate::client_key_limits::KeyRuntimeLimits {
-            max_sessions: view.max_sessions,
-            throttle_delay_ms: view.throttle_delay_ms,
-            response_cache_bypass: view.response_cache_bypass,
-            compression_disabled: view.compression_disabled,
-            rate_windows: view.rate_windows.clone(),
-        },
+        limits: crate::client_key_limits::KeyRuntimeLimits::decode(&record.limits_json)?,
         key_hash,
         enabled: record.enabled,
         expires_at_unix: view.expires_at_unix,

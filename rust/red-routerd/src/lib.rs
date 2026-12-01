@@ -145,6 +145,7 @@ pub mod shared_budget;
 pub mod shared_usage;
 mod shared_wallet_credits;
 pub mod spa;
+mod spend_windows;
 pub mod storage;
 pub mod stream_error_format;
 mod stream_failure_projection;
@@ -7758,6 +7759,41 @@ async fn proxy_attempts(
         ProviderProtocol::CohereRerank => "rerank",
         _ => "chat",
     };
+    // Legacy validateKeyScheduleAndUsage: a key's daily or weekly spend
+    // limit is checked right after its status and schedule.
+    let spend_limits = policy.spend_limits();
+    if spend_limits.enabled() {
+        let now_ms = unix_time_ms();
+        let exceeded = match (policy.identity(), &state.control_plane) {
+            (Some(identity), Some(control)) => {
+                control
+                    .key_spend_exceeded(identity, spend_limits, now_ms)
+                    .await
+            }
+            _ => Err("client key spend windows unavailable"),
+        };
+        match exceeded {
+            Ok(None) => {}
+            Ok(Some(exceeded)) => {
+                return spend_windows::rejection(
+                    &exceeded,
+                    spend_windows::anthropic_messages_request(
+                        request.headers(),
+                        request.uri().path(),
+                    ),
+                    now_ms,
+                )
+            }
+            Err(reason) => {
+                // Legacy blocks the request when the check fails.
+                eprintln!("client key spend window check failed: {reason}");
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "API key usage limit unavailable",
+                );
+            }
+        }
+    }
     if !policy.endpoint_allowed(category) {
         return error(StatusCode::FORBIDDEN, "Endpoint category is not allowed");
     }
@@ -7941,7 +7977,12 @@ async fn proxy_attempts(
         .is_some_and(|c| c.usage_accounting_enabled());
     let native_usage_identity = policy
         .identity()
-        .filter(|identity| identity.usage_quota.is_some() || state.native_usage_reporting)
+        .filter(|identity| {
+            identity.usage_quota.is_some()
+                || state.native_usage_reporting
+                // Spend windows read the ledger, so their keys always record it.
+                || policy.spend_limits().enabled()
+        })
         .cloned();
     let native_usage_attribution = if native_usage_identity.is_some() {
         match usage_attribution(&original_headers, &parsed) {

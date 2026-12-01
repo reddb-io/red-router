@@ -12520,6 +12520,8 @@ include!("cases/client_key_public_models.rs");
 
 include!("cases/client_key_limits.rs");
 
+include!("cases/client_key_spend_windows.rs");
+
 include!("cases/banned_signals.rs");
 
 include!("cases/idempotency.rs");
