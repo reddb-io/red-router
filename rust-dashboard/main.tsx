@@ -28,6 +28,7 @@ const SharedBudgets = lazy(() => import("./SharedBudgets"));
 const QuotaShare = lazy(() => import("./QuotaShare"));
 const UsageSinks = lazy(() => import("./UsageSinks"));
 const Webhooks = lazy(() => import("./Webhooks"));
+const Guardrails = lazy(() => import("./Guardrails"));
 const UsageReport = lazy(() => import("./UsageReport"));
 const RequestLog = lazy(() => import("./RequestLog"));
 const OidcSettings = lazy(() => import("./OidcSettings"));
@@ -58,6 +59,7 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   "legacy-usage": LegacyUsage,
   organizations: Organizations,
   audit: AuditLog,
+  guardrails: Guardrails,
   oidc: OidcSettings,
   "access-tokens": AccessTokens,
   proxies: Proxies,
@@ -112,7 +114,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "System",
     description: "Authentication and security",
     icon: "settings",
-    pages: ["oidc", "access-tokens", "proxies"],
+    pages: ["guardrails", "oidc", "access-tokens", "proxies"],
   },
 ] as const;
 
@@ -134,6 +136,7 @@ const pageIcons: Record<SpaPageId, string> = {
   "legacy-usage": "query_stats",
   organizations: "business",
   audit: "policy",
+  guardrails: "shield",
   oidc: "settings_account_box",
   "access-tokens": "terminal",
   proxies: "lan",
