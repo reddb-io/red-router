@@ -51,6 +51,9 @@
 //!   credential masker guardrail (`credential_masker`).
 //! - `combo_auto_promote`: the legacy `comboAutoPromoteEnabled`, which moves
 //!   a combo's successful target to the front of the stored combo.
+//! - `combo_connection_aware_expansion`: the legacy `connectionAwareExpansion`,
+//!   which expands provider-pool combo targets per account for every group-B
+//!   strategy unless the combo sets its own switch.
 //! - `model_lockout_policy`: the legacy opt-in `modelLockout` policy
 //!   (enabled, error codes, base cooldown, exponential backoff).
 //! - `credential_health_interval_minutes`: the legacy
@@ -89,6 +92,7 @@ pub(crate) const PROVIDER_QUOTA_OVERRIDES: &str = "provider_quota_overrides";
 pub(crate) const CODEX_SERVICE_TIER: &str = "codex_service_tier";
 pub(crate) const MODEL_LOCKOUT_POLICY: &str = "model_lockout_policy";
 pub(crate) const COMBO_AUTO_PROMOTE: &str = "combo_auto_promote";
+pub(crate) const COMBO_CONNECTION_AWARE_EXPANSION: &str = "combo_connection_aware_expansion";
 pub(crate) const CREDENTIAL_REDACTION: &str = "credential_redaction";
 pub(crate) const CREDENTIAL_HEALTH_INTERVAL_MINUTES: &str = "credential_health_interval_minutes";
 /// Legacy `resolveCredentialHealthSweepInterval` ceiling (a day).
@@ -244,6 +248,7 @@ pub(crate) struct Snapshot {
     codex_service_tier: crate::codex_request::CodexServiceTier,
     model_lockout_policy: crate::availability::ModelLockoutPolicy,
     combo_auto_promote: bool,
+    combo_connection_aware_expansion: bool,
     credential_redaction: bool,
     credential_health_interval_minutes: Option<u64>,
     model_auto_sync_providers: Vec<String>,
@@ -413,6 +418,12 @@ impl Snapshot {
         self.combo_auto_promote
     }
 
+    /// Whether provider-pool combo targets expand per account (legacy
+    /// `connectionAwareExpansion`).
+    pub(crate) fn combo_connection_aware_expansion(&self) -> bool {
+        self.combo_connection_aware_expansion
+    }
+
     /// The opt-in combo model lockout policy.
     pub(crate) fn model_lockout_policy(&self) -> &crate::availability::ModelLockoutPolicy {
         &self.model_lockout_policy
@@ -531,6 +542,10 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_boolean()
             .then_some(value)
             .ok_or("invalid combo auto promote"),
+        COMBO_CONNECTION_AWARE_EXPANSION => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid connection-aware expansion"),
         CLAUDE_CLASSIFIER_COMPAT => serde_json::from_value::<
             crate::claude_classifier_compat::ClaudeClassifierCompatMode,
         >(value)
@@ -708,6 +723,9 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             COMBO_AUTO_PROMOTE => {
                 snapshot.combo_auto_promote = value == Value::Bool(true);
+            }
+            COMBO_CONNECTION_AWARE_EXPANSION => {
+                snapshot.combo_connection_aware_expansion = value == Value::Bool(true);
             }
             PROMPT_CACHE_AFFINITY => {
                 snapshot.prompt_cache_affinity_disabled = value == Value::Bool(false);
