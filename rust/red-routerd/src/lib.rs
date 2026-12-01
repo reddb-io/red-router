@@ -21,6 +21,7 @@ pub mod client_key_catalog;
 pub mod client_key_limits;
 mod codex_request;
 mod codex_stream_peek;
+mod compression_caveman;
 mod compression_lossless;
 mod compression_plan;
 mod compression_stats;

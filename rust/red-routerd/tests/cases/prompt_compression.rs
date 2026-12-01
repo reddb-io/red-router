@@ -148,11 +148,6 @@ async fn compression_plans_rewrite_the_client_body_before_it_goes_upstream() {
     );
     assert_eq!(ask(key, None).await.as_deref(), Some("off; source=off"));
     assert_eq!(last(), original);
-    // Engines that are not ported are refused.
-    assert_eq!(
-        configure(serde_json::json!({"enabled":true,"engines":{"caveman":{"enabled":true}}})).await,
-        StatusCode::BAD_REQUEST
-    );
 
     // A stacked run (the default combo) annotates the header with its tokens
     // and rules, as legacy formatCompressionAnnotation does.
@@ -254,6 +249,44 @@ async fn compression_plans_rewrite_the_client_body_before_it_goes_upstream() {
     assert_eq!(lite["days"], 30);
     let (status, _) = analytics("/api/context/analytics/engine").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Caveman alone (the legacy standard mode) drops filler and reports its
+    // rules; in a stack it runs when its own settings enable it.
+    let prose = "Sure! I would be happy to help. Could you please basically explain in detail how the cache works? Thank you so much!";
+    assert_eq!(
+        configure(serde_json::json!({"enabled":true,"defaultMode":"standard"})).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        stacked(serde_json::json!([{"role":"user","content":prose}])).await,
+        "standard; source=default; tokens=29->11; rules: filler_adverbsx1, pleasantriesx1, polite_framingx1, verbose_instructionsx1"
+    );
+    assert_eq!(
+        seen.lock().unwrap().last().unwrap()["messages"][0]["content"],
+        "Help. Explain how the cache works? So much!"
+    );
+    assert_eq!(
+        configure(serde_json::json!({
+            "enabled":true,
+            "engines":{"lite":{"enabled":true},"caveman":{"enabled":true,"level":"full"}},
+            "caveman":{"enabled":true}
+        }))
+        .await,
+        StatusCode::OK
+    );
+    let header = stacked(serde_json::json!([{"role":"user","content":prose}])).await;
+    assert!(
+        header.starts_with("stacked; source=default; tokens="),
+        "{header}"
+    );
+    assert!(header.contains("pleasantriesx1"), "{header}");
+    assert_ne!(
+        seen.lock().unwrap().last().unwrap()["messages"][0]["content"],
+        prose
+    );
+    assert_eq!(
+        configure(serde_json::json!({"enabled":true,"engines":{"rtk":{"enabled":true}}})).await,
+        StatusCode::BAD_REQUEST
+    );
     let status = client
         .get(format!("{base}/api/analytics/compression"))
         .send()
