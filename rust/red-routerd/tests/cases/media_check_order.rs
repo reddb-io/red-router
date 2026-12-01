@@ -97,8 +97,10 @@ async fn media_routes_authenticate_before_their_body_checks() {
     gateway_task.abort();
 }
 
-// Media combo targets follow the combo's own strategy: a round robin combo
-// over two speech providers alternates between them across requests.
+// Media combo targets follow the same path as a chat combo: a round robin combo
+// whose targets pin two connections of one provider alternates between them,
+// and a repeated input goes back to the connection that served it (session
+// stickiness keys a string `input` like a chat request's).
 #[tokio::test]
 async fn a_round_robin_combo_alternates_its_media_targets() {
     let directory = TempDir::new().unwrap();
@@ -146,9 +148,9 @@ async fn a_round_robin_combo_alternates_its_media_targets() {
             }),
         ),
         (
-            "/api/admin/providers/tg-second".to_owned(),
+            "/api/admin/providers/oa-second".to_owned(),
             serde_json::json!({
-                "provider":"together",
+                "provider":"openai",
                 "upstream_url":format!("http://{}/v1/chat/completions", addresses[1]),
                 "api_key":"second-secret"
             }),
@@ -160,7 +162,7 @@ async fn a_round_robin_combo_alternates_its_media_targets() {
                 "strategy":"round-robin",
                 "targets":[
                     {"provider_id":"oa-first","model":"tts-1"},
-                    {"provider_id":"tg-second","model":"tts-1"}
+                    {"provider_id":"oa-second","model":"tts-1"}
                 ]
             }),
         ),
@@ -183,19 +185,20 @@ async fn a_round_robin_combo_alternates_its_media_targets() {
             .status();
         assert_eq!(status, StatusCode::OK, "{path}");
     }
-    for _ in 0..2 {
+    for input in ["hello one", "hello two", "hello one"] {
         let speech = client
             .post(format!("{base}/v1/audio/speech"))
             .bearer_auth(key)
-            .json(&serde_json::json!({"model":"rr-voice","input":"hello"}))
+            .json(&serde_json::json!({"model":"rr-voice","input":input}))
             .send()
             .await
             .unwrap();
         assert_eq!(speech.status(), StatusCode::OK);
     }
-    let mut served = served.lock().unwrap().clone();
-    served.sort_unstable();
-    assert_eq!(served, vec!["first", "second"]);
+    let served = served.lock().unwrap().clone();
+    assert_eq!(served.len(), 3);
+    assert_ne!(served[0], served[1], "{served:?}");
+    assert_eq!(served[2], served[0], "{served:?}");
     gateway_task.abort();
     for task in tasks {
         task.abort();
