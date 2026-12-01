@@ -525,13 +525,16 @@ fn error_message(content: &str) -> Option<String> {
     Some(result.join("\n"))
 }
 
+/// One tool-result strategy: the compressed text when it applies.
+type Strategy = fn(&str) -> Option<String>;
+
 /// Legacy `compressToolResult`: the first strategy that applies, with the
 /// tokens it saved.
 pub(crate) fn compress_tool_result(
     content: &str,
     strategies: &ToolStrategies,
 ) -> Option<(String, i64)> {
-    let steps: [(bool, fn(&str) -> Option<String>); 5] = [
+    let steps: [(bool, Strategy); 5] = [
         (strategies.file_content, file_content),
         (strategies.grep_search, grep_search),
         (strategies.shell_output, shell_output),
