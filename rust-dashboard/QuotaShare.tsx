@@ -98,21 +98,34 @@ function PoolDetails({ pool, keys }: { pool: RustQuotaPool; keys: RustClientKey[
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const refresh = useCallback(async () => {
-    const [nextPlan, nextUsage] = await Promise.all([
-      readRustQuotaPlan(pool.connectionId),
-      readRustQuotaPoolUsage(pool.id),
-    ]);
+  const fetchDetails = useCallback(
+    () => Promise.all([readRustQuotaPlan(pool.connectionId), readRustQuotaPoolUsage(pool.id)]),
+    [pool.connectionId, pool.id]
+  );
+
+  useEffect(() => {
+    let active = true;
+    void fetchDetails()
+      .then(([nextPlan, nextUsage]) => {
+        if (!active) return;
+        setPlan(nextPlan);
+        setDimensions(nextPlan.dimensions);
+        setUsage(nextUsage);
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : "Cannot load the pool plan");
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchDetails]);
+
+  const refresh = async () => {
+    const [nextPlan, nextUsage] = await fetchDetails();
     setPlan(nextPlan);
     setDimensions(nextPlan.dimensions);
     setUsage(nextUsage);
-  }, [pool.connectionId, pool.id]);
-
-  useEffect(() => {
-    void refresh().catch((cause) =>
-      setError(cause instanceof Error ? cause.message : "Cannot load the pool plan")
-    );
-  }, [refresh]);
+  };
 
   const label = (keyId: string) => keys.find((key) => key.id === keyId)?.label ?? keyId;
 
@@ -267,24 +280,45 @@ export default function QuotaShare() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const load = useCallback(async () => {
-    const [groupRows, poolRows, providerRows, keyRows] = await Promise.all([
-      listRustQuotaGroups(),
-      listRustQuotaPools(),
-      listRustProviders(),
-      listRustClientKeys(),
-    ]);
+  const fetchAll = useCallback(
+    () =>
+      Promise.all([
+        listRustQuotaGroups(),
+        listRustQuotaPools(),
+        listRustProviders(),
+        listRustClientKeys(),
+      ]),
+    []
+  );
+
+  useEffect(() => {
+    let active = true;
+    void fetchAll()
+      .then(([groupRows, poolRows, providerRows, keyRows]) => {
+        if (!active) return;
+        setGroups(groupRows);
+        setPools(poolRows);
+        setProviders(providerRows);
+        setKeys(keyRows);
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : "Cannot load quota pools");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchAll]);
+
+  const load = async () => {
+    const [groupRows, poolRows, providerRows, keyRows] = await fetchAll();
     setGroups(groupRows);
     setPools(poolRows);
     setProviders(providerRows);
     setKeys(keyRows);
-  }, []);
-
-  useEffect(() => {
-    void load()
-      .catch((cause) => setError(cause instanceof Error ? cause.message : "Cannot load quota pools"))
-      .finally(() => setLoading(false));
-  }, [load]);
+  };
 
   const run = async (action: () => Promise<void>, done: string) => {
     setBusy(true);
