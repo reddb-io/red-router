@@ -358,8 +358,8 @@ async fn cutover_restores_prior_stages_when_alias_behavior_is_unsupported() {
         SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
             .await
             .unwrap();
-    // Prefix stripping has no Rust equivalent yet; glob aliases now migrate.
-    sqlx::query("INSERT INTO key_value VALUES ('settings','stripModelPrefix','true')")
+    // A settings alias without a string destination has no Rust equivalent.
+    sqlx::query("INSERT INTO key_value VALUES ('settings','modelAliases','{\"router-alias\":42}')")
         .execute(&mut source_db)
         .await
         .unwrap();

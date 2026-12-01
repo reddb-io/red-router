@@ -266,22 +266,9 @@ async fn legacy_aliases_preserve_settings_precedence_and_refuse_lossy_import() {
         .execute(&mut source_db)
         .await
         .unwrap();
+    // Prefix stripping is a global setting the settings importer carries;
+    // the alias importer no longer reads it.
     sqlx::query("INSERT INTO key_value VALUES ('settings','stripModelPrefix','true')")
-        .execute(&mut source_db)
-        .await
-        .unwrap();
-    source_db.close().await.unwrap();
-    assert_eq!(
-        legacy_aliases::import(&source, &destination)
-            .await
-            .unwrap_err(),
-        "legacy prefix stripping requires migration"
-    );
-    let mut source_db =
-        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
-            .await
-            .unwrap();
-    sqlx::query("DELETE FROM key_value WHERE namespace='settings' AND key='stripModelPrefix'")
         .execute(&mut source_db)
         .await
         .unwrap();

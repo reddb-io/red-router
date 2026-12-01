@@ -151,12 +151,14 @@ pub mod shared_budget;
 pub mod shared_usage;
 mod shared_wallet_credits;
 pub mod spa;
+mod spend_windows;
 pub mod storage;
 pub mod stream_error_format;
 mod stream_failure_projection;
 mod stream_recovery;
 pub mod stream_terminal;
 mod strict_system_hoist;
+mod strip_model_prefix;
 mod tool_call_ids;
 mod tool_schemas;
 mod translation;
@@ -7964,6 +7966,41 @@ async fn proxy_attempts(
         ProviderProtocol::CohereRerank => "rerank",
         _ => "chat",
     };
+    // Legacy validateKeyScheduleAndUsage: a key's daily or weekly spend
+    // limit is checked right after its status and schedule.
+    let spend_limits = policy.spend_limits();
+    if spend_limits.enabled() {
+        let now_ms = unix_time_ms();
+        let exceeded = match (policy.identity(), &state.control_plane) {
+            (Some(identity), Some(control)) => {
+                control
+                    .key_spend_exceeded(identity, spend_limits, now_ms)
+                    .await
+            }
+            _ => Err("client key spend windows unavailable"),
+        };
+        match exceeded {
+            Ok(None) => {}
+            Ok(Some(exceeded)) => {
+                return spend_windows::rejection(
+                    &exceeded,
+                    spend_windows::anthropic_messages_request(
+                        request.headers(),
+                        request.uri().path(),
+                    ),
+                    now_ms,
+                )
+            }
+            Err(reason) => {
+                // Legacy blocks the request when the check fails.
+                eprintln!("client key spend window check failed: {reason}");
+                return error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "API key usage limit unavailable",
+                );
+            }
+        }
+    }
     if !policy.endpoint_allowed(category) {
         return error(StatusCode::FORBIDDEN, "Endpoint category is not allowed");
     }
@@ -8147,7 +8184,12 @@ async fn proxy_attempts(
         .is_some_and(|c| c.usage_accounting_enabled());
     let native_usage_identity = policy
         .identity()
-        .filter(|identity| identity.usage_quota.is_some() || state.native_usage_reporting)
+        .filter(|identity| {
+            identity.usage_quota.is_some()
+                || state.native_usage_reporting
+                // Spend windows read the ledger, so their keys always record it.
+                || policy.spend_limits().enabled()
+        })
         .cloned();
     let native_usage_attribution = if native_usage_identity.is_some() {
         match usage_attribution(&original_headers, &parsed) {
@@ -8298,6 +8340,48 @@ async fn proxy_attempts(
             .get(name)
             .is_some_and(|route| policy.tenant_allowed(&route.tenant_id))
     };
+    // Legacy stripModelPrefix: a `provider/model` request no combo claims
+    // drops its prefix (unless it names a custom compatible connection) and
+    // the rest resolves as a bare name below, through the aliases and the
+    // provider inference. The legacy key gate checks the name as sent; the
+    // native gates below then also check the bare name and its target.
+    let stripped = match &state.control_plane {
+        Some(control)
+            if state.product_combo.is_none()
+                && !state.product_client_keys
+                && !has_route(&model)
+                && !matches!(model.strip_prefix("combo/"), Some(name) if has_route(name)) =>
+        {
+            match control
+                .strip_model_prefix(
+                    policy
+                        .identity()
+                        .map_or("red", |identity| identity.tenant_id.as_ref()),
+                    &model,
+                )
+                .await
+            {
+                Ok(stripped) => stripped,
+                Err(_) => {
+                    return error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Model prefix stripping unavailable",
+                    )
+                }
+            }
+        }
+        _ => None,
+    };
+    let prefix_stripped = stripped.is_some();
+    let (model, requested_model) = match stripped {
+        Some(bare) => {
+            if !policy.target_allowed(&model) {
+                return error(StatusCode::FORBIDDEN, "Model is not allowed");
+            }
+            (bare.clone(), bare)
+        }
+        None => (model, requested_model),
+    };
     let alias_route =
         if !has_route(&model) && state.product_combo.is_none() && !state.product_client_keys {
             match &state.control_plane {
@@ -8375,6 +8459,7 @@ async fn proxy_attempts(
                     &requested_model,
                     protocol,
                     policy,
+                    prefix_stripped,
                 )
                 .await
             {
