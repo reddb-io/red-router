@@ -1028,9 +1028,9 @@ impl Context {
                     .unwrap_or(100)
             };
             order.sort_by(|a, b| {
-                priority(*a)
-                    .cmp(&priority(*b))
-                    .then_with(|| js_locale_compare(*a, *b))
+                priority(a)
+                    .cmp(&priority(b))
+                    .then_with(|| js_locale_compare(a, b))
             });
         }
         order
