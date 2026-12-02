@@ -47,6 +47,8 @@ pub mod acp_agents;
 pub mod batches_api;
 #[path = "cli_tokens.rs"]
 pub mod cli_tokens;
+#[path = "cloud_agents_api.rs"]
+pub mod cloud_agents_api;
 #[path = "compression_analytics.rs"]
 pub mod compression_analytics;
 #[path = "conductor_api.rs"]

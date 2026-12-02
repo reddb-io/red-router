@@ -26,6 +26,7 @@ pub mod claude_classifier_compat;
 pub mod client_key_catalog;
 pub mod client_key_limits;
 mod cline;
+mod cloud_agents;
 mod codebuddy;
 mod codex_identity;
 mod codex_request;
@@ -87,6 +88,7 @@ pub mod legacy_archive;
 pub mod legacy_batches;
 pub mod legacy_capability_overrides;
 pub mod legacy_cli_tokens;
+pub mod legacy_cloud_agents;
 mod legacy_compression;
 pub mod legacy_cutover;
 pub mod legacy_fallback_chains;
@@ -3909,6 +3911,28 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/conductor/ask",
             post(control_plane::conductor_api::ask),
+        )
+        // Cloud agents (legacy src/app/api/v1/agents).
+        .route(
+            "/api/v1/agents/tasks",
+            get(control_plane::cloud_agents_api::list_tasks)
+                .post(control_plane::cloud_agents_api::create_task)
+                .delete(control_plane::cloud_agents_api::delete_task_by_query),
+        )
+        .route(
+            "/api/v1/agents/tasks/{id}",
+            get(control_plane::cloud_agents_api::get_task)
+                .post(control_plane::cloud_agents_api::task_action)
+                .delete(control_plane::cloud_agents_api::delete_task),
+        )
+        .route(
+            "/api/v1/agents/credentials",
+            get(control_plane::cloud_agents_api::list_credentials)
+                .post(control_plane::cloud_agents_api::save_credential),
+        )
+        .route(
+            "/api/v1/agents/health",
+            get(control_plane::cloud_agents_api::health),
         )
         // The ACP CLI agent registry.
         .route(

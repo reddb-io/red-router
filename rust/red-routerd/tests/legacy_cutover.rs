@@ -1085,6 +1085,9 @@ async fn legacy_a2a_tasks_import_with_their_events() {
         r#"PRAGMA foreign_keys = OFF;
         INSERT INTO key_value VALUES ('settings', 'a2aEnabled', 'true');
         INSERT INTO key_value VALUES ('conductor', 'last_event_id', '"evt-42"');
+        INSERT INTO cloud_agent_credentials (provider_id, api_key_encrypted, base_url, updated_at) VALUES ('jules', 'jules-plain-key', NULL, '2026-01-01 00:00:00');
+        CREATE TABLE cloud_agent_tasks (id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, external_id TEXT, status TEXT NOT NULL DEFAULT 'queued', prompt TEXT NOT NULL, source TEXT NOT NULL, options TEXT DEFAULT '{}', result TEXT, activities TEXT DEFAULT '[]', error TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), completed_at TEXT);
+        INSERT INTO cloud_agent_tasks (id, provider_id, external_id, status, prompt, source, created_at, updated_at) VALUES ('task_1_abc', 'jules', 's-1', 'running', 'fix it', '{"repoName":"r","repoUrl":"https://github.com/a/r"}', '2026-01-01T00:00:00.000Z', '2026-01-01 00:00:05');
         INSERT INTO key_value VALUES ('settings', 'customAgents', '[{"id":"mine","name":"Mine","binary":"mine","versionCommand":"mine --version","providerAlias":"mine","spawnArgs":[],"protocol":"stdio"}]');
         INSERT INTO a2a_tasks (id, state, skill_id, input_json, output_json, api_key_id, created_at, updated_at, completed_at, expires_at)
           VALUES ('task-done', 'completed', 'smart-routing', '{"skill":"smart-routing","messages":[{"role":"user","content":"hi"}]}', '[{"type":"text","content":"hello"}]', 'abc123', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:02.000Z', '2026-01-01T00:00:02.000Z', '2026-01-01T00:05:00.000Z');
@@ -1126,6 +1129,10 @@ async fn legacy_a2a_tasks_import_with_their_events() {
         (2, 3, 1)
     );
     assert!(report.a2a_tasks.conductor_cursor);
+    assert_eq!(
+        (report.cloud_agents.credentials, report.cloud_agents.tasks),
+        (1, 1)
+    );
     let mut saved =
         SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
             .await
@@ -1179,6 +1186,20 @@ async fn legacy_a2a_tasks_import_with_their_events() {
     .await
     .unwrap();
     assert_eq!(cursor, "evt-42");
+    let stored_key: String = sqlx::query_scalar(
+        "SELECT api_key_encrypted FROM redrouter_cloud_agent_credentials WHERE provider_id = 'jules'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert!(!stored_key.contains("jules-plain-key"));
+    let task_updated: String = sqlx::query_scalar(
+        "SELECT updated_at FROM redrouter_cloud_agent_tasks WHERE id = 'task_1_abc'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(task_updated, "2026-01-01T00:00:05.000Z");
     let enabled: String = sqlx::query_scalar(
         "SELECT value_json FROM redrouter_control_global_settings WHERE setting_key = 'a2a_enabled'",
     )
