@@ -41,6 +41,9 @@ const ProviderResilience = lazy(() => import("./ProviderResilience"));
 const AccessTokens = lazy(() => import("./AccessTokens"));
 const Skills = lazy(() => import("./Skills"));
 const Proxies = lazy(() => import("./Proxies"));
+const Settings = lazy(() => import("./Settings"));
+const Setup = lazy(() => import("./Setup"));
+const Translator = lazy(() => import("./Translator"));
 
 const pageComponents: Record<SpaPageId, ComponentType> = {
   overview: Overview,
@@ -66,6 +69,9 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   oidc: OidcSettings,
   "access-tokens": AccessTokens,
   proxies: Proxies,
+  settings: Settings,
+  setup: Setup,
+  translator: Translator,
   skills: Skills,
 };
 
@@ -83,7 +89,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Home",
     description: "Runtime overview",
     icon: "space_dashboard",
-    pages: ["overview"],
+    pages: ["overview", "setup"],
   },
   {
     id: "routing",
@@ -111,14 +117,14 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Tools",
     description: "Test your gateway",
     icon: "build",
-    pages: ["playground", "skills"],
+    pages: ["playground", "translator", "skills"],
   },
   {
     id: "system",
     label: "System",
-    description: "Authentication and security",
+    description: "Settings, authentication and security",
     icon: "settings",
-    pages: ["guardrails", "memory", "oidc", "access-tokens", "proxies"],
+    pages: ["settings", "guardrails", "memory", "oidc", "access-tokens", "proxies"],
   },
 ] as const;
 
@@ -145,6 +151,9 @@ const pageIcons: Record<SpaPageId, string> = {
   oidc: "settings_account_box",
   "access-tokens": "terminal",
   proxies: "lan",
+  settings: "tune",
+  setup: "checklist",
+  translator: "translate",
   skills: "extension",
 };
 

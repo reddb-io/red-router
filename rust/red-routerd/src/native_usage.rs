@@ -155,10 +155,20 @@ pub(crate) enum UsageKind {
     /// Transcriptions and translations; the audio seconds are kept in
     /// `search_units`.
     Transcription,
+    /// Generated videos; the requested video seconds, rounded up, are kept
+    /// in `search_units`.
+    Video,
 }
 
 /// The ledger kinds; a token row carries no units.
-pub(crate) const USAGE_KINDS: [&str; 5] = ["tokens", "rerank", "image", "speech", "transcription"];
+pub(crate) const USAGE_KINDS: [&str; 6] = [
+    "tokens",
+    "rerank",
+    "image",
+    "speech",
+    "transcription",
+    "video",
+];
 
 impl UsageKind {
     fn as_str(self) -> &'static str {
@@ -168,6 +178,7 @@ impl UsageKind {
             Self::Image => "image",
             Self::Speech => "speech",
             Self::Transcription => "transcription",
+            Self::Video => "video",
         }
     }
 
@@ -179,6 +190,7 @@ impl UsageKind {
             Self::Image => "image",
             Self::Speech => "character",
             Self::Transcription => "second",
+            Self::Video => "video-second",
         }
     }
 }
@@ -966,7 +978,11 @@ impl NativeUsage {
                 }
                 i64::try_from(event.usage.billable_tokens()?).map_err(|_| "invalid token usage")?
             }
-            UsageKind::Rerank | UsageKind::Image | UsageKind::Speech | UsageKind::Transcription => {
+            UsageKind::Rerank
+            | UsageKind::Image
+            | UsageKind::Speech
+            | UsageKind::Transcription
+            | UsageKind::Video => {
                 if event.usage.billable_tokens()? != 0 || event.prices.is_some() {
                     return Err("invalid unit usage event");
                 }

@@ -22,6 +22,9 @@ export type SpaPageId =
   | "oidc"
   | "access-tokens"
   | "proxies"
+  | "settings"
+  | "setup"
+  | "translator"
   | "skills";
 
 export interface SpaPageRoute {
@@ -58,7 +61,8 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     id: "playground",
     path: "/dashboard/playground",
     label: "Playground",
-    aliases: ["/tools/playground"],
+    aliases: ["/tools/playground", "/dashboard/media-providers"],
+    prefixes: ["/dashboard/media-providers/"],
   },
   {
     id: "providers",
@@ -211,6 +215,36 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/system/proxy",
     label: "Outbound proxies",
     aliases: ["/system/proxy", "/dashboard/settings/proxy", "/system/settings/proxy"],
+  },
+  {
+    id: "settings",
+    path: "/dashboard/settings",
+    label: "Settings",
+    aliases: [
+      "/system/settings",
+      "/dashboard/settings/prompts",
+      "/dashboard/settings/cache",
+      "/dashboard/settings/advanced",
+      "/dashboard/settings/ai",
+      "/dashboard/settings/routing",
+      "/system/settings/prompts",
+      "/system/settings/cache",
+      "/system/settings/advanced",
+      "/system/settings/ai",
+      "/system/settings/routing",
+    ],
+  },
+  {
+    id: "setup",
+    path: "/dashboard/setup",
+    label: "Setup",
+    aliases: ["/dashboard/onboarding", "/home/setup"],
+  },
+  {
+    id: "translator",
+    path: "/dashboard/translator",
+    label: "Translator",
+    aliases: ["/tools/translator"],
   },
   {
     id: "skills",

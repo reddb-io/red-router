@@ -102,6 +102,7 @@ pub mod legacy_skills;
 pub mod legacy_tables;
 pub mod legacy_tenant_users;
 pub mod legacy_usage_sinks;
+pub mod legacy_video_jobs;
 pub mod legacy_webhooks;
 mod log_redaction;
 mod login_guard;
@@ -139,6 +140,7 @@ mod provider_cooldown;
 pub mod provider_error_rules;
 mod provider_inference;
 mod provider_quota;
+mod provider_routes;
 pub mod proxy_echo_target;
 pub mod proxy_family;
 pub mod public_error;
@@ -189,6 +191,8 @@ mod stream_recovery;
 pub mod stream_terminal;
 mod strict_system_hoist;
 mod strip_model_prefix;
+mod text_completion;
+mod token_count;
 mod tool_call_ids;
 mod tool_schemas;
 mod translation;
@@ -3715,6 +3719,25 @@ pub fn router(state: ProxyState) -> Router {
                 .delete(control_plane::response_cache_store::delete_response_cache_entries),
         )
         .route(
+            "/api/admin/translator",
+            get(control_plane::translator_api::list_translator_pairs),
+        )
+        .route(
+            "/api/admin/translator/translate",
+            post(control_plane::translator_api::translate_body),
+        )
+        // The same cache views under the admin prefix the dashboard calls.
+        .route(
+            "/api/admin/cache",
+            get(control_plane::response_cache_store::get_response_cache)
+                .delete(control_plane::response_cache_store::delete_response_cache),
+        )
+        .route(
+            "/api/admin/cache/entries",
+            get(control_plane::response_cache_store::list_response_cache_entries)
+                .delete(control_plane::response_cache_store::delete_response_cache_entries),
+        )
+        .route(
             "/api/analytics/compression",
             get(control_plane::compression_analytics::get_compression_analytics),
         )
@@ -3922,6 +3945,7 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/key", get(key_discovery))
         .route("/v1/chat/completions", post(chat))
         .route("/v1/responses", post(responses))
+        .route("/v1/completions", post(completions))
         .route("/v1/responses/compact", post(responses_compact))
         .route("/v1/embeddings", post(embeddings))
         .route("/v1/images/generations", post(images_generations))
@@ -3955,12 +3979,39 @@ pub fn router(state: ProxyState) -> Router {
             "/v1/batches/{id}/cancel",
             post(control_plane::batches_api::cancel_batch),
         )
+        .route(
+            "/v1/videos/generations",
+            post(control_plane::video_jobs::generations),
+        )
+        .route("/v1/videos/edits", post(control_plane::video_jobs::edits))
+        .route(
+            "/v1/videos/extensions",
+            post(control_plane::video_jobs::extensions),
+        )
+        .route("/v1/videos/{id}", get(control_plane::video_jobs::poll))
         .route("/v1/audio/speech", post(audio_speech_handler))
         .route("/v1/audio/transcriptions", post(audio_transcriptions))
         .route("/v1/audio/translations", post(audio_translations))
         .route("/v1/moderations", post(moderations_handler))
         .route("/v1/rerank", post(rerank))
         .route("/v1/messages", post(messages))
+        .route(
+            "/v1/providers/{provider}/chat/completions",
+            post(provider_routes::provider_chat),
+        )
+        .route(
+            "/v1/providers/{provider}/embeddings",
+            post(provider_routes::provider_embeddings),
+        )
+        .route("/v1/api/chat", post(provider_routes::ollama_chat))
+        .route(
+            "/v1/messages/count_tokens",
+            post(token_count::messages_count_tokens),
+        )
+        .route(
+            "/v1/responses/input_tokens",
+            post(token_count::responses_input_tokens),
+        )
         .route("/v1/me/status", get(self_service::me_status))
         .route("/v1/antigravity", post(antigravity))
         .route("/v1beta/models/{model_action}", post(gemini))
@@ -5556,6 +5607,32 @@ async fn responses_compact(State(state): State<ProxyState>, mut request: Request
         .extensions_mut()
         .insert(codex_request::CompactResponses);
     responses(State(state), request).await
+}
+
+/// Legacy `/v1/completions`: a text-completion body (`prompt`) becomes a chat
+/// body for the chat path, and the answer, JSON or SSE, is written back in
+/// the text-completion shape (`asTextCompletionResponse`).
+async fn completions(State(state): State<ProxyState>, request: Request) -> Response {
+    if let Some(refusal) =
+        authenticate_before_body(&state, &request, ProviderProtocol::OpenAi).await
+    {
+        return refusal;
+    }
+    let Some((parts, bytes)) = read_route_body(&state, request).await else {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
+    };
+    let parsed = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+    let requested_model = parsed
+        .as_ref()
+        .and_then(|body| body.get("model"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    let body = match parsed.as_ref().and_then(text_completion::chat_body) {
+        Some(normalized) => normalized.to_string().into_bytes(),
+        None => bytes.to_vec(),
+    };
+    let response = proxy_json_body(state, parts, body, ProviderProtocol::OpenAi).await;
+    text_completion::response(response, requested_model).await
 }
 
 async fn embeddings(State(state): State<ProxyState>, request: Request) -> Response {
