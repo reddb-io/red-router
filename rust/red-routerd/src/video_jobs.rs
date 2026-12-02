@@ -15,6 +15,8 @@ use super::*;
 use percent_encoding::utf8_percent_encode;
 use serde_json::{json, Map, Value};
 
+#[path = "image_edit_custom.rs"]
+mod custom_edit;
 #[path = "jina_foundation.rs"]
 mod jina_foundation;
 #[path = "video_media.rs"]
@@ -957,6 +959,17 @@ pub(crate) async fn fal_image_edit(
     input: crate::image_edit::EditInput,
 ) -> Response {
     upscale::fal_edit::edit(state, headers, input).await
+}
+
+/// A `/v1/images/edits` request, its body checked, for a model of a custom
+/// provider node (see `image_edit_custom.rs`); `None` when the model names
+/// no node of the caller's organization.
+pub(crate) async fn custom_image_edit(
+    state: &ProxyState,
+    headers: &HeaderMap,
+    input: &crate::image_edit::EditInput,
+) -> Option<Response> {
+    custom_edit::edit(state, headers, input).await
 }
 
 /// `POST /v1/ocr` (see `ocr.rs`).

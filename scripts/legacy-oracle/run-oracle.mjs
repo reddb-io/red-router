@@ -99,6 +99,7 @@ const ORACLES = {
   "uc-video": { script: "uc-video-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/uc_video_oracle.json` },
   "azure-ocr": { script: "azure-ocr-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/azure_ocr_oracle.json` },
   "image-upscale": { script: "image-upscale-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/image_upscale_oracle.json` },
+  "image-edit-custom": { script: "image-edit-custom-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/image_edit_custom_oracle.json` },
   "image-edit-fal": { script: "image-edit-fal-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/image_edit_fal_oracle.json` },
   "transcription-providers": { script: "transcription-providers-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/transcription_providers_oracle.json` },
   "speech-flows": { script: "speech-flows-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/speech_flows_oracle.json` },

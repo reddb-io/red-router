@@ -1,0 +1,334 @@
+{
+  "cases": [
+    {
+      "baseUrl": "https://node.example/v1",
+      "fields": {
+        "model": "edit-model",
+        "prompt": "make it blue",
+        "imageMime": "image/png"
+      },
+      "image": "cG5nLWJ5dGVzDQotLW5vdC1hLWJvdW5kYXJ5",
+      "response": {
+        "status": 200,
+        "body": "{\"created\":12,\"data\":[{\"b64_json\":\"T1VU\"}]}"
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://node.example/v1/images/edits",
+        "authorization": "Bearer secret",
+        "contentType": "multipart/form-data; boundary=BOUNDARY",
+        "body": "LS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJtb2RlbCINCg0KZWRpdC1tb2RlbA0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJwcm9tcHQiDQoNCm1ha2UgaXQgYmx1ZQ0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJuIg0KDQoxDQotLUJPVU5EQVJZDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImltYWdlLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2UvcG5nDQoNCnBuZy1ieXRlcw0KLS1ub3QtYS1ib3VuZGFyeQ0KLS1CT1VOREFSWS0tDQo="
+      },
+      "result": {
+        "success": true,
+        "data": {
+          "created": 12,
+          "data": [
+            {
+              "b64_json": "T1VU"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "baseUrl": "https://node.example/v1/",
+      "fields": {
+        "model": "edit-model",
+        "prompt": "make it \"blue\"",
+        "imageMime": "image/jpeg",
+        "size": "1024x1024",
+        "responseFormat": "b64_json"
+      },
+      "image": "cG5nLWJ5dGVzDQotLW5vdC1hLWJvdW5kYXJ5",
+      "response": {
+        "status": 200,
+        "body": "{\"data\":[{\"url\":\"https://cdn.example/out.png\"},{\"b64_json\":\"\"}]}"
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://node.example/v1/images/edits",
+        "authorization": "Bearer secret",
+        "contentType": "multipart/form-data; boundary=BOUNDARY",
+        "body": "LS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJtb2RlbCINCg0KZWRpdC1tb2RlbA0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJwcm9tcHQiDQoNCm1ha2UgaXQgImJsdWUiDQotLUJPVU5EQVJZDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InNpemUiDQoNCjEwMjR4MTAyNA0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJyZXNwb25zZV9mb3JtYXQiDQoNCmI2NF9qc29uDQotLUJPVU5EQVJZDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9Im4iDQoNCjENCi0tQk9VTkRBUlkNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iaW1hZ2UiOyBmaWxlbmFtZT0iaW1hZ2UucG5nIg0KQ29udGVudC1UeXBlOiBpbWFnZS9qcGVnDQoNCnBuZy1ieXRlcw0KLS1ub3QtYS1ib3VuZGFyeQ0KLS1CT1VOREFSWS0tDQo="
+      },
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/out.png"
+            },
+            {
+              "b64_json": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "baseUrl": "https://node.example/v1/images/generations",
+      "fields": {
+        "model": "vendor/edit",
+        "prompt": "make it blue",
+        "imageMime": null,
+        "size": null,
+        "responseFormat": null
+      },
+      "image": "cG5nLWJ5dGVzDQotLW5vdC1hLWJvdW5kYXJ5",
+      "response": {
+        "status": 200,
+        "body": "{\"created\":0,\"data\":[{\"b64_json\":\"T1VU\"}]}"
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://node.example/v1/images/edits",
+        "authorization": "Bearer secret",
+        "contentType": "multipart/form-data; boundary=BOUNDARY",
+        "body": "LS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJtb2RlbCINCg0KdmVuZG9yL2VkaXQNCi0tQk9VTkRBUlkNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0icHJvbXB0Ig0KDQptYWtlIGl0IGJsdWUNCi0tQk9VTkRBUlkNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0ibiINCg0KMQ0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJpbWFnZSI7IGZpbGVuYW1lPSJpbWFnZS5wbmciDQpDb250ZW50LVR5cGU6IGltYWdlL3BuZw0KDQpwbmctYnl0ZXMNCi0tbm90LWEtYm91bmRhcnkNCi0tQk9VTkRBUlktLQ0K"
+      },
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "b64_json": "T1VU"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "baseUrl": "https://node.example/v1/images/edits/",
+      "fields": {
+        "model": "edit-model",
+        "prompt": "make it blue",
+        "imageMime": ""
+      },
+      "image": "cG5nLWJ5dGVzDQotLW5vdC1hLWJvdW5kYXJ5",
+      "response": {
+        "status": 200,
+        "body": "{\"created\":\"soon\",\"data\":[{\"b64_json\":\"T1VU\"}]}"
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://node.example/v1/images/edits",
+        "authorization": "Bearer secret",
+        "contentType": "multipart/form-data; boundary=BOUNDARY",
+        "body": "LS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJtb2RlbCINCg0KZWRpdC1tb2RlbA0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJwcm9tcHQiDQoNCm1ha2UgaXQgYmx1ZQ0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJuIg0KDQoxDQotLUJPVU5EQVJZDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImltYWdlLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2UvcG5nDQoNCnBuZy1ieXRlcw0KLS1ub3QtYS1ib3VuZGFyeQ0KLS1CT1VOREFSWS0tDQo="
+      },
+      "result": {
+        "success": true,
+        "data": {
+          "created": "soon",
+          "data": [
+            {
+              "b64_json": "T1VU"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "baseUrl": " https://node.example/v1// ",
+      "fields": {
+        "model": "edit-model",
+        "prompt": "make it blue",
+        "imageMime": "image/webp"
+      },
+      "image": "cG5nLWJ5dGVzDQotLW5vdC1hLWJvdW5kYXJ5",
+      "response": {
+        "status": 200,
+        "body": "{\"data\":[]}"
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://node.example/v1/images/edits",
+        "authorization": "Bearer secret",
+        "contentType": "multipart/form-data; boundary=BOUNDARY",
+        "body": "LS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJtb2RlbCINCg0KZWRpdC1tb2RlbA0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJwcm9tcHQiDQoNCm1ha2UgaXQgYmx1ZQ0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJuIg0KDQoxDQotLUJPVU5EQVJZDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImltYWdlLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2Uvd2VicA0KDQpwbmctYnl0ZXMNCi0tbm90LWEtYm91bmRhcnkNCi0tQk9VTkRBUlktLQ0K"
+      },
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Image provider returned a success status without an image payload"
+      }
+    },
+    {
+      "baseUrl": "https://node.example/v1",
+      "fields": {
+        "model": "edit-model",
+        "prompt": "make it blue",
+        "imageMime": "image/png"
+      },
+      "image": "cG5nLWJ5dGVzDQotLW5vdC1hLWJvdW5kYXJ5",
+      "response": {
+        "status": 200,
+        "body": "{\"data\":{\"b64_json\":\"T1VU\"}}"
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://node.example/v1/images/edits",
+        "authorization": "Bearer secret",
+        "contentType": "multipart/form-data; boundary=BOUNDARY",
+        "body": "LS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJtb2RlbCINCg0KZWRpdC1tb2RlbA0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJwcm9tcHQiDQoNCm1ha2UgaXQgYmx1ZQ0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJuIg0KDQoxDQotLUJPVU5EQVJZDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImltYWdlLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2UvcG5nDQoNCnBuZy1ieXRlcw0KLS1ub3QtYS1ib3VuZGFyeQ0KLS1CT1VOREFSWS0tDQo="
+      },
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Image provider returned a success status without an image payload"
+      }
+    },
+    {
+      "baseUrl": "https://node.example/v1",
+      "fields": {
+        "model": "edit-model",
+        "prompt": "make it blue",
+        "imageMime": "image/png"
+      },
+      "image": "cG5nLWJ5dGVzDQotLW5vdC1hLWJvdW5kYXJ5",
+      "response": {
+        "status": 200,
+        "body": "{\"data\":[{\"url\":\"\"},{\"b64_json\":5},\"text\",null]}"
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://node.example/v1/images/edits",
+        "authorization": "Bearer secret",
+        "contentType": "multipart/form-data; boundary=BOUNDARY",
+        "body": "LS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJtb2RlbCINCg0KZWRpdC1tb2RlbA0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJwcm9tcHQiDQoNCm1ha2UgaXQgYmx1ZQ0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJuIg0KDQoxDQotLUJPVU5EQVJZDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImltYWdlLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2UvcG5nDQoNCnBuZy1ieXRlcw0KLS1ub3QtYS1ib3VuZGFyeQ0KLS1CT1VOREFSWS0tDQo="
+      },
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Image provider returned a success status without an image payload"
+      }
+    },
+    {
+      "baseUrl": "https://node.example/v1",
+      "fields": {
+        "model": "edit-model",
+        "prompt": "make it blue",
+        "imageMime": "image/png"
+      },
+      "image": "cG5nLWJ5dGVzDQotLW5vdC1hLWJvdW5kYXJ5",
+      "response": {
+        "status": 200,
+        "body": "[[{\"b64_json\":\"T1VU\"}]]"
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://node.example/v1/images/edits",
+        "authorization": "Bearer secret",
+        "contentType": "multipart/form-data; boundary=BOUNDARY",
+        "body": "LS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJtb2RlbCINCg0KZWRpdC1tb2RlbA0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJwcm9tcHQiDQoNCm1ha2UgaXQgYmx1ZQ0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJuIg0KDQoxDQotLUJPVU5EQVJZDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImltYWdlLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2UvcG5nDQoNCnBuZy1ieXRlcw0KLS1ub3QtYS1ib3VuZGFyeQ0KLS1CT1VOREFSWS0tDQo="
+      },
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Image provider returned a success status without an image payload"
+      }
+    },
+    {
+      "baseUrl": "https://node.example/v1",
+      "fields": {
+        "model": "edit-model",
+        "prompt": "make it blue",
+        "imageMime": "image/png"
+      },
+      "image": "cG5nLWJ5dGVzDQotLW5vdC1hLWJvdW5kYXJ5",
+      "response": {
+        "status": 200,
+        "body": "null"
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://node.example/v1/images/edits",
+        "authorization": "Bearer secret",
+        "contentType": "multipart/form-data; boundary=BOUNDARY",
+        "body": "LS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJtb2RlbCINCg0KZWRpdC1tb2RlbA0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJwcm9tcHQiDQoNCm1ha2UgaXQgYmx1ZQ0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJuIg0KDQoxDQotLUJPVU5EQVJZDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImltYWdlLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2UvcG5nDQoNCnBuZy1ieXRlcw0KLS1ub3QtYS1ib3VuZGFyeQ0KLS1CT1VOREFSWS0tDQo="
+      },
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Image provider returned a success status without an image payload"
+      }
+    },
+    {
+      "baseUrl": "https://node.example/v1",
+      "fields": {
+        "model": "edit-model",
+        "prompt": "make it blue",
+        "imageMime": "image/png"
+      },
+      "image": "cG5nLWJ5dGVzDQotLW5vdC1hLWJvdW5kYXJ5",
+      "response": {
+        "status": 400,
+        "body": "{\"error\":{\"message\":\"bad image\"}}"
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://node.example/v1/images/edits",
+        "authorization": "Bearer secret",
+        "contentType": "multipart/form-data; boundary=BOUNDARY",
+        "body": "LS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJtb2RlbCINCg0KZWRpdC1tb2RlbA0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJwcm9tcHQiDQoNCm1ha2UgaXQgYmx1ZQ0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJuIg0KDQoxDQotLUJPVU5EQVJZDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImltYWdlLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2UvcG5nDQoNCnBuZy1ieXRlcw0KLS1ub3QtYS1ib3VuZGFyeQ0KLS1CT1VOREFSWS0tDQo="
+      },
+      "result": {
+        "success": false,
+        "status": 400,
+        "error": "{\"error\":{\"message\":\"bad image\"}}"
+      }
+    },
+    {
+      "baseUrl": "https://node.example/v1",
+      "fields": {
+        "model": "edit-model",
+        "prompt": "make it blue",
+        "imageMime": "image/png"
+      },
+      "image": "cG5nLWJ5dGVzDQotLW5vdC1hLWJvdW5kYXJ5",
+      "response": {
+        "status": 503,
+        "body": ""
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://node.example/v1/images/edits",
+        "authorization": "Bearer secret",
+        "contentType": "multipart/form-data; boundary=BOUNDARY",
+        "body": "LS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJtb2RlbCINCg0KZWRpdC1tb2RlbA0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJwcm9tcHQiDQoNCm1ha2UgaXQgYmx1ZQ0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJuIg0KDQoxDQotLUJPVU5EQVJZDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImltYWdlLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2UvcG5nDQoNCnBuZy1ieXRlcw0KLS1ub3QtYS1ib3VuZGFyeQ0KLS1CT1VOREFSWS0tDQo="
+      },
+      "result": {
+        "success": false,
+        "status": 503,
+        "error": ""
+      }
+    },
+    {
+      "baseUrl": "https://node.example/v1",
+      "fields": {
+        "model": "edit-model",
+        "prompt": "make it blue",
+        "imageMime": "image/png"
+      },
+      "image": "cG5nLWJ5dGVzDQotLW5vdC1hLWJvdW5kYXJ5",
+      "response": {
+        "throw": true
+      },
+      "request": {
+        "method": "POST",
+        "url": "https://node.example/v1/images/edits",
+        "authorization": "Bearer secret",
+        "contentType": "multipart/form-data; boundary=BOUNDARY",
+        "body": "LS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJtb2RlbCINCg0KZWRpdC1tb2RlbA0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJwcm9tcHQiDQoNCm1ha2UgaXQgYmx1ZQ0KLS1CT1VOREFSWQ0KQ29udGVudC1EaXNwb3NpdGlvbjogZm9ybS1kYXRhOyBuYW1lPSJuIg0KDQoxDQotLUJPVU5EQVJZDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImltYWdlLnBuZyINCkNvbnRlbnQtVHlwZTogaW1hZ2UvcG5nDQoNCnBuZy1ieXRlcw0KLS1ub3QtYS1ib3VuZGFyeQ0KLS1CT1VOREFSWS0tDQo="
+      },
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Image provider error: fetch failed"
+      }
+    }
+  ]
+}

@@ -6293,7 +6293,8 @@ fn injection_blocked_response(detections: usize) -> Response {
 }
 
 /// Legacy `/v1/images/edits`: a multipart form or a JSON body with data URL
-/// images becomes OpenRouter's reference image request.
+/// images becomes OpenRouter's reference image request, a fal edit or a
+/// custom node's multipart edit.
 async fn images_edits(State(state): State<ProxyState>, request: Request) -> Response {
     if let Some(refusal) =
         authenticate_before_body(&state, &request, ProviderProtocol::OpenAiImageEdits).await
@@ -6341,6 +6342,13 @@ async fn images_edits(State(state): State<ProxyState>, request: Request) -> Resp
         .is_some_and(control_plane::video_jobs::fal_edit_model)
     {
         return control_plane::video_jobs::fal_image_edit(state, parts.headers, input).await;
+    }
+    // A model of a custom OpenAI-compatible node is forwarded to the node's
+    // own edits endpoint (legacy `handleOpenAIImageEdit`).
+    if let Some(answer) =
+        control_plane::video_jobs::custom_image_edit(&state, &parts.headers, &input).await
+    {
+        return answer;
     }
     parts.headers.insert(
         header::CONTENT_TYPE,

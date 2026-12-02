@@ -12495,6 +12495,7 @@ include!("cases/ocr_documents.rs");
 include!("cases/jina_foundation.rs");
 include!("cases/uc_video.rs");
 include!("cases/video_custom.rs");
+include!("cases/image_edit_custom.rs");
 include!("cases/session_leases.rs");
 include!("cases/relay.rs");
 include!("cases/text_completions.rs");
