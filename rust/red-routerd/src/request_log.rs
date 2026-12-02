@@ -187,6 +187,27 @@ impl Drop for Pending {
         crate::routing_events::observe_attempt(&attempt, self.strategy, inter_chunk_ms);
         // The write is a background task; without a runtime there is none.
         if tokio::runtime::Handle::try_current().is_ok() {
+            // Legacy chatCore runPluginOnStreamCompleteHook once a stream
+            // ends (without usage yet).
+            if attempt.stream
+                && attempt.error != SUPERSEDED
+                && self.control.plugins_listen("onStreamComplete")
+            {
+                let mut payload = serde_json::json!({
+                    "status": attempt.status,
+                    "requestId": attempt.request_id,
+                    "timing": {"latencyMs": attempt.duration_ms},
+                    "model": attempt.model,
+                    "provider": attempt.provider,
+                });
+                if let Some(ttft) = attempt.ttft_ms {
+                    payload["timing"]["ttft"] = serde_json::json!(ttft);
+                }
+                if !attempt.error.is_empty() {
+                    payload["errorCode"] = serde_json::json!(attempt.error);
+                }
+                self.control.plugin_on_stream_complete(payload);
+            }
             self.control.record_request_attempt(attempt);
         }
     }

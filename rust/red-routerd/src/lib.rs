@@ -55,6 +55,8 @@ pub mod credential_masker;
 pub mod credential_patterns;
 mod cursor;
 mod cursor_images;
+mod plugin_host;
+mod plugins;
 #[doc(hidden)]
 pub use cursor_images::allow_loopback_image_urls;
 mod cursor_proto;
@@ -103,6 +105,7 @@ mod legacy_model_index;
 pub mod legacy_models;
 pub mod legacy_oidc;
 pub mod legacy_payload_rules;
+pub mod legacy_plugins;
 pub mod legacy_preflight;
 pub mod legacy_prometheus;
 pub mod legacy_provider_nodes;
@@ -4030,6 +4033,36 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/v1/agents/health",
             get(control_plane::cloud_agents_api::health),
+        )
+        // Plugins (legacy src/app/api/plugins).
+        .route(
+            "/api/plugins",
+            get(control_plane::plugins_api::list).post(control_plane::plugins_api::install),
+        )
+        .route("/api/plugins/scan", post(control_plane::plugins_api::scan))
+        .route(
+            "/api/plugins/marketplace",
+            get(control_plane::plugins_api::marketplace),
+        )
+        .route(
+            "/api/plugins/marketplace/install",
+            post(control_plane::plugins_api::marketplace_install),
+        )
+        .route(
+            "/api/plugins/{name}",
+            get(control_plane::plugins_api::detail).delete(control_plane::plugins_api::uninstall),
+        )
+        .route(
+            "/api/plugins/{name}/activate",
+            post(control_plane::plugins_api::activate),
+        )
+        .route(
+            "/api/plugins/{name}/deactivate",
+            post(control_plane::plugins_api::deactivate),
+        )
+        .route(
+            "/api/plugins/{name}/config",
+            get(control_plane::plugins_api::config).put(control_plane::plugins_api::update_config),
         )
         // The ACP CLI agent registry.
         .route(
@@ -8862,7 +8895,8 @@ async fn proxy_request(
     };
     let response = store_cached_response(response, &hooks.cache).await;
     let response = tap_memory_extraction(response, &hooks.memory);
-    let mut response = run_skill_calls(response, &hooks.skills).await;
+    let response = run_skill_calls(response, &hooks.skills).await;
+    let mut response = tap_plugin_response(response, &hooks.plugin_response);
     if let Ok(mut extra) = extra_headers.lock() {
         for (name, value) in std::mem::take(&mut *extra) {
             if let Some(name) = name {
@@ -8894,6 +8928,76 @@ struct AnswerHooks {
     tool_loop: std::sync::Mutex<Option<request_tool_loop::Armed>>,
     /// The connection and model that answered.
     answered_by: std::sync::Mutex<Option<(Arc<str>, String)>>,
+    /// The plugin onResponse context of the answering attempt.
+    plugin_response: std::sync::Mutex<Option<PluginResponse>>,
+}
+
+/// The control plane and context the plugin onResponse hooks hear.
+type PluginResponse = (
+    control_plane::ControlPlane,
+    serde_json::Map<String, serde_json::Value>,
+);
+
+/// The longest answer copied for the plugin onResponse hooks.
+const MAX_PLUGIN_ANSWER_BYTES: usize = 8 << 20;
+
+/// Legacy chatCore runPluginOnResponseHook on a successful answer: a stream
+/// is announced as `{status: 200, streamed: true}` right away, a JSON answer
+/// is passed as `data` once read (without it past the copy limit). The
+/// client gets the same bytes.
+fn tap_plugin_response(
+    response: Response,
+    slot: &std::sync::Mutex<Option<PluginResponse>>,
+) -> Response {
+    let Some((control, ctx)) = slot.lock().ok().and_then(|mut slot| slot.take()) else {
+        return response;
+    };
+    if response.status() != StatusCode::OK {
+        return response;
+    }
+    let media = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .map(|media| media.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    if media == "text/event-stream" {
+        control.plugin_on_response(ctx, serde_json::json!({"status": 200, "streamed": true}));
+        return response;
+    }
+    if media != "application/json" {
+        return response;
+    }
+    let (parts, body) = response.into_parts();
+    let copy = std::sync::Arc::new(std::sync::Mutex::new(Some(Vec::new())));
+    let tee = copy.clone();
+    let passthrough = body.into_data_stream().map(move |chunk| {
+        if let Ok(mut buffered) = tee.lock() {
+            match (&chunk, buffered.as_mut()) {
+                (Ok(bytes), Some(buffer))
+                    if buffer.len() + bytes.len() <= MAX_PLUGIN_ANSWER_BYTES =>
+                {
+                    buffer.extend_from_slice(bytes);
+                }
+                _ => *buffered = None,
+            }
+        }
+        chunk
+    });
+    let finish = futures_util::stream::once(async move {
+        let bytes = copy.lock().ok().and_then(|mut buffered| buffered.take());
+        let mut answer = serde_json::json!({"status": 200});
+        if let Some(data) =
+            bytes.and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        {
+            answer["data"] = data;
+        }
+        control.plugin_on_response(ctx, answer);
+        None::<Result<axum::body::Bytes, axum::Error>>
+    })
+    .filter_map(std::future::ready);
+    Response::from_parts(parts, Body::from_stream(passthrough.chain(finish)))
 }
 
 /// A non-streaming chat answer whose skill calls run server-side.
@@ -11660,6 +11764,46 @@ async fn proxy_attempts(
             Some(target) => {
                 let mut attempt_parsed = budget_body.unwrap_or_else(|| parsed.clone());
                 output_token_budget::apply(&mut attempt_parsed, &budget_adjustments);
+                // Legacy chatCore runPluginOnRequestHook: the active plugins
+                // may block the attempt (403) or rewrite its body; the
+                // onResponse hooks hear the answer with the same context.
+                if let Some(control) = state.control_plane.as_ref().filter(|control| {
+                    control.plugins_listen("onRequest") || control.plugins_listen("onResponse")
+                }) {
+                    let ctx = control_plane::plugins_api::request_context(
+                        request_logger
+                            .as_ref()
+                            .map(|logger| logger.request_id.as_str()),
+                        &attempt_parsed,
+                        &target.model,
+                        target.provider_name.as_deref(),
+                        policy
+                            .identity()
+                            .map(|identity| (&*identity.id, &*identity.name)),
+                        &original_headers,
+                    );
+                    let ctx = if control.plugins_listen("onRequest") {
+                        match control.plugin_on_request(ctx.clone()).await {
+                            control_plane::plugins_api::RequestGate::Blocked(body) => {
+                                return (StatusCode::FORBIDDEN, Json(body)).into_response();
+                            }
+                            control_plane::plugins_api::RequestGate::Continue(Some(body)) => {
+                                attempt_parsed = body;
+                                let mut ctx = ctx;
+                                ctx.insert("body".to_owned(), attempt_parsed.clone());
+                                ctx
+                            }
+                            control_plane::plugins_api::RequestGate::Continue(None) => ctx,
+                        }
+                    } else {
+                        ctx
+                    };
+                    if control.plugins_listen("onResponse") {
+                        if let Ok(mut slot) = answer_hooks.plugin_response.lock() {
+                            *slot = Some((control.clone(), ctx));
+                        }
+                    }
+                }
                 if let Some((text, cache_safe)) = &memory_injection {
                     memory::inject(
                         &mut attempt_parsed,
@@ -11795,7 +11939,29 @@ async fn proxy_attempts(
                 };
                 let payload = match encoded {
                     Ok(value) => value,
-                    Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid JSON request"),
+                    Err(_) => {
+                        // Legacy chatCore runOnError on a translation failure.
+                        if let Some(control) = state
+                            .control_plane
+                            .as_ref()
+                            .filter(|control| control.plugins_listen("onError"))
+                        {
+                            let ctx = control_plane::plugins_api::request_context(
+                                request_logger
+                                    .as_ref()
+                                    .map(|logger| logger.request_id.as_str()),
+                                &attempt_parsed,
+                                &target.model,
+                                target.provider_name.as_deref(),
+                                policy
+                                    .identity()
+                                    .map(|identity| (&*identity.id, &*identity.name)),
+                                &original_headers,
+                            );
+                            control.plugin_on_error(ctx, "Invalid JSON request").await;
+                        }
+                        return error(StatusCode::BAD_REQUEST, "Invalid JSON request");
+                    }
                 };
                 (
                     &target.client,

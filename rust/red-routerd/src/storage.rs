@@ -1288,6 +1288,7 @@ impl Database {
                         crate::control_plane::cloud_agents_api::CREATE_TASKS,
                         crate::control_plane::cloud_agents_api::CREATE_TASKS_INDEX,
                         crate::control_plane::cloud_agents_api::CREATE_CREDENTIALS,
+                        crate::control_plane::plugins_api::CREATE,
                         crate::control_plane::skill_registry::CREATE,
                         crate::control_plane::skill_registry::CREATE_KEY_INDEX,
                         crate::control_plane::skill_registry::CREATE_EXECUTIONS,

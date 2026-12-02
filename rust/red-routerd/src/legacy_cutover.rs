@@ -43,6 +43,7 @@ pub struct CutoverReport {
     pub memories: legacy_memories::MemoryImport,
     pub a2a_tasks: legacy_a2a::A2aImport,
     pub cloud_agents: crate::legacy_cloud_agents::CloudAgentImport,
+    pub plugins: crate::legacy_plugins::PluginImport,
     pub settings: legacy_settings::SettingsImport,
     pub prometheus: legacy_prometheus::PrometheusImport,
     pub usage_sinks: legacy_usage_sinks::UsageSinkStage,
@@ -277,6 +278,10 @@ pub async fn migrate(
             Ok(report) => report,
             Err(error) => return Err(restore(&destination, &rollback, "cloud agents", error)),
         };
+    let plugins = match crate::legacy_plugins::import(&source, &destination).await {
+        Ok(report) => report,
+        Err(error) => return Err(restore(&destination, &rollback, "plugins", error)),
+    };
     let settings = match import_settings(&source, &destination).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "settings", error)),
@@ -344,6 +349,7 @@ pub async fn migrate(
         memories,
         a2a_tasks,
         cloud_agents,
+        plugins,
         settings,
         prometheus,
         usage_sinks,

@@ -1160,6 +1160,8 @@ async fn run(
             control.spawn_a2a_task_sweep();
             // Legacy initConductorBridge: mirror the Conductor hub tasks.
             control.spawn_conductor_bridge();
+            // Legacy ensurePluginsLoaded: the plugins left active reload.
+            control.spawn_plugin_reload();
         }
         // Environment values seed an empty authority only. A deliberately disabled
         // account must remain disabled after restart, even if seed secrets remain.

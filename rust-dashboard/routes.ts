@@ -24,6 +24,7 @@ export type SpaPageId =
   | "acp-agents"
   | "conductor"
   | "cloud-agents"
+  | "plugins"
   | "oidc"
   | "access-tokens"
   | "proxies"
@@ -231,6 +232,12 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/cloud-agents",
     label: "Cloud agents",
     aliases: ["/agents/cloud-agents"],
+  },
+  {
+    id: "plugins",
+    path: "/dashboard/plugins",
+    label: "Plugins",
+    aliases: ["/agents/plugins"],
   },
   {
     id: "oidc",

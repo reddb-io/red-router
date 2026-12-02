@@ -89,6 +89,8 @@ pub mod memories;
 pub mod memory_vectors;
 #[path = "muse_code_refresh.rs"]
 mod muse_code_refresh;
+#[path = "plugins_api.rs"]
+pub mod plugins_api;
 #[path = "pricing.rs"]
 pub mod pricing;
 #[path = "proxy_health.rs"]
@@ -353,6 +355,8 @@ struct Inner {
     allow_private: bool,
     /// The Conductor hub configuration, caches and bridge switch.
     conductor: conductor_api::Bridge,
+    /// The plugin host configuration, loaded plugins and hook registry.
+    plugins: plugins_api::Runtime,
 }
 
 #[derive(Clone)]
@@ -2826,6 +2830,7 @@ impl ControlPlane {
             encryption_key: Zeroizing::new(encryption_key.to_owned()),
             allow_private,
             conductor: conductor_api::Bridge::from_env(),
+            plugins: plugins_api::Runtime::from_env(),
         }));
         plane.refresh().await?;
         plane.refresh_clients().await?;

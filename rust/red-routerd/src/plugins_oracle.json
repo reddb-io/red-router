@@ -1,0 +1,1755 @@
+{
+ "manifests": [
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3"
+   },
+   "output": {
+    "success": true,
+    "data": {
+     "name": "demo-plugin",
+     "version": "1.2.3",
+     "license": "MIT",
+     "main": "index.js",
+     "source": "local",
+     "tags": [],
+     "requires": {
+      "permissions": []
+     },
+     "hooks": {
+      "onRequest": false,
+      "onResponse": false,
+      "onError": false,
+      "onInstall": false,
+      "onActivate": false,
+      "onDeactivate": false,
+      "onUninstall": false,
+      "onStreamComplete": false
+     },
+     "skills": [],
+     "enabledByDefault": false,
+     "configSchema": {}
+    }
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "description": "Demo",
+    "author": "Ops",
+    "license": "Apache-2.0",
+    "main": "dist/index.mjs",
+    "source": "marketplace",
+    "tags": [
+     "a",
+     "b"
+    ],
+    "requires": {
+     "omniroute": ">=3.0.0",
+     "permissions": [
+      "network",
+      "env"
+     ]
+    },
+    "hooks": {
+     "onRequest": true,
+     "onResponse": false,
+     "onStreamComplete": true
+    },
+    "skills": [
+     {
+      "name": "s1",
+      "description": "d",
+      "input": {
+       "x": 1
+      },
+      "output": {}
+     }
+    ],
+    "enabledByDefault": true,
+    "configSchema": {
+     "mode": {
+      "type": "select",
+      "enum": [
+       "a",
+       "b"
+      ],
+      "default": "a",
+      "description": "m"
+     },
+     "limit": {
+      "type": "number",
+      "min": 1,
+      "max": 10
+     }
+    },
+    "integrity": "sha256-abc",
+    "extra": "dropped"
+   },
+   "output": {
+    "success": true,
+    "data": {
+     "name": "demo-plugin",
+     "version": "1.2.3",
+     "description": "Demo",
+     "author": "Ops",
+     "license": "Apache-2.0",
+     "main": "dist/index.mjs",
+     "source": "marketplace",
+     "tags": [
+      "a",
+      "b"
+     ],
+     "requires": {
+      "omniroute": ">=3.0.0",
+      "permissions": [
+       "network",
+       "env"
+      ]
+     },
+     "hooks": {
+      "onRequest": true,
+      "onResponse": false,
+      "onError": false,
+      "onInstall": false,
+      "onActivate": false,
+      "onDeactivate": false,
+      "onUninstall": false,
+      "onStreamComplete": true
+     },
+     "skills": [
+      {
+       "name": "s1",
+       "description": "d",
+       "input": {
+        "x": 1
+       },
+       "output": {}
+      }
+     ],
+     "enabledByDefault": true,
+     "configSchema": {
+      "mode": {
+       "type": "select",
+       "default": "a",
+       "enum": [
+        "a",
+        "b"
+       ],
+       "description": "m"
+      },
+      "limit": {
+       "type": "number",
+       "min": 1,
+       "max": 10
+      }
+     },
+     "integrity": "sha256-abc"
+    }
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "requires": {}
+   },
+   "output": {
+    "success": true,
+    "data": {
+     "name": "demo-plugin",
+     "version": "1.2.3",
+     "requires": {
+      "permissions": []
+     },
+     "license": "MIT",
+     "main": "index.js",
+     "source": "local",
+     "tags": [],
+     "hooks": {
+      "onRequest": false,
+      "onResponse": false,
+      "onError": false,
+      "onInstall": false,
+      "onActivate": false,
+      "onDeactivate": false,
+      "onUninstall": false,
+      "onStreamComplete": false
+     },
+     "skills": [],
+     "enabledByDefault": false,
+     "configSchema": {}
+    }
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "hooks": {}
+   },
+   "output": {
+    "success": true,
+    "data": {
+     "name": "demo-plugin",
+     "version": "1.2.3",
+     "hooks": {
+      "onRequest": false,
+      "onResponse": false,
+      "onError": false,
+      "onInstall": false,
+      "onActivate": false,
+      "onDeactivate": false,
+      "onUninstall": false,
+      "onStreamComplete": false
+     },
+     "license": "MIT",
+     "main": "index.js",
+     "source": "local",
+     "tags": [],
+     "requires": {
+      "permissions": []
+     },
+     "skills": [],
+     "enabledByDefault": false,
+     "configSchema": {}
+    }
+   }
+  },
+  {
+   "input": {},
+   "output": {
+    "success": false,
+    "errors": [
+     "name: Invalid input: expected string, received undefined",
+     "version: Invalid input: expected string, received undefined"
+    ]
+   }
+  },
+  {
+   "input": {
+    "version": "1.0.0"
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "name: Invalid input: expected string, received undefined"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "Demo",
+    "version": "1.0.0"
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "name: Name must be kebab-case (lowercase, hyphens only)"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "",
+    "version": "1.0.0"
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "name: Too small: expected string to have >=1 characters",
+     "name: Name must be kebab-case (lowercase, hyphens only)"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "version": "1.0.0"
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "name: Too big: expected string to have <=100 characters"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "version": "1.0.0"
+   },
+   "output": {
+    "success": true,
+    "data": {
+     "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "version": "1.0.0",
+     "license": "MIT",
+     "main": "index.js",
+     "source": "local",
+     "tags": [],
+     "requires": {
+      "permissions": []
+     },
+     "hooks": {
+      "onRequest": false,
+      "onResponse": false,
+      "onError": false,
+      "onInstall": false,
+      "onActivate": false,
+      "onDeactivate": false,
+      "onUninstall": false,
+      "onStreamComplete": false
+     },
+     "skills": [],
+     "enabledByDefault": false,
+     "configSchema": {}
+    }
+   }
+  },
+  {
+   "input": {
+    "name": 5,
+    "version": "1.0.0"
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "name: Invalid input: expected string, received number"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo",
+    "version": "1.0"
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "version: Version must be semver (e.g. 1.0.0)"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo",
+    "version": "v1.0.0"
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "version: Version must be semver (e.g. 1.0.0)"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo",
+    "version": 1
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "version: Invalid input: expected string, received number"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo",
+    "version": "1.0.0-beta"
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "version: Version must be semver (e.g. 1.0.0)"
+    ]
+   }
+  },
+  {
+   "input": [],
+   "output": {
+    "success": false,
+    "errors": [
+     ": Invalid input: expected object, received array"
+    ]
+   }
+  },
+  {
+   "input": null,
+   "output": {
+    "success": false,
+    "errors": [
+     ": Invalid input: expected object, received null"
+    ]
+   }
+  },
+  {
+   "input": "plugin",
+   "output": {
+    "success": false,
+    "errors": [
+     ": Invalid input: expected object, received string"
+    ]
+   }
+  },
+  {
+   "input": 42,
+   "output": {
+    "success": false,
+    "errors": [
+     ": Invalid input: expected object, received number"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "description: Too big: expected string to have <=500 characters"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "output": {
+    "success": true,
+    "data": {
+     "name": "demo-plugin",
+     "version": "1.2.3",
+     "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "license": "MIT",
+     "main": "index.js",
+     "source": "local",
+     "tags": [],
+     "requires": {
+      "permissions": []
+     },
+     "hooks": {
+      "onRequest": false,
+      "onResponse": false,
+      "onError": false,
+      "onInstall": false,
+      "onActivate": false,
+      "onDeactivate": false,
+      "onUninstall": false,
+      "onStreamComplete": false
+     },
+     "skills": [],
+     "enabledByDefault": false,
+     "configSchema": {}
+    }
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "author": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "author: Too big: expected string to have <=200 characters"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "author": null
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "author: Invalid input: expected string, received null"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "license": 3
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "license: Invalid input: expected string, received number"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "main": false
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "main: Invalid input: expected string, received boolean"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "source": "remote"
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "source: Invalid option: expected one of \"local\"|\"marketplace\""
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "tags": "a"
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "tags: Invalid input: expected array, received string"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "tags": [
+     "a",
+     1
+    ]
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "tags.1: Invalid input: expected string, received number"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "requires": {
+     "permissions": [
+      "network",
+      "root"
+     ]
+    }
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "requires.permissions.1: Invalid option: expected one of \"network\"|\"file-read\"|\"file-write\"|\"env\"|\"exec\""
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "requires": {
+     "permissions": "network"
+    }
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "requires.permissions: Invalid input: expected array, received string"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "requires": {
+     "omniroute": 3
+    }
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "requires.omniroute: Invalid input: expected string, received number"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "requires": []
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "requires: Invalid input: expected object, received array"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "hooks": {
+     "onRequest": "yes"
+    }
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "hooks.onRequest: Invalid input: expected boolean, received string"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "hooks": {
+     "onError": 1,
+     "onInstall": null
+    }
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "hooks.onError: Invalid input: expected boolean, received number",
+     "hooks.onInstall: Invalid input: expected boolean, received null"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "hooks": []
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "hooks: Invalid input: expected object, received array"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "skills": [
+     {}
+    ]
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "skills.0.name: Invalid input: expected string, received undefined"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "skills": [
+     {
+      "name": ""
+     }
+    ]
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "skills.0.name: Too small: expected string to have >=1 characters"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "skills": [
+     {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    ]
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "skills.0.name: Too big: expected string to have <=100 characters"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "skills": [
+     {
+      "name": "ok",
+      "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    ]
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "skills.0.description: Too big: expected string to have <=500 characters"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "skills": [
+     {
+      "name": "ok",
+      "input": []
+     }
+    ]
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "skills.0.input: Invalid input: expected record, received array"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "skills": [
+     {
+      "name": "ok",
+      "output": "x"
+     }
+    ]
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "skills.0.output: Invalid input: expected record, received string"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "skills": {}
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "skills: Invalid input: expected array, received object"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "enabledByDefault": "true"
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "enabledByDefault: Invalid input: expected boolean, received string"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "configSchema": {
+     "a": {
+      "type": "date"
+     }
+    }
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "configSchema.a.type: Invalid option: expected one of \"string\"|\"number\"|\"boolean\"|\"select\""
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "configSchema": {
+     "a": {}
+    }
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "configSchema.a.type: Invalid option: expected one of \"string\"|\"number\"|\"boolean\"|\"select\""
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "configSchema": {
+     "a": {
+      "type": "number",
+      "min": "1",
+      "max": null
+     }
+    }
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "configSchema.a.min: Invalid input: expected number, received string",
+     "configSchema.a.max: Invalid input: expected number, received null"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "configSchema": {
+     "a": {
+      "type": "select",
+      "enum": "a"
+     }
+    }
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "configSchema.a.enum: Invalid input: expected array, received string"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "configSchema": {
+     "a": {
+      "type": "select",
+      "enum": [
+       "a",
+       2
+      ]
+     }
+    }
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "configSchema.a.enum.1: Invalid input: expected string, received number"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "configSchema": {
+     "a": {
+      "type": "string",
+      "description": 5
+     }
+    }
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "configSchema.a.description: Invalid input: expected string, received number"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "configSchema": {
+     "a": "string"
+    }
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "configSchema.a: Invalid input: expected object, received string"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "configSchema": []
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "configSchema: Invalid input: expected record, received array"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "1.2.3",
+    "integrity": 5
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "integrity: Invalid input: expected string, received number"
+    ]
+   }
+  },
+  {
+   "input": {
+    "name": "demo-plugin",
+    "version": "01.2.3"
+   },
+   "output": {
+    "success": true,
+    "data": {
+     "name": "demo-plugin",
+     "version": "01.2.3",
+     "license": "MIT",
+     "main": "index.js",
+     "source": "local",
+     "tags": [],
+     "requires": {
+      "permissions": []
+     },
+     "hooks": {
+      "onRequest": false,
+      "onResponse": false,
+      "onError": false,
+      "onInstall": false,
+      "onActivate": false,
+      "onDeactivate": false,
+      "onUninstall": false,
+      "onStreamComplete": false
+     },
+     "skills": [],
+     "enabledByDefault": false,
+     "configSchema": {}
+    }
+   }
+  },
+  {
+   "input": {
+    "name": "x-1",
+    "version": "10.20.30",
+    "hooks": {
+     "onRequest": true,
+     "onResponse": true,
+     "onError": true,
+     "onInstall": true,
+     "onActivate": true,
+     "onDeactivate": true,
+     "onUninstall": true,
+     "onStreamComplete": true
+    }
+   },
+   "output": {
+    "success": true,
+    "data": {
+     "name": "x-1",
+     "version": "10.20.30",
+     "hooks": {
+      "onRequest": true,
+      "onResponse": true,
+      "onError": true,
+      "onInstall": true,
+      "onActivate": true,
+      "onDeactivate": true,
+      "onUninstall": true,
+      "onStreamComplete": true
+     },
+     "license": "MIT",
+     "main": "index.js",
+     "source": "local",
+     "tags": [],
+     "requires": {
+      "permissions": []
+     },
+     "skills": [],
+     "enabledByDefault": false,
+     "configSchema": {}
+    }
+   }
+  },
+  {
+   "input": {
+    "name": 7,
+    "version": 7,
+    "tags": 7,
+    "hooks": 7
+   },
+   "output": {
+    "success": false,
+    "errors": [
+     "name: Invalid input: expected string, received number",
+     "version: Invalid input: expected string, received number",
+     "tags: Invalid input: expected array, received number",
+     "hooks: Invalid input: expected object, received number"
+    ]
+   }
+  }
+ ],
+ "semver": [
+  {
+   "a": "1.0.0",
+   "b": "1.0.0",
+   "output": 0
+  },
+  {
+   "a": "1.0.1",
+   "b": "1.0.0",
+   "output": 1
+  },
+  {
+   "a": "1.0.0",
+   "b": "1.0.1",
+   "output": -1
+  },
+  {
+   "a": "2.0.0",
+   "b": "1.9.9",
+   "output": 1
+  },
+  {
+   "a": "1.10.0",
+   "b": "1.9.0",
+   "output": 1
+  },
+  {
+   "a": "1.0.0-beta",
+   "b": "1.0.0",
+   "output": 0
+  },
+  {
+   "a": "1.0.0",
+   "b": "0.9",
+   "output": 1
+  },
+  {
+   "a": "1.x.0",
+   "b": "1.0.0",
+   "output": 0
+  },
+  {
+   "a": "",
+   "b": "0.0.0",
+   "output": null
+  },
+  {
+   "a": "1.2",
+   "b": "1.2.0",
+   "output": null
+  },
+  {
+   "a": "1.2.3.4",
+   "b": "1.2.3",
+   "output": 0
+  },
+  {
+   "a": "3.0.0-rc.1",
+   "b": "2.9.9",
+   "output": 1
+  }
+ ],
+ "integrity": [
+  {
+   "source": "",
+   "output": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+  },
+  {
+   "source": "export default {};\n",
+   "output": "sha256-RQ8K9PTB7MTHGA8uNkyKWb/tad01D7a0e86GQcKjd4Y="
+  },
+  {
+   "source": "héllo ✓",
+   "output": "sha256-VlfN74qFpYTg6WHm+CR89dP47SFJbtb9vP1Dp2HpQkU="
+  },
+  {
+   "source": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "output": "sha256-Qe3s5C1j6Nm/UVqbppMuHCDLyfWl0TRkWttdsblzfqM="
+  }
+ ],
+ "blocking": [
+  {
+   "ctx": {
+    "requestId": "r1",
+    "body": {
+     "a": 1
+    },
+    "model": "m",
+    "provider": "p",
+    "metadata": {}
+   },
+   "results": [],
+   "seen": [],
+   "output": {
+    "body": {
+     "a": 1
+    },
+    "metadata": {}
+   }
+  },
+  {
+   "ctx": {
+    "requestId": "r1",
+    "body": {
+     "a": 1
+    },
+    "model": "m",
+    "provider": "p",
+    "metadata": {}
+   },
+   "results": [
+    null
+   ],
+   "seen": [
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    }
+   ],
+   "output": {
+    "body": {
+     "a": 1
+    },
+    "metadata": {}
+   }
+  },
+  {
+   "ctx": {
+    "requestId": "r1",
+    "body": {
+     "a": 1
+    },
+    "model": "m",
+    "provider": "p",
+    "metadata": {}
+   },
+   "results": [
+    {
+     "body": {
+      "a": 2
+     }
+    },
+    {
+     "metadata": {
+      "x": 1
+     }
+    }
+   ],
+   "seen": [
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    },
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 2
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    }
+   ],
+   "output": {
+    "body": {
+     "a": 2
+    },
+    "metadata": {
+     "x": 1
+    }
+   }
+  },
+  {
+   "ctx": {
+    "requestId": "r1",
+    "body": {
+     "a": 1
+    },
+    "model": "m",
+    "provider": "p",
+    "metadata": {
+     "seed": true
+    }
+   },
+   "results": [
+    {
+     "metadata": {
+      "x": 1
+     }
+    },
+    {
+     "metadata": {
+      "y": 2,
+      "x": 3
+     }
+    }
+   ],
+   "seen": [
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {
+      "seed": true
+     }
+    },
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {
+      "seed": true,
+      "x": 1
+     }
+    }
+   ],
+   "output": {
+    "body": {
+     "a": 1
+    },
+    "metadata": {
+     "seed": true,
+     "x": 3,
+     "y": 2
+    }
+   }
+  },
+  {
+   "ctx": {
+    "requestId": "r1",
+    "body": {
+     "a": 1
+    },
+    "model": "m",
+    "provider": "p",
+    "metadata": {}
+   },
+   "results": [
+    {
+     "blocked": true
+    }
+   ],
+   "seen": [
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    }
+   ],
+   "output": {
+    "blocked": true,
+    "body": {
+     "a": 1
+    },
+    "metadata": {}
+   }
+  },
+  {
+   "ctx": {
+    "requestId": "r1",
+    "body": {
+     "a": 1
+    },
+    "model": "m",
+    "provider": "p",
+    "metadata": {}
+   },
+   "results": [
+    {
+     "body": {
+      "a": 5
+     }
+    },
+    {
+     "blocked": true,
+     "response": {
+      "error": "no"
+     },
+     "metadata": {
+      "why": "x"
+     }
+    },
+    {
+     "body": {
+      "never": true
+     }
+    }
+   ],
+   "seen": [
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    },
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 5
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    }
+   ],
+   "output": {
+    "blocked": true,
+    "response": {
+     "error": "no"
+    },
+    "metadata": {
+     "why": "x"
+    },
+    "body": {
+     "a": 5
+    }
+   }
+  },
+  {
+   "ctx": {
+    "requestId": "r1",
+    "body": {
+     "a": 1
+    },
+    "model": "m",
+    "provider": "p",
+    "metadata": {}
+   },
+   "results": [
+    {
+     "blocked": false,
+     "body": null
+    }
+   ],
+   "seen": [
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    }
+   ],
+   "output": {
+    "body": null,
+    "metadata": {}
+   }
+  },
+  {
+   "ctx": {
+    "requestId": "r1",
+    "body": {
+     "a": 1
+    },
+    "model": "m",
+    "provider": "p",
+    "metadata": {}
+   },
+   "results": [
+    "throw",
+    {
+     "body": "after"
+    }
+   ],
+   "seen": [
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    },
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    }
+   ],
+   "output": {
+    "body": "after",
+    "metadata": {}
+   }
+  },
+  {
+   "ctx": {
+    "requestId": "r1",
+    "body": {
+     "a": 1
+    },
+    "model": "m",
+    "provider": "p",
+    "metadata": {}
+   },
+   "results": [
+    "text",
+    5,
+    [
+     1,
+     2
+    ],
+    {
+     "metadata": null
+    }
+   ],
+   "seen": [
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    },
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    },
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    },
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    }
+   ],
+   "output": {
+    "body": {
+     "a": 1
+    },
+    "metadata": {}
+   }
+  },
+  {
+   "ctx": {
+    "requestId": "r1",
+    "body": {
+     "a": 1
+    },
+    "model": "m",
+    "provider": "p",
+    "metadata": {}
+   },
+   "results": [
+    {
+     "blocked": true,
+     "body": {
+      "b": 1
+     }
+    }
+   ],
+   "seen": [
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    }
+   ],
+   "output": {
+    "blocked": true,
+    "body": {
+     "b": 1
+    },
+    "metadata": {}
+   }
+  },
+  {
+   "ctx": {
+    "requestId": "r1",
+    "body": {
+     "a": 1
+    },
+    "model": "m",
+    "provider": "p",
+    "metadata": {}
+   },
+   "results": [
+    {
+     "blocked": 0,
+     "body": {
+      "c": 1
+     }
+    }
+   ],
+   "seen": [
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    }
+   ],
+   "output": {
+    "body": {
+     "c": 1
+    },
+    "metadata": {}
+   }
+  },
+  {
+   "ctx": {
+    "requestId": "r1",
+    "body": {
+     "a": 1
+    },
+    "model": "m",
+    "provider": "p"
+   },
+   "results": [
+    {
+     "metadata": {
+      "z": 1
+     }
+    }
+   ],
+   "seen": [
+    {
+     "requestId": "r1",
+     "body": {
+      "a": 1
+     },
+     "model": "m",
+     "provider": "p",
+     "metadata": {}
+    }
+   ],
+   "output": {
+    "body": {
+     "a": 1
+    },
+    "metadata": {
+     "z": 1
+    }
+   }
+  }
+ ],
+ "responses": [
+  {
+   "response": {
+    "status": 200,
+    "data": {
+     "id": 1
+    }
+   },
+   "results": [],
+   "seen": [],
+   "output": {
+    "status": 200,
+    "data": {
+     "id": 1
+    }
+   }
+  },
+  {
+   "response": {
+    "status": 200,
+    "data": {
+     "id": 1
+    }
+   },
+   "results": [
+    {
+     "response": {
+      "status": 200,
+      "data": {
+       "id": 2
+      }
+     }
+    },
+    null
+   ],
+   "seen": [
+    {
+     "requestId": "r2",
+     "body": {},
+     "model": "m",
+     "provider": "p",
+     "metadata": {},
+     "response": {
+      "status": 200,
+      "data": {
+       "id": 1
+      }
+     }
+    },
+    {
+     "requestId": "r2",
+     "body": {},
+     "model": "m",
+     "provider": "p",
+     "metadata": {},
+     "response": {
+      "status": 200,
+      "data": {
+       "id": 2
+      }
+     }
+    }
+   ],
+   "output": {
+    "status": 200,
+    "data": {
+     "id": 2
+    }
+   }
+  },
+  {
+   "response": {
+    "status": 200,
+    "streamed": true
+   },
+   "results": [
+    "throw",
+    {
+     "other": 1
+    },
+    {
+     "response": null
+    }
+   ],
+   "seen": [
+    {
+     "requestId": "r2",
+     "body": {},
+     "model": "m",
+     "provider": "p",
+     "metadata": {},
+     "response": {
+      "status": 200,
+      "streamed": true
+     }
+    },
+    {
+     "requestId": "r2",
+     "body": {},
+     "model": "m",
+     "provider": "p",
+     "metadata": {},
+     "response": {
+      "status": 200,
+      "streamed": true
+     }
+    },
+    {
+     "requestId": "r2",
+     "body": {},
+     "model": "m",
+     "provider": "p",
+     "metadata": {},
+     "response": {
+      "status": 200,
+      "streamed": true
+     }
+    }
+   ],
+   "output": null
+  }
+ ],
+ "rate": [
+  {
+   "at": 0,
+   "calls": 100
+  },
+  {
+   "at": 999,
+   "calls": 100
+  },
+  {
+   "at": 1000,
+   "calls": 101
+  }
+ ]
+}
