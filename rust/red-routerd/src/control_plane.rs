@@ -24,6 +24,8 @@ pub mod provider_nodes;
 #[path = "provider_rules.rs"]
 pub mod provider_rules;
 pub(crate) use credential_crypto::{decrypt_async, encrypt_async};
+#[path = "fish_audio_voices.rs"]
+pub mod fish_audio_voices;
 #[path = "payload_rules_api.rs"]
 pub mod payload_rules_api;
 #[path = "prometheus_metrics.rs"]
@@ -6043,7 +6045,12 @@ impl ControlPlane {
         {
             return Err("invalid provider model");
         }
-        let registered = crate::model_permissions::legacy_provider_id(prefix);
+        // Legacy parseSpeechModel also reads the `fish-audio/` spelling.
+        let registered = crate::model_permissions::legacy_provider_id(prefix).or_else(|| {
+            (request_protocol == ProviderProtocol::OpenAiSpeech
+                && prefix == crate::fish_audio::SPEECH_ALIAS)
+                .then_some(crate::fish_audio::PROVIDER)
+        });
         // A legacy `cua/` (`cursor-api`) route names the native Cursor
         // accounts: a Cursor API key adopts as one `cursor` provider.
         let provider = match registered {
@@ -7785,6 +7792,18 @@ impl ControlPlane {
                 configured => crate::search_providers::normalize_base_url(configured)?,
             };
         }
+        // A speech-only account keeps its TTS endpoint (the legacy
+        // audioRegistry speech entries) under the speech protocol; an empty
+        // one takes the provider's public API.
+        let speech_url = crate::speech_providers::tts_url(&input.provider);
+        if let Some(default_url) = speech_url {
+            if node_id.is_some() || input.credential_type != "static" {
+                return Err("speech providers take a static API key");
+            }
+            if input.upstream_url.trim().is_empty() {
+                input.upstream_url = default_url.to_owned();
+            }
+        }
         if input.upstream_url.len() > 2048 {
             return Err("provider upstream URL is too long");
         }
@@ -7830,6 +7849,13 @@ impl ControlPlane {
                 .map(|provider| provider.protocol.clone())
                 .unwrap_or_else(|| "auto".to_owned())
         });
+        let protocol = if speech_url.is_none() {
+            protocol
+        } else if matches!(protocol.as_str(), "auto" | "openai-speech") {
+            "openai-speech".to_owned()
+        } else {
+            return Err("speech providers serve speech only");
+        };
         if search_only {
             if protocol != "auto" {
                 return Err("web fetch and search providers own their API protocol");
