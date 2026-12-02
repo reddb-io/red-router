@@ -279,7 +279,6 @@ impl ControlPlane {
             let now = now_iso();
             cloud_agents::parse_status(
                 &row.provider,
-                external,
                 &data,
                 extra.as_ref(),
                 &mut || generated_id("act"),
@@ -775,10 +774,19 @@ async fn provider_health(control: &ControlPlane, provider: &str, name: &str) -> 
         return health(true, start.elapsed(), None);
     };
     match send(&call, HEALTH_TIMEOUT).await {
-        // Cursor answers no sources on failure instead of throwing.
-        Ok((status, _)) if (200..300).contains(&status) || provider == "cursor-cloud" => {
-            health(true, start.elapsed(), None)
+        Ok((status, body)) if (200..300).contains(&status) => {
+            // The legacy adapters read the listed sources; an unreadable
+            // answer fails the probe.
+            match serde_json::from_str::<Value>(&body) {
+                Ok(data) => {
+                    let _sources = cloud_agents::parse_sources(provider, &data);
+                    health(true, start.elapsed(), None)
+                }
+                Err(error) => health(false, start.elapsed(), Some(error.to_string())),
+            }
         }
+        // Cursor answers no sources on failure instead of throwing.
+        Ok(_) if provider == "cursor-cloud" => health(true, start.elapsed(), None),
         Ok((status, body)) => health(
             false,
             start.elapsed(),

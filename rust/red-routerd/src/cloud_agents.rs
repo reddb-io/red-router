@@ -393,7 +393,6 @@ pub(crate) fn status_calls(
 #[derive(Debug, Default)]
 pub(crate) struct Status {
     pub(crate) status: &'static str,
-    pub(crate) external_id: String,
     pub(crate) result: Option<Value>,
     pub(crate) activities: Vec<Value>,
     pub(crate) error: Option<String>,
@@ -520,7 +519,6 @@ fn jules_status(data: &Value, activities: &[Value]) -> &'static str {
 /// stands in for `randomUUID`.
 pub(crate) fn parse_status(
     provider: &str,
-    external_id: &str,
     data: &Value,
     extra: Option<&Value>,
     ids: &mut dyn FnMut() -> String,
@@ -537,7 +535,6 @@ pub(crate) fn parse_status(
             let error = jules_error(data);
             Status {
                 status: jules_status(data, &raw),
-                external_id: jules_session(external_id).to_owned(),
                 result: jules_result(data.get("outputs")),
                 activities: raw
                     .iter()
@@ -574,7 +571,6 @@ pub(crate) fn parse_status(
             });
             Status {
                 status,
-                external_id: external_id.to_owned(),
                 result,
                 activities,
                 error: data.get("error").and_then(Value::as_str).map(str::to_owned),
@@ -609,7 +605,6 @@ pub(crate) fn parse_status(
             });
             Status {
                 status,
-                external_id: external_id.to_owned(),
                 result,
                 activities,
                 error: or(data.get("error"), data.get("error_message"))
@@ -647,7 +642,6 @@ pub(crate) fn parse_status(
             });
             Status {
                 status,
-                external_id: external_id.to_owned(),
                 result,
                 activities,
                 error: data.get("error").and_then(Value::as_str).map(str::to_owned),
@@ -1026,7 +1020,6 @@ mod tests {
             let (mut ids, mut uuid) = generators();
             let parsed = parse_status(
                 provider,
-                external,
                 data,
                 (!extra.is_null()).then_some(extra),
                 &mut ids,
@@ -1037,7 +1030,7 @@ mod tests {
                 Ok(status) => {
                     let mut actual = json!({
                         "status": status.status,
-                        "externalId": status.external_id,
+                        "externalId": if provider == "jules" { jules_session(external) } else { external },
                         "activities": status.activities,
                     });
                     if let Some(result) = status.result {
