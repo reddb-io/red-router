@@ -1,6 +1,7 @@
 //! Synchronous video generation for the media-only accounts (legacy
 //! `handleVideoGeneration` branches `kie-video`, `haiper-video`,
-//! `leonardo-video`, `segmind` and `fal-ai-video`) and for the chat
+//! `leonardo-video`, `segmind`, `fal-ai-video` and the local `comfyui` and
+//! `sdwebui-video` engines at the account's operator-configured base) and for the chat
 //! accounts of DeepInfra, the Alibaba family and Agnes (`deepinfra-video`,
 //! `dashscope-video` and the Agnes job presets), which present the chat
 //! account's key to the provider's video API.
@@ -21,7 +22,12 @@ const FIXED_DEADLINE: Duration = Duration::from_secs(300);
 const JSON_TYPE: &str = "application/json";
 
 /// The media-only providers this module serves.
-pub(super) const SERVED: [&str; 5] = ["kie", "haiper", "leonardo", "segmind", "fal-ai"];
+pub(super) const SERVED: [&str; 7] = [
+    "kie", "haiper", "leonardo", "segmind", "fal-ai", "comfyui", "sdwebui",
+];
+/// ComfyUI's history polling (`pollComfyResult` for video).
+const COMFY_POLL: Duration = Duration::from_secs(2);
+const COMFY_TIMEOUT_MS: u64 = 300_000;
 /// The chat providers whose accounts also generate video here.
 pub(super) const DUAL_USE: [&str; 6] = [
     "agnes",
@@ -157,6 +163,8 @@ enum Failure {
 trait Transport {
     async fn send(&mut self, exchange: Exchange) -> Result<Answer, Failure>;
     async fn sleep(&mut self, duration: Duration);
+    /// A random workflow seed (`Math.floor(Math.random() * 2 ** 32)`).
+    fn seed(&mut self) -> u32;
 }
 
 /// The HTTP transport: a direct client pinned to each host's checked
@@ -210,6 +218,14 @@ impl Transport for Http {
 
     async fn sleep(&mut self, duration: Duration) {
         tokio::time::sleep(duration).await;
+    }
+
+    fn seed(&mut self) -> u32 {
+        let mut bytes = [0; 4];
+        if getrandom::fill(&mut bytes).is_err() {
+            return 0;
+        }
+        u32::from_le_bytes(bytes)
     }
 }
 
@@ -278,6 +294,8 @@ async fn run<T: Transport>(
         "leonardo" => leonardo(transport, base, key, input).await,
         "segmind" => segmind(transport, base, key, model, input).await,
         "fal-ai" => fal(transport, base, key, model, input).await,
+        "comfyui" => comfyui(transport, base, model, input).await,
+        "sdwebui" => sdwebui(transport, base, input).await,
         "deepinfra" => deepinfra(transport, base, key, model, input).await,
         "agnes" => agnes(transport, base, key, model, input).await,
         "alibaba" | "qwen-cloud" | "bailian-coding-plan" | "qwen-cloud-token-plan" => {
@@ -744,6 +762,383 @@ async fn segmind<T: Transport>(
         });
     }
     Ok(Generated::now(vec![mp4_data(&answer)]))
+}
+
+// ---------------------------------------------------------------- Local engines
+
+/// `(body.size || "512x512").split("x").map(Number)` with each side
+/// `|| 512`; a size that is not a string is the legacy uncaught error.
+fn engine_size(body: &Map<String, Value>) -> Result<(f64, f64), (u16, String)> {
+    let size = match body.get("size").filter(|size| truthy(size)) {
+        None => "512x512",
+        Some(Value::String(size)) => size.as_str(),
+        Some(_) => return Err(uncaught()),
+    };
+    let mut parts = size.split('x');
+    let side = |part: Option<&str>| {
+        let number = part.map_or(f64::NAN, js_text_number);
+        if number.is_nan() || number == 0.0 {
+            512.0
+        } else {
+            number
+        }
+    };
+    Ok((side(parts.next()), side(parts.next())))
+}
+
+/// `value || fallback`.
+fn or_value(value: Option<&Value>, fallback: Ordered) -> Ordered {
+    value
+        .filter(|value| truthy(value))
+        .map_or(fallback, ordered)
+}
+
+fn object(entries: Vec<(&str, Ordered)>) -> Ordered {
+    Ordered::Object(
+        entries
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect(),
+    )
+}
+
+fn text(value: &str) -> Ordered {
+    Ordered::String(value.to_owned())
+}
+
+/// A workflow link `[node, slot]`.
+fn link(node: &str, slot: f64) -> Ordered {
+    Ordered::Array(vec![text(node), Ordered::Number(slot)])
+}
+
+/// A JavaScript text field: absent when the value is.
+fn text_field(prompt: Option<&str>) -> Vec<(&'static str, Ordered)> {
+    prompt
+        .map(|prompt| ("text", text(prompt)))
+        .into_iter()
+        .collect()
+}
+
+/// The legacy AnimateDiff workflow of `handleComfyUIVideoGeneration`.
+fn comfy_workflow(model: &str, input: &SyncInput, seed: u32) -> Result<Ordered, (u16, String)> {
+    let body = &input.body;
+    let (width, height) = engine_size(body)?;
+    let mut positive = text_field(input.prompt.as_deref());
+    positive.push(("clip", link("1", 1.0)));
+    let negative = vec![
+        ("text", or_value(body.get("negative_prompt"), text(""))),
+        ("clip", link("1", 1.0)),
+    ];
+    Ok(object(vec![
+        (
+            "1",
+            object(vec![
+                ("class_type", text("CheckpointLoaderSimple")),
+                ("inputs", object(vec![("ckpt_name", text(model))])),
+            ]),
+        ),
+        (
+            "2",
+            object(vec![
+                ("class_type", text("CLIPTextEncode")),
+                ("inputs", object(positive)),
+            ]),
+        ),
+        (
+            "3",
+            object(vec![
+                ("class_type", text("CLIPTextEncode")),
+                ("inputs", object(negative)),
+            ]),
+        ),
+        (
+            "4",
+            object(vec![
+                ("class_type", text("EmptyLatentImage")),
+                (
+                    "inputs",
+                    object(vec![
+                        ("width", Ordered::Number(width)),
+                        ("height", Ordered::Number(height)),
+                        (
+                            "batch_size",
+                            or_value(body.get("frames"), Ordered::Number(16.0)),
+                        ),
+                    ]),
+                ),
+            ]),
+        ),
+        (
+            "5",
+            object(vec![
+                ("class_type", text("KSampler")),
+                (
+                    "inputs",
+                    object(vec![
+                        ("seed", Ordered::Number(f64::from(seed))),
+                        ("steps", or_value(body.get("steps"), Ordered::Number(20.0))),
+                        ("cfg", or_value(body.get("cfg_scale"), Ordered::Number(7.0))),
+                        ("sampler_name", text("euler")),
+                        ("scheduler", text("normal")),
+                        ("denoise", Ordered::Number(1.0)),
+                        ("model", link("1", 0.0)),
+                        ("positive", link("2", 0.0)),
+                        ("negative", link("3", 0.0)),
+                        ("latent_image", link("4", 0.0)),
+                    ]),
+                ),
+            ]),
+        ),
+        (
+            "6",
+            object(vec![
+                ("class_type", text("VAEDecode")),
+                (
+                    "inputs",
+                    object(vec![("samples", link("5", 0.0)), ("vae", link("1", 2.0))]),
+                ),
+            ]),
+        ),
+        (
+            "7",
+            object(vec![
+                ("class_type", text("SaveAnimatedWEBP")),
+                (
+                    "inputs",
+                    object(vec![
+                        ("filename_prefix", text("omniroute_video")),
+                        ("fps", or_value(body.get("fps"), Ordered::Number(8.0))),
+                        ("lossless", Ordered::Bool(false)),
+                        ("quality", Ordered::Number(80.0)),
+                        ("method", text("default")),
+                        ("images", link("6", 0.0)),
+                    ]),
+                ),
+            ]),
+        ),
+    ]))
+}
+
+/// `Object.values` order: integer keys ascending, then the others.
+fn js_values(value: &Value) -> Vec<&Value> {
+    match value {
+        Value::Array(items) => items.iter().collect(),
+        Value::Object(entries) => {
+            let index = |key: &str| {
+                key.parse::<u32>()
+                    .ok()
+                    .filter(|number| *number != u32::MAX && number.to_string() == key)
+            };
+            let mut numeric: Vec<(u32, &Value)> = entries
+                .iter()
+                .filter_map(|(key, value)| index(key).map(|number| (number, value)))
+                .collect();
+            numeric.sort_by_key(|(number, _)| *number);
+            numeric
+                .into_iter()
+                .map(|(_, value)| value)
+                .chain(
+                    entries
+                        .iter()
+                        .filter(|(key, _)| index(key).is_none())
+                        .map(|(_, value)| value),
+                )
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// A finished ComfyUI history entry's outputs (`outputs` with a key).
+fn comfy_outputs<'a>(history: &'a Value, prompt_id: &str) -> Option<&'a Value> {
+    history
+        .get(prompt_id)
+        .filter(|entry| entry.is_object())
+        .and_then(|entry| entry.get("outputs"))
+        .filter(|outputs| !js_values(outputs).is_empty())
+}
+
+/// Legacy `extractComfyOutputFiles`: (filename, subfolder, type).
+fn comfy_files(outputs: &Value) -> Vec<(String, String, String)> {
+    let field =
+        |file: &Value, key: &str| file.get(key).filter(|value| truthy(value)).map(js_string);
+    js_values(outputs)
+        .into_iter()
+        .filter_map(|node| {
+            first_truthy([node.get("images"), node.get("gifs"), node.get("audio")])
+                .and_then(Value::as_array)
+        })
+        .flatten()
+        .map(|file| {
+            (
+                file.get("filename")
+                    .map_or_else(|| "undefined".to_owned(), js_string),
+                field(file, "subfolder").unwrap_or_default(),
+                field(file, "type").unwrap_or_else(|| "output".to_owned()),
+            )
+        })
+        .collect()
+}
+
+/// A 2xx answer the legacy handler parsed with `response.json()`.
+fn engine_json(answer: &Answer) -> Result<Value, (u16, String)> {
+    answer
+        .json()
+        .ok_or_else(|| thrown(502, "SyntaxError: invalid JSON answer"))
+}
+
+/// Legacy `handleComfyUIVideoGeneration` with the shared ComfyUI client:
+/// queue the workflow, poll its history every two seconds for five minutes and
+/// download each output file as a WebP animation.
+async fn comfyui<T: Transport>(
+    transport: &mut T,
+    base: &str,
+    model: &str,
+    input: &SyncInput,
+) -> Outcome {
+    let workflow = comfy_workflow(model, input, transport.seed())?;
+    let network = |_| thrown(502, "TypeError: fetch failed");
+    let payload = object(vec![("prompt", workflow)]).stringify();
+    let submitted = transport
+        .send(Exchange::post(
+            format!("{base}/prompt"),
+            vec![("content-type", JSON_TYPE.to_owned())],
+            payload,
+        ))
+        .await
+        .map_err(network)?;
+    if !submitted.ok() {
+        return Err(thrown(
+            502,
+            &format!(
+                "Error: ComfyUI submit failed ({}): {}",
+                submitted.status,
+                submitted.text()
+            ),
+        ));
+    }
+    let submitted = engine_json(&submitted)?;
+    let Some(prompt_id) = submitted
+        .get("prompt_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+    else {
+        return Err(thrown(
+            502,
+            "Error: ComfyUI submit failed: missing prompt_id",
+        ));
+    };
+    let history_url = format!("{base}/history/{}", encoded(&prompt_id));
+    let started = Instant::now();
+    let outputs = loop {
+        if started.elapsed() >= Duration::from_millis(COMFY_TIMEOUT_MS) {
+            return Err(thrown(
+                502,
+                &format!("Error: ComfyUI prompt {prompt_id} timed out after {COMFY_TIMEOUT_MS}ms"),
+            ));
+        }
+        transport.sleep(COMFY_POLL).await;
+        let polled = transport
+            .send(Exchange::get(history_url.clone(), Vec::new()))
+            .await
+            .map_err(network)?;
+        if !polled.ok() {
+            continue;
+        }
+        let history = engine_json(&polled)?;
+        if let Some(outputs) = comfy_outputs(&history, &prompt_id) {
+            break outputs.clone();
+        }
+    };
+    let mut videos = Vec::new();
+    for (filename, subfolder, kind) in comfy_files(&outputs) {
+        let mut url =
+            reqwest::Url::parse(&format!("{base}/view")).map_err(|_| network(Failure::Network))?;
+        url.query_pairs_mut()
+            .append_pair("filename", &filename)
+            .append_pair("subfolder", &subfolder)
+            .append_pair("type", &kind);
+        let file = transport
+            .send(Exchange::get(url.to_string(), Vec::new()).limit(MAX_VIDEO_DOWNLOAD))
+            .await
+            .map_err(network)?;
+        if !file.ok() {
+            return Err(thrown(
+                502,
+                &format!("Error: ComfyUI fetch output failed ({})", file.status),
+            ));
+        }
+        videos.push(json!({ "b64_json": file.base64(), "format": "webp" }));
+    }
+    Ok(Generated::now(videos))
+}
+
+/// Legacy `handleSDWebUIVideoGeneration`: one AnimateDiff call answering the
+/// video (or frames) as base64.
+async fn sdwebui<T: Transport>(transport: &mut T, base: &str, input: &SyncInput) -> Outcome {
+    let body = &input.body;
+    let (width, height) = engine_size(body)?;
+    let mut payload: Vec<(&str, Ordered)> = input
+        .prompt
+        .as_deref()
+        .map(|prompt| ("prompt", text(prompt)))
+        .into_iter()
+        .collect();
+    payload.extend([
+        (
+            "negative_prompt",
+            or_value(body.get("negative_prompt"), text("")),
+        ),
+        ("width", Ordered::Number(width)),
+        ("height", Ordered::Number(height)),
+        ("steps", or_value(body.get("steps"), Ordered::Number(20.0))),
+        (
+            "cfg_scale",
+            or_value(body.get("cfg_scale"), Ordered::Number(7.0)),
+        ),
+        (
+            "frames",
+            or_value(body.get("frames"), Ordered::Number(16.0)),
+        ),
+        ("fps", or_value(body.get("fps"), Ordered::Number(8.0))),
+    ]);
+    let answer = transport
+        .send(
+            Exchange::post(
+                format!("{base}/animatediff/v1/generate"),
+                vec![("content-type", JSON_TYPE.to_owned())],
+                object(payload).stringify(),
+            )
+            .limit(MAX_VIDEO_DOWNLOAD),
+        )
+        .await
+        .map_err(|_| thrown(502, "TypeError: fetch failed"))?;
+    if !answer.ok() {
+        return Err((answer.status, answer.text()));
+    }
+    let data = engine_json(&answer)?;
+    let mp4 = |data: Option<&Value>| match data {
+        Some(data) => json!({ "b64_json": data, "format": "mp4" }),
+        None => json!({ "format": "mp4" }),
+    };
+    let videos = if let Some(video) = data.get("video").filter(|video| truthy(video)) {
+        vec![mp4(Some(video))]
+    } else {
+        data.get("images")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|image| {
+                if image.is_string() {
+                    mp4(Some(image))
+                } else {
+                    mp4(image.get("image"))
+                }
+            })
+            .collect()
+    };
+    Ok(Generated::now(videos))
 }
 
 // ---------------------------------------------------------------- Agnes job presets
@@ -2218,6 +2613,10 @@ mod tests {
         }
 
         async fn sleep(&mut self, _: Duration) {}
+
+        fn seed(&mut self) -> u32 {
+            0
+        }
     }
 
     #[tokio::test]

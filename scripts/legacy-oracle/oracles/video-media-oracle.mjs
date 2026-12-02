@@ -37,6 +37,9 @@ registerHooks({
 const root = process.argv[2].endsWith("/") ? process.argv[2] : `${process.argv[2]}/`;
 const out = process.argv[3];
 
+// ComfyUI's workflow seed is random; pin it to 0.
+Math.random = () => 0;
+
 const realSetTimeout = globalThis.setTimeout;
 globalThis.setTimeout = (fn, _ms, ...args) => realSetTimeout(fn, 0, ...args);
 
@@ -161,6 +164,18 @@ const cases = [
   ["agnes/agnes-video-v2.0", { prompt: "a fox" }, [ok({ video_id: "v10" }), ok({ status: "completed" })]],
   ["agnes/agnes-video-v2.0", { prompt: "a fox" }, [ok({ video_id: "v11" }), ok({ status: "Cancelled" })]],
   ["agnes/agnes-video-v2.0", { prompt: "a fox" }, [{ throw: true }]],
+  // Local engines (the operator-configured base of the account)
+  ["comfyui/animatediff", { prompt: "a fox" }, [ok({ prompt_id: "p1" }), status(500, "busy"), ok({ p1: { outputs: {} } }), ok({ p1: { outputs: { "7": { images: [{ filename: "a.webp", subfolder: "x", type: "temp" }, { filename: "b.webp" }] }, "10": { gifs: [{ filename: "c.gif" }] } } } }), media("A"), media("B"), media("C")]],
+  ["comfyui/svd-xt", { prompt: "a fox", size: "640x360", frames: "24", steps: 0, cfg_scale: 5.5, fps: 12, negative_prompt: "blur" }, [ok({ prompt_id: "p2" }), ok({ p2: { outputs: { "7": { audio: [{ filename: "a b.webp", subfolder: "", type: "output" }] } } } }), media("V")]],
+  ["comfyui/animatediff", { prompt: "a fox", size: "x720" }, [status(400, "bad workflow")]],
+  ["comfyui/animatediff", { prompt: "a fox" }, [ok({ prompt_id: "" })]],
+  ["comfyui/animatediff", { prompt: "a fox" }, [ok({ prompt_id: "p5" }), ok({ p5: { outputs: { "7": { images: [{ filename: "a.webp" }] } } } }), status(404, "gone")]],
+  ["comfyui/animatediff", { prompt: "a fox" }, [{ throw: true }]],
+  ["sdwebui/animatediff-webui", { prompt: "a fox" }, [ok({ video: "VklE" })]],
+  ["sdwebui/animatediff-webui", { prompt: "a fox", size: "768x432", negative_prompt: "blur", steps: 30, cfg_scale: 6, frames: 0, fps: "10" }, [ok({ images: ["QQ==", { image: "Qg==" }, {}] })]],
+  ["sdwebui/animatediff-webui", { prompt: "a fox" }, [ok({})]],
+  ["sdwebui/animatediff-webui", { prompt: "a fox" }, [status(422, "bad")]],
+  ["sdwebui/animatediff-webui", { prompt: "a fox" }, [{ throw: true }]],
   ["agnes/agnes-other", { prompt: "a fox", duration: 4, timeout_ms: 9 }, [ok({ video_id: "a b" }), ok({ status: "completed", metadata: { url: ["https://cdn.example/x.gif", { video: "data:video/mp4;base64,AA" }] } })]],
 ];
 

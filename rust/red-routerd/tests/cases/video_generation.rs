@@ -676,8 +676,12 @@ async fn a_novita_account_generates_videos_synchronously() {
             "Unsupported video format: together-video",
         ),
         (
+            serde_json::json!({"model":"veo-free/veo","prompt":"x"}),
+            "Video provider veoaifree-web is not served by the native router",
+        ),
+        (
             serde_json::json!({"model":"comfyui/svd","prompt":"x"}),
-            "Video provider comfyui is not served by the native router",
+            "No credentials for video provider: comfyui",
         ),
         (
             serde_json::json!({"model":"novita/wan-t2v"}),
@@ -998,6 +1002,14 @@ async fn kie_segmind_and_fal_media_accounts_generate_videos_synchronously() {
             }),
         )
         .route(
+            "/sdwebui/animatediff/v1/generate",
+            post(|body: Bytes| async move {
+                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(body["width"], 512);
+                Json(serde_json::json!({"video":"VklE"}))
+            }),
+        )
+        .route(
             "/fal/fal-ai/veo3.1/lite",
             post(move |headers: HeaderMap, body: Bytes| {
                 let seen = s4.clone();
@@ -1055,6 +1067,21 @@ async fn kie_segmind_and_fal_media_accounts_generate_videos_synchronously() {
             "{provider}"
         );
     }
+    // A local engine is a keyless account at an operator-configured base.
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/providers/sd-1"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "provider":"sdwebui","auth_scheme":"none","api_key":"",
+                "upstream_url":format!("http://{address}/sdwebui")
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
     let video_key = "media-video-key-12345678901234567890123";
     assert_eq!(
         client
@@ -1102,6 +1129,15 @@ async fn kie_segmind_and_fal_media_accounts_generate_videos_synchronously() {
     assert_eq!(
         segmind["data"],
         serde_json::json!([{"b64_json":"U0VHVklE","format":"mp4"}])
+    );
+    let (status, sdwebui) = generate(serde_json::json!({
+        "model":"sdwebui/animatediff-webui","prompt":"a fox"
+    }))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sdwebui}");
+    assert_eq!(
+        sdwebui["data"],
+        serde_json::json!([{"b64_json":"VklE","format":"mp4"}])
     );
     let (status, fal) = generate(serde_json::json!({
         "model":"fal-ai/veo3.1/lite","prompt":"a fox","duration":6

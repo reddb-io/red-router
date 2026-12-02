@@ -45,8 +45,10 @@ const RUNWAY_IMAGE_REQUIRED: [&str; 1] = ["gen4_turbo"];
 const RUNWAY_FAILED: [&str; 5] = ["FAILED", "CANCELED", "CANCELLED", "ABORTED", "DELETED"];
 /// The most video bytes a Runway output download may hold.
 const MAX_VIDEO_DOWNLOAD: usize = 256 * 1024 * 1024;
-/// The local no-auth engines of the legacy registry (`authType: "none"`).
-const LOCAL_ENGINES: [&str; 3] = ["comfyui", "sdwebui", "veoaifree-web"];
+/// The local no-auth engine of the legacy registry (`authType: "none"`) that
+/// is not served: Veo AI Free drives a web session through its executor.
+/// ComfyUI and SD WebUI run at their account's operator-configured base.
+const LOCAL_ENGINES: [&str; 1] = ["veoaifree-web"];
 /// The legacy endpoint category of `/v1/videos` (`endpointCategories.ts`).
 const VIDEO_CATEGORY: &str = "video";
 /// Legacy `handleXaiVideoGeneration` defaults.
