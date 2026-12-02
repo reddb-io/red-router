@@ -9,9 +9,8 @@
 //!
 //! Deliberate differences from the legacy, each an explicit refusal or a
 //! narrower behavior rather than a silent divergence:
-//! - A tool or response schema that uses `$ref`, `allOf`, `anyOf` or `oneOf`
-//!   is refused (the legacy inlines and flattens them); so is a response
-//!   schema with a type list, whose nullability the legacy records.
+//! - A schema whose local references expand past a node budget is refused;
+//!   the legacy expands without a bound.
 //! - Thought signatures are not replayed: the legacy keeps them in process
 //!   memory per connection, and a tool call is always sent without one.
 //! - Text shaped like a tool call (`[Tool call: ...]`) or wrapped in
@@ -938,30 +937,143 @@ fn walk(value: &mut Value, visit: &dyn Fn(&mut Map<String, Value>)) {
     }
 }
 
-/// Whether a schema needs the legacy phases this port does not carry.
-fn unsupported_schema(value: &Value, preserve_nullable: bool) -> bool {
+/// The nodes one schema may expand to while its references are inlined.
+const SCHEMA_NODE_BUDGET: usize = 200_000;
+
+/// Legacy `resolveLocalReference`: the value a `#/...` JSON pointer names.
+fn resolve_reference<'a>(root: &'a Value, reference: &str) -> Option<&'a Value> {
+    let mut current = root;
+    for segment in reference.strip_prefix("#/")?.split('/') {
+        if segment.is_empty() {
+            continue;
+        }
+        let segment = segment.replace("~1", "/").replace("~0", "~");
+        current = current.as_object()?.get(&segment)?;
+    }
+    Some(current)
+}
+
+/// Legacy `inlineLocalSchemaRefs`: a `$ref` into `$defs` or `definitions`
+/// becomes the schema it names, its sibling keys winning; a reference that is
+/// already being expanded is dropped.
+fn inline_references(
+    node: &Value,
+    root: &Value,
+    active: &mut Vec<String>,
+    budget: &mut usize,
+) -> Result<Value, ()> {
+    *budget = budget.checked_sub(1).ok_or(())?;
+    let record = match node {
+        Value::Array(items) => {
+            return items
+                .iter()
+                .map(|item| inline_references(item, root, active, budget))
+                .collect::<Result<Vec<_>, _>>()
+                .map(Value::Array);
+        }
+        Value::Object(record) => record,
+        other => return Ok(other.clone()),
+    };
+    let reference = record
+        .get("$ref")
+        .and_then(Value::as_str)
+        .filter(|reference| {
+            reference.starts_with("#/$defs/") || reference.starts_with("#/definitions/")
+        });
+    let Some(reference) = reference else {
+        let mut inlined = Map::new();
+        for (key, value) in record {
+            inlined.insert(key.clone(), inline_references(value, root, active, budget)?);
+        }
+        return Ok(Value::Object(inlined));
+    };
+    let mut rest = record.clone();
+    rest.remove("$ref");
+    let resolved = resolve_reference(root, reference)
+        .filter(|resolved| resolved.is_object() || resolved.is_array())
+        .filter(|_| !active.iter().any(|seen| seen == reference));
+    let Some(resolved) = resolved else {
+        return inline_references(&Value::Object(rest), root, active, budget);
+    };
+    active.push(reference.to_owned());
+    let expanded = inline_references(resolved, root, active, budget);
+    active.pop();
+    let mut merged = match expanded? {
+        Value::Object(expanded) => expanded,
+        _ => Map::new(),
+    };
+    merged.extend(rest);
+    inline_references(&Value::Object(merged), root, active, budget)
+}
+
+/// Legacy `preserveNullable`: a null in a type list or union branch is
+/// recorded as `nullable` before the union is flattened.
+fn preserve_nullable(value: &mut Value) {
     match value {
-        Value::Array(items) => items
-            .iter()
-            .any(|item| unsupported_schema(item, preserve_nullable)),
-        Value::Object(record) => record.iter().any(|(key, child)| {
-            matches!(key.as_str(), "$ref" | "allOf" | "anyOf" | "oneOf")
-                || (preserve_nullable && key.as_str() == "type" && child.is_array())
-                || unsupported_schema(child, preserve_nullable)
-        }),
-        _ => false,
+        Value::Array(items) => items.iter_mut().for_each(preserve_nullable),
+        Value::Object(record) => {
+            let null_branch = |key: &str| {
+                record
+                    .get(key)
+                    .and_then(Value::as_array)
+                    .is_some_and(|branches| {
+                        branches.iter().any(|branch| {
+                            truthy(Some(branch))
+                                && branch.get("type").and_then(Value::as_str) == Some("null")
+                        })
+                    })
+            };
+            let nullable = record
+                .get("type")
+                .and_then(Value::as_array)
+                .is_some_and(|types| types.iter().any(|kind| kind.as_str() == Some("null")))
+                || null_branch("anyOf")
+                || null_branch("oneOf");
+            if nullable {
+                record.insert("nullable".to_owned(), json!(true));
+            }
+            record.values_mut().for_each(preserve_nullable);
+        }
+        _ => {}
     }
 }
 
-/// Legacy `cleanJSONSchemaForAntigravity` for a schema without references or
-/// unions; `preserve_nullable` is the response-schema variant.
-fn clean_schema(mut schema: Value, preserve_nullable: bool) -> Result<Value, ()> {
+/// Legacy `flattenAnyOfOneOf` selection: of the branches that are not null,
+/// the first object, else the first array, else the first typed one.
+fn union_branch(branches: &[Value]) -> Option<Value> {
+    let score = |branch: &Value| {
+        let kind = branch.get("type");
+        if kind.and_then(Value::as_str) == Some("object") || truthy(branch.get("properties")) {
+            3
+        } else if kind.and_then(Value::as_str) == Some("array") || truthy(branch.get("items")) {
+            2
+        } else if truthy(kind) && kind.and_then(Value::as_str) != Some("null") {
+            1
+        } else {
+            0
+        }
+    };
+    let mut best: Option<(&Value, i32)> = None;
+    for branch in branches {
+        if !truthy(Some(branch)) || branch.get("type").and_then(Value::as_str) == Some("null") {
+            continue;
+        }
+        let points = score(branch);
+        if best.is_none_or(|(_, top)| points > top) {
+            best = Some((branch, points));
+        }
+    }
+    best.map(|(branch, _)| branch.clone())
+}
+
+/// Legacy `cleanJSONSchemaForAntigravity`; `nullable` is the response-schema
+/// variant, which keeps a union's nullability.
+fn clean_schema(schema: Value, nullable: bool) -> Result<Value, ()> {
     if !schema.is_object() && !schema.is_array() {
         return Ok(schema);
     }
-    if unsupported_schema(&schema, preserve_nullable) {
-        return Err(());
-    }
+    let mut budget = SCHEMA_NODE_BUDGET;
+    let mut schema = inline_references(&schema, &schema, &mut Vec::new(), &mut budget)?;
     normalize_malformed(&mut schema, None);
     // const to enum.
     walk(&mut schema, &|record| {
@@ -994,6 +1106,72 @@ fn clean_schema(mut schema: Value, preserve_nullable: bool) -> Result<Value, ()>
         record.insert("enum".to_owned(), Value::Array(strings));
         if !truthy(record.get("type")) {
             record.insert("type".to_owned(), json!("string"));
+        }
+    });
+    if nullable {
+        preserve_nullable(&mut schema);
+    }
+    // allOf members merge their properties and required names.
+    walk(&mut schema, &|record| {
+        let Some(Value::Array(members)) = record.get("allOf") else {
+            return;
+        };
+        let mut properties = Map::new();
+        let mut has_properties = false;
+        let mut required: Vec<String> = Vec::new();
+        let mut has_required = false;
+        for member in members {
+            let found = member
+                .get("properties")
+                .and_then(Value::as_object)
+                .filter(|found| !found.is_empty());
+            if let Some(found) = found {
+                has_properties = true;
+                properties.extend(found.clone());
+            }
+            if let Some(names) = member.get("required").and_then(Value::as_array) {
+                has_required = true;
+                for name in names.iter().filter_map(Value::as_str) {
+                    if !required.iter().any(|known| known == name) {
+                        required.push(name.to_owned());
+                    }
+                }
+            }
+        }
+        record.remove("allOf");
+        if has_properties {
+            let mut next = match record.remove("properties") {
+                Some(Value::Object(existing)) => existing,
+                _ => Map::new(),
+            };
+            next.extend(properties);
+            record.insert("properties".to_owned(), Value::Object(next));
+        }
+        if has_required {
+            let mut next: Vec<Value> = match record.remove("required") {
+                Some(Value::Array(existing)) => {
+                    existing.into_iter().filter(Value::is_string).collect()
+                }
+                _ => Vec::new(),
+            };
+            next.extend(required.into_iter().map(Value::String));
+            record.insert("required".to_owned(), Value::Array(next));
+        }
+    });
+    // A union keeps one branch.
+    walk(&mut schema, &|record| {
+        for key in ["anyOf", "oneOf"] {
+            let selected = record
+                .get(key)
+                .and_then(Value::as_array)
+                .and_then(|branches| union_branch(branches.as_slice()));
+            let Some(selected) = selected else {
+                continue;
+            };
+            record.remove(key);
+            if let Value::Object(selected) = selected {
+                record.extend(selected);
+            }
         }
     });
     // A type list keeps its first type that is not null.
@@ -2190,26 +2368,27 @@ mod tests {
     }
 
     #[test]
-    fn schemas_the_port_cannot_flatten_are_refused() {
-        let tool = |parameters: Value| {
-            json!({
-                "messages": [{"role": "user", "content": "hi"}],
-                "tools": [{"type": "function", "function": {"name": "t", "parameters": parameters}}],
-            })
-        };
-        for parameters in [
-            json!({"type": "object", "properties": {"a": {"anyOf": [{"type": "string"}, {"type": "null"}]}}}),
-            json!({"type": "object", "properties": {"a": {"$ref": "#/$defs/a"}}, "$defs": {"a": {"type": "string"}}}),
-            json!({"allOf": [{"type": "object"}]}),
-            json!({"type": "object", "properties": {"a": {"oneOf": [{"type": "string"}]}}}),
-        ] {
-            assert!(request(
-                &tool(parameters),
-                "gemini-2.5-flash",
-                RequestOptions::default()
-            )
-            .is_err());
+    fn a_schema_that_expands_without_end_is_refused() {
+        // Every definition names the next one twice: the expansion doubles
+        // at each level.
+        let mut definitions = Map::new();
+        for level in 0..40 {
+            let next = json!({"$ref": format!("#/$defs/d{}", level + 1)});
+            definitions.insert(
+                format!("d{level}"),
+                json!({"type": "object", "properties": {"a": next.clone(), "b": next}}),
+            );
         }
+        definitions.insert("d40".to_owned(), json!({"type": "string"}));
+        let body = json!({
+            "messages": [{"role": "user", "content": "hi"}],
+            "tools": [{"type": "function", "function": {"name": "t", "parameters": {
+                "type": "object",
+                "properties": {"root": {"$ref": "#/$defs/d0"}},
+                "$defs": definitions,
+            }}}],
+        });
+        assert!(request(&body, "gemini-2.5-flash", RequestOptions::default()).is_err());
     }
 
     #[test]

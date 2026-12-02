@@ -198,7 +198,7 @@ async fn a_gemini_account_serves_chat_completions_translated() {
     assert_eq!(status, StatusCode::OK, "{text}");
     assert!(text.contains("Hello from Gemini"), "{text}");
 
-    // A schema the translator cannot flatten is refused before any call.
+    // A union in a tool schema is flattened to the branch Gemini can take.
     let response = chat(serde_json::json!({
         "model":"gemini-chat",
         "messages":[{"role":"user","content":"hi"}],
@@ -211,14 +211,30 @@ async fn a_gemini_account_serves_chat_completions_translated() {
     .unwrap();
     let status = response.status();
     let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
+
+    // A tool call whose arguments are not a JSON string is refused before
+    // any call.
+    let response = chat(serde_json::json!({
+        "model":"gemini-chat",
+        "messages":[
+            {"role":"user","content":"hi"},
+            {"role":"assistant","tool_calls":[{"id":"call_1","type":"function","function":{"name":"union","arguments":{"value":"x"}}}]},
+            {"role":"tool","tool_call_id":"call_1","content":"done"}
+        ]
+    }))
+    .await
+    .unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
     assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
-    assert!(
-        text.contains("Unsupported OpenAI request for Gemini translation"),
-        "{text}"
-    );
 
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 5);
+    assert_eq!(
+        requests[4].2["tools"][0]["functionDeclarations"][0]["parameters"]["properties"]["value"],
+        serde_json::json!({"type":"string"})
+    );
     let (uri, headers, body) = &requests[0];
     assert_eq!(uri, "/v1beta/models/gemini-2.5-flash:generateContent");
     assert_eq!(headers["x-goog-api-key"], "gemini-provider-secret");

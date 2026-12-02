@@ -5128,6 +5128,464 @@
    ]
   },
   {
+   "name": "references and unions are flattened",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "refs",
+       "parameters": {
+        "type": "object",
+        "$defs": {
+         "Point": {
+          "type": "object",
+          "properties": {
+           "x": {
+            "type": "number"
+           },
+           "y": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "x"
+          ]
+         },
+         "Loop": {
+          "type": "object",
+          "properties": {
+           "next": {
+            "$ref": "#/$defs/Loop"
+           }
+          }
+         },
+         "Name": {
+          "type": "string",
+          "description": "a name"
+         }
+        },
+        "definitions": {
+         "Old": {
+          "type": "integer"
+         }
+        },
+        "properties": {
+         "point": {
+          "$ref": "#/$defs/Point",
+          "description": "override"
+         },
+         "loop": {
+          "$ref": "#/$defs/Loop"
+         },
+         "old": {
+          "$ref": "#/definitions/Old"
+         },
+         "missing": {
+          "$ref": "#/$defs/Nope",
+          "type": "string"
+         },
+         "external": {
+          "$ref": "https://example.com/schema.json"
+         },
+         "named": {
+          "$ref": "#/$defs/Name"
+         },
+         "optional": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "choice": {
+          "oneOf": [
+           {
+            "type": "null"
+           },
+           {
+            "type": "integer"
+           },
+           {
+            "type": "array",
+            "items": {
+             "type": "string"
+            }
+           },
+           {
+            "type": "object",
+            "properties": {
+             "a": {
+              "type": "string"
+             }
+            }
+           }
+          ]
+         },
+         "nothing": {
+          "anyOf": [
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "empty": {
+          "anyOf": []
+         },
+         "mixed": {
+          "anyOf": [
+           true,
+           {
+            "type": "boolean"
+           }
+          ],
+          "description": "kept"
+         },
+         "both": {
+          "allOf": [
+           {
+            "properties": {
+             "a": {
+              "type": "string"
+             }
+            },
+            "required": [
+             "a"
+            ]
+           },
+           {
+            "properties": {
+             "b": {
+              "type": "number"
+             }
+            },
+            "required": [
+             "b",
+             "a",
+             5
+            ]
+           },
+           "junk"
+          ],
+          "properties": {
+           "c": {
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "c",
+           1
+          ]
+         },
+         "single": {
+          "allOf": [
+           {
+            "type": "string"
+           }
+          ]
+         },
+         "nested": {
+          "type": "array",
+          "items": {
+           "anyOf": [
+            {
+             "$ref": "#/$defs/Point"
+            },
+            {
+             "type": "null"
+            }
+           ]
+          }
+         }
+        }
+       }
+      }
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "refs",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "point": {
+           "type": "object",
+           "properties": {
+            "x": {
+             "type": "number"
+            },
+            "y": {
+             "type": "number"
+            }
+           },
+           "required": [
+            "x"
+           ],
+           "description": "override"
+          },
+          "loop": {
+           "type": "object",
+           "properties": {
+            "next": {}
+           }
+          },
+          "old": {
+           "type": "integer"
+          },
+          "missing": {
+           "type": "string"
+          },
+          "external": {},
+          "named": {
+           "type": "string",
+           "description": "a name"
+          },
+          "optional": {
+           "type": "string"
+          },
+          "choice": {
+           "type": "object",
+           "properties": {
+            "a": {
+             "type": "string"
+            }
+           }
+          },
+          "nothing": {},
+          "empty": {},
+          "mixed": {
+           "description": "kept",
+           "type": "boolean"
+          },
+          "both": {
+           "properties": {
+            "c": {
+             "type": "boolean"
+            },
+            "a": {
+             "type": "string"
+            },
+            "b": {
+             "type": "number"
+            }
+           },
+           "required": [
+            "c",
+            "a",
+            "b"
+           ],
+           "type": "object"
+          },
+          "single": {},
+          "nested": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "x": {
+              "type": "number"
+             },
+             "y": {
+              "type": "number"
+             }
+            },
+            "required": [
+             "x"
+            ]
+           }
+          }
+         }
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "refs",
+     "refs"
+    ]
+   ]
+  },
+  {
+   "name": "response schema keeps nullability",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "response_format": {
+     "type": "json_schema",
+     "json_schema": {
+      "name": "out",
+      "schema": {
+       "type": "object",
+       "properties": {
+        "a": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "b": {
+         "anyOf": [
+          {
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "c": {
+         "oneOf": [
+          {
+           "type": "null"
+          },
+          {
+           "$ref": "#/$defs/T"
+          }
+         ]
+        },
+        "d": {
+         "type": [
+          "number"
+         ]
+        }
+       },
+       "$defs": {
+        "T": {
+         "type": "boolean"
+        }
+       }
+      }
+     }
+    }
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     },
+     "responseMimeType": "application/json",
+     "responseSchema": {
+      "type": "object",
+      "properties": {
+       "a": {
+        "type": "string",
+        "nullable": true
+       },
+       "b": {
+        "nullable": true,
+        "type": "integer"
+       },
+       "c": {
+        "nullable": true,
+        "type": "boolean"
+       },
+       "d": {
+        "type": "number"
+       }
+      }
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
    "name": "google search tool",
    "model": "gemini-2.5-flash",
    "body": {
