@@ -985,6 +985,9 @@ mod chat_tests {
 pub(crate) const MEDIA_NO_CREDENTIAL: &str =
     "Vertex AI requires a Service Account JSON (with project_id) or a Vertex AI Express API key";
 
+/// The URL and headers of a Vertex media request.
+pub(crate) type MediaRequest = (String, Vec<(&'static str, String)>);
+
 /// Legacy `buildModelRequest` (`vertexMedia.ts`): a service-account bearer
 /// calls the project-scoped publisher model on the regional host
 /// (`{region}-aiplatform.googleapis.com`); an Express key calls the
@@ -997,7 +1000,7 @@ pub(crate) fn media_request(
     query_key: bool,
     model: &str,
     action: &str,
-) -> Result<(String, Vec<(&'static str, String)>), &'static str> {
+) -> Result<MediaRequest, &'static str> {
     let mut headers = vec![("content-type", "application/json".to_owned())];
     let path = base.path();
     let mut url = base.clone();
