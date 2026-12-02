@@ -36,8 +36,6 @@ pub(crate) const MAX_PRINCIPAL_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_GLOBAL_BYTES: usize = 64 * 1024 * 1024;
 pub(crate) const DEFAULT_TTL_SECONDS: i64 = 24 * 60 * 60;
 pub(crate) const MAX_TTL_SECONDS: i64 = 7 * 24 * 60 * 60;
-// Read by the store stats and the MCP CCR tools.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const MAX_MCP_FULL_BYTES: usize = 256 * 1024;
 /// Legacy `DEFAULT_CCR_CONFIG.minChars`.
 pub(crate) const DEFAULT_MIN_CHARS: u32 = 600;
@@ -185,21 +183,20 @@ enum Eviction {
 /// What a store call did (legacy `StoreCcrBlockResult`). The hash, metadata
 /// and reason are what the MCP store tool answers.
 #[derive(Debug, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) enum Stored {
     Stored { hash: String, metadata: Value },
-    Rejected { hash: String, reason: &'static str },
+    Rejected { reason: &'static str },
 }
 
 impl Stored {
     #[cfg(test)]
-    fn to_value(&self) -> Value {
+    fn to_value(&self, text: &str) -> Value {
         match self {
             Self::Stored { hash, metadata } => {
                 json!({"stored": true, "hash": hash, "metadata": metadata})
             }
-            Self::Rejected { hash, reason } => {
-                json!({"stored": false, "hash": hash, "reason": reason})
+            Self::Rejected { reason } => {
+                json!({"stored": false, "hash": hash_content(text), "reason": reason})
             }
         }
     }
@@ -346,9 +343,9 @@ impl Store {
         self.total_bytes + bytes <= MAX_GLOBAL_BYTES
     }
 
-    fn reject(&mut self, hash: String, owner: &str, reason: &'static str) -> Stored {
+    fn reject(&mut self, owner: &str, reason: &'static str) -> Stored {
         self.lifecycle.entry(owner.to_owned()).or_default().rejected += 1;
-        Stored::Rejected { hash, reason }
+        Stored::Rejected { reason }
     }
 
     /// Legacy `tryStoreBlock`.
@@ -376,13 +373,13 @@ impl Store {
         }
         let bytes = text.len();
         if bytes > MAX_BLOCK_BYTES {
-            return self.reject(hash, owner, "block_too_large");
+            return self.reject(owner, "block_too_large");
         }
         if !self.fits_principal(owner, bytes) {
-            return self.reject(hash, owner, "principal_budget_exceeded");
+            return self.reject(owner, "principal_budget_exceeded");
         }
         if !self.fits_global(owner, bytes) {
-            return self.reject(hash, owner, "global_budget_exceeded");
+            return self.reject(owner, "global_budget_exceeded");
         }
         let content_type = options
             .content_type
@@ -469,7 +466,6 @@ impl Store {
 
     /// Legacy `inspectCcrBlock`.
     // Served by the MCP CCR tools.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn inspect(
         &mut self,
         hash: &str,
@@ -485,7 +481,6 @@ impl Store {
 
     /// Legacy `listCcrBlocks`: newest first, `limit` 1 to 100 (25).
     // Served by the MCP CCR tools.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn list(
         &mut self,
         principal: Option<&str>,
@@ -516,14 +511,12 @@ impl Store {
 
     /// Legacy `deleteCcrBlock`.
     // Served by the MCP CCR tools.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn delete(&mut self, hash: &str, principal: Option<&str>) -> bool {
         self.remove_entry(&store_key(hash, principal), None)
     }
 
     /// Legacy `getCcrStoreStats`.
     // Served by the MCP CCR tools.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn stats(&mut self, principal: Option<&str>, now: i64) -> Value {
         self.purge_expired(now);
         let owner = principal.unwrap_or(ANON);
@@ -559,7 +552,6 @@ impl Store {
     /// Legacy `handleCcrRetrieve`: the block (or the query over it) for its
     /// owner; a found block counts a retrieval whatever the query returns.
     // Served by the MCP CCR tools.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn handle_retrieve(
         &mut self,
         args: &Value,
@@ -591,8 +583,6 @@ pub(crate) fn marker(hash: &str, chars: usize) -> String {
     format!("[CCR retrieve hash={hash} chars={chars}]")
 }
 
-// Served by the MCP CCR retrieve tool.
-#[cfg_attr(not(test), allow(dead_code))]
 /// Legacy `queryBlock`: `head`/`tail` (`n`), `lines` (1-indexed `start` and
 /// `end`), `grep` (`pattern`, `unique`) or `stats` over a block.
 pub(crate) fn query_block(text: &str, query: &Value) -> Result<String, String> {
@@ -1037,7 +1027,7 @@ mod tests {
                                 },
                                 options["now"].as_i64().unwrap_or(now),
                             )
-                            .to_value()
+                            .to_value(&text)
                     }
                     "retrieve" => match store.handle_retrieve(&op["args"], principal(op), at) {
                         Ok(content) => json!({"content": content}),

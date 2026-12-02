@@ -3881,6 +3881,28 @@ pub fn router(state: ProxyState) -> Router {
             "/api/a2a/tasks/{id}/cancel",
             post(control_plane::a2a_tasks::cancel),
         )
+        // The management MCP server.
+        .route(
+            "/api/mcp/stream",
+            post(control_plane::mcp_server::post_stream)
+                .get(control_plane::mcp_server::get_stream)
+                .delete(control_plane::mcp_server::delete_stream),
+        )
+        .route(
+            "/api/mcp/sse",
+            post(control_plane::mcp_server::post_sse).get(control_plane::mcp_server::get_sse),
+        )
+        .route("/api/mcp/tools", get(control_plane::mcp_server::tools))
+        .route(
+            "/api/settings/mcp",
+            get(control_plane::mcp_server::get_settings)
+                .put(control_plane::mcp_server::put_settings),
+        )
+        .route(
+            "/api/admin/settings/mcp",
+            get(control_plane::mcp_server::get_settings)
+                .put(control_plane::mcp_server::put_settings),
+        )
         .route(
             "/api/settings/a2a",
             get(control_plane::a2a_tasks::get_settings).put(control_plane::a2a_tasks::put_settings),
