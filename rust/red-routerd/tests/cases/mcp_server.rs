@@ -321,6 +321,55 @@ async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
         StatusCode::UNAUTHORIZED
     );
 
+    // Tools over the router's own API and the memory store, as the key.
+    let opened = post(MANAGE_KEY, None, initialize.clone()).await.unwrap();
+    let managed = opened.headers()["mcp-session-id"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let call = |id: i64, name: &'static str, arguments: serde_json::Value| {
+        let request = post(MANAGE_KEY, Some(managed.clone()), tool(id, name, arguments));
+        async move { event(request.await.unwrap().text().await.unwrap()) }
+    };
+    let text_of = |reply: &serde_json::Value| -> serde_json::Value {
+        serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    let stats = call(20, "omniroute_cache_stats", serde_json::json!({})).await;
+    assert!(stats["result"].get("isError").is_none(), "{stats}");
+    assert!(text_of(&stats)["semanticCache"]["hits"].is_number());
+    let added = call(
+        21,
+        "omniroute_memory_add",
+        serde_json::json!({"type": "factual", "key": "lang", "content": "prefers rust", "apiKeyId": "someone-else"}),
+    )
+    .await;
+    assert_eq!(text_of(&added)["data"]["memory"]["apiKeyId"], "mcp-manage");
+    let found = call(22, "omniroute_memory_search", serde_json::json!({})).await;
+    assert_eq!(text_of(&found)["data"]["count"], 1);
+    let cleared = call(23, "omniroute_memory_clear", serde_json::json!({})).await;
+    assert_eq!(text_of(&cleared)["data"]["deletedCount"], 1);
+    // The upstream is unreachable: the chat call answers the legacy error.
+    let routed = call(
+        24,
+        "omniroute_route_request",
+        serde_json::json!({"model": "any-model", "messages": [{"role": "user", "content": "hi"}]}),
+    )
+    .await;
+    assert_eq!(routed["result"]["isError"], true);
+    assert!(routed["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("Error: RedRouter API error ["));
+    let audited: serde_json::Value = admin_get("/api/mcp/audit?apiKeyId=mcp-manage&limit=50")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    // Two CCR calls, the cache stats and the failed chat call; the memory
+    // tools are not audited.
+    assert_eq!(audited["total"], 4, "{audited}");
+
     // With enforcement on, a tool needs its scopes.
     assert_eq!(
         configure(serde_json::json!({"enforceScopes": true}))
@@ -379,6 +428,119 @@ async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
     assert_eq!(
         refused["entries"][0]["errorCode"],
         "scope_denied:missing_scopes"
+    );
+    // The legacy management retrieve route serves anonymous blocks only.
+    let retrieve = |key: &'static str, body: &'static str| {
+        client
+            .post(format!("{base}/api/compression/retrieve"))
+            .bearer_auth(key)
+            .header("content-type", "application/json")
+            .body(body)
+            .send()
+    };
+    assert_eq!(
+        retrieve(CONNECT_KEY, r#"{"hash":"0123456789abcdef01234567"}"#)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let invalid = retrieve(ADMIN_KEY, "{").await.unwrap();
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        invalid.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({"error": "Invalid JSON body"})
+    );
+    assert_eq!(
+        retrieve(ADMIN_KEY, r#"{"hash":"abc"}"#)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let missing: serde_json::Value = retrieve(
+        ADMIN_KEY,
+        r#"{"hash":"feedfacefeedfacefeedface","mode":"head","n":1}"#,
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(missing, serde_json::json!({"found": false}));
+    // The stdio transport: a red-routerd mcp-stdio bridge relays each line.
+    assert_eq!(
+        configure(serde_json::json!({"transport": "stdio"}))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let stdio = |session: Option<&'static str>, body: serde_json::Value| {
+        let mut request = client
+            .post(format!("{base}/api/mcp/stdio"))
+            .bearer_auth(CONNECT_KEY)
+            .header("x-mcp-stdio-pid", "4242")
+            .json(&body);
+        if let Some(session) = session {
+            request = request.header("x-mcp-stdio-session", session);
+        }
+        request.send()
+    };
+    assert_eq!(
+        stdio(
+            None,
+            serde_json::json!({"jsonrpc":"2.0","id":1,"method":"ping"})
+        )
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let initialized: serde_json::Value = stdio(Some("bridge-1"), initialize.clone())
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(initialized["result"]["protocolVersion"], "2025-06-18");
+    let listed: serde_json::Value = stdio(
+        Some("bridge-1"),
+        serde_json::json!([{"jsonrpc":"2.0","id":2,"method":"tools/list"}]),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(listed[0]["id"], 2);
+    assert_eq!(
+        stdio(
+            Some("bridge-1"),
+            serde_json::json!({"jsonrpc":"2.0","method":"notifications/heartbeat"})
+        )
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::ACCEPTED
+    );
+    let status: serde_json::Value = admin_get("/api/mcp/status")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(status["transport"], "stdio");
+    assert_eq!(status["online"], true);
+    assert_eq!(status["heartbeat"]["pid"], 4242);
+    assert_eq!(status["heartbeat"]["transport"], "stdio");
+    // The HTTP transports are closed while stdio is selected.
+    assert_eq!(
+        post(MANAGE_KEY, None, initialize.clone())
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
     );
     gateway_task.abort();
 }

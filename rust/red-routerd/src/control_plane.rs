@@ -2799,6 +2799,10 @@ impl ControlPlane {
         } else {
             None
         };
+        // The CCR store's durable tier lives in SQLite with the usage ledger.
+        if let Some(pool) = database.sql_pool().filter(|_| sqlite) {
+            crate::compression_ccr::attach_durable(pool.clone());
+        }
         let plane = Self(Arc::new(Inner {
             provider_models: RwLock::new(Some(Arc::new(provider_models))),
             payload_rules: RwLock::new(Arc::new(payload_rules)),

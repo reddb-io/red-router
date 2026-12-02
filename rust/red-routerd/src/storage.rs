@@ -1282,6 +1282,8 @@ impl Database {
                         crate::control_plane::mcp_server::CREATE_AUDIT_TOOL_INDEX,
                         crate::control_plane::mcp_server::CREATE_AUDIT_CREATED_INDEX,
                         crate::control_plane::mcp_server::CREATE_AUDIT_KEY_INDEX,
+                        crate::compression_ccr::CREATE_BLOCKS,
+                        crate::compression_ccr::CREATE_BLOCKS_EXPIRY_INDEX,
                         crate::control_plane::memories::CREATE,
                         crate::control_plane::memories::CREATE_KEY_INDEX,
                         crate::control_plane::memories::CREATE_CREATED_INDEX,

@@ -16,9 +16,18 @@
 //! The store is bounded like the legacy one: 5,000 entries, 2 MiB per block,
 //! 16 MiB per principal and 64 MiB in all, a TTL of a day by default (60 s to
 //! seven days), least-recently-used eviction (the storing principal's blocks
-//! first) and per-principal lifecycle counters. Deliberate differences: the
-//! store is memory only (the legacy durable SQLite tier, `ccr_blocks`, is not
-//! ported, so a restart loses the blocks, which the cutover drops anyway);
+//! first) and per-principal lifecycle counters.
+//!
+//! The map is the hot cache over a durable SQLite tier (legacy
+//! `src/lib/db/ccrBlocks.ts`, `redrouter_ccr_blocks`, imported from the
+//! legacy `ccr_blocks` at cutover): a new block of at most 512 KiB is written
+//! off the request path, an expired or deleted block is removed (a capacity
+//! eviction keeps its row), and a retrieve that misses the map reads the row
+//! back and re-admits it under the same budgets (serving it from the row when
+//! it no longer fits). Writes, deletes and reads share one FIFO queue so a
+//! read never overtakes a delete; at most 1,000 writes wait, past which new
+//! blocks stay memory only. `COMPRESSION_CCR_DURABLE_STORE=false` keeps the
+//! store memory only. Deliberate differences:
 //! lengths count UTF-16 units as the legacy does, but a 200-unit preamble that
 //! would split a surrogate pair stops before it; and the grep mode's
 //! catastrophic-backtracking check approximates the legacy `safe-regex` (star
@@ -28,7 +37,9 @@
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
+use tokio::sync::{mpsc, oneshot};
 
 pub(crate) const MAX_ENTRIES: usize = 5_000;
 pub(crate) const MAX_BLOCK_BYTES: usize = 2 * 1024 * 1024;
@@ -283,9 +294,13 @@ impl Store {
             self.principal_bytes
                 .insert(entry.principal.clone(), remaining);
         }
-        let counters = self.lifecycle.entry(entry.principal).or_default();
+        let counters = self.lifecycle.entry(entry.principal.clone()).or_default();
         match reason {
-            Some(Eviction::Expired) => counters.expired += 1,
+            Some(Eviction::Expired) => {
+                counters.expired += 1;
+                // Expiry finishes a block; a capacity eviction keeps its row.
+                forget_durable(&entry.principal, &entry.hash);
+            }
             Some(Eviction::Capacity) => counters.capacity += 1,
             None => {}
         }
@@ -404,11 +419,30 @@ impl Store {
             expires_at: now + ttl * 1000,
         };
         let metadata = self.metadata(&entry);
+        if bytes <= MAX_DURABLE_BLOCK_BYTES {
+            defer_durable(DurableOp::Persist(Box::new(entry.clone())), true);
+        }
         self.entries.insert(key, entry);
         self.total_bytes += bytes;
         self.principal_bytes
             .insert(owner.to_owned(), self.principal_bytes(owner) + bytes);
         Stored::Stored { hash, metadata }
+    }
+
+    /// Legacy `rehydrateEntry`: a block read back from the durable tier
+    /// joins the map when it still fits the budgets.
+    fn readmit(&mut self, entry: Entry) {
+        let key = store_key(&entry.hash, Some(&entry.principal));
+        if self.entries.get(&key).is_some() {
+            return;
+        }
+        let owner = entry.principal.clone();
+        if self.fits_principal(&owner, entry.bytes) && self.fits_global(&owner, entry.bytes) {
+            self.total_bytes += entry.bytes;
+            self.principal_bytes
+                .insert(owner.clone(), self.principal_bytes(&owner) + entry.bytes);
+            self.entries.insert(key, entry);
+        }
     }
 
     /// Legacy `retrieveBlock`: the verbatim block of this principal.
@@ -512,7 +546,11 @@ impl Store {
     /// Legacy `deleteCcrBlock`.
     // Served by the MCP CCR tools.
     pub(crate) fn delete(&mut self, hash: &str, principal: Option<&str>) -> bool {
-        self.remove_entry(&store_key(hash, principal), None)
+        let removed = self.remove_entry(&store_key(hash, principal), None);
+        // An explicit delete reaches the durable tier too, or the next
+        // retrieve would bring the block back.
+        forget_durable(principal.unwrap_or(ANON), hash);
+        removed
     }
 
     /// Legacy `getCcrStoreStats`.
@@ -576,6 +614,271 @@ impl Store {
             Some(_) => query_block(&block, args),
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// The durable tier (legacy `src/lib/db/ccrBlocks.ts`)
+// ---------------------------------------------------------------------------
+
+pub(crate) const CREATE_BLOCKS: &str = "CREATE TABLE IF NOT EXISTS redrouter_ccr_blocks (principal_id TEXT NOT NULL, hash TEXT NOT NULL, content TEXT NOT NULL, bytes INTEGER NOT NULL, chars INTEGER NOT NULL, lines INTEGER NOT NULL, content_type TEXT NOT NULL DEFAULT 'text/plain', source TEXT NOT NULL DEFAULT 'compression', created_at INTEGER NOT NULL, last_accessed_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY (principal_id, hash))";
+pub(crate) const CREATE_BLOCKS_EXPIRY_INDEX: &str =
+    "CREATE INDEX IF NOT EXISTS redrouter_ccr_blocks_expires ON redrouter_ccr_blocks (expires_at)";
+/// Legacy `MAX_DURABLE_BLOCK_BYTES`: larger blocks stay memory only.
+pub(crate) const MAX_DURABLE_BLOCK_BYTES: usize = 512 * 1024;
+/// Legacy `MAX_PENDING_DURABLE_WRITES`.
+const MAX_PENDING_DURABLE_WRITES: usize = 1_000;
+/// Legacy `PRUNE_EVERY_N_WRITES`.
+const PRUNE_EVERY_N_WRITES: u32 = 200;
+/// The legacy switch that keeps the store memory only.
+const DURABLE_SWITCH: &str = "COMPRESSION_CCR_DURABLE_STORE";
+
+/// One queued durable operation (legacy `deferDurable`).
+enum DurableOp {
+    Persist(Box<Entry>),
+    Delete {
+        principal: String,
+        hash: String,
+    },
+    Touch {
+        principal: String,
+        hash: String,
+        at: i64,
+    },
+    Load {
+        principal: String,
+        hash: String,
+        now: i64,
+        reply: oneshot::Sender<Option<Entry>>,
+    },
+}
+
+static DURABLE: Mutex<Option<mpsc::UnboundedSender<DurableOp>>> = Mutex::new(None);
+static PENDING_DURABLE: AtomicUsize = AtomicUsize::new(0);
+static DURABLE_WARNED: AtomicBool = AtomicBool::new(false);
+
+fn durable_sender() -> Option<mpsc::UnboundedSender<DurableOp>> {
+    DURABLE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+/// Queue a durable operation; a droppable write is dropped under backpressure
+/// (the block stays in the map, and the client stores it again).
+fn defer_durable(op: DurableOp, droppable: bool) {
+    let Some(sender) = durable_sender() else {
+        return;
+    };
+    if droppable && PENDING_DURABLE.load(Ordering::Relaxed) >= MAX_PENDING_DURABLE_WRITES {
+        return;
+    }
+    PENDING_DURABLE.fetch_add(1, Ordering::Relaxed);
+    if sender.send(op).is_err() {
+        PENDING_DURABLE.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+fn forget_durable(principal: &str, hash: &str) {
+    defer_durable(
+        DurableOp::Delete {
+            principal: principal.to_owned(),
+            hash: hash.to_owned(),
+        },
+        false,
+    );
+}
+
+fn warn_durable(operation: &str) {
+    if !DURABLE_WARNED.swap(true, Ordering::Relaxed) {
+        eprintln!("Rust CCR durable {operation} failed");
+    }
+}
+
+/// Back the store with SQLite (legacy `durableTierEnabled`); the latest
+/// database attached wins.
+pub(crate) fn attach_durable(pool: sqlx::AnyPool) {
+    if std::env::var(DURABLE_SWITCH).is_ok_and(|value| value == "false") {
+        return;
+    }
+    let (sender, receiver) = mpsc::unbounded_channel();
+    *DURABLE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sender);
+    tokio::spawn(run_durable(pool, receiver));
+}
+
+async fn run_durable(pool: sqlx::AnyPool, mut receiver: mpsc::UnboundedReceiver<DurableOp>) {
+    let mut writes = 0;
+    while let Some(op) = receiver.recv().await {
+        PENDING_DURABLE.fetch_sub(1, Ordering::Relaxed);
+        match op {
+            DurableOp::Persist(entry) => {
+                if persist(&pool, &entry).await.is_err() {
+                    warn_durable("persist");
+                }
+                writes += 1;
+                if writes >= PRUNE_EVERY_N_WRITES {
+                    writes = 0;
+                    if sqlx::query("DELETE FROM redrouter_ccr_blocks WHERE expires_at <= $1")
+                        .bind(now_ms())
+                        .execute(&pool)
+                        .await
+                        .is_err()
+                    {
+                        warn_durable("prune");
+                    }
+                }
+            }
+            DurableOp::Delete { principal, hash } => {
+                if delete_row(&pool, &principal, &hash).await.is_err() {
+                    warn_durable("delete");
+                }
+            }
+            DurableOp::Touch {
+                principal,
+                hash,
+                at,
+            } => {
+                if sqlx::query("UPDATE redrouter_ccr_blocks SET last_accessed_at = $1 WHERE principal_id = $2 AND hash = $3")
+                    .bind(at)
+                    .bind(&principal)
+                    .bind(&hash)
+                    .execute(&pool)
+                    .await
+                    .is_err()
+                {
+                    warn_durable("touch");
+                }
+            }
+            DurableOp::Load {
+                principal,
+                hash,
+                now,
+                reply,
+            } => {
+                let loaded = load(&pool, &principal, &hash, now).await;
+                if loaded.is_err() {
+                    warn_durable("load");
+                }
+                let _ = reply.send(loaded.ok().flatten());
+            }
+        }
+    }
+}
+
+async fn persist(pool: &sqlx::AnyPool, entry: &Entry) -> Result<(), sqlx::Error> {
+    let number = |value: usize| i64::try_from(value).unwrap_or(i64::MAX);
+    sqlx::query("INSERT OR REPLACE INTO redrouter_ccr_blocks (principal_id, hash, content, bytes, chars, lines, content_type, source, created_at, last_accessed_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)")
+        .bind(&entry.principal)
+        .bind(&entry.hash)
+        .bind(&entry.content)
+        .bind(number(entry.bytes))
+        .bind(number(entry.chars))
+        .bind(number(entry.lines))
+        .bind(&entry.content_type)
+        .bind(entry.source)
+        .bind(entry.created_at)
+        .bind(entry.last_accessed_at)
+        .bind(entry.expires_at)
+        .execute(pool)
+        .await
+        .map(|_| ())
+}
+
+async fn delete_row(pool: &sqlx::AnyPool, principal: &str, hash: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM redrouter_ccr_blocks WHERE principal_id = $1 AND hash = $2")
+        .bind(principal)
+        .bind(hash)
+        .execute(pool)
+        .await
+        .map(|_| ())
+}
+
+/// Legacy `loadCcrBlock`: an expired row is deleted and reads as a miss.
+async fn load(
+    pool: &sqlx::AnyPool,
+    principal: &str,
+    hash: &str,
+    now: i64,
+) -> Result<Option<Entry>, sqlx::Error> {
+    use sqlx::Row;
+    let Some(row) = sqlx::query("SELECT content, bytes, chars, lines, content_type, source, created_at, expires_at FROM redrouter_ccr_blocks WHERE principal_id = $1 AND hash = $2")
+        .bind(principal)
+        .bind(hash)
+        .fetch_optional(pool)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let expires_at: i64 = row.try_get("expires_at")?;
+    if expires_at <= now {
+        delete_row(pool, principal, hash).await?;
+        return Ok(None);
+    }
+    let size = |column: &str| -> Result<usize, sqlx::Error> {
+        Ok(usize::try_from(row.try_get::<i64, _>(column)?).unwrap_or(0))
+    };
+    let source: String = row.try_get("source")?;
+    Ok(Some(Entry {
+        hash: hash.to_owned(),
+        principal: principal.to_owned(),
+        content: row.try_get("content")?,
+        bytes: size("bytes")?,
+        chars: size("chars")?,
+        lines: size("lines")?,
+        content_type: row.try_get("content_type")?,
+        source: if source == "mcp" {
+            "mcp"
+        } else {
+            "compression"
+        },
+        created_at: row.try_get("created_at")?,
+        last_accessed_at: now,
+        expires_at,
+    }))
+}
+
+/// Read a block the map no longer holds back from the durable tier, behind
+/// every queued write, and re-admit it.
+async fn rehydrate(hash: &str, principal: Option<&str>, now: i64) -> Option<String> {
+    let sender = durable_sender()?;
+    let owner = principal.unwrap_or(ANON).to_owned();
+    let (reply, answer) = oneshot::channel();
+    PENDING_DURABLE.fetch_add(1, Ordering::Relaxed);
+    let op = DurableOp::Load {
+        principal: owner.clone(),
+        hash: hash.to_owned(),
+        now,
+        reply,
+    };
+    if sender.send(op).is_err() {
+        PENDING_DURABLE.fetch_sub(1, Ordering::Relaxed);
+        return None;
+    }
+    let entry = answer.await.ok()??;
+    let content = entry.content.clone();
+    with_store(|store| store.readmit(entry));
+    defer_durable(
+        DurableOp::Touch {
+            principal: owner,
+            hash: hash.to_owned(),
+            at: now,
+        },
+        false,
+    );
+    Some(content)
+}
+
+/// Legacy `retrieveBlock` with its durable fallback.
+pub(crate) async fn retrieve_durable(
+    hash: &str,
+    principal: Option<&str>,
+    now: i64,
+) -> Option<String> {
+    if let Some(block) = with_store(|store| store.retrieve(hash, principal, now)) {
+        return Some(block);
+    }
+    rehydrate(hash, principal, now).await
 }
 
 /// `[CCR retrieve hash=<hash> chars=<N>]`.
@@ -1110,5 +1413,67 @@ mod tests {
             .is_some());
         assert_eq!(store.lifecycle["busy"].capacity, 1);
         assert_eq!(store.lifecycle["quiet"].capacity, 1);
+    }
+
+    #[tokio::test]
+    async fn the_durable_tier_persists_loads_and_forgets_blocks() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let file = url::Url::from_file_path(directory.path().join("ccr.sqlite")).unwrap();
+        let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+        let database = crate::storage::Database::connect(crate::storage::Backend::Sqlite, &url)
+            .await
+            .unwrap();
+        let pool = database.sql_pool().unwrap().clone();
+        let mut store = Store::default();
+        let text = "durable block\nline two";
+        let Stored::Stored { hash, .. } = store.try_store(
+            text,
+            Some("durable-key"),
+            StoreOptions {
+                source: Some("mcp"),
+                ..StoreOptions::default()
+            },
+            1_000,
+        ) else {
+            panic!("the block is stored");
+        };
+        let entry = store
+            .entries
+            .get(&store_key(&hash, Some("durable-key")))
+            .unwrap()
+            .clone();
+        persist(&pool, &entry).await.unwrap();
+        let loaded = load(&pool, "durable-key", &hash, 2_000)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(loaded.content, text);
+        assert_eq!((loaded.source, loaded.lines, loaded.chars), ("mcp", 2, 22));
+        assert_eq!(loaded.last_accessed_at, 2_000);
+        // Another principal never reads the block.
+        assert!(load(&pool, "other-key", &hash, 2_000)
+            .await
+            .unwrap()
+            .is_none());
+        // A fresh store (after a restart) takes the block back.
+        let mut restarted = Store::default();
+        restarted.readmit(loaded);
+        assert_eq!(
+            restarted
+                .retrieve(&hash, Some("durable-key"), 3_000)
+                .as_deref(),
+            Some(text)
+        );
+        assert_eq!(restarted.total_bytes, text.len());
+        // An expired row reads as a miss and is deleted.
+        assert!(load(&pool, "durable-key", &hash, entry.expires_at)
+            .await
+            .unwrap()
+            .is_none());
+        let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_ccr_blocks")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(rows, 0);
     }
 }

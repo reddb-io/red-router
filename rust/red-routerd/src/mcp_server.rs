@@ -17,7 +17,13 @@
 //! The served tools are the CCR store tools (`omniroute_ccr_*`) over the
 //! compression engine's store, scoped to the calling client key (or, for
 //! the instance admin, to the MCP session, as the legacy caller id falls
-//! back to the session). The other legacy tools are refused by name until
+//! back to the session); the proxied tools (`omniroute_route_request`,
+//! `_web_search`, `_x_search`, `_web_fetch`, `_cache_stats`, `_cache_flush`)
+//! call the router's own routes in process as the caller (its credentials,
+//! else `OMNIROUTE_API_KEY`, as the legacy `omniRouteFetch`) and shape the
+//! answer like the legacy handlers; the memory tools (`omniroute_memory_*`)
+//! read and write the caller key's memories (an admin names the owner with
+//! `apiKeyId`, else `mcp`). The other legacy tools are refused by name until
 //! their features are ported.
 //!
 //! Per-tool scopes (legacy `mcpScopes.ts` and the inline tool scopes) are
@@ -31,10 +37,17 @@
 //! `/api/mcp/audit` and summarized by `/api/mcp/audit/stats` and
 //! `/api/mcp/status`.
 //!
+//! The stdio transport is the `red-routerd mcp-stdio` bridge (`mcp_stdio`),
+//! which relays its standard input to `POST /api/mcp/stdio` while
+//! `mcp_transport` is `stdio`; its heartbeat is the stdio liveness
+//! `/api/mcp/status` reports.
+//!
 //! Deliberate differences: no prompts or resources, argument validation
 //! answers one generic message instead of the zod issue list, result JSON
-//! and the hashed audit input have sorted keys, and the stdio transport is
-//! not served.
+//! and the hashed audit input have sorted keys, and the stdio transport
+//! answers only while `mcp_enabled` is on (the legacy stdio process ignores
+//! the switch) and reports its liveness in memory instead of
+//! `mcp-heartbeat.json`.
 
 use super::*;
 use axum::body::{Body, Bytes};
@@ -68,9 +81,13 @@ pub(crate) const MCP_SCOPES: [&str; 17] = [
 /// Legacy `MCP_CONNECT_SCOPE`: opens the MCP routes, and no other
 /// management route, to a client key.
 pub(crate) const MCP_CONNECT_SCOPE: &str = "mcp:connect";
-/// Whether a client key may hold this scope: the MCP connect and tool scopes.
+/// Whether a client key may hold this scope: the MCP connect scope, the
+/// legacy tool scopes and the inline scopes of the served tools
+/// (`read:memory`, `write:memory`).
 pub(crate) fn is_key_scope(scope: &str) -> bool {
-    scope == MCP_CONNECT_SCOPE || MCP_SCOPES.contains(&scope)
+    scope == MCP_CONNECT_SCOPE
+        || MCP_SCOPES.contains(&scope)
+        || TOOLS.iter().any(|tool| tool.scopes.contains(&scope))
 }
 
 /// The tool audit trail (legacy migration `002`, `mcp_tool_audit`).
@@ -78,6 +95,12 @@ pub(crate) const CREATE_AUDIT: &str = "CREATE TABLE IF NOT EXISTS redrouter_mcp_
 pub(crate) const CREATE_AUDIT_TOOL_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_mcp_tool_audit_tool ON redrouter_mcp_tool_audit (tool_name)";
 pub(crate) const CREATE_AUDIT_CREATED_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_mcp_tool_audit_created ON redrouter_mcp_tool_audit (created_at)";
 pub(crate) const CREATE_AUDIT_KEY_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_mcp_tool_audit_key ON redrouter_mcp_tool_audit (api_key_id)";
+/// The served tools the legacy never audits (its grouped memory tools).
+const UNAUDITED_TOOLS: [&str; 3] = [
+    "omniroute_memory_search",
+    "omniroute_memory_add",
+    "omniroute_memory_clear",
+];
 /// Legacy `MCP_ALLOWED_SCOPES` environment fallback.
 const SCOPES_ENV: &str = "OMNIROUTE_MCP_SCOPES";
 /// The legacy feature flag behind `mcp_enforce_scopes`.
@@ -95,15 +118,20 @@ const SESSION_IDLE_MS: i64 = 5 * 60 * 1000;
 /// The legacy request body ceiling (`maxBodySizeMb`, 10 MB by default).
 const MAX_BODY_BYTES: usize = 10 * 1024 * 1024;
 const SESSION_HEADER: &str = "mcp-session-id";
+/// The stdio bridge's process session and id.
+pub(crate) const STDIO_SESSION_HEADER: &str = "x-mcp-stdio-session";
+pub(crate) const STDIO_PID_HEADER: &str = "x-mcp-stdio-pid";
+/// The bridge's heartbeat interval (legacy `DEFAULT_INTERVAL_MS`).
+pub(crate) const STDIO_HEARTBEAT_MS: i64 = 5_000;
+const STDIO_STALE_MS: i64 = 3 * STDIO_HEARTBEAT_MS;
 
 /// The legacy tools not served yet, refused by name.
-const UNPORTED_TOOLS: [&str; 33] = [
+const UNPORTED_TOOLS: [&str; 25] = [
     "omniroute_get_health",
     "omniroute_list_combos",
     "omniroute_get_combo_metrics",
     "omniroute_switch_combo",
     "omniroute_check_quota",
-    "omniroute_route_request",
     "omniroute_cost_report",
     "omniroute_list_models_catalog",
     "omniroute_simulate_route",
@@ -117,10 +145,6 @@ const UNPORTED_TOOLS: [&str; 33] = [
     "omniroute_get_session_snapshot",
     "omniroute_db_health_check",
     "omniroute_sync_pricing",
-    "omniroute_cache_stats",
-    "omniroute_cache_flush",
-    "omniroute_web_search",
-    "omniroute_web_fetch",
     "omniroute_compression_status",
     "omniroute_compression_configure",
     "omniroute_set_compression_engine",
@@ -128,9 +152,6 @@ const UNPORTED_TOOLS: [&str; 33] = [
     "omniroute_compression_combo_stats",
     "omniroute_rtk_discover",
     "omniroute_rtk_learn",
-    "omniroute_memory_search",
-    "omniroute_memory_add",
-    "omniroute_memory_clear",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -174,10 +195,27 @@ impl Session {
     }
 }
 
+/// The `red-routerd mcp-stdio` bridge last heard from (the legacy stdio
+/// process heartbeat, `mcp-heartbeat.json`).
+struct StdioPeer {
+    session: String,
+    pid: Option<u32>,
+    started_at: i64,
+    last_seen: i64,
+}
+
+impl StdioPeer {
+    /// Legacy `isMcpHeartbeatOnline`: heard from within three intervals.
+    fn fresh(&self, now: i64) -> bool {
+        now - self.last_seen <= STDIO_STALE_MS
+    }
+}
+
 #[derive(Default)]
 struct Sessions {
     streamable: HashMap<String, Session>,
     sse: Option<Session>,
+    stdio: Option<StdioPeer>,
 }
 
 impl Sessions {
@@ -321,7 +359,11 @@ async fn authenticate(
 
 /// Auth, then the `mcp_enabled` and `mcp_transport` gates.
 #[allow(clippy::result_large_err)]
-async fn admit(state: &ProxyState, headers: &HeaderMap, mode: Mode) -> Result<Caller, Response> {
+async fn admit(
+    state: &ProxyState,
+    headers: &HeaderMap,
+    route_transport: &'static str,
+) -> Result<Caller, Response> {
     let Some(control) = state.control_plane.clone() else {
         return Err(api_error(
             StatusCode::NOT_FOUND,
@@ -340,12 +382,11 @@ async fn admit(state: &ProxyState, headers: &HeaderMap, mode: Mode) -> Result<Ca
         )
             .into_response());
     }
-    if transport != mode.transport() {
+    if transport != route_transport {
         return Err((
             StatusCode::BAD_REQUEST,
             Json(json!({"error": format!(
-                "MCP transport is set to \"{transport}\", not \"{}\". Change it from Settings.",
-                mode.transport()
+                "MCP transport is set to \"{transport}\", not \"{route_transport}\". Change it from Settings."
             )})),
         )
             .into_response());
@@ -429,7 +470,7 @@ pub async fn post_sse(State(state): State<ProxyState>, request: Request) -> Resp
 
 async fn post(state: ProxyState, request: Request, mode: Mode) -> Response {
     let (parts, body) = request.into_parts();
-    let caller = match admit(&state, &parts.headers, mode).await {
+    let caller = match admit(&state, &parts.headers, mode.transport()).await {
         Ok(caller) => caller,
         Err(response) => return response,
     };
@@ -594,6 +635,11 @@ async fn post(state: ProxyState, request: Request, mode: Mode) -> Response {
         state: state.clone(),
         principal: caller.key_id.clone().unwrap_or_else(|| target.id.clone()),
         session_id: Some(target.id.clone()),
+        forwarded: forwarded_headers(&parts.headers),
+        connect_info: parts
+            .extensions
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .copied(),
         caller,
     };
     let mut events = String::new();
@@ -713,7 +759,7 @@ impl Drop for StreamGuard {
 }
 
 async fn get(state: ProxyState, headers: HeaderMap, mode: Mode) -> Response {
-    if let Err(response) = admit(&state, &headers, mode).await {
+    if let Err(response) = admit(&state, &headers, mode.transport()).await {
         return response;
     }
     let requested = headers
@@ -815,7 +861,7 @@ async fn get(state: ProxyState, headers: HeaderMap, mode: Mode) -> Response {
 
 /// `DELETE /api/mcp/stream`: closes the session.
 pub async fn delete_stream(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
-    if let Err(response) = admit(&state, &headers, Mode::Stream).await {
+    if let Err(response) = admit(&state, &headers, Mode::Stream.transport()).await {
         return response;
     }
     let requested = headers
@@ -866,6 +912,9 @@ pub(crate) struct ToolContext {
     /// `resolveCcrPrincipal`).
     pub(crate) principal: String,
     pub(crate) session_id: Option<String>,
+    /// The caller's credentials for in-process API calls.
+    pub(crate) forwarded: HeaderMap,
+    pub(crate) connect_info: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
 }
 
 fn reply(id: &Value, result: Value) -> Value {
@@ -945,19 +994,21 @@ pub(crate) async fn handle_message(message: &Value, context: &ToolContext) -> Op
                 .audit_input
                 .clone()
                 .unwrap_or_else(|| Value::Object(arguments.clone()));
-            record_call(
-                &context.state,
-                AuditRecord {
-                    tool: tool.name,
-                    input: &input,
-                    output: outcome.audit_output.as_ref(),
-                    duration_ms,
-                    api_key_id: context.caller.key_id.as_deref(),
-                    success: outcome.success,
-                    error_code: outcome.error_code.as_deref(),
-                },
-            )
-            .await;
+            if !UNAUDITED_TOOLS.contains(&tool.name) {
+                record_call(
+                    &context.state,
+                    AuditRecord {
+                        tool: tool.name,
+                        input: &input,
+                        output: outcome.audit_output.as_ref(),
+                        duration_ms,
+                        api_key_id: context.caller.key_id.as_deref(),
+                        success: outcome.success,
+                        error_code: outcome.error_code.as_deref(),
+                    },
+                )
+                .await;
+            }
             reply(
                 id,
                 match outcome.result {
@@ -1426,7 +1477,17 @@ async fn execute(name: &str, context: &ToolContext, args: &Args) -> Outcome {
         "omniroute_ccr_inspect" => ccr_inspect(args, principal),
         "omniroute_ccr_list" => ccr_list(args, principal),
         "omniroute_ccr_delete" => ccr_delete(args, principal),
-        _ => ccr_stats(principal),
+        "omniroute_ccr_stats" => ccr_stats(principal),
+        "omniroute_route_request" => route_request(context, args).await,
+        "omniroute_web_search" => web_search(context, args).await,
+        "omniroute_x_search" => x_search(context, args).await,
+        "omniroute_web_fetch" => web_fetch(context, args).await,
+        "omniroute_cache_stats" => cache_stats(context).await,
+        "omniroute_cache_flush" => cache_flush(context, args).await,
+        "omniroute_memory_search" => memory_search(context, args).await,
+        "omniroute_memory_add" => memory_add(context, args).await,
+        "omniroute_memory_clear" => memory_clear(context, args).await,
+        _ => proxied(Err(format!("Tool {name} is not available"))),
     }
 }
 
@@ -1612,7 +1673,584 @@ fn ccr_stats(principal: Option<&str>) -> Outcome {
     }))
 }
 
-static TOOLS: [Tool; 6] = [
+// ---------------------------------------------------------------------------
+// In-process API calls (legacy `omniRouteFetch`)
+// ---------------------------------------------------------------------------
+
+/// Legacy `MCP_FETCH_TIMEOUT_MS` and `MCP_UPSTREAM_FETCH_TIMEOUT_MS`.
+const MANAGEMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const UPSTREAM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+/// Legacy `handleXSearch` timeout.
+const X_SEARCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+const MAX_API_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+
+/// The credentials an in-process API call presents (legacy
+/// `getMcpHttpAuthHeadersForInternalFetch` over the `OMNIROUTE_API_KEY`
+/// fallback): the caller's own `Authorization`, cookie and `x-api-key` (with
+/// `anthropic-version`) win over the environment key.
+fn forwarded_headers(headers: &HeaderMap) -> HeaderMap {
+    let mut forwarded = HeaderMap::new();
+    if let Some(value) = std::env::var("OMNIROUTE_API_KEY")
+        .ok()
+        .filter(|key| !key.is_empty())
+        .and_then(|key| HeaderValue::from_str(&format!("Bearer {key}")).ok())
+    {
+        forwarded.insert(header::AUTHORIZATION, value);
+    }
+    let present = |name: &str| {
+        headers
+            .get(name)
+            .filter(|value| !value.as_bytes().trim_ascii().is_empty())
+            .cloned()
+    };
+    if let Some(value) = present("authorization") {
+        forwarded.insert(header::AUTHORIZATION, value);
+    }
+    if let Some(value) = present("cookie") {
+        forwarded.insert(header::COOKIE, value);
+    }
+    if let (Some(key), Some(version)) = (present("x-api-key"), present("anthropic-version")) {
+        forwarded.insert(header::HeaderName::from_static("x-api-key"), key);
+        forwarded.insert(
+            header::HeaderName::from_static("anthropic-version"),
+            version,
+        );
+    }
+    forwarded
+}
+
+/// Call one of the router's own routes as the caller and read its JSON;
+/// a non-2xx answer is the legacy `RedRouter API error [status]: body`.
+async fn api(
+    context: &ToolContext,
+    method: axum::http::Method,
+    path: &str,
+    body: Option<&Value>,
+    timeout: std::time::Duration,
+) -> Result<Value, String> {
+    use tower::ServiceExt;
+    let mut request = axum::http::Request::builder()
+        .method(method)
+        .uri(path)
+        .body(Body::from(body.map(Value::to_string).unwrap_or_default()))
+        .map_err(|error| error.to_string())?;
+    *request.headers_mut() = context.forwarded.clone();
+    if body.is_some() {
+        request.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+    }
+    if let Some(connect_info) = context.connect_info {
+        request.extensions_mut().insert(connect_info);
+    }
+    let response = match tokio::time::timeout(
+        timeout,
+        crate::router(context.state.clone()).oneshot(request),
+    )
+    .await
+    {
+        Ok(Ok(response)) => response,
+        Ok(Err(never)) => match never {},
+        Err(_) => return Err("The operation was aborted due to timeout".to_owned()),
+    };
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), MAX_API_RESPONSE_BYTES)
+        .await
+        .map_err(|error| error.to_string())?;
+    if !status.is_success() {
+        return Err(format!(
+            "RedRouter API error [{}]: {}",
+            status.as_u16(),
+            String::from_utf8_lossy(&bytes)
+        ));
+    }
+    serde_json::from_slice(&bytes)
+        .map_err(|_| "RedRouter API answered with invalid JSON".to_owned())
+}
+
+/// A proxied tool's outcome: the result, or the error the legacy audits
+/// with its message as the error code.
+fn proxied(result: Result<Value, String>) -> Outcome {
+    match result {
+        Ok(value) => Outcome::ok(value),
+        Err(message) => Outcome {
+            result: Err(message.clone()),
+            audit_input: None,
+            audit_output: None,
+            success: false,
+            error_code: Some(message),
+        },
+    }
+}
+
+fn number_or(value: &Value, fallback: f64) -> Value {
+    value
+        .as_f64()
+        .filter(|number| number.is_finite())
+        .map_or_else(|| json!(fallback), |_| value.clone())
+}
+
+fn string_or(value: &Value, fallback: &str) -> Value {
+    match value {
+        Value::String(_) => value.clone(),
+        _ => json!(fallback),
+    }
+}
+
+fn record(value: &Value) -> &Value {
+    static EMPTY: LazyLock<Value> = LazyLock::new(|| json!({}));
+    if value.is_object() {
+        value
+    } else {
+        LazyLock::force(&EMPTY)
+    }
+}
+
+/// Legacy `handleRouteRequest`: one non-streaming chat completion.
+async fn route_request(context: &ToolContext, args: &Args) -> Outcome {
+    let started = std::time::Instant::now();
+    let model = args
+        .get("model")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let messages = args.get("messages").cloned().unwrap_or_else(|| json!([]));
+    let message_count = messages.as_array().map_or(0, Vec::len);
+    let mut body = json!({"model": model, "messages": messages, "stream": false});
+    if let Some(combo) = args
+        .get("combo")
+        .and_then(Value::as_str)
+        .filter(|combo| !combo.is_empty())
+    {
+        body["x-combo"] = json!(combo);
+    }
+    let audit_input = json!({"model": model, "messageCount": message_count});
+    let raw = match api(
+        context,
+        axum::http::Method::POST,
+        "/v1/chat/completions",
+        Some(&body),
+        UPSTREAM_TIMEOUT,
+    )
+    .await
+    {
+        Ok(raw) => raw,
+        Err(message) => return proxied(Err(message)).audit_input(json!({"model": model})),
+    };
+    let raw = record(&raw);
+    let message = record(&raw["choices"][0]["message"]);
+    let usage = record(&raw["usage"]);
+    let latency = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+    let routing = json!({
+        "provider": string_or(&raw["provider"], "unknown"),
+        "combo": raw.get("combo").cloned().unwrap_or(Value::Null),
+        "fallbacksTriggered": number_or(&raw["fallbacksTriggered"], 0.0),
+        "cost": number_or(&raw["cost"], 0.0),
+        "latencyMs": latency,
+        "routingExplanation": string_or(&raw["routingExplanation"], "Request routed through primary provider"),
+    });
+    Outcome::ok(json!({
+        "response": {
+            "content": string_or(&message["content"], ""),
+            "model": string_or(&raw["model"], model),
+            "tokens": {
+                "prompt": number_or(&usage["prompt_tokens"], 0.0),
+                "completion": number_or(&usage["completion_tokens"], 0.0),
+            },
+        },
+        "routing": routing.clone(),
+    }))
+    .audit_input(audit_input)
+    .audit_output(routing)
+}
+
+/// Legacy `handleWebSearch`.
+async fn web_search(context: &ToolContext, args: &Args) -> Outcome {
+    let mut body = json!({
+        "query": args.get("query"),
+        "max_results": args.get("max_results").cloned().unwrap_or(json!(5)),
+        "search_type": args.get("search_type").cloned().unwrap_or(json!("web")),
+    });
+    if let Some(provider) = args
+        .get("provider")
+        .and_then(Value::as_str)
+        .filter(|provider| !provider.is_empty())
+    {
+        body["provider"] = json!(provider);
+    }
+    proxied(
+        api(
+            context,
+            axum::http::Method::POST,
+            "/v1/search",
+            Some(&body),
+            UPSTREAM_TIMEOUT,
+        )
+        .await,
+    )
+}
+
+/// Legacy `handleXSearch`.
+async fn x_search(context: &ToolContext, args: &Args) -> Outcome {
+    let body = json!({
+        "query": args.get("query"),
+        "max_results": args.get("max_results").cloned().unwrap_or(json!(5)),
+        "search_type": "x",
+        "provider": args.get("provider").cloned().unwrap_or(json!("x-search")),
+    });
+    proxied(
+        api(
+            context,
+            axum::http::Method::POST,
+            "/v1/search",
+            Some(&body),
+            X_SEARCH_TIMEOUT,
+        )
+        .await,
+    )
+}
+
+/// Legacy `handleWebFetch`.
+async fn web_fetch(context: &ToolContext, args: &Args) -> Outcome {
+    let mut body = json!({
+        "url": args.get("url"),
+        "format": args.get("format").cloned().unwrap_or(json!("markdown")),
+        "include_metadata": args.get("include_metadata").cloned().unwrap_or(json!(false)),
+    });
+    if let Some(provider) = args.get("provider") {
+        body["provider"] = provider.clone();
+    }
+    if let Some(depth) = args.get("depth") {
+        body["depth"] = depth.clone();
+    }
+    if let Some(selector) = args
+        .get("wait_for_selector")
+        .and_then(Value::as_str)
+        .filter(|selector| !selector.is_empty())
+    {
+        body["wait_for_selector"] = json!(selector);
+    }
+    proxied(
+        api(
+            context,
+            axum::http::Method::POST,
+            "/v1/web/fetch",
+            Some(&body),
+            UPSTREAM_TIMEOUT,
+        )
+        .await,
+    )
+}
+
+/// Legacy `handleCacheStats` over `GET /api/cache`.
+async fn cache_stats(context: &ToolContext) -> Outcome {
+    let raw = match api(
+        context,
+        axum::http::Method::GET,
+        "/api/cache",
+        None,
+        MANAGEMENT_TIMEOUT,
+    )
+    .await
+    {
+        Ok(raw) => raw,
+        Err(message) => return proxied(Err(message)).audit_input(json!({})),
+    };
+    let raw = record(&raw);
+    let semantic = record(&raw["semanticCache"]);
+    let idempotency = record(&raw["idempotency"]);
+    let prompt = raw.get("promptCache").filter(|value| value.is_object());
+    let mut result = json!({
+        "semanticCache": {
+            "memoryEntries": number_or(&semantic["memoryEntries"], 0.0),
+            "dbEntries": number_or(&semantic["dbEntries"], 0.0),
+            "hits": number_or(&semantic["hits"], 0.0),
+            "misses": number_or(&semantic["misses"], 0.0),
+            "hitRate": string_or(&semantic["hitRate"], "0%"),
+            "tokensSaved": number_or(&semantic["tokensSaved"], 0.0),
+        },
+        "promptCache": prompt.map(|prompt| json!({
+            "totalRequests": number_or(&prompt["totalRequests"], 0.0),
+            "requestsWithCacheControl": number_or(&prompt["requestsWithCacheControl"], 0.0),
+            "totalInputTokens": number_or(&prompt["totalInputTokens"], 0.0),
+            "totalCachedTokens": number_or(&prompt["totalCachedTokens"], 0.0),
+            "totalCacheCreationTokens": number_or(&prompt["totalCacheCreationTokens"], 0.0),
+            "tokensSaved": number_or(&prompt["tokensSaved"], 0.0),
+            "estimatedCostSaved": number_or(&prompt["estimatedCostSaved"], 0.0),
+        })),
+        "idempotency": {
+            "activeKeys": number_or(&idempotency["activeKeys"], 0.0),
+            "windowMs": number_or(&idempotency["windowMs"], 0.0),
+        },
+    });
+    if let Some(config) = raw.get("config").filter(|value| value.is_object()) {
+        result["config"] = json!({
+            "semanticCacheEnabled": config["semanticCacheEnabled"].as_bool().unwrap_or(true),
+        });
+    }
+    Outcome::ok(result).audit_input(json!({}))
+}
+
+/// Legacy `handleCacheFlush` over `DELETE /api/cache`.
+async fn cache_flush(context: &ToolContext, args: &Args) -> Outcome {
+    let text = |key: &str| {
+        args.get(key)
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+    };
+    let encode = |value: &str| {
+        percent_encoding::utf8_percent_encode(value, percent_encoding::NON_ALPHANUMERIC).to_string()
+    };
+    let (path, scope) = match (text("signature"), text("model")) {
+        (Some(signature), _) => (
+            format!("/api/cache?signature={}", encode(signature)),
+            "signature",
+        ),
+        (None, Some(model)) => (format!("/api/cache?model={}", encode(model)), "model"),
+        (None, None) => ("/api/cache".to_owned(), "all"),
+    };
+    let raw = match api(
+        context,
+        axum::http::Method::DELETE,
+        &path,
+        None,
+        MANAGEMENT_TIMEOUT,
+    )
+    .await
+    {
+        Ok(raw) => raw,
+        Err(message) => return proxied(Err(message)),
+    };
+    let raw = record(&raw);
+    let invalidated = match raw.get("invalidated") {
+        Some(value) if !value.is_null() => value,
+        _ => &raw["cleared"],
+    };
+    Outcome::ok(json!({
+        "ok": raw["ok"].as_bool().unwrap_or(true),
+        "invalidated": number_or(invalidated, 0.0),
+        "scope": scope,
+    }))
+}
+
+/// Legacy `resolveMemoryOwnerId`: the authenticated key always wins over a
+/// caller-written `apiKeyId`, which stands only for the admin; else `mcp`.
+fn memory_owner(context: &ToolContext, args: &Args) -> String {
+    context
+        .caller
+        .key_id
+        .clone()
+        .or_else(|| {
+            args.get("apiKeyId")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "mcp".to_owned())
+}
+
+/// The memory pool, or the tool error.
+async fn memory_pool(context: &ToolContext) -> Result<sqlx::AnyPool, String> {
+    let control = context
+        .state
+        .control_plane
+        .as_ref()
+        .ok_or("Management API is disabled")?;
+    control.memory_pool().await.cloned().map_err(str::to_owned)
+}
+
+/// Legacy `omniroute_memory_search`: retrieval with the memory settings,
+/// always on, within the token budget.
+async fn memory_search(context: &ToolContext, args: &Args) -> Outcome {
+    let owner = memory_owner(context, args);
+    let pool = match memory_pool(context).await {
+        Ok(pool) => pool,
+        Err(message) => return proxied(Err(message)),
+    };
+    let settings = match &context.state.control_plane {
+        Some(control) => control.memory_settings().await,
+        None => crate::memory::MemorySettings::default(),
+    };
+    let max_tokens = args
+        .get("maxTokens")
+        .and_then(Value::as_u64)
+        .map_or_else(
+            || {
+                if settings.enabled {
+                    settings.max_tokens
+                } else {
+                    crate::memory::MemorySettings::default().max_tokens
+                }
+            },
+            |tokens| u32::try_from(tokens).unwrap_or(u32::MAX),
+        )
+        .max(1);
+    let query = args
+        .get("query")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let forced = crate::memory::MemorySettings {
+        enabled: true,
+        max_tokens,
+        ..settings
+    };
+    let Some(plan) = crate::memory::retrieval_plan(&forced, query) else {
+        return proxied(Err("memory retrieval unavailable".to_owned()));
+    };
+    let memories = match crate::control_plane::memories::retrieve(&pool, &owner, &plan).await {
+        Ok(memories) => memories,
+        Err(message) => return proxied(Err(message.to_owned())),
+    };
+    let kind = args.get("type").and_then(Value::as_str);
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .map_or(usize::MAX, |limit| limit as usize);
+    let selected: Vec<_> = memories
+        .iter()
+        .filter(|memory| kind.is_none_or(|kind| memory.memory_type == kind))
+        .take(limit)
+        .collect();
+    let total_tokens: usize = selected
+        .iter()
+        .map(|memory| memory.content.encode_utf16().count().div_ceil(4))
+        .sum();
+    Outcome::ok(json!({
+        "success": true,
+        "data": {
+            "memories": selected.iter().map(|memory| memory.view()).collect::<Vec<_>>(),
+            "count": selected.len(),
+            "totalTokens": total_tokens,
+        }
+    }))
+}
+
+/// Legacy `omniroute_memory_add`.
+async fn memory_add(context: &ToolContext, args: &Args) -> Outcome {
+    let owner = memory_owner(context, args);
+    let pool = match memory_pool(context).await {
+        Ok(pool) => pool,
+        Err(message) => return proxied(Err(message)),
+    };
+    let text = |key: &str| {
+        args.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let input = crate::control_plane::memories::NewMemory {
+        api_key_id: owner,
+        session_id: text("sessionId"),
+        memory_type: text("type"),
+        key: text("key"),
+        content: text("content"),
+        metadata: args
+            .get("metadata")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default(),
+        expires_at: None,
+    };
+    match crate::control_plane::memories::create(&pool, input).await {
+        Ok(memory) => Outcome::ok(json!({
+            "success": true,
+            "data": {"memory": memory.view(), "message": "Memory created successfully"}
+        })),
+        Err(message) => proxied(Err(message.to_owned())),
+    }
+}
+
+/// Legacy `omniroute_memory_clear`: the owner's memories, optionally of one
+/// type or created before `olderThan`.
+async fn memory_clear(context: &ToolContext, args: &Args) -> Outcome {
+    use crate::control_plane::memories;
+    let owner = memory_owner(context, args);
+    let pool = match memory_pool(context).await {
+        Ok(pool) => pool,
+        Err(message) => return proxied(Err(message)),
+    };
+    let filter = memories::ListFilter {
+        api_key_id: Some(owner),
+        memory_type: args.get("type").and_then(Value::as_str).map(str::to_owned),
+        session_id: None,
+        category: None,
+        query: None,
+    };
+    let listing = match memories::list(&pool, &filter, i64::MAX, 0).await {
+        Ok(listing) => listing,
+        Err(message) => return proxied(Err(message.to_owned())),
+    };
+    // `new Date(olderThan)`: an invalid date compares false, so nothing goes.
+    let cutoff = args
+        .get("olderThan")
+        .and_then(Value::as_str)
+        .map(memories::js_date_ms);
+    let mut deleted = 0;
+    for memory in &listing.data {
+        let older = match cutoff {
+            None => true,
+            Some(None) => false,
+            Some(Some(cutoff)) => {
+                memories::js_date_ms(&memory.created_at).is_some_and(|created| created < cutoff)
+            }
+        };
+        if !older {
+            continue;
+        }
+        if let Err(message) = memories::delete(&pool, &memory.id).await {
+            return proxied(Err(message.to_owned()));
+        }
+        deleted += 1;
+    }
+    Outcome::ok(json!({
+        "success": true,
+        "data": {"deletedCount": deleted, "message": format!("Cleared {deleted} memories")}
+    }))
+}
+
+fn memory_type_valid(value: Option<&Value>) -> bool {
+    value.is_some_and(|kind| {
+        kind.as_str()
+            .is_some_and(|kind| crate::memory::TYPES.contains(&kind))
+    })
+}
+
+fn optional_string(args: &Args, key: &str) -> bool {
+    args.get(key).is_none_or(Value::is_string)
+}
+
+/// Legacy `MCP_TOOLS` web fetch providers.
+const WEB_FETCH_PROVIDERS: [&str; 9] = [
+    "firecrawl",
+    "jina-reader",
+    "tavily-search",
+    "tinyfish",
+    "context7",
+    "nimble-search",
+    "anysearch-search",
+    "exa-search",
+    "ollama-cloud",
+];
+
+/// A nested object schema (no `$schema`).
+fn object_schema_inner(properties: Value, required: &[&str]) -> Value {
+    json!({
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": false
+    })
+}
+
+/// zod `z.string().min(1).max(500)` for `query`.
+fn valid_query(args: &Args) -> bool {
+    args.get("query")
+        .and_then(Value::as_str)
+        .is_some_and(|query| (1..=500).contains(&query.encode_utf16().count()))
+}
+
+static TOOLS: [Tool; 15] = [
     Tool {
         name: "omniroute_ccr_store",
         description: "Store verbatim content in the caller-isolated in-memory CCR store and return a ccr:// reference plus the compatible CCR marker. Entries expire automatically and are not persisted across restarts.",
@@ -1717,6 +2355,244 @@ static TOOLS: [Tool; 6] = [
         source_endpoints: &[],
         schema: || object_schema(json!({}), &[]),
         validate: |_| true,
+    },
+    Tool {
+        name: "omniroute_route_request",
+        description: "Sends a chat completion request through RedRouter's intelligent routing pipeline. Supports combo selection, budget limits, and task role hints for optimal provider matching.",
+        scopes: &["execute:completions"],
+        source_endpoints: &["/v1/chat/completions"],
+        schema: || {
+            object_schema(
+                json!({
+                    "model": {"type": "string", "description": "Model identifier (e.g., 'claude-sonnet-4', 'gpt-4o')"},
+                    "messages": {
+                        "type": "array",
+                        "items": object_schema_inner(json!({"role": {"type": "string"}, "content": {"type": "string"}}), &["role", "content"]),
+                        "description": "Chat messages in OpenAI format"
+                    },
+                    "combo": {"type": "string", "description": "Specific combo to route through"},
+                    "budget": {"type": "number", "description": "Maximum cost in USD for this request"},
+                    "role": {"type": "string", "enum": ["coding", "review", "planning", "analysis"], "description": "Task role hint for intelligent routing"},
+                    "stream": {"type": "boolean", "default": false, "description": "Whether to stream the response"}
+                }),
+                &["model", "messages"],
+            )
+        },
+        validate: |args| {
+            args.get("model").is_some_and(Value::is_string)
+                && args
+                    .get("messages")
+                    .and_then(Value::as_array)
+                    .is_some_and(|messages| {
+                        messages.iter().all(|message| {
+                            message.get("role").is_some_and(Value::is_string)
+                                && message.get("content").is_some_and(Value::is_string)
+                        })
+                    })
+                && optional_string(args, "combo")
+                && args.get("budget").is_none_or(Value::is_number)
+                && args.get("role").is_none_or(|role| {
+                    role.as_str().is_some_and(|role| {
+                        ["coding", "review", "planning", "analysis"].contains(&role)
+                    })
+                })
+                && args.get("stream").is_none_or(Value::is_boolean)
+        },
+    },
+    Tool {
+        name: "omniroute_web_search",
+        description: "Performs a web search using RedRouter's search gateway. Supports multiple providers (Serper, Brave, Perplexity, Exa, Tavily, AnySearch, Google PSE, Linkup, SearchAPI, SearXNG) with automatic failover. Returns search results with titles, URLs, snippets, and position data. Not X/Twitter \u{2014} use omniroute_x_search for that.",
+        scopes: &["execute:search"],
+        source_endpoints: &["/v1/search"],
+        schema: || {
+            object_schema(
+                json!({
+                    "query": {"type": "string", "minLength": 1, "maxLength": 500, "description": "The search query string"},
+                    "max_results": {"type": "integer", "minimum": 1, "maximum": 20, "default": 5, "description": "Maximum number of search results to return"},
+                    "search_type": {"type": "string", "enum": ["web", "news"], "default": "web", "description": "Type of search to perform"},
+                    "provider": {"type": "string", "description": "Specific search provider to use"}
+                }),
+                &["query"],
+            )
+        },
+        validate: |args| {
+            valid_query(args)
+                && optional_int(args, "max_results", 1.0, 20.0)
+                && args.get("search_type").is_none_or(|kind| {
+                    kind.as_str()
+                        .is_some_and(|kind| ["web", "news"].contains(&kind))
+                })
+                && optional_string(args, "provider")
+        },
+    },
+    Tool {
+        name: "omniroute_x_search",
+        description: "Search X (Twitter) through RedRouter. Uses SuperGrok / xAI server-side x_search by default, or Xquik when provider is xquik-search. Requires credentials for the selected backend. This is not web search.",
+        scopes: &["execute:search"],
+        source_endpoints: &["/v1/search"],
+        schema: || {
+            object_schema(
+                json!({
+                    "query": {"type": "string", "minLength": 1, "maxLength": 500, "description": "X search query (keywords, topic, or @handle)"},
+                    "max_results": {"type": "integer", "minimum": 1, "maximum": 100, "default": 5, "description": "Maximum X results: 20 for x-search, 100 for xquik-search"},
+                    "provider": {"type": "string", "enum": ["x-search", "xquik-search"], "default": "x-search", "description": "X search backend: x-search uses xAI/SuperGrok; xquik-search uses Xquik"}
+                }),
+                &["query"],
+            )
+        },
+        validate: |args| {
+            let xquik = args.get("provider").and_then(Value::as_str) == Some("xquik-search");
+            valid_query(args)
+                && optional_int(args, "max_results", 1.0, if xquik { 100.0 } else { 20.0 })
+                && args.get("provider").is_none_or(|provider| {
+                    provider
+                        .as_str()
+                        .is_some_and(|provider| ["x-search", "xquik-search"].contains(&provider))
+                })
+        },
+    },
+    Tool {
+        name: "omniroute_web_fetch",
+        description: "Fetches and extracts content from a URL using RedRouter's web fetch gateway. Supports multiple providers (Firecrawl, Jina Reader, Tavily, TinyFish, Context7 library docs) with automatic failover. Returns the page content as markdown, HTML, links, or screenshot, along with metadata.",
+        scopes: &["execute:search"],
+        source_endpoints: &["/v1/web/fetch"],
+        schema: || {
+            object_schema(
+                json!({
+                    "url": {"type": "string", "minLength": 1, "description": "The URL to fetch content from"},
+                    "provider": {"type": "string", "enum": WEB_FETCH_PROVIDERS, "description": "Specific fetch provider to use (default: first available). context7 expects a library reference URL (context7.com/<owner>/<repo>) and is explicit-only."},
+                    "format": {"type": "string", "enum": ["markdown", "html", "links", "screenshot"], "default": "markdown", "description": "Output format for the fetched content"},
+                    "include_metadata": {"type": "boolean", "default": false, "description": "Include page metadata (title, description) in the response"},
+                    "depth": {"type": "integer", "minimum": 0, "maximum": 2, "description": "Crawl depth for Firecrawl (0 = single page, max 2)"},
+                    "wait_for_selector": {"type": "string", "description": "CSS selector to wait for before extracting content (Firecrawl only)"}
+                }),
+                &["url"],
+            )
+        },
+        validate: |args| {
+            args.get("url")
+                .and_then(Value::as_str)
+                .is_some_and(|url| !url.is_empty())
+                && args.get("provider").is_none_or(|provider| {
+                    provider
+                        .as_str()
+                        .is_some_and(|provider| WEB_FETCH_PROVIDERS.contains(&provider))
+                })
+                && args.get("format").is_none_or(|format| {
+                    format.as_str().is_some_and(|format| {
+                        ["markdown", "html", "links", "screenshot"].contains(&format)
+                    })
+                })
+                && args.get("include_metadata").is_none_or(Value::is_boolean)
+                && optional_int(args, "depth", 0.0, 2.0)
+                && optional_string(args, "wait_for_selector")
+        },
+    },
+    Tool {
+        name: "omniroute_cache_stats",
+        description: "Returns cache statistics including semantic cache hit rate, prompt cache metrics by provider, and idempotency layer stats.",
+        scopes: &["read:cache"],
+        source_endpoints: &["/api/cache"],
+        schema: || object_schema(json!({}), &[]),
+        validate: |_| true,
+    },
+    Tool {
+        name: "omniroute_cache_flush",
+        description: "Flush cache entries. Provide signature to invalidate a single entry, model to invalidate all entries for a model, or omit both to clear all.",
+        scopes: &["write:cache"],
+        source_endpoints: &["/api/cache"],
+        schema: || {
+            object_schema(
+                json!({
+                    "signature": {"type": "string", "description": "Specific cache signature to invalidate"},
+                    "model": {"type": "string", "description": "Invalidate all entries for a specific model"}
+                }),
+                &[],
+            )
+        },
+        validate: |args| optional_string(args, "signature") && optional_string(args, "model"),
+    },
+    Tool {
+        name: "omniroute_memory_search",
+        description: "Search memories by query, type, or API key with token budget enforcement",
+        scopes: &["read:memory"],
+        source_endpoints: &[],
+        schema: || {
+            object_schema(
+                json!({
+                    "apiKeyId": {"type": "string"},
+                    "query": {"type": "string"},
+                    "type": {"type": "string", "enum": crate::memory::TYPES},
+                    "maxTokens": {"type": "integer", "exclusiveMinimum": 0, "maximum": 8000},
+                    "limit": {"type": "integer", "exclusiveMinimum": 0, "maximum": 100}
+                }),
+                &[],
+            )
+        },
+        validate: |args| {
+            optional_string(args, "apiKeyId")
+                && optional_string(args, "query")
+                && args
+                    .get("type")
+                    .is_none_or(|kind| memory_type_valid(Some(kind)))
+                && optional_int(args, "maxTokens", 1.0, 8_000.0)
+                && optional_int(args, "limit", 1.0, 100.0)
+        },
+    },
+    Tool {
+        name: "omniroute_memory_add",
+        description: "Add a new memory entry",
+        scopes: &["write:memory"],
+        source_endpoints: &[],
+        schema: || {
+            object_schema(
+                json!({
+                    "apiKeyId": {"type": "string"},
+                    "sessionId": {"type": "string"},
+                    "type": {"type": "string", "enum": crate::memory::TYPES},
+                    "key": {"type": "string", "minLength": 1},
+                    "content": {"type": "string", "minLength": 1},
+                    "metadata": {"type": "object", "additionalProperties": {}}
+                }),
+                &["type", "key", "content"],
+            )
+        },
+        validate: |args| {
+            let filled = |key: &str| {
+                args.get(key)
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| !text.is_empty())
+            };
+            optional_string(args, "apiKeyId")
+                && optional_string(args, "sessionId")
+                && memory_type_valid(args.get("type"))
+                && filled("key")
+                && filled("content")
+                && args.get("metadata").is_none_or(Value::is_object)
+        },
+    },
+    Tool {
+        name: "omniroute_memory_clear",
+        description: "Clear memories for an API key, optionally filtered by type or age",
+        scopes: &["write:memory"],
+        source_endpoints: &[],
+        schema: || {
+            object_schema(
+                json!({
+                    "apiKeyId": {"type": "string"},
+                    "type": {"type": "string", "enum": crate::memory::TYPES},
+                    "olderThan": {"type": "string"}
+                }),
+                &[],
+            )
+        },
+        validate: |args| {
+            optional_string(args, "apiKeyId")
+                && args
+                    .get("type")
+                    .is_none_or(|kind| memory_type_valid(Some(kind)))
+                && optional_string(args, "olderThan")
+        },
     },
 ];
 
@@ -1928,9 +2804,33 @@ pub async fn status(State(state): State<ProxyState>, headers: HeaderMap) -> Resp
         sessions.sweep(now);
         sessions.status(now)
     };
-    // Legacy `isMcpHttpTransportReady`; the stdio transport runs as its own
-    // process, which reports no heartbeat here.
-    let online = enabled && matches!(transport.as_str(), "sse" | "streamable-http");
+    let now = now_ms();
+    let (heartbeat, stdio_online) = {
+        let sessions = sessions();
+        match &sessions.stdio {
+            Some(peer) => (
+                json!({
+                    "pid": peer.pid,
+                    "startedAt": proxy_registry::iso(peer.started_at),
+                    "lastHeartbeatAt": proxy_registry::iso(peer.last_seen),
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "transport": "stdio",
+                    "toolCount": TOOLS.len(),
+                    "pidAlive": peer.fresh(now),
+                    "heartbeatAgeMs": (now - peer.last_seen).max(0),
+                    "uptimeMs": (now - peer.started_at).max(0),
+                }),
+                peer.fresh(now),
+            ),
+            None => (Value::Null, false),
+        }
+    };
+    // The stdio bridge's heartbeat, else legacy `isMcpHttpTransportReady`.
+    let online = enabled
+        && match transport.as_str() {
+            "stdio" => stdio_online,
+            other => matches!(other, "sse" | "streamable-http"),
+        };
     let stats = audit_stats(&state).await;
     let last = query_audit(&state, &AuditFilter::default(), 1, 0).await;
     let last_call = &last["entries"][0];
@@ -1941,7 +2841,7 @@ pub async fn status(State(state): State<ProxyState>, headers: HeaderMap) -> Resp
         "transport": transport,
         "scopesEnforced": scopes_enforced(&state).await,
         "heartbeatPath": null,
-        "heartbeat": null,
+        "heartbeat": heartbeat,
         "httpTransport": http_transport,
         "activity": {
             "totalCalls24h": stats["totalCalls"],
@@ -1953,6 +2853,178 @@ pub async fn status(State(state): State<ProxyState>, headers: HeaderMap) -> Resp
         },
     }))
     .into_response()
+}
+
+/// zod `z.number().int().positive()` (with an optional maximum), optional.
+fn optional_positive(body: &Value, key: &str, max: f64) -> bool {
+    body.get(key).is_none_or(|value| {
+        value
+            .as_f64()
+            .is_some_and(|number| number.fract() == 0.0 && number > 0.0 && number <= max)
+    })
+}
+
+/// Legacy `RetrieveRequestSchema`.
+fn valid_retrieve_request(body: &Value) -> bool {
+    body.is_object()
+        && body
+            .get("hash")
+            .and_then(Value::as_str)
+            .is_some_and(|hash| (6..=64).contains(&hash.encode_utf16().count()))
+        && body.get("mode").is_none_or(|mode| {
+            mode.as_str().is_some_and(|mode| {
+                ["full", "head", "tail", "lines", "grep", "stats"].contains(&mode)
+            })
+        })
+        && optional_positive(body, "n", 10_000.0)
+        && optional_positive(body, "start", f64::MAX)
+        && optional_positive(body, "end", f64::MAX)
+        && body.get("pattern").is_none_or(|pattern| {
+            pattern
+                .as_str()
+                .is_some_and(|pattern| pattern.encode_utf16().count() <= 512)
+        })
+        && body.get("unique").is_none_or(Value::is_boolean)
+}
+
+/// `POST /api/compression/retrieve` (legacy management route): an anonymous
+/// CCR block, whole or queried, from the store or its durable tier. Blocks
+/// stored for a client key or an MCP session are not visible here.
+pub async fn compression_retrieve(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let _ = mcp_admin!(state, headers);
+    let Ok(body) = serde_json::from_slice::<Value>(&body) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "Invalid JSON body"})),
+        )
+            .into_response();
+    };
+    if !valid_retrieve_request(&body) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "Invalid request"})),
+        )
+            .into_response();
+    }
+    let hash = body["hash"].as_str().unwrap_or_default();
+    let Some(block) = crate::compression_ccr::retrieve_durable(hash, None, now_ms()).await else {
+        return Json(json!({"found": false})).into_response();
+    };
+    Json(match body.get("mode").and_then(Value::as_str) {
+        None | Some("full") => json!({"found": true, "block": block}),
+        Some(_) => match crate::compression_ccr::query_block(&block, &body) {
+            Ok(content) => json!({"found": true, "block": content}),
+            Err(error) => json!({"found": true, "error": error}),
+        },
+    })
+    .into_response()
+}
+
+/// `POST /api/mcp/stdio`: the JSON-RPC messages a `red-routerd mcp-stdio`
+/// bridge relays from its standard input (the legacy stdio transport). It
+/// takes the MCP credentials and needs `mcp_enabled` with `mcp_transport`
+/// set to `stdio`; each call refreshes the bridge's heartbeat, and the
+/// replies come back as one JSON body (202 for notifications alone). The
+/// admin's CCR blocks belong to the bridge process.
+pub async fn post_stdio(State(state): State<ProxyState>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    let headers = &parts.headers;
+    let caller = match admit(&state, headers, "stdio").await {
+        Ok(caller) => caller,
+        Err(response) => return response,
+    };
+    let Some(session) = headers
+        .get(STDIO_SESSION_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .filter(|session| !session.is_empty() && session.len() <= 128)
+        .map(str::to_owned)
+    else {
+        return rpc_error(
+            StatusCode::BAD_REQUEST,
+            -32000,
+            "Bad Request: x-mcp-stdio-session header is required",
+            None,
+        );
+    };
+    let Some(body) = read_body(body).await else {
+        return rpc_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            -32000,
+            "Request body too large",
+            None,
+        );
+    };
+    let pid = headers
+        .get(STDIO_PID_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u32>().ok());
+    let now = now_ms();
+    {
+        let mut sessions = sessions();
+        match sessions.stdio.as_mut() {
+            Some(peer) if peer.session == session => {
+                peer.last_seen = now;
+                peer.pid = pid.or(peer.pid);
+            }
+            _ => {
+                sessions.stdio = Some(StdioPeer {
+                    session: session.clone(),
+                    pid,
+                    started_at: now,
+                    last_seen: now,
+                });
+            }
+        }
+    }
+    let Ok(parsed) = serde_json::from_slice::<Value>(&body) else {
+        return rpc_error(
+            StatusCode::BAD_REQUEST,
+            -32700,
+            "Parse error: Invalid JSON",
+            None,
+        );
+    };
+    let (batch, messages) = match parsed {
+        Value::Array(messages) => (true, messages),
+        message => (false, vec![message]),
+    };
+    if messages.is_empty() || !messages.iter().all(valid_message) {
+        return rpc_error(
+            StatusCode::BAD_REQUEST,
+            -32700,
+            "Parse error: Invalid JSON-RPC message",
+            None,
+        );
+    }
+    let context = ToolContext {
+        state: state.clone(),
+        principal: caller
+            .key_id
+            .clone()
+            .unwrap_or_else(|| format!("stdio:{session}")),
+        session_id: Some(session),
+        forwarded: forwarded_headers(headers),
+        connect_info: parts
+            .extensions
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .copied(),
+        caller,
+    };
+    let mut replies = Vec::new();
+    for message in &messages {
+        if let Some(reply) = handle_message(message, &context).await {
+            replies.push(reply);
+        }
+    }
+    match replies.len() {
+        0 => StatusCode::ACCEPTED.into_response(),
+        1 if !batch => Json(replies.remove(0)).into_response(),
+        _ => Json(Value::Array(replies)).into_response(),
+    }
 }
 
 #[cfg(test)]
@@ -2013,6 +3085,8 @@ mod tests {
             },
             principal: principal.to_owned(),
             session_id: None,
+            forwarded: HeaderMap::new(),
+            connect_info: None,
         };
         let call = |name: &str, arguments: Value, principal: &'static str| {
             let message = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":arguments}});

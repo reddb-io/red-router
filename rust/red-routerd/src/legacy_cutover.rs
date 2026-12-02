@@ -292,7 +292,14 @@ pub async fn migrate(
         };
     let mcp = match legacy_mcp::import(&source, &destination).await {
         Ok(report) => report,
-        Err(error) => return Err(restore(&destination, &rollback, "MCP audit", error)),
+        Err(error) => {
+            return Err(restore(
+                &destination,
+                &rollback,
+                "MCP audit and CCR blocks",
+                error,
+            ))
+        }
     };
     let plugins = match crate::legacy_plugins::import(&source, &destination).await {
         Ok(report) => report,
