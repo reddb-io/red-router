@@ -87,6 +87,8 @@ pub mod proxy_health;
 pub mod proxy_registry;
 #[path = "proxy_subscriptions.rs"]
 pub mod proxy_subscriptions;
+#[path = "qoder_cn_session.rs"]
+mod qoder_cn_session;
 #[path = "quota_pools.rs"]
 pub mod quota_pools;
 #[path = "quota_schedules.rs"]

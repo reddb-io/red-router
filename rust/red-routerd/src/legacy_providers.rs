@@ -529,6 +529,28 @@ pub async fn adopt_gitlab_duo(
     adopt_oauth(destination, id, storage_key, legacy_key, "gitlab-duo").await
 }
 
+/// Preserve a staged global Qoder account (a DashScope key, or a browser OAuth
+/// login that carries one) without contacting the provider.
+pub async fn adopt_qoder(
+    destination: &Path,
+    id: &str,
+    storage_key: &str,
+    legacy_key: &str,
+) -> Result<ProviderImport, &'static str> {
+    adopt_oauth(destination, id, storage_key, legacy_key, "qoder").await
+}
+
+/// Preserve a staged Qoder China account (provider `qoder-cn`/`qdcn`: a device
+/// login, a job token or a personal access token) without contacting the provider.
+pub async fn adopt_qoder_cn(
+    destination: &Path,
+    id: &str,
+    storage_key: &str,
+    legacy_key: &str,
+) -> Result<ProviderImport, &'static str> {
+    adopt_oauth(destination, id, storage_key, legacy_key, "qoder-cn").await
+}
+
 /// Adopt GitHub sessions only when the GitHub token can refresh Copilot directly.
 pub async fn adopt_github(
     destination: &Path,
@@ -584,11 +606,13 @@ async fn adopt_oauth(
         let staged_provider = text("provider")?;
         // A Cursor user API key connection is the legacy `cursor-api` provider.
         let cursor_api_key = provider == "cursor" && staged_provider == Some("cursor-api");
+        // A Qoder account authenticates with its key or token and never refreshes natively.
+        let qoder_family = matches!(provider, "qoder" | "qoder-cn");
         // A GitLab personal access token connection is the legacy `gitlab` provider.
         let gitlab_pat = provider == "gitlab-duo" && staged_provider == Some("gitlab");
         // A Kimi Coding API key connection is the legacy `kimi-coding-apikey` provider.
         let kimi_api_key = provider == "kimi-coding" && staged_provider == Some(crate::kimi_coding::API_KEY_PROVIDER);
-        let provider_matches = staged_provider == Some(provider) || (provider == "agy" && staged_provider == Some("antigravity")) || cursor_api_key || kimi_api_key || gitlab_pat;
+        let provider_matches = staged_provider == Some(provider) || (provider == "agy" && staged_provider == Some("antigravity")) || cursor_api_key || kimi_api_key || gitlab_pat || (provider == "qoder-cn" && staged_provider == Some("qdcn"));
         let ide_profile = provider == "agy" && staged_provider == Some("antigravity");
         // A Kiro API key login (legacy /api/oauth/kiro/api-key) is stored as an API key
         // connection, or as an OAuth one by older imports, with authMethod "api_key".
@@ -598,7 +622,7 @@ async fn adopt_oauth(
                 .is_some_and(|data| data.get("authMethod").and_then(serde_json::Value::as_str) == Some("api_key"));
         // A Muse Code connection is a device login (oauth) or a pasted META_API_KEY (apikey).
         let muse_api_key = provider == "muse-code" && text("auth_type")? == Some("apikey");
-        let auth_type_matches = if cursor_api_key || kimi_api_key || gitlab_pat { text("auth_type")? == Some("apikey") } else { text("auth_type")? == Some("oauth") || (kiro_api_key && text("auth_type")? == Some("apikey")) || muse_api_key };
+        let auth_type_matches = if cursor_api_key || kimi_api_key || gitlab_pat { text("auth_type")? == Some("apikey") } else if qoder_family { matches!(text("auth_type")?, Some("oauth" | "apikey")) } else { text("auth_type")? == Some("oauth") || (kiro_api_key && text("auth_type")? == Some("apikey")) || muse_api_key };
         if text("id")? != Some(id) || !provider_matches || !auth_type_matches { return Err("staged provider is not the expected OAuth session"); }
         let active = match object.get("is_active").and_then(serde_json::Value::as_i64) { Some(0) => false, Some(1) => true, _ => return Err("invalid staged provider status") };
         let priority = match object.get("priority") {
@@ -643,7 +667,7 @@ async fn adopt_oauth(
         // A transient cooldown (rate_limited_until) and the last error's
         // diagnostics are runtime health, not configuration: the adopted
         // connection starts with fresh availability state.
-        if !kiro_api_key && !cursor_api_key && !gitlab_pat && !kimi_api_key && !muse_api_key && text("api_key")?.is_some_and(|value| !value.trim().is_empty()) { return Err("legacy provider configuration requires migration"); }
+        if !kiro_api_key && !cursor_api_key && !qoder_family && !gitlab_pat && !kimi_api_key && !muse_api_key && text("api_key")?.is_some_and(|value| !value.trim().is_empty()) { return Err("legacy provider configuration requires migration"); }
         // The account group is a label with no routing effect (provider_groups).
         let group = legacy_group(text("group")?)?;
         let terminal = terminal_status_code(text("test_status")?)?;
@@ -673,7 +697,7 @@ async fn adopt_oauth(
         } else if kimi_api_key {
             let stored = text("api_key")?.filter(|value| !value.is_empty()).ok_or("legacy Kimi Coding API key is missing")?;
             crate::product::decrypt(stored, Some(legacy_key))?
-        } else if kiro_api_key {
+        } else if kiro_api_key || qoder_family {
             match text("api_key")?.filter(|value| !value.is_empty()) {
                 Some(stored) => crate::product::decrypt(stored, Some(legacy_key))?,
                 None => token("access_token")?,
@@ -700,7 +724,7 @@ async fn adopt_oauth(
         let cursor_bearer_only = provider == "cursor" && !cursor_api_key && text("refresh_token")?.filter(|value| !value.is_empty()).is_none();
         let refresh = if provider == "github" {
             Zeroizing::new(access.to_string())
-        } else if kiro_api_key || gitlab_pat || kimi_api_key {
+        } else if kiro_api_key || qoder_family || gitlab_pat || kimi_api_key {
             Zeroizing::new(String::new())
         } else if cursor_api_key {
             Zeroizing::new(access.to_string())
@@ -1038,6 +1062,44 @@ async fn adopt_oauth(
             let session = Zeroizing::new(serde_json::json!({"kimiCoding":specific}).to_string());
             if session.len() > 65_536 { return Err("legacy Kimi Coding identity is too large"); }
             (access, refresh, session, expiry, None, crate::kimi_coding::MESSAGES_URL)
+        } else if qoder_family {
+            // Legacy getAuthToken / QoderCnExecutor: the API key, else the access token. CN
+            // device and job tokens have no refresh grant; the global browser OAuth refresh is
+            // experimental and environment-configured, so a login without its DashScope key is
+            // refused. A global personal access token only works through qodercli.
+            if text("project_id")?.is_some_and(|value| !value.trim().is_empty()) || text("id_token")?.is_some_and(|value| !value.is_empty()) { return Err("legacy Qoder identity requires migration"); }
+            let bearer = Zeroizing::new(access.trim().to_owned());
+            if !(1..=16_384).contains(&bearer.len()) || reqwest::header::HeaderValue::from_str(bearer.as_str()).is_err() { return Err("invalid legacy Qoder credentials"); }
+            let session = if provider == "qoder" {
+                if crate::qoder::is_personal_access_token(bearer.as_str()) { return Err("legacy Qoder personal access token runs through qodercli, which has no native equivalent"); }
+                if text("auth_type")? == Some("oauth") && text("api_key")?.is_none_or(|value| value.is_empty()) { return Err("legacy Qoder browser OAuth without a DashScope key requires migration"); }
+                if !specific.is_empty() { return Err("legacy Qoder configuration requires migration"); }
+                serde_json::json!({"qoder":{}})
+            } else {
+                // Legacy qoder-cn mapTokens: the login kind, user id, machine id and region.
+                if specific.keys().any(|key| !matches!(key.as_str(), "authMethod" | "userId" | "machineId" | "region")) { return Err("legacy Qoder CN configuration requires migration"); }
+                let field = |key: &str, limit: usize| -> Result<Option<&str>, &'static str> {
+                    match specific.get(key) {
+                        None | Some(serde_json::Value::Null) => Ok(None),
+                        Some(serde_json::Value::String(value)) if value.len() <= limit && !value.chars().any(char::is_control) => Ok(Some(value.as_str()).filter(|value| !value.is_empty())),
+                        _ => Err("invalid legacy Qoder CN metadata"),
+                    }
+                };
+                let user = field("userId", 256)?;
+                let machine = field("machineId", 64)?;
+                let method = field("authMethod", 64)?;
+                if field("region", 16)?.is_some_and(|region| region != "cn") { return Err("legacy Qoder CN region requires migration"); }
+                if machine.is_some_and(|machine| !valid_uuid(machine)) { return Err("invalid legacy Qoder CN machine id"); }
+                let token_kind = ["pt-", "dt-", "jt-"].iter().any(|prefix| bearer.starts_with(prefix));
+                if !token_kind || bearer.len() <= 3 || !bearer.bytes().all(|byte| (0x21..=0x7e).contains(&byte)) { return Err("invalid legacy Qoder CN credentials"); }
+                if !bearer.starts_with("pt-") && user.is_none() { return Err("legacy Qoder CN account is missing its user id"); }
+                let email = text("email")?.map(str::trim).filter(|value| !value.is_empty());
+                serde_json::json!({"qoderCn":{"userId":user,"machineId":machine,"email":email,"authMethod":method}})
+            };
+            let session = Zeroizing::new(session.to_string());
+            if session.len() > 65_536 { return Err("legacy Qoder identity is too large"); }
+            let upstream = if provider == "qoder" { crate::qoder::PROVIDER_URL } else { crate::qoder_cn::CHAT_URL };
+            (bearer, refresh, session, 1, None, upstream)
         } else if matches!(provider, "xai-oauth" | "openference") {
             if !(1..=8192).contains(&access.len()) || !(1..=8192).contains(&refresh.len()) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
             if specific.keys().any(|key| !matches!(key.as_str(), "scope" | "tokenType")) { return Err("legacy OAuth configuration requires migration"); }
@@ -1108,7 +1170,7 @@ async fn adopt_oauth(
         let mut expires = i64::try_from(parsed_expiry).map_err(|_| "invalid legacy OAuth expiry")?;
         if expires <= 0 { return Err("invalid legacy OAuth expiry"); }
         for field in ["expires_at", "token_expires_at"] {
-            if kiro_api_key || cursor_api_key || gitlab_pat || kimi_api_key || muse_static { break; }
+            if kiro_api_key || cursor_api_key || qoder_family || gitlab_pat || kimi_api_key || muse_static { break; }
             if let Some(value) = text(field)?.filter(|value| !value.trim().is_empty()) {
                 let parsed = time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).map_err(|_| "invalid legacy OAuth expiry")?;
                 let candidate = parsed.unix_timestamp();
@@ -1118,7 +1180,7 @@ async fn adopt_oauth(
         }
         // A Kiro API key's bearer never expires (0) and has no refresh token.
         // A Kimi Coding API key does not expire either and has no refresh token.
-        if kiro_api_key || muse_static || kimi_api_key || gitlab_pat { expires = 0; }
+        if kiro_api_key || muse_static || kimi_api_key || gitlab_pat || qoder_family { expires = 0; }
         let label = text("display_name")?.filter(|value| !value.trim().is_empty()).or(text("name")?.filter(|value| !value.trim().is_empty())).unwrap_or(id).trim();
         let email = text("email")?.filter(|value| !value.trim().is_empty()).or(parsed_email.as_deref()).unwrap_or("").trim();
         if crate::control_plane::validate_provider_label(label).is_err() || email.len() > 320 || email.chars().any(char::is_control) { return Err("invalid legacy provider identity"); }
@@ -1130,9 +1192,9 @@ async fn adopt_oauth(
         let upstream = kiro_upstream.as_deref().or(muse_upstream.as_deref()).or(gitlab_upstream.as_deref()).unwrap_or(upstream);
         let native_provider = if kimi_api_key { crate::kimi_coding::API_KEY_PROVIDER } else if gitlab_pat { "gitlab" } else { provider };
         sqlx::query("INSERT INTO redrouter_control_providers VALUES (?,?,?,?,0,1)").bind(id).bind(native_provider).bind(upstream).bind(access_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth provider")?;
-        if matches!(provider, "kiro" | "cursor" | "gitlab-duo") {
-            // generateAssistantResponse, the Cursor API host and GitLab Code Suggestions are not
-            // OpenAI paths: the chat protocol is explicit.
+        if matches!(provider, "kiro" | "cursor" | "gitlab-duo" | "qoder-cn") {
+            // generateAssistantResponse, the Cursor API host, GitLab Code Suggestions and the Qoder
+            // CN gateway are not OpenAI paths: the chat protocol is explicit.
             sqlx::query("INSERT INTO redrouter_control_provider_protocols (record_id,provider_id,protocol,revision) VALUES (?,?,'openai',1)").bind(format!("{id}:1")).bind(id).execute(&mut db).await.map_err(|_| "cannot write provider protocol")?;
         }
         if provider == "kimi-coding" {
@@ -1161,7 +1223,7 @@ async fn adopt_oauth(
                 .bind(id).bind(tenant).bind(json).execute(&mut db).await.map_err(|_| "cannot preserve legacy model exclusions")?;
         }
         sqlx::query("INSERT INTO redrouter_control_provider_auth VALUES (?,?,'bearer',?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(label).bind(email).bind(expires).execute(&mut db).await.map_err(|_| "cannot write provider identity")?;
-        if !kiro_api_key && !gitlab_pat && !kimi_api_key && !muse_static && !cursor_bearer_only {
+        if !kiro_api_key && !qoder_family && !gitlab_pat && !kimi_api_key && !muse_static && !cursor_bearer_only {
             sqlx::query("INSERT INTO redrouter_control_provider_oauth VALUES (?,?,?,0,1)").bind(id).bind(provider).bind(refresh_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth refresh token")?;
         }
         if !kimi_api_key {
