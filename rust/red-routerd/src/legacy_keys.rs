@@ -682,7 +682,8 @@ fn import_rate_rules(
 
 /// The legacy key scopes as native scopes JSON: the self-service scopes
 /// (`self:usage`, `self:account-quota`) and the management scopes
-/// (`manage`, `admin`) have native equivalents.
+/// (`manage`, `admin`) have native equivalents, as does the exclusive
+/// session lease scope (`lease:exclusive`, with the allowed connections).
 fn import_self_service_scopes(
     value: Option<&str>,
     usage_command: bool,
@@ -698,6 +699,7 @@ fn import_self_service_scopes(
                 | crate::self_service::SELF_ACCOUNT_QUOTA_SCOPE
                 | crate::self_service::MANAGE_SCOPE
                 | crate::self_service::ADMIN_SCOPE
+                | crate::control_plane::session_leases::LEASE_SCOPE
         )
     }) {
         return Err("legacy key policy is unsupported; no keys imported");

@@ -3152,3 +3152,73 @@ export async function deleteProviderNode(id: string): Promise<void> {
     throw new Error(rustAdminError(value, response.status));
   }
 }
+
+/** A relay token (legacy `/api/relay/tokens`); the secret is never listed. */
+export interface RustRelayToken {
+  id: string;
+  name: string;
+  tokenPrefix: string;
+  description: string;
+  allowedModels: string;
+  maxRequestsPerMinute: number;
+  maxRequestsPerDay: number;
+  enabled: boolean;
+  createdAt: number;
+  lastUsedAt: number | null;
+  expiresAt: number | null;
+  clientKeyId: string;
+}
+
+export interface RustRelayTokenInput {
+  name: string;
+  clientKeyId: string;
+  description?: string;
+  allowedModels?: string[];
+  maxRequestsPerMinute?: number;
+  maxRequestsPerDay?: number;
+}
+
+function isRustRelayToken(value: unknown): value is RustRelayToken {
+  if (!value || typeof value !== "object") return false;
+  const token = value as Partial<RustRelayToken>;
+  return (
+    typeof token.id === "string" &&
+    typeof token.name === "string" &&
+    typeof token.tokenPrefix === "string" &&
+    typeof token.enabled === "boolean" &&
+    typeof token.clientKeyId === "string"
+  );
+}
+
+export async function listRustRelayTokens(): Promise<RustRelayToken[]> {
+  const value = await rustAdminJson("/api/relay/tokens");
+  if (!Array.isArray(value) || !value.every(isRustRelayToken)) {
+    throw new Error("Invalid relay token response");
+  }
+  return value;
+}
+
+/** Create a relay token; the returned secret is shown only here. */
+export async function createRustRelayToken(
+  input: RustRelayTokenInput
+): Promise<{ id: string; secret: string }> {
+  const value = (await rustAdminJson("/api/relay/tokens", jsonRequest("POST", input))) as {
+    id?: unknown;
+    rawToken?: unknown;
+  };
+  if (typeof value?.id !== "string" || typeof value.rawToken !== "string") {
+    throw new Error("Invalid relay token response");
+  }
+  return { id: value.id, secret: value.rawToken };
+}
+
+export async function setRustRelayTokenEnabled(id: string, enabled: boolean): Promise<void> {
+  await rustAdminJson(
+    `/api/relay/tokens/${encodeURIComponent(id)}`,
+    jsonRequest("PATCH", { enabled })
+  );
+}
+
+export async function deleteRustRelayToken(id: string): Promise<void> {
+  await rustAdminJson(`/api/relay/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+}

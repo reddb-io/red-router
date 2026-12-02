@@ -30,10 +30,14 @@ pub mod payload_rules_api;
 pub mod prometheus_metrics;
 #[path = "provider_headers.rs"]
 pub mod provider_headers;
+#[path = "relay.rs"]
+pub mod relay;
 #[path = "route_key_policy.rs"]
 mod route_key_policy;
 #[path = "search.rs"]
 pub mod search;
+#[path = "session_leases.rs"]
+pub mod session_leases;
 #[path = "web_fetch.rs"]
 pub mod web_fetch;
 #[path = "webhooks.rs"]
@@ -15568,6 +15572,7 @@ fn validate_scope_list(values: &[String]) -> Result<(), &'static str> {
                     | crate::self_service::MANAGE_SCOPE
                     | crate::self_service::ADMIN_SCOPE
                     | crate::usage_command::USAGE_COMMAND_SCOPE
+                    | session_leases::LEASE_SCOPE
             )
         })
     {

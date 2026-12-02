@@ -24,6 +24,7 @@ const FULL = ["ref-hooks", "ref-hooks-pkg", "ref-hooks-heavy", "ref-hooks-deps",
 // legacy checkout: root-url, root-path, module-url:<rel>, source:<rel> or
 // copy-url:<rel> (a type-stripped copy of a module, made by make-copy.mjs).
 const ORACLES = {
+  "relay-sidecar": { script: "relay-sidecar-oracle", arg: "module-url:open-sse/config/providerPluginManifestRegistry.ts", hooks: FULL, out: `${src}/relay_sidecar_oracle.json` },
   "opencode-go-formats": { script: "oc-formats", arg: "module-url:open-sse/config/providers/registry/opencode/go/index.ts", hooks: FULL, out: `${src}/opencode_go_formats.json` },
   "responses-helpers": { script: "resp-helpers-oracle", arg: "module-url:open-sse/translator/request/openai-responses/helpers.ts", hooks: FULL, out: `${src}/responses_helpers_oracle.json` },
   "responses-text": { script: "resp-text-oracle", arg: "source:open-sse/translator/request/openai-responses/toResponses.ts", hooks: [], out: `${src}/responses_text_oracle.json` },
