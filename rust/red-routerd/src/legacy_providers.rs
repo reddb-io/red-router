@@ -1269,7 +1269,7 @@ pub async fn import(
                 Some(node.protocol),
                 Some(node.id),
             ),
-            None if muse_spark => ("muse-spark-web".to_owned(), crate::muse_spark_web::GRAPHQL_URL.to_owned(), None, None),
+            None if muse_spark => ("muse-spark-web".to_owned(), crate::muse_spark_web::GRAPHQL_URL.to_owned(), Some("openai".to_owned()), None),
             None => (
                 provider.clone(),
                 match cloudflare_url {

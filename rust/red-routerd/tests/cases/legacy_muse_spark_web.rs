@@ -85,6 +85,7 @@ async fn muse_spark_web_turns_continue_one_meta_ai_conversation() {
             "providers/muse-web-account",
             serde_json::json!({
                 "provider":"muse-spark-web",
+                "protocol":"openai",
                 "upstream_url":upstream_url,
                 "api_key":"ecto_1_sess=abc; ecto1:tok123"
             }),
@@ -93,6 +94,7 @@ async fn muse_spark_web_turns_continue_one_meta_ai_conversation() {
             "providers/muse-web-tokenless",
             serde_json::json!({
                 "provider":"muse-spark-web",
+                "protocol":"openai",
                 "upstream_url":upstream_url,
                 "api_key":"abc"
             }),

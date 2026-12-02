@@ -1543,6 +1543,7 @@ async fn imports_a_muse_spark_web_session_on_the_meta_ai_endpoint() {
     for provider in &providers {
         assert_eq!(provider.provider, "muse-spark-web");
         assert_eq!(provider.upstream_url, "https://www.meta.ai/api/graphql");
+        assert_eq!(provider.protocol, "openai");
         assert!(!provider.credential_ciphertext.contains(SECRET));
         assert!(!provider.credential_ciphertext.contains("ecto1:tok"));
     }
