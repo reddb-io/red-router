@@ -425,11 +425,10 @@ pub(crate) fn hybrid_hits(
 }
 
 fn retention_cutoff(retention_days: u32) -> Option<String> {
-    (retention_days > 0)
-        .then(|| {
-            memories::iso(memories::now_ms() - i64::from(retention_days) * 24 * 60 * 60 * 1_000)
-        })
-        .flatten()
+    if retention_days == 0 {
+        return None;
+    }
+    memories::iso(memories::now_ms() - i64::from(retention_days) * 24 * 60 * 60 * 1_000)
 }
 
 /// The semantic or hybrid tier of one chat request (legacy
@@ -745,7 +744,7 @@ mod tests {
         assert_eq!(hits[2].vec_score, None);
         assert_eq!(hybrid_hits(&near, &fts, 1).len(), 1);
         let semantic = semantic_hits(&near);
-        assert_eq!(semantic[1].score, 0.5);
+        assert!((semantic[1].score - 0.5).abs() < 1e-12);
     }
 
     #[tokio::test]
