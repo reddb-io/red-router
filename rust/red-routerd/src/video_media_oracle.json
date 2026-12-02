@@ -1,1852 +1,3041 @@
-[
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox"
+{
+  "handlers": [
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"code\":200,\"data\":{\"taskId\":\"t1\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"waiting\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"success\",\"resultJson\":\"{\\\"resultUrls\\\":[\\\"https://cdn.example/a.mp4\\\",\\\"\\\",5]}\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/a.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"code\":200,\"data\":{\"taskId\":\"t1\"}}"
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox",
+        "duration": 8,
+        "aspect_ratio": "9:16",
+        "sound": true
       },
-      {
-        "status": 200,
-        "body": "{\"data\":{\"state\":\"waiting\"}}"
-      },
-      {
-        "status": 200,
-        "body": "{\"data\":{\"state\":\"success\",\"resultJson\":\"{\\\"resultUrls\\\":[\\\"https://cdn.example/a.mp4\\\",\\\"\\\",5]}\"}}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"taskId\":42}"
         },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
-      },
-      {
-        "method": "GET",
-        "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t1",
-        "headers": {
-          "authorization": "Bearer secret"
+        {
+          "status": 200,
+          "body": "{\"data\":{\"successFlag\":1,\"response\":{\"resultUrls\":[\"https://cdn.example/b.mp4\"]}}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"8\",\"aspect_ratio\":\"9:16\",\"sound\":true}}"
         },
-        "body": null
-      },
-      {
-        "method": "GET",
-        "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t1",
-        "headers": {
-          "authorization": "Bearer secret"
-        },
-        "body": null
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=42",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/b.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
       }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": "now",
-        "data": [
-          {
-            "url": "https://cdn.example/a.mp4",
-            "format": "mp4"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox",
-      "duration": 8,
-      "aspect_ratio": "9:16",
-      "sound": true
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"taskId\":42}"
+    {
+      "model": "kie/kling-3.0/video",
+      "body": {
+        "prompt": "a fox",
+        "duration": "10",
+        "aspect_ratio": 5,
+        "sound": "yes"
       },
-      {
-        "status": 200,
-        "body": "{\"data\":{\"successFlag\":1,\"response\":{\"resultUrls\":[\"https://cdn.example/b.mp4\"]}}}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t3\"}}"
         },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"8\",\"aspect_ratio\":\"9:16\",\"sound\":true}}"
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":\"GENERATE_FAILED\",\"failMsg\":\"moderated\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"kling-3.0/video\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"10\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t3",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "moderated"
+      }
+    },
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox",
+        "duration": 0
       },
-      {
-        "method": "GET",
-        "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=42",
-        "headers": {
-          "authorization": "Bearer secret"
-        },
-        "body": null
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"msg\":\"no credits\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "no credits"
       }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": "now",
-        "data": [
-          {
-            "url": "https://cdn.example/b.mp4",
-            "format": "mp4"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "kie/kling-3.0/video",
-    "body": {
-      "prompt": "a fox",
-      "duration": "10",
-      "aspect_ratio": 5,
-      "sound": "yes"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"data\":{\"taskId\":\"t3\"}}"
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox",
+        "duration": 2.5
       },
-      {
-        "status": 200,
-        "body": "{\"data\":{\"status\":\"GENERATE_FAILED\",\"failMsg\":\"moderated\"}}"
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"2.5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "KIE video generation did not return taskId"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"model\":\"kling-3.0/video\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"10\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
+    },
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "method": "GET",
-        "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t3",
-        "headers": {
-          "authorization": "Bearer secret"
-        },
-        "body": null
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"\"},\"message\":\"m\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "m"
       }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "moderated"
-    }
-  },
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox",
-      "duration": 0
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"msg\":\"no credits\"}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "no credits"
-    }
-  },
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox",
-      "duration": 2.5
-    },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"2.5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "KIE video generation did not return taskId"
-    }
-  },
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox"
-    },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"data\":{\"taskId\":\"\"},\"message\":\"m\"}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "m"
-    }
-  },
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox"
-    },
-    "responses": [
-      {
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 401,
+          "body": "unauthorized"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
+        }
+      ],
+      "result": {
+        "success": false,
         "status": 401,
-        "body": "unauthorized"
+        "error": "Error: unauthorized"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 401,
-      "error": "Error: unauthorized"
-    }
-  },
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 500,
+          "body": ""
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
+        }
+      ],
+      "result": {
+        "success": false,
         "status": 500,
-        "body": ""
+        "error": "Error: Kie createTask failed with status 500"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 500,
-      "error": "Error: Kie createTask failed with status 500"
-    }
-  },
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"data\":{\"taskId\":\"t4\"}}"
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox"
       },
-      {
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t4\"}}"
+        },
+        {
+          "status": 500,
+          "body": "boom"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t4",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
         "status": 500,
-        "body": "boom"
+        "error": "Error: boom"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
-      },
-      {
-        "method": "GET",
-        "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t4",
-        "headers": {
-          "authorization": "Bearer secret"
-        },
-        "body": null
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 500,
-      "error": "Error: boom"
-    }
-  },
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"data\":{\"taskId\":\"t5\"}}"
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{\"data\":{\"state\":\"fail\",\"errorMessage\":\"bad\"}}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t5\"}}"
         },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
-      },
-      {
-        "method": "GET",
-        "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t5",
-        "headers": {
-          "authorization": "Bearer secret"
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"fail\",\"errorMessage\":\"bad\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
         },
-        "body": null
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t5",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "bad"
       }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "bad"
-    }
-  },
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"data\":{\"taskId\":\"t6\"}}"
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{\"msg\":\"FAIL\",\"data\":{}}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t6\"}}"
         },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
-      },
-      {
-        "method": "GET",
-        "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t6",
-        "headers": {
-          "authorization": "Bearer secret"
+        {
+          "status": 200,
+          "body": "{\"msg\":\"FAIL\",\"data\":{}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
         },
-        "body": null
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "FAIL"
       }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "FAIL"
-    }
-  },
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"data\":{\"taskId\":\"t7\"}}"
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{\"data\":{\"state\":\"error\"}}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t7\"}}"
         },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
-      },
-      {
-        "method": "GET",
-        "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t7",
-        "headers": {
-          "authorization": "Bearer secret"
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"error\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
         },
-        "body": null
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "KIE video task failed"
       }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "KIE video task failed"
-    }
-  },
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"data\":{\"taskId\":\"t8\"}}"
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{\"data\":{\"state\":\"COMPLETED\",\"resultJson\":{\"videoUrls\":[\"https://cdn.example/c.mp4\"]}}}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t8\"}}"
         },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
-      },
-      {
-        "method": "GET",
-        "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t8",
-        "headers": {
-          "authorization": "Bearer secret"
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"COMPLETED\",\"resultJson\":{\"videoUrls\":[\"https://cdn.example/c.mp4\"]}}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
         },
-        "body": null
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t8",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/c.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
       }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": "now",
-        "data": [
-          {
-            "url": "https://cdn.example/c.mp4",
-            "format": "mp4"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"data\":{\"taskId\":\"t9\"}}"
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{\"data\":{\"status\":\"SUCCESS\",\"resultJson\":\"not json\"}}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t9\"}}"
         },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
-      },
-      {
-        "method": "GET",
-        "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t9",
-        "headers": {
-          "authorization": "Bearer secret"
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":\"SUCCESS\",\"resultJson\":\"not json\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
         },
-        "body": null
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": []
+        }
       }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": "now",
-        "data": []
-      }
-    }
-  },
-  {
-    "model": "kie/veo/veo-3-1",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "throw": true
+    {
+      "model": "kie/veo/veo-3-1",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "TypeError: fetch failed"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.kie.ai/api/v1/jobs/createTask",
-        "headers": {
-          "authorization": "Bearer secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"model\":\"veo/veo-3-1\",\"input\":{\"prompt\":\"a fox\",\"duration\":\"5\",\"aspect_ratio\":\"16:9\",\"sound\":false}}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "TypeError: fetch failed"
-    }
-  },
-  {
-    "model": "haiper/gen2",
-    "body": {
-      "prompt": "a fox",
-      "duration": 9
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"job_id\":\"j1\"}"
+    {
+      "model": "haiper/gen2",
+      "body": {
+        "prompt": "a fox",
+        "duration": 9
       },
-      {
-        "status": 200,
-        "body": "{\"status\":\"processing\"}"
-      },
-      {
-        "status": 200,
-        "body": "{\"status\":\"completed\",\"creation_url\":\"https://cdn.example/h.mp4\"}"
-      },
-      {
-        "status": 200,
-        "body": "MP4"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.haiper.ai/v1/jobs/gen2/text2video",
-        "headers": {
-          "content-type": "application/json",
-          "haiper_key": "secret"
+      "base": "https://api.haiper.ai/v1/jobs/gen2/text2video",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"job_id\":\"j1\"}"
         },
-        "body": "{\"prompt\":\"a fox\",\"duration\":4,\"aspect_ratio\":\"16:9\"}"
-      },
-      {
-        "method": "GET",
-        "url": "https://api.haiper.ai/v1/jobs/j1",
-        "headers": {
-          "haiper_key": "secret"
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
         },
-        "body": null
-      },
-      {
-        "method": "GET",
-        "url": "https://api.haiper.ai/v1/jobs/j1",
-        "headers": {
-          "haiper_key": "secret"
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\",\"creation_url\":\"https://cdn.example/h.mp4\"}"
         },
-        "body": null
-      },
-      {
-        "method": "GET",
-        "url": "https://cdn.example/h.mp4",
-        "headers": {},
-        "body": null
+        {
+          "status": 200,
+          "body": "MP4"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.haiper.ai/v1/jobs/gen2/text2video",
+          "headers": {
+            "content-type": "application/json",
+            "haiper_key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\",\"duration\":4,\"aspect_ratio\":\"16:9\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.haiper.ai/v1/jobs/j1",
+          "headers": {
+            "haiper_key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.haiper.ai/v1/jobs/j1",
+          "headers": {
+            "haiper_key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://cdn.example/h.mp4",
+          "headers": {},
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "b64_json": "TVA0",
+              "format": "mp4"
+            }
+          ]
+        }
       }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": "now",
-        "data": [
-          {
-            "b64_json": "TVA0",
-            "format": "mp4"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "haiper/gen2",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
+    {
+      "model": "haiper/gen2",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.haiper.ai/v1/jobs/gen2/text2video",
+      "responses": [
+        {
+          "status": 400,
+          "body": "bad prompt"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.haiper.ai/v1/jobs/gen2/text2video",
+          "headers": {
+            "content-type": "application/json",
+            "haiper_key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\",\"duration\":4,\"aspect_ratio\":\"16:9\"}"
+        }
+      ],
+      "result": {
+        "success": false,
         "status": 400,
-        "body": "bad prompt"
+        "error": "bad prompt"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.haiper.ai/v1/jobs/gen2/text2video",
-        "headers": {
-          "content-type": "application/json",
-          "haiper_key": "secret"
-        },
-        "body": "{\"prompt\":\"a fox\",\"duration\":4,\"aspect_ratio\":\"16:9\"}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 400,
-      "error": "bad prompt"
-    }
-  },
-  {
-    "model": "haiper/gen2",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"job_id\":\"j2\"}"
+    {
+      "model": "haiper/gen2",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{\"status\":\"failed\"}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.haiper.ai/v1/jobs/gen2/text2video",
-        "headers": {
-          "content-type": "application/json",
-          "haiper_key": "secret"
+      "base": "https://api.haiper.ai/v1/jobs/gen2/text2video",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"job_id\":\"j2\"}"
         },
-        "body": "{\"prompt\":\"a fox\",\"duration\":4,\"aspect_ratio\":\"16:9\"}"
-      },
-      {
-        "method": "GET",
-        "url": "https://api.haiper.ai/v1/jobs/j2",
-        "headers": {
-          "haiper_key": "secret"
+        {
+          "status": 200,
+          "body": "{\"status\":\"failed\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.haiper.ai/v1/jobs/gen2/text2video",
+          "headers": {
+            "content-type": "application/json",
+            "haiper_key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\",\"duration\":4,\"aspect_ratio\":\"16:9\"}"
         },
-        "body": null
+        {
+          "method": "GET",
+          "url": "https://api.haiper.ai/v1/jobs/j2",
+          "headers": {
+            "haiper_key": "secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Haiper video generation failed"
       }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "Haiper video generation failed"
-    }
-  },
-  {
-    "model": "haiper/gen2",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"job_id\":7}"
+    {
+      "model": "haiper/gen2",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{\"status\":\"succeeded\",\"output\":{\"video_url\":\"https://cdn.example/h2.mp4\"}}"
-      },
-      {
-        "status": 200,
-        "body": "X"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.haiper.ai/v1/jobs/gen2/text2video",
-        "headers": {
-          "content-type": "application/json",
-          "haiper_key": "secret"
+      "base": "https://api.haiper.ai/v1/jobs/gen2/text2video",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"job_id\":7}"
         },
-        "body": "{\"prompt\":\"a fox\",\"duration\":4,\"aspect_ratio\":\"16:9\"}"
-      },
-      {
-        "method": "GET",
-        "url": "https://api.haiper.ai/v1/jobs/7",
-        "headers": {
-          "haiper_key": "secret"
+        {
+          "status": 200,
+          "body": "{\"status\":\"succeeded\",\"output\":{\"video_url\":\"https://cdn.example/h2.mp4\"}}"
         },
-        "body": null
-      },
-      {
-        "method": "GET",
-        "url": "https://cdn.example/h2.mp4",
-        "headers": {},
-        "body": null
+        {
+          "status": 200,
+          "body": "X"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.haiper.ai/v1/jobs/gen2/text2video",
+          "headers": {
+            "content-type": "application/json",
+            "haiper_key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\",\"duration\":4,\"aspect_ratio\":\"16:9\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.haiper.ai/v1/jobs/7",
+          "headers": {
+            "haiper_key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://cdn.example/h2.mp4",
+          "headers": {},
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "b64_json": "WA==",
+              "format": "mp4"
+            }
+          ]
+        }
       }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": "now",
-        "data": [
-          {
-            "b64_json": "WA==",
-            "format": "mp4"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "haiper/gen2",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"job_id\":\"j3\"}"
+    {
+      "model": "haiper/gen2",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{\"status\":\"completed\"}"
-      },
-      {
-        "status": 200,
-        "body": "{\"status\":\"failed\"}"
+      "base": "https://api.haiper.ai/v1/jobs/gen2/text2video",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"job_id\":\"j3\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"failed\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.haiper.ai/v1/jobs/gen2/text2video",
+          "headers": {
+            "content-type": "application/json",
+            "haiper_key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\",\"duration\":4,\"aspect_ratio\":\"16:9\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.haiper.ai/v1/jobs/j3",
+          "headers": {
+            "haiper_key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.haiper.ai/v1/jobs/j3",
+          "headers": {
+            "haiper_key": "secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Haiper video generation failed"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.haiper.ai/v1/jobs/gen2/text2video",
-        "headers": {
-          "content-type": "application/json",
-          "haiper_key": "secret"
-        },
-        "body": "{\"prompt\":\"a fox\",\"duration\":4,\"aspect_ratio\":\"16:9\"}"
-      },
-      {
-        "method": "GET",
-        "url": "https://api.haiper.ai/v1/jobs/j3",
-        "headers": {
-          "haiper_key": "secret"
-        },
-        "body": null
-      },
-      {
-        "method": "GET",
-        "url": "https://api.haiper.ai/v1/jobs/j3",
-        "headers": {
-          "haiper_key": "secret"
-        },
-        "body": null
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "Haiper video generation failed"
-    }
-  },
-  {
-    "model": "leonardo/phoenix",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"sdGenerationJob\":{\"generationId\":\"g1\"}}"
+    {
+      "model": "leonardo/phoenix",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{\"generations_by_pk\":{\"status\":\"PENDING\"}}"
-      },
-      {
-        "status": 200,
-        "body": "{\"generations_by_pk\":{\"status\":\"COMPLETE\",\"generated_images\":[{\"url\":\"https://cdn.example/l.mp4\"}]}}"
-      },
-      {
-        "status": 200,
-        "body": "LEO"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://cloud.leonardo.ai/api/rest/v1/generations",
-        "headers": {
-          "content-type": "application/json",
-          "authorization": "Bearer secret"
+      "base": "https://cloud.leonardo.ai/api/rest/v1/generations",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"sdGenerationJob\":{\"generationId\":\"g1\"}}"
         },
-        "body": "{\"modelId\":\"phoenix\",\"prompt\":\"a fox\",\"width\":1024,\"height\":576,\"num_frames\":24}"
-      },
-      {
-        "method": "GET",
-        "url": "https://cloud.leonardo.ai/api/rest/v1/generations/g1",
-        "headers": {
-          "authorization": "Bearer secret"
+        {
+          "status": 200,
+          "body": "{\"generations_by_pk\":{\"status\":\"PENDING\"}}"
         },
-        "body": null
-      },
-      {
-        "method": "GET",
-        "url": "https://cloud.leonardo.ai/api/rest/v1/generations/g1",
-        "headers": {
-          "authorization": "Bearer secret"
+        {
+          "status": 200,
+          "body": "{\"generations_by_pk\":{\"status\":\"COMPLETE\",\"generated_images\":[{\"url\":\"https://cdn.example/l.mp4\"}]}}"
         },
-        "body": null
-      },
-      {
-        "method": "GET",
-        "url": "https://cdn.example/l.mp4",
-        "headers": {},
-        "body": null
+        {
+          "status": 200,
+          "body": "LEO"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://cloud.leonardo.ai/api/rest/v1/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"modelId\":\"phoenix\",\"prompt\":\"a fox\",\"width\":1024,\"height\":576,\"num_frames\":24}"
+        },
+        {
+          "method": "GET",
+          "url": "https://cloud.leonardo.ai/api/rest/v1/generations/g1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://cloud.leonardo.ai/api/rest/v1/generations/g1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://cdn.example/l.mp4",
+          "headers": {},
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "b64_json": "TEVP",
+              "format": "mp4"
+            }
+          ]
+        }
       }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": "now",
-        "data": [
-          {
-            "b64_json": "TEVP",
-            "format": "mp4"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "leonardo/phoenix",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{}"
+    {
+      "model": "leonardo/phoenix",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://cloud.leonardo.ai/api/rest/v1/generations",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://cloud.leonardo.ai/api/rest/v1/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"modelId\":\"phoenix\",\"prompt\":\"a fox\",\"width\":1024,\"height\":576,\"num_frames\":24}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "No generation ID returned"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://cloud.leonardo.ai/api/rest/v1/generations",
-        "headers": {
-          "content-type": "application/json",
-          "authorization": "Bearer secret"
-        },
-        "body": "{\"modelId\":\"phoenix\",\"prompt\":\"a fox\",\"width\":1024,\"height\":576,\"num_frames\":24}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "No generation ID returned"
-    }
-  },
-  {
-    "model": "leonardo/phoenix",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
+    {
+      "model": "leonardo/phoenix",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://cloud.leonardo.ai/api/rest/v1/generations",
+      "responses": [
+        {
+          "status": 402,
+          "body": "no credits"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://cloud.leonardo.ai/api/rest/v1/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"modelId\":\"phoenix\",\"prompt\":\"a fox\",\"width\":1024,\"height\":576,\"num_frames\":24}"
+        }
+      ],
+      "result": {
+        "success": false,
         "status": 402,
-        "body": "no credits"
+        "error": "no credits"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://cloud.leonardo.ai/api/rest/v1/generations",
-        "headers": {
-          "content-type": "application/json",
-          "authorization": "Bearer secret"
-        },
-        "body": "{\"modelId\":\"phoenix\",\"prompt\":\"a fox\",\"width\":1024,\"height\":576,\"num_frames\":24}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 402,
-      "error": "no credits"
-    }
-  },
-  {
-    "model": "leonardo/phoenix",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"sdGenerationJob\":{\"generationId\":\"g2\"}}"
+    {
+      "model": "leonardo/phoenix",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{\"status\":\"FAILED\"}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://cloud.leonardo.ai/api/rest/v1/generations",
-        "headers": {
-          "content-type": "application/json",
-          "authorization": "Bearer secret"
+      "base": "https://cloud.leonardo.ai/api/rest/v1/generations",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"sdGenerationJob\":{\"generationId\":\"g2\"}}"
         },
-        "body": "{\"modelId\":\"phoenix\",\"prompt\":\"a fox\",\"width\":1024,\"height\":576,\"num_frames\":24}"
+        {
+          "status": 200,
+          "body": "{\"status\":\"FAILED\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://cloud.leonardo.ai/api/rest/v1/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"modelId\":\"phoenix\",\"prompt\":\"a fox\",\"width\":1024,\"height\":576,\"num_frames\":24}"
+        },
+        {
+          "method": "GET",
+          "url": "https://cloud.leonardo.ai/api/rest/v1/generations/g2",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Leonardo video generation failed"
+      }
+    },
+    {
+      "model": "leonardo/phoenix",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "method": "GET",
-        "url": "https://cloud.leonardo.ai/api/rest/v1/generations/g2",
-        "headers": {
-          "authorization": "Bearer secret"
+      "base": "https://cloud.leonardo.ai/api/rest/v1/generations",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"sdGenerationJob\":{\"generationId\":\"g3\"}}"
         },
-        "body": null
+        {
+          "status": 200,
+          "body": "{\"status\":\"COMPLETE\",\"generated_images\":[]}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"FAILED\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://cloud.leonardo.ai/api/rest/v1/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"modelId\":\"phoenix\",\"prompt\":\"a fox\",\"width\":1024,\"height\":576,\"num_frames\":24}"
+        },
+        {
+          "method": "GET",
+          "url": "https://cloud.leonardo.ai/api/rest/v1/generations/g3",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://cloud.leonardo.ai/api/rest/v1/generations/g3",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Leonardo video generation failed"
       }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "Leonardo video generation failed"
-    }
-  },
-  {
-    "model": "leonardo/phoenix",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"sdGenerationJob\":{\"generationId\":\"g3\"}}"
+    {
+      "model": "segmind/kling-2.1",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{\"status\":\"COMPLETE\",\"generated_images\":[]}"
+      "base": "https://api.segmind.com/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "VID"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.segmind.com/v1/kling-2.1",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "b64_json": "VklE",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "segmind/kling-2.1",
+      "body": {
+        "prompt": "a fox",
+        "negative_prompt": "blur",
+        "seed": 4,
+        "duration": "5",
+        "aspect_ratio": "16:9"
       },
-      {
-        "status": 200,
-        "body": "{\"status\":\"FAILED\"}"
+      "base": "https://api.segmind.com/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "VID"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.segmind.com/v1/kling-2.1",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\",\"negative_prompt\":\"blur\",\"seed\":4,\"duration\":5,\"aspect_ratio\":\"16:9\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "b64_json": "VklE",
+              "format": "mp4"
+            }
+          ]
+        }
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://cloud.leonardo.ai/api/rest/v1/generations",
-        "headers": {
-          "content-type": "application/json",
-          "authorization": "Bearer secret"
-        },
-        "body": "{\"modelId\":\"phoenix\",\"prompt\":\"a fox\",\"width\":1024,\"height\":576,\"num_frames\":24}"
+    },
+    {
+      "model": "segmind/kling-2.1",
+      "body": {
+        "prompt": "a fox",
+        "negative_prompt": 3,
+        "seed": "4",
+        "duration": null,
+        "aspect_ratio": 1
       },
-      {
-        "method": "GET",
-        "url": "https://cloud.leonardo.ai/api/rest/v1/generations/g3",
-        "headers": {
-          "authorization": "Bearer secret"
-        },
-        "body": null
+      "base": "https://api.segmind.com/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "VID"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.segmind.com/v1/kling-2.1",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "b64_json": "VklE",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "segmind/kling-2.1",
+      "body": {
+        "prompt": "a fox",
+        "duration": "abc",
+        "seed": 2.5
       },
-      {
-        "method": "GET",
-        "url": "https://cloud.leonardo.ai/api/rest/v1/generations/g3",
-        "headers": {
-          "authorization": "Bearer secret"
-        },
-        "body": null
+      "base": "https://api.segmind.com/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "VID"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.segmind.com/v1/kling-2.1",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\",\"seed\":2.5,\"duration\":null}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "b64_json": "VklE",
+              "format": "mp4"
+            }
+          ]
+        }
       }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "Leonardo video generation failed"
-    }
-  },
-  {
-    "model": "segmind/kling-2.1",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "VID"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.segmind.com/v1/kling-2.1",
-        "headers": {
-          "content-type": "application/json",
-          "x-api-key": "secret"
-        },
-        "body": "{\"prompt\":\"a fox\"}"
-      }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": "now",
-        "data": [
-          {
-            "b64_json": "VklE",
-            "format": "mp4"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "segmind/kling-2.1",
-    "body": {
-      "prompt": "a fox",
-      "negative_prompt": "blur",
-      "seed": 4,
-      "duration": "5",
-      "aspect_ratio": "16:9"
-    },
-    "responses": [
-      {
-        "status": 200,
-        "body": "VID"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.segmind.com/v1/kling-2.1",
-        "headers": {
-          "content-type": "application/json",
-          "x-api-key": "secret"
-        },
-        "body": "{\"prompt\":\"a fox\",\"negative_prompt\":\"blur\",\"seed\":4,\"duration\":5,\"aspect_ratio\":\"16:9\"}"
-      }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": "now",
-        "data": [
-          {
-            "b64_json": "VklE",
-            "format": "mp4"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "segmind/kling-2.1",
-    "body": {
-      "prompt": "a fox",
-      "negative_prompt": 3,
-      "seed": "4",
-      "duration": null,
-      "aspect_ratio": 1
-    },
-    "responses": [
-      {
-        "status": 200,
-        "body": "VID"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.segmind.com/v1/kling-2.1",
-        "headers": {
-          "content-type": "application/json",
-          "x-api-key": "secret"
-        },
-        "body": "{\"prompt\":\"a fox\"}"
-      }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": "now",
-        "data": [
-          {
-            "b64_json": "VklE",
-            "format": "mp4"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "segmind/kling-2.1",
-    "body": {
-      "prompt": "a fox",
-      "duration": "abc",
-      "seed": 2.5
-    },
-    "responses": [
-      {
-        "status": 200,
-        "body": "VID"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.segmind.com/v1/kling-2.1",
-        "headers": {
-          "content-type": "application/json",
-          "x-api-key": "secret"
-        },
-        "body": "{\"prompt\":\"a fox\",\"seed\":2.5,\"duration\":null}"
-      }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": "now",
-        "data": [
-          {
-            "b64_json": "VklE",
-            "format": "mp4"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "segmind/kling-2.1",
-    "body": {
-      "prompt": "a fox"
-    },
-    "responses": [
-      {
+    {
+      "model": "segmind/kling-2.1",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.segmind.com/v1",
+      "responses": [
+        {
+          "status": 400,
+          "body": "{\"error\":\"bad\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.segmind.com/v1/kling-2.1",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
         "status": 400,
-        "body": "{\"error\":\"bad\"}"
+        "error": "{\"error\":\"bad\"}"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.segmind.com/v1/kling-2.1",
-        "headers": {
-          "content-type": "application/json",
-          "x-api-key": "secret"
-        },
-        "body": "{\"prompt\":\"a fox\"}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 400,
-      "error": "{\"error\":\"bad\"}"
-    }
-  },
-  {
-    "model": "segmind/kling-2.1",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
+    {
+      "model": "segmind/kling-2.1",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.segmind.com/v1",
+      "responses": [
+        {
+          "status": 500,
+          "body": ""
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.segmind.com/v1/kling-2.1",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
         "status": 500,
-        "body": ""
+        "error": "Segmind request failed (500)"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.segmind.com/v1/kling-2.1",
-        "headers": {
-          "content-type": "application/json",
-          "x-api-key": "secret"
-        },
-        "body": "{\"prompt\":\"a fox\"}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 500,
-      "error": "Segmind request failed (500)"
-    }
-  },
-  {
-    "model": "segmind/kling-2.1",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "throw": true
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://api.segmind.com/v1/kling-2.1",
-        "headers": {
-          "content-type": "application/json",
-          "x-api-key": "secret"
-        },
-        "body": "{\"prompt\":\"a fox\"}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "Video provider error: fetch failed"
-    }
-  },
-  {
-    "model": "fal-ai/veo3.1/lite",
-    "body": {
-      "prompt": "a fox"
-    },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"request_id\":\"r1\"}"
+    {
+      "model": "segmind/kling-2.1",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{\"status\":\"IN_QUEUE\"}"
-      },
-      {
-        "status": 200,
-        "body": "{\"status\":\"COMPLETED\"}"
-      },
-      {
-        "status": 200,
-        "body": "{\"video\":{\"url\":\"https://cdn.example/f.mp4\",\"content_type\":\"video/mp4\"}}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
-        "headers": {
-          "authorization": "Key secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":\"8s\",\"resolution\":\"720p\",\"generate_audio\":true}"
-      },
-      {
-        "method": "GET",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r1/status",
-        "headers": {
-          "authorization": "Key secret"
-        },
-        "body": null
-      },
-      {
-        "method": "GET",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r1/status",
-        "headers": {
-          "authorization": "Key secret"
-        },
-        "body": null
-      },
-      {
-        "method": "GET",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r1",
-        "headers": {
-          "authorization": "Key secret"
-        },
-        "body": null
-      }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": 0,
-        "data": [
-          {
-            "url": "https://cdn.example/f.mp4",
-            "format": "mp4"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "fal-ai/veo3.1/lite",
-    "body": {
-      "prompt": " a fox ",
-      "duration": 6,
-      "quality": "hd",
-      "generate_audio": false,
-      "negative_prompt": " no ",
-      "seed": 3,
-      "auto_fix": true,
-      "safety_tolerance": "2",
-      "aspect_ratio": "9:16"
-    },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"request_id\":\"r2\",\"status_url\":\"https://queue.example/s\",\"response_url\":\"/rel/r\"}"
-      },
-      {
-        "status": 200,
-        "body": "{\"status\":\"COMPLETED\"}"
-      },
-      {
-        "status": 200,
-        "body": "{\"created\":17,\"video\":{\"url\":\"https://cdn.example/f.webm?x=1\"}}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
-        "headers": {
-          "authorization": "Key secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"9:16\",\"duration\":\"6s\",\"resolution\":\"1080p\",\"generate_audio\":false,\"negative_prompt\":\"no\",\"safety_tolerance\":\"2\",\"seed\":3,\"auto_fix\":true}"
-      },
-      {
-        "method": "GET",
-        "url": "https://queue.example/s",
-        "headers": {
-          "authorization": "Key secret"
-        },
-        "body": null
-      },
-      {
-        "method": "GET",
-        "url": "https://queue.fal.run/rel/r",
-        "headers": {
-          "authorization": "Key secret"
-        },
-        "body": null
-      }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": 17,
-        "data": [
-          {
-            "url": "https://cdn.example/f.webm?x=1",
-            "format": "webm"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "fal-ai/veo3.1/lite",
-    "body": {
-      "prompt": "a fox",
-      "duration": "4s",
-      "resolution": "1080p",
-      "seed": "3",
-      "auto_fix": "yes",
-      "negative_prompt": "  "
-    },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"video\":{\"url\":\"https://cdn.example/x.y/clip\"}}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
-        "headers": {
-          "authorization": "Key secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":\"4s\",\"resolution\":\"1080p\",\"generate_audio\":true}"
-      }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": 0,
-        "data": [
-          {
-            "url": "https://cdn.example/x.y/clip",
-            "format": "mp4"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "fal-ai/veo3.1/lite",
-    "body": {
-      "prompt": "a fox",
-      "duration": 5
-    },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"video\":{\"url\":\"https://cdn.example/a.b.MOV\"}}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
-        "headers": {
-          "authorization": "Key secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":\"8s\",\"resolution\":\"720p\",\"generate_audio\":true}"
-      }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": 0,
-        "data": [
-          {
-            "url": "https://cdn.example/a.b.MOV",
-            "format": "mov"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "fal-ai/xai/grok-imagine-video/text-to-video",
-    "body": {
-      "prompt": "a fox",
-      "image_urls": [
-        "https://cdn.example/i.png"
+      "base": "https://api.segmind.com/v1",
+      "responses": [
+        {
+          "throw": true
+        }
       ],
-      "duration": "10s",
-      "resolution": "480p"
-    },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"video\":{\"url\":\"u\",\"file_name\":\"clip.MOV\"}}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://queue.fal.run/xai/grok-imagine-video/image-to-video",
-        "headers": {
-          "authorization": "Key secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":10,\"resolution\":\"480p\",\"image_url\":\"https://cdn.example/i.png\"}"
-      }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": 0,
-        "data": [
-          {
-            "url": "u",
-            "format": "mov"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "fal-ai/xai/grok-imagine-video/text-to-video",
-    "body": {
-      "prompt": "a fox",
-      "image_urls": [
-        "https://cdn.example/i.png",
-        " ",
-        "https://cdn.example/j.png"
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.segmind.com/v1/kling-2.1",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
       ],
-      "duration": 7.6
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video provider error: fetch failed"
+      }
     },
-    "responses": [
-      {
+    {
+      "model": "fal-ai/veo3.1/lite",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r1\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"IN_QUEUE\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"COMPLETED\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"video\":{\"url\":\"https://cdn.example/f.mp4\",\"content_type\":\"video/mp4\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":\"8s\",\"resolution\":\"720p\",\"generate_audio\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r1/status",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r1/status",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r1",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": 0,
+          "data": [
+            {
+              "url": "https://cdn.example/f.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "fal-ai/veo3.1/lite",
+      "body": {
+        "prompt": " a fox ",
+        "duration": 6,
+        "quality": "hd",
+        "generate_audio": false,
+        "negative_prompt": " no ",
+        "seed": 3,
+        "auto_fix": true,
+        "safety_tolerance": "2",
+        "aspect_ratio": "9:16"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r2\",\"status_url\":\"https://queue.example/s\",\"response_url\":\"/rel/r\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"COMPLETED\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"created\":17,\"video\":{\"url\":\"https://cdn.example/f.webm?x=1\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"9:16\",\"duration\":\"6s\",\"resolution\":\"1080p\",\"generate_audio\":false,\"negative_prompt\":\"no\",\"safety_tolerance\":\"2\",\"seed\":3,\"auto_fix\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.example/s",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/rel/r",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": 17,
+          "data": [
+            {
+              "url": "https://cdn.example/f.webm?x=1",
+              "format": "webm"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "fal-ai/veo3.1/lite",
+      "body": {
+        "prompt": "a fox",
+        "duration": "4s",
+        "resolution": "1080p",
+        "seed": "3",
+        "auto_fix": "yes",
+        "negative_prompt": "  "
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video\":{\"url\":\"https://cdn.example/x.y/clip\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":\"4s\",\"resolution\":\"1080p\",\"generate_audio\":true}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": 0,
+          "data": [
+            {
+              "url": "https://cdn.example/x.y/clip",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "fal-ai/veo3.1/lite",
+      "body": {
+        "prompt": "a fox",
+        "duration": 5
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video\":{\"url\":\"https://cdn.example/a.b.MOV\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":\"8s\",\"resolution\":\"720p\",\"generate_audio\":true}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": 0,
+          "data": [
+            {
+              "url": "https://cdn.example/a.b.MOV",
+              "format": "mov"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "fal-ai/xai/grok-imagine-video/text-to-video",
+      "body": {
+        "prompt": "a fox",
+        "image_urls": [
+          "https://cdn.example/i.png"
+        ],
+        "duration": "10s",
+        "resolution": "480p"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video\":{\"url\":\"u\",\"file_name\":\"clip.MOV\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/xai/grok-imagine-video/image-to-video",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":10,\"resolution\":\"480p\",\"image_url\":\"https://cdn.example/i.png\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": 0,
+          "data": [
+            {
+              "url": "u",
+              "format": "mov"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "fal-ai/xai/grok-imagine-video/text-to-video",
+      "body": {
+        "prompt": "a fox",
+        "image_urls": [
+          "https://cdn.example/i.png",
+          " ",
+          "https://cdn.example/j.png"
+        ],
+        "duration": 7.6
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 422,
+          "body": "{\"detail\":[{\"msg\":\"bad\"}],\"a\":1}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/xai/grok-imagine-video/reference-to-video",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":8,\"resolution\":\"720p\",\"reference_image_urls\":[\"https://cdn.example/i.png\",\"https://cdn.example/j.png\"]}"
+        }
+      ],
+      "result": {
+        "success": false,
         "status": 422,
-        "body": "{\"detail\":[{\"msg\":\"bad\"}],\"a\":1}"
+        "error": "{\"detail\":[{\"msg\":\"bad\"}],\"a\":1}"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://queue.fal.run/xai/grok-imagine-video/reference-to-video",
-        "headers": {
-          "authorization": "Key secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":8,\"resolution\":\"720p\",\"reference_image_urls\":[\"https://cdn.example/i.png\",\"https://cdn.example/j.png\"]}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 422,
-      "error": "{\"detail\":[{\"msg\":\"bad\"}],\"a\":1}"
-    }
-  },
-  {
-    "model": "fal-ai/xai/grok-imagine-video/text-to-video",
-    "body": {
-      "prompt": "a fox",
-      "duration": "x"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"video\":{\"url\":\"v\",\"content_type\":\"a/b/c\"}}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://queue.fal.run/xai/grok-imagine-video/text-to-video",
-        "headers": {
-          "authorization": "Key secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":6,\"resolution\":\"720p\"}"
-      }
-    ],
-    "result": {
-      "success": true,
-      "data": {
-        "created": 0,
-        "data": [
-          {
-            "url": "v",
-            "format": "b"
-          }
-        ]
-      }
-    }
-  },
-  {
-    "model": "fal-ai/google/gemini-omni-flash",
-    "body": {
-      "prompt": "a fox",
-      "image_url": "https://cdn.example/i.png",
-      "duration": 12.6,
-      "aspect_ratio": "1:1"
-    },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"request_id\":\"r5\"}"
+    {
+      "model": "fal-ai/xai/grok-imagine-video/text-to-video",
+      "body": {
+        "prompt": "a fox",
+        "duration": "x"
       },
-      {
-        "status": 200,
-        "body": "{\"status\":\"FAILED\"}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://queue.fal.run/google/gemini-omni-flash/image-to-video",
-        "headers": {
-          "authorization": "Key secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"1:1\",\"duration\":10,\"image_url\":\"https://cdn.example/i.png\"}"
-      },
-      {
-        "method": "GET",
-        "url": "https://queue.fal.run/google/gemini-omni-flash/image-to-video/requests/r5/status",
-        "headers": {
-          "authorization": "Key secret"
-        },
-        "body": null
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "Fal video generation ended with status FAILED"
-    }
-  },
-  {
-    "model": "fal-ai/google/gemini-omni-flash",
-    "body": {
-      "prompt": "a fox",
-      "duration": "2.5s"
-    },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{}"
-      }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://queue.fal.run/google/gemini-omni-flash",
-        "headers": {
-          "authorization": "Key secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":3}"
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "Fal video generation returned no media URL"
-    }
-  },
-  {
-    "model": "fal-ai/google/gemini-omni-flash",
-    "body": {
-      "prompt": "a fox",
-      "image_urls": [
-        "https://cdn.example/k.png"
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video\":{\"url\":\"v\",\"content_type\":\"a/b/c\"}}"
+        }
       ],
-      "duration": 1
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/xai/grok-imagine-video/text-to-video",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":6,\"resolution\":\"720p\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": 0,
+          "data": [
+            {
+              "url": "v",
+              "format": "b"
+            }
+          ]
+        }
+      }
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"request_id\":\"r6\"}"
+    {
+      "model": "fal-ai/google/gemini-omni-flash",
+      "body": {
+        "prompt": "a fox",
+        "image_url": "https://cdn.example/i.png",
+        "duration": 12.6,
+        "aspect_ratio": "1:1"
       },
-      {
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r5\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"FAILED\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/google/gemini-omni-flash/image-to-video",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"1:1\",\"duration\":10,\"image_url\":\"https://cdn.example/i.png\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/google/gemini-omni-flash/image-to-video/requests/r5/status",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Fal video generation ended with status FAILED"
+      }
+    },
+    {
+      "model": "fal-ai/google/gemini-omni-flash",
+      "body": {
+        "prompt": "a fox",
+        "duration": "2.5s"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/google/gemini-omni-flash",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":3}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Fal video generation returned no media URL"
+      }
+    },
+    {
+      "model": "fal-ai/google/gemini-omni-flash",
+      "body": {
+        "prompt": "a fox",
+        "image_urls": [
+          "https://cdn.example/k.png"
+        ],
+        "duration": 1
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r6\"}"
+        },
+        {
+          "status": 500,
+          "body": "{\"error\":\"x\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/google/gemini-omni-flash/image-to-video",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":3,\"image_url\":\"https://cdn.example/k.png\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/google/gemini-omni-flash/image-to-video/requests/r6/status",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
         "status": 500,
-        "body": "{\"error\":\"x\"}"
+        "error": "{\"error\":\"x\"}"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://queue.fal.run/google/gemini-omni-flash/image-to-video",
-        "headers": {
-          "authorization": "Key secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":3,\"image_url\":\"https://cdn.example/k.png\"}"
-      },
-      {
-        "method": "GET",
-        "url": "https://queue.fal.run/google/gemini-omni-flash/image-to-video/requests/r6/status",
-        "headers": {
-          "authorization": "Key secret"
-        },
-        "body": null
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 500,
-      "error": "{\"error\":\"x\"}"
-    }
-  },
-  {
-    "model": "fal-ai/veo3.1/lite",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"request_id\":\"r7\"}"
+    {
+      "model": "fal-ai/veo3.1/lite",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{\"status\":\"COMPLETED\"}"
-      },
-      {
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r7\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"COMPLETED\"}"
+        },
+        {
+          "status": 404,
+          "body": "gone"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":\"8s\",\"resolution\":\"720p\",\"generate_audio\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r7/status",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r7",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
         "status": 404,
-        "body": "gone"
+        "error": "{}"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
-        "headers": {
-          "authorization": "Key secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":\"8s\",\"resolution\":\"720p\",\"generate_audio\":true}"
-      },
-      {
-        "method": "GET",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r7/status",
-        "headers": {
-          "authorization": "Key secret"
-        },
-        "body": null
-      },
-      {
-        "method": "GET",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r7",
-        "headers": {
-          "authorization": "Key secret"
-        },
-        "body": null
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 404,
-      "error": "{}"
-    }
-  },
-  {
-    "model": "fal-ai/veo3.1/lite",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "status": 200,
-        "body": "{\"request_id\":\"r8\"}"
+    {
+      "model": "fal-ai/veo3.1/lite",
+      "body": {
+        "prompt": "a fox"
       },
-      {
-        "status": 200,
-        "body": "{}"
-      },
-      {
-        "status": 200,
-        "body": "{\"status\":\"COMPLETED\"}"
-      },
-      {
-        "status": 200,
-        "body": "{\"video\":{\"url\":\"\"}}"
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r8\"}"
+        },
+        {
+          "status": 200,
+          "body": "{}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"COMPLETED\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"video\":{\"url\":\"\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":\"8s\",\"resolution\":\"720p\",\"generate_audio\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r8/status",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r8/status",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r8",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Fal video generation returned no media URL"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
-        "headers": {
-          "authorization": "Key secret",
-          "content-type": "application/json"
-        },
-        "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":\"8s\",\"resolution\":\"720p\",\"generate_audio\":true}"
-      },
-      {
-        "method": "GET",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r8/status",
-        "headers": {
-          "authorization": "Key secret"
-        },
-        "body": null
-      },
-      {
-        "method": "GET",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r8/status",
-        "headers": {
-          "authorization": "Key secret"
-        },
-        "body": null
-      },
-      {
-        "method": "GET",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite/requests/r8",
-        "headers": {
-          "authorization": "Key secret"
-        },
-        "body": null
-      }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "Fal video generation returned no media URL"
-    }
-  },
-  {
-    "model": "fal-ai/veo3.1/lite",
-    "body": {
-      "prompt": "a fox"
     },
-    "responses": [
-      {
-        "throw": true
+    {
+      "model": "fal-ai/veo3.1/lite",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":\"8s\",\"resolution\":\"720p\",\"generate_audio\":true}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Fal video provider error: fetch failed"
       }
-    ],
-    "requests": [
-      {
-        "method": "POST",
-        "url": "https://queue.fal.run/fal-ai/veo3.1/lite",
-        "headers": {
-          "authorization": "Key secret",
-          "content-type": "application/json"
+    },
+    {
+      "model": "deepinfra/Wan-AI/Wan2.2-T2V-A14B",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.deepinfra.com/v1/inference",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video_url\":\"https://cdn.example/d.mp4\",\"seed\":1}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepinfra.com/v1/inference/Wan-AI/Wan2.2-T2V-A14B",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/d.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "deepinfra/Wan-AI/Wan2.2-TI2V-5B",
+      "body": {
+        "prompt": "a fox",
+        "negative_prompt": "blur",
+        "image": "https://cdn.example/i.png",
+        "seed": 3
+      },
+      "base": "https://api.deepinfra.com/v1/inference",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video_url\":\"https://cdn.example/d.mp4\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepinfra.com/v1/inference/Wan-AI/Wan2.2-TI2V-5B",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"negative_prompt\":\"blur\",\"image\":\"https://cdn.example/i.png\",\"seed\":3}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/d.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "deepinfra/Wan-AI/Wan2.2-TI2V-5B",
+      "body": {
+        "prompt": "a fox",
+        "negative_prompt": "",
+        "image": null,
+        "image_url": "https://cdn.example/j.png",
+        "seed": 2.5
+      },
+      "base": "https://api.deepinfra.com/v1/inference",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video_url\":\"https://cdn.example/d.mp4\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepinfra.com/v1/inference/Wan-AI/Wan2.2-TI2V-5B",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\",\"image\":\"https://cdn.example/j.png\",\"seed\":2.5}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/d.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "deepinfra/Wan-AI/Wan2.2-TI2V-5B",
+      "body": {
+        "prompt": "a fox",
+        "image": 5,
+        "image_url": "x",
+        "seed": "4"
+      },
+      "base": "https://api.deepinfra.com/v1/inference",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video_url\":\"\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepinfra.com/v1/inference/Wan-AI/Wan2.2-TI2V-5B",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "DeepInfra video generation did not return video_url"
+      }
+    },
+    {
+      "model": "deepinfra/Wan-AI/Wan2.2-T2V-A14B",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.deepinfra.com/v1/inference",
+      "responses": [
+        {
+          "status": 400,
+          "body": "{\"detail\":\"bad prompt\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepinfra.com/v1/inference/Wan-AI/Wan2.2-T2V-A14B",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 400,
+        "error": "bad prompt"
+      }
+    },
+    {
+      "model": "deepinfra/Wan-AI/Wan2.2-T2V-A14B",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.deepinfra.com/v1/inference",
+      "responses": [
+        {
+          "status": 500,
+          "body": "{\"error\":{\"message\":\"boom\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepinfra.com/v1/inference/Wan-AI/Wan2.2-T2V-A14B",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 500,
+        "error": "boom"
+      }
+    },
+    {
+      "model": "deepinfra/Wan-AI/Wan2.2-T2V-A14B",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.deepinfra.com/v1/inference",
+      "responses": [
+        {
+          "status": 503,
+          "body": "not json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepinfra.com/v1/inference/Wan-AI/Wan2.2-T2V-A14B",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 503,
+        "error": "DeepInfra returned HTTP 503"
+      }
+    },
+    {
+      "model": "deepinfra/Wan-AI/Wan2.2-T2V-A14B",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.deepinfra.com/v1/inference",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"inference_status\":{\"status\":\"failed\",\"error\":\"nsfw\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepinfra.com/v1/inference/Wan-AI/Wan2.2-T2V-A14B",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "nsfw"
+      }
+    },
+    {
+      "model": "deepinfra/Wan-AI/Wan2.2-T2V-A14B",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.deepinfra.com/v1/inference",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"error\":\"\",\"detail\":\"d\",\"message\":\"m\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepinfra.com/v1/inference/Wan-AI/Wan2.2-T2V-A14B",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "DeepInfra video generation did not return video_url"
+      }
+    },
+    {
+      "model": "deepinfra/Wan-AI/Wan2.2-T2V-A14B",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.deepinfra.com/v1/inference",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"message\":{\"message\":\"nested\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepinfra.com/v1/inference/Wan-AI/Wan2.2-T2V-A14B",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "nested"
+      }
+    },
+    {
+      "model": "deepinfra/Wan-AI/Wan2.2-T2V-A14B",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://api.deepinfra.com/v1/inference",
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepinfra.com/v1/inference/Wan-AI/Wan2.2-T2V-A14B",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "TypeError: fetch failed"
+      }
+    },
+    {
+      "model": "alibaba/happyhorse-1.1-t2v",
+      "body": {
+        "prompt": "a fox",
+        "size": "1920x1080",
+        "duration": 5,
+        "seed": 3,
+        "watermark": false,
+        "prompt_extend": true,
+        "shot_type": " multi ",
+        "negative_prompt": " ugly "
+      },
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_id\":\"d1\"}}"
         },
-        "body": "{\"prompt\":\"a fox\",\"aspect_ratio\":\"16:9\",\"duration\":\"8s\",\"resolution\":\"720p\",\"generate_audio\":true}"
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_status\":\"RUNNING\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_status\":\"SUCCEEDED\",\"video_url\":\"https://cdn.example/a.mp4\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"happyhorse-1.1-t2v\",\"input\":{\"prompt\":\"a fox\",\"negative_prompt\":\"ugly\"},\"parameters\":{\"resolution\":\"1080P\",\"ratio\":\"16:9\",\"duration\":5,\"prompt_extend\":true,\"watermark\":false,\"seed\":3,\"shot_type\":\"multi\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/tasks/d1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/tasks/d1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/a.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
       }
-    ],
-    "result": {
-      "success": false,
-      "status": 502,
-      "error": "Fal video provider error: fetch failed"
+    },
+    {
+      "model": "alibaba/happyhorse-1.1-i2v",
+      "body": {
+        "image_url": "https://cdn.example/i.png"
+      },
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_id\":\"d2\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_status\":\"FAILED\",\"message\":\"moderated\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"happyhorse-1.1-i2v\",\"input\":{\"media\":[{\"type\":\"first_frame\",\"url\":\"https://cdn.example/i.png\"}]},\"parameters\":{}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/tasks/d2",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "moderated"
+      }
+    },
+    {
+      "model": "alibaba/happyhorse-1.1-i2v",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1",
+      "responses": [],
+      "requests": [],
+      "result": {
+        "success": false,
+        "status": 400,
+        "error": "Image input is required for video model: happyhorse-1.1-i2v"
+      }
+    },
+    {
+      "model": "alibaba/happyhorse-1.1-r2v",
+      "body": {
+        "prompt": "a fox",
+        "image": [
+          "https://cdn.example/a.png",
+          "https://cdn.example/b.png"
+        ],
+        "reference_images": "https://cdn.example/c.png",
+        "resolution": "1080p",
+        "ratio": "4:3",
+        "parameters": {
+          "fps": 24,
+          "resolution": "x"
+        }
+      },
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"message\":\"quota\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"happyhorse-1.1-r2v\",\"input\":{\"prompt\":\"a fox\",\"media\":[{\"type\":\"reference_image\",\"url\":\"https://cdn.example/a.png\"},{\"type\":\"reference_image\",\"url\":\"https://cdn.example/b.png\"},{\"type\":\"reference_image\",\"url\":\"https://cdn.example/c.png\"}]},\"parameters\":{\"fps\":24,\"resolution\":\"1080P\",\"ratio\":\"4:3\"}}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "quota"
+      }
+    },
+    {
+      "model": "alibaba/wan2.7-videoedit",
+      "body": {
+        "prompt": "a fox",
+        "video_url": "https://cdn.example/v.mp4",
+        "image": "https://cdn.example/i.png",
+        "media": []
+      },
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"errors\":[{\"message\":\"e\"}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"wan2.7-videoedit\",\"input\":{\"prompt\":\"a fox\",\"media\":[{\"type\":\"video\",\"url\":\"https://cdn.example/v.mp4\"},{\"type\":\"reference_image\",\"url\":\"https://cdn.example/i.png\"}]},\"parameters\":{}}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "e"
+      }
+    },
+    {
+      "model": "alibaba/wan2.7-videoedit",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1",
+      "responses": [],
+      "requests": [],
+      "result": {
+        "success": false,
+        "status": 400,
+        "error": "Video input is required for video model: wan2.7-videoedit"
+      }
+    },
+    {
+      "model": "alibaba/wan2.7-t2v-2026-06-12",
+      "body": {
+        "prompt": "a fox",
+        "audio": "https://cdn.example/a.mp3",
+        "aspect_ratio": "16:9",
+        "size": "1280*720",
+        "duration": "x"
+      },
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "status": 400,
+          "body": "{}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"wan2.7-t2v-2026-06-12\",\"input\":{\"prompt\":\"a fox\",\"audio_url\":\"https://cdn.example/a.mp3\"},\"parameters\":{\"resolution\":\"720P\",\"ratio\":\"16:9\"}}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "DashScope video generation did not return task_id"
+      }
+    },
+    {
+      "model": "alibaba/wan2.7-i2v-2026-04-25",
+      "body": {
+        "media": [
+          {
+            "type": "first_frame",
+            "image_url": " https://cdn.example/f.png "
+          },
+          {
+            "type": "last_frame",
+            "url": "https://cdn.example/l.png",
+            "reference_voice": " v "
+          },
+          {
+            "type": "bogus",
+            "url": "https://cdn.example/r.png"
+          },
+          {
+            "url": "  "
+          },
+          "str"
+        ],
+        "seed": -1,
+        "duration": null
+      },
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_id\":\"d8\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_status\":\"SUCCEEDED\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"wan2.7-i2v-2026-04-25\",\"input\":{\"media\":[{\"type\":\"first_frame\",\"url\":\"https://cdn.example/f.png\"},{\"type\":\"last_frame\",\"url\":\"https://cdn.example/l.png\",\"reference_voice\":\"v\"}]},\"parameters\":{}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/tasks/d8",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "DashScope task SUCCEEDED but no video_url"
+      }
+    },
+    {
+      "model": "alibaba/wan2.7-r2v-2026-06-12",
+      "body": {
+        "prompt": "a fox",
+        "image_urls": [
+          "https://cdn.example/a.png",
+          "https://cdn.example/a.png"
+        ],
+        "video_urls": [
+          "https://cdn.example/v.mp4"
+        ],
+        "reference_videos": [
+          [
+            "https://cdn.example/rv.mp4"
+          ]
+        ],
+        "size": "720x720",
+        "seed": 4.5
+      },
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_id\":\"d9\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_status\":\"UNKNOWN_ERROR\",\"errors\":[{\"message\":\"x\"}]}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"wan2.7-r2v-2026-06-12\",\"input\":{\"prompt\":\"a fox\",\"media\":[{\"type\":\"reference_image\",\"url\":\"https://cdn.example/a.png\"},{\"type\":\"reference_video\",\"url\":\"https://cdn.example/v.mp4\"},{\"type\":\"reference_video\",\"url\":\"https://cdn.example/rv.mp4\"}]},\"parameters\":{\"resolution\":\"720P\",\"ratio\":\"1:1\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/tasks/d9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "x"
+      }
+    },
+    {
+      "model": "alibaba/wan2.6-i2v",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1",
+      "responses": [],
+      "requests": [],
+      "result": {
+        "success": false,
+        "status": 400,
+        "error": "Unsupported alibaba video model: wan2.6-i2v"
+      }
+    },
+    {
+      "model": "alibaba/happyhorse-1.1-t2v",
+      "body": {
+        "prompt": "a fox",
+        "size": "1024X768"
+      },
+      "base": "https://dashscope.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_id\":\"d11\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_status\":\"SUCCEEDED\",\"video_url\":\"https://cdn.example/b.mp4\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"happyhorse-1.1-t2v\",\"input\":{\"prompt\":\"a fox\"},\"parameters\":{\"resolution\":\"720P\",\"ratio\":\"4:3\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://dashscope.aliyuncs.com/api/v1/tasks/d11",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/b.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "alibaba/happyhorse-1.1-t2v",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"happyhorse-1.1-t2v\",\"input\":{\"prompt\":\"a fox\"},\"parameters\":{}}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "TypeError: fetch failed"
+      }
+    },
+    {
+      "model": "alibaba/happyhorse-1.1-t2v",
+      "body": {
+        "prompt": "a fox",
+        "aspect_ratio": " 21:9 ",
+        "size": "640x480"
+      },
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_id\":12}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_status\":\"PENDING\"}}"
+        },
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"happyhorse-1.1-t2v\",\"input\":{\"prompt\":\"a fox\"},\"parameters\":{\"resolution\":\"720P\",\"ratio\":\"21:9\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/tasks/12",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/tasks/12",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "TypeError: fetch failed"
+      }
+    },
+    {
+      "model": "qwen-cloud/wan2.7-i2v",
+      "body": {
+        "image": "https://cdn.example/i.png",
+        "prompt": "go",
+        "parameters": {
+          "watermark": true
+        },
+        "watermark": false,
+        "audio_url": "https://cdn.example/a.mp3"
+      },
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_id\":\"q1\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_status\":\"SUCCEEDED\",\"video_url\":\"https://cdn.example/q.mp4\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"wan2.7-i2v\",\"input\":{\"prompt\":\"go\",\"media\":[{\"type\":\"first_frame\",\"url\":\"https://cdn.example/i.png\"},{\"type\":\"driving_audio\",\"url\":\"https://cdn.example/a.mp3\"}]},\"parameters\":{\"watermark\":false}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://dashscope-intl.aliyuncs.com/api/v1/tasks/q1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/q.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "bailian-coding-plan/happyhorse-1.1-r2v",
+      "body": {
+        "prompt": "a fox",
+        "image_url": "https://cdn.example/i.png"
+      },
+      "base": "https://coding-intl.dashscope.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_id\":\"b1\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_status\":\"SUCCEEDED\",\"video_url\":\"https://cdn.example/c.mp4\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://coding-intl.dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"happyhorse-1.1-r2v\",\"input\":{\"prompt\":\"a fox\",\"media\":[{\"type\":\"reference_image\",\"url\":\"https://cdn.example/i.png\"}]},\"parameters\":{}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://coding-intl.dashscope.aliyuncs.com/api/v1/tasks/b1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/c.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "bcp/happyhorse-1.1-i2v",
+      "body": {
+        "image": "https://cdn.example/i.png",
+        "resolution": "720P "
+      },
+      "base": "https://coding-intl.dashscope.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_id\":\"b2\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_status\":\"SUCCEEDED\",\"video_url\":\"https://cdn.example/c.mp4\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://coding-intl.dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"happyhorse-1.1-i2v\",\"input\":{\"media\":[{\"type\":\"first_frame\",\"url\":\"https://cdn.example/i.png\"}]},\"parameters\":{\"resolution\":\"720P\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://coding-intl.dashscope.aliyuncs.com/api/v1/tasks/b2",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/c.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "qct/happyhorse-1.1-t2v",
+      "body": {
+        "prompt": "a fox",
+        "resolution": "720P "
+      },
+      "base": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/api/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_id\":\"t1\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"output\":{\"task_status\":\"SUCCEEDED\",\"video_url\":\"https://cdn.example/t.mp4\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json",
+            "x-dashscope-async": "enable"
+          },
+          "body": "{\"model\":\"happyhorse-1.1-t2v\",\"input\":{\"prompt\":\"a fox\"},\"parameters\":{\"resolution\":\"720P\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/api/v1/tasks/t1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/t.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "qct/wan2.7-t2v",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/api/v1",
+      "responses": [],
+      "requests": [],
+      "result": {
+        "success": false,
+        "status": 400,
+        "error": "Unsupported qwen-cloud-token-plan video model: wan2.7-t2v"
+      }
     }
-  }
-]
+  ],
+  "dashscopeBases": [
+    {
+      "provider": "alibaba",
+      "endpoint": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+      "base": "https://dashscope-intl.aliyuncs.com/api/v1"
+    },
+    {
+      "provider": "alibaba",
+      "endpoint": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "base": "https://dashscope.aliyuncs.com/api/v1"
+    },
+    {
+      "provider": "alibaba",
+      "endpoint": "https://DashScope-intl.aliyuncs.com/Compatible-Mode/V1/Models/",
+      "base": "https://DashScope-intl.aliyuncs.com/api/v1"
+    },
+    {
+      "provider": "qwen-cloud",
+      "endpoint": "https://proxy.example/compatible-mode/v1/",
+      "base": "https://proxy.example/api/v1"
+    },
+    {
+      "provider": "qwen-cloud",
+      "endpoint": "https://proxy.example/qwen",
+      "base": "https://proxy.example/qwen"
+    },
+    {
+      "provider": "qwen-cloud-token-plan",
+      "endpoint": "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions",
+      "base": "https://token-plan.cn-beijing.maas.aliyuncs.com/api/v1"
+    },
+    {
+      "provider": "bailian-coding-plan",
+      "endpoint": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic/v1/messages",
+      "base": "https://coding-intl.dashscope.aliyuncs.com/api/v1"
+    },
+    {
+      "provider": "bailian-coding-plan",
+      "endpoint": "https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic/v1",
+      "base": "https://coding.dashscope.aliyuncs.com/api/v1"
+    },
+    {
+      "provider": "bailian-coding-plan",
+      "endpoint": "https://coding.dashscope.aliyuncs.com/apps/anthropic/v1",
+      "base": "https://coding.dashscope.aliyuncs.com/api/v1"
+    },
+    {
+      "provider": "bailian-coding-plan",
+      "endpoint": "https://coding-intl.dashscope.aliyuncs.com/apps/anthropic/v1/messages",
+      "base": "https://coding-intl.dashscope.aliyuncs.com/api/v1"
+    },
+    {
+      "provider": "bailian-coding-plan",
+      "endpoint": "https://proxy.example/apps/anthropic/v1/messages",
+      "base": "https://proxy.example/api/v1"
+    },
+    {
+      "provider": "bailian-coding-plan",
+      "endpoint": "https://proxy.example/apps/anthropic",
+      "base": "https://proxy.example/api/v1"
+    }
+  ]
+}

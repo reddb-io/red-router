@@ -2282,7 +2282,10 @@ async fn generate(state: ProxyState, request: Request) -> Response {
     if let Some(format) = unsupported_format(provider) {
         return fail(400, &format!("Unsupported video format: {format}"));
     }
-    if !matches!(provider, XAI | NOVITA | RUNWAY) && !media::SERVED.contains(&provider) {
+    if !matches!(provider, XAI | NOVITA | RUNWAY)
+        && !media::SERVED.contains(&provider)
+        && !media::DUAL_USE.contains(&provider)
+    {
         return fail(
             400,
             &format!("Video provider {provider} is not served by the native router"),
@@ -2309,6 +2312,10 @@ async fn generate(state: ProxyState, request: Request) -> Response {
                 .map(media::Generated::now)
         }
         Credential::Media(account) => media::generate(provider, account, &routed, &input).await,
+        Credential::Target(target) if media::DUAL_USE.contains(&provider) => {
+            media::generate_for_target(provider, target, control.0.allow_private, &routed, &input)
+                .await
+        }
         Credential::Target(target) if provider == NOVITA => {
             novita_generate(target, &routed, &input).await.map(mp4)
         }

@@ -1,9 +1,12 @@
 // Legacy video handlers of the media-only providers (`handleVideoGeneration`
 // branches `kie-video`, `haiper-video`, `leonardo-video`, `segmind` and
-// `fal-ai-video`), run end to end against scripted provider answers: each
-// case records the requests the handler sent (method, URL, headers, body)
-// and the result it returned. Timers are shortened; nothing leaves the
-// process.
+// `fal-ai-video`) and of the chat providers that also serve video
+// (`deepinfra-video`, `dashscope-video`), run end to end against scripted
+// provider answers: each case records the API base it used, the requests the
+// handler sent (method, URL, headers, body) and the result it returned, and
+// `dashscopeBases` the DashScope media base `resolveAlibabaProviderMediaBaseUrl`
+// derives from a connection's endpoint. Timers are shortened; nothing leaves
+// the process.
 import { writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 
@@ -54,6 +57,8 @@ const mockFetch = async (url, init = {}) => {
 // proxyFetch patches the global fetch on import; both paths reach the script.
 globalThis.__oracleFetch = mockFetch;
 const { handleVideoGeneration } = await import(`${root}open-sse/handlers/videoGeneration.ts`);
+const { VIDEO_PROVIDERS } = await import(`${root}open-sse/config/videoRegistry.ts`);
+const regions = await import(`${root}src/shared/constants/alibabaProviderRegions.ts`);
 globalThis.fetch = mockFetch;
 
 const ok = (body) => ({ body });
@@ -111,10 +116,52 @@ const cases = [
   ["fal-ai/veo3.1/lite", { prompt: "a fox" }, [ok({ request_id: "r7" }), ok({ status: "COMPLETED" }), status(404, "gone")]],
   ["fal-ai/veo3.1/lite", { prompt: "a fox" }, [ok({ request_id: "r8" }), ok({}), ok({ status: "COMPLETED" }), ok({ video: { url: "" } })]],
   ["fal-ai/veo3.1/lite", { prompt: "a fox" }, [{ throw: true }]],
+  // DeepInfra
+  ["deepinfra/Wan-AI/Wan2.2-T2V-A14B", { prompt: "a fox" }, [ok({ video_url: "https://cdn.example/d.mp4", seed: 1 })]],
+  ["deepinfra/Wan-AI/Wan2.2-TI2V-5B", { prompt: "a fox", negative_prompt: "blur", image: "https://cdn.example/i.png", seed: 3 }, [ok({ video_url: "https://cdn.example/d.mp4" })]],
+  ["deepinfra/Wan-AI/Wan2.2-TI2V-5B", { prompt: "a fox", negative_prompt: "", image: null, image_url: "https://cdn.example/j.png", seed: 2.5 }, [ok({ video_url: "https://cdn.example/d.mp4" })]],
+  ["deepinfra/Wan-AI/Wan2.2-TI2V-5B", { prompt: "a fox", image: 5, image_url: "x", seed: "4" }, [ok({ video_url: "" })]],
+  ["deepinfra/Wan-AI/Wan2.2-T2V-A14B", { prompt: "a fox" }, [status(400, { detail: "bad prompt" })]],
+  ["deepinfra/Wan-AI/Wan2.2-T2V-A14B", { prompt: "a fox" }, [status(500, { error: { message: "boom" } })]],
+  ["deepinfra/Wan-AI/Wan2.2-T2V-A14B", { prompt: "a fox" }, [status(503, "not json")]],
+  ["deepinfra/Wan-AI/Wan2.2-T2V-A14B", { prompt: "a fox" }, [ok({ inference_status: { status: "failed", error: "nsfw" } })]],
+  ["deepinfra/Wan-AI/Wan2.2-T2V-A14B", { prompt: "a fox" }, [ok({ error: "", detail: "d", message: "m" })]],
+  ["deepinfra/Wan-AI/Wan2.2-T2V-A14B", { prompt: "a fox" }, [ok({ message: { message: "nested" } })]],
+  ["deepinfra/Wan-AI/Wan2.2-T2V-A14B", { prompt: "a fox" }, [{ throw: true }]],
+  // DashScope (alibaba, qwen-cloud and the coding plans)
+  ["alibaba/happyhorse-1.1-t2v", { prompt: "a fox", size: "1920x1080", duration: 5, seed: 3, watermark: false, prompt_extend: true, shot_type: " multi ", negative_prompt: " ugly " }, [ok({ output: { task_id: "d1" } }), ok({ output: { task_status: "RUNNING" } }), ok({ output: { task_status: "SUCCEEDED", video_url: "https://cdn.example/a.mp4" } })]],
+  ["alibaba/happyhorse-1.1-i2v", { image_url: "https://cdn.example/i.png" }, [ok({ output: { task_id: "d2" } }), ok({ output: { task_status: "FAILED", message: "moderated" } })]],
+  ["alibaba/happyhorse-1.1-i2v", { prompt: "a fox" }, []],
+  ["alibaba/happyhorse-1.1-r2v", { prompt: "a fox", image: ["https://cdn.example/a.png", "https://cdn.example/b.png"], reference_images: "https://cdn.example/c.png", resolution: "1080p", ratio: "4:3", parameters: { fps: 24, resolution: "x" } }, [ok({ message: "quota" })]],
+  ["alibaba/wan2.7-videoedit", { prompt: "a fox", video_url: "https://cdn.example/v.mp4", image: "https://cdn.example/i.png", media: [] }, [ok({ errors: [{ message: "e" }] })]],
+  ["alibaba/wan2.7-videoedit", { prompt: "a fox" }, []],
+  ["alibaba/wan2.7-t2v-2026-06-12", { prompt: "a fox", audio: "https://cdn.example/a.mp3", aspect_ratio: "16:9", size: "1280*720", duration: "x" }, [status(400, {})]],
+  ["alibaba/wan2.7-i2v-2026-04-25", { media: [{ type: "first_frame", image_url: " https://cdn.example/f.png " }, { type: "last_frame", url: "https://cdn.example/l.png", reference_voice: " v " }, { type: "bogus", url: "https://cdn.example/r.png" }, { url: "  " }, "str"], seed: -1, duration: null }, [ok({ output: { task_id: "d8" } }), ok({ output: { task_status: "SUCCEEDED" } })]],
+  ["alibaba/wan2.7-r2v-2026-06-12", { prompt: "a fox", image_urls: ["https://cdn.example/a.png", "https://cdn.example/a.png"], video_urls: ["https://cdn.example/v.mp4"], reference_videos: [["https://cdn.example/rv.mp4"]], size: "720x720", seed: 4.5 }, [ok({ output: { task_id: "d9" } }), ok({ output: { task_status: "UNKNOWN_ERROR", errors: [{ message: "x" }] } })]],
+  ["alibaba/wan2.6-i2v", { prompt: "a fox" }, []],
+  ["alibaba/happyhorse-1.1-t2v", { prompt: "a fox", size: "1024X768" }, [ok({ output: { task_id: "d11" } }), ok({ output: { task_status: "SUCCEEDED", video_url: "https://cdn.example/b.mp4" } })], { region: "china-beijing" }],
+  ["alibaba/happyhorse-1.1-t2v", { prompt: "a fox" }, [{ throw: true }]],
+  ["alibaba/happyhorse-1.1-t2v", { prompt: "a fox", aspect_ratio: " 21:9 ", size: "640x480" }, [ok({ output: { task_id: 12 } }), ok({ output: { task_status: "PENDING" } }), { throw: true }]],
+  ["qwen-cloud/wan2.7-i2v", { image: "https://cdn.example/i.png", prompt: "go", parameters: { watermark: true }, watermark: false, audio_url: "https://cdn.example/a.mp3" }, [ok({ output: { task_id: "q1" } }), ok({ output: { task_status: "SUCCEEDED", video_url: "https://cdn.example/q.mp4" } })]],
+  ["bailian-coding-plan/happyhorse-1.1-r2v", { prompt: "a fox", image_url: "https://cdn.example/i.png" }, [ok({ output: { task_id: "b1" } }), ok({ output: { task_status: "SUCCEEDED", video_url: "https://cdn.example/c.mp4" } })]],
+  ["bcp/happyhorse-1.1-i2v", { image: "https://cdn.example/i.png", resolution: "720P " }, [ok({ output: { task_id: "b2" } }), ok({ output: { task_status: "SUCCEEDED", video_url: "https://cdn.example/c.mp4" } })]],
+  ["qct/happyhorse-1.1-t2v", { prompt: "a fox", resolution: "720P " }, [ok({ output: { task_id: "t1" } }), ok({ output: { task_status: "SUCCEEDED", video_url: "https://cdn.example/t.mp4" } })]],
+  ["qct/wan2.7-t2v", { prompt: "a fox" }, []],
 ];
 
+// The API base the handler used: the registry's, or for the Alibaba family
+// the media base of the connection's region.
+const handlerBase = (provider, providerSpecificData) => {
+  const config = VIDEO_PROVIDERS[provider];
+  if (["alibaba", "qwen-cloud", "bailian-coding-plan", "qwen-cloud-token-plan"].includes(provider)) {
+    return regions.resolveAlibabaProviderMediaBaseUrl(provider, providerSpecificData, config.baseUrl).replace(/\/$/, "");
+  }
+  return config.baseUrl.replace(/\/$/, "");
+};
+const ALIASES = { bcp: "bailian-coding-plan", qct: "qwen-cloud-token-plan" };
+
 const results = [];
-for (const [model, fields, responses] of cases) {
+for (const [model, fields, responses, providerSpecificData] of cases) {
   // Each scripted answer as the status and exact text the handler reads.
   const answers = responses.map((response) =>
     response.throw
@@ -128,12 +175,37 @@ for (const [model, fields, responses] of cases) {
   script = answers.map((answer) => ({ ...answer }));
   seen = [];
   const body = { model, ...fields };
-  const result = await handleVideoGeneration({ body, credentials: { apiKey: "secret" }, log: null });
+  const credentials = { apiKey: "secret", ...(providerSpecificData ? { providerSpecificData } : {}) };
+  const result = await handleVideoGeneration({ body, credentials, log: null });
+  const prefix = model.split("/")[0];
+  const base = handlerBase(ALIASES[prefix] ?? prefix, providerSpecificData);
   if (result?.data && typeof result.data.created === "number" && result.data.created > 1000) {
     result.data.created = "now";
   }
   const recorded = answers.map((answer) => (answer.throw ? { throw: true } : { status: answer.status, body: answer.text }));
-  results.push({ model, body: fields, responses: recorded, requests: seen, result });
+  results.push({ model, body: fields, base, responses: recorded, requests: seen, result });
 }
 
-writeFileSync(out, `${JSON.stringify(results, null, 2)}\n`);
+// Connection endpoints (with the region the legacy store keeps beside them)
+// and the media base each resolves to.
+const endpoints = [
+  ["alibaba", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions", "global-sg"],
+  ["alibaba", "https://dashscope.aliyuncs.com/compatible-mode/v1", "china-beijing"],
+  ["alibaba", "https://DashScope-intl.aliyuncs.com/Compatible-Mode/V1/Models/", "global-sg"],
+  ["qwen-cloud", "https://proxy.example/compatible-mode/v1/", "global-sg"],
+  ["qwen-cloud", "https://proxy.example/qwen", "global-sg"],
+  ["qwen-cloud-token-plan", "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/chat/completions", "china-beijing"],
+  ["bailian-coding-plan", "https://token-plan.ap-southeast-1.maas.aliyuncs.com/apps/anthropic/v1/messages", "global-sg"],
+  ["bailian-coding-plan", "https://token-plan.cn-beijing.maas.aliyuncs.com/apps/anthropic/v1", "china-beijing"],
+  ["bailian-coding-plan", "https://coding.dashscope.aliyuncs.com/apps/anthropic/v1", "china-beijing"],
+  ["bailian-coding-plan", "https://coding-intl.dashscope.aliyuncs.com/apps/anthropic/v1/messages", "global-sg"],
+  ["bailian-coding-plan", "https://proxy.example/apps/anthropic/v1/messages", "global-sg"],
+  ["bailian-coding-plan", "https://proxy.example/apps/anthropic", "global-sg"],
+];
+const dashscopeBases = endpoints.map(([provider, baseUrl, region]) => ({
+  provider,
+  endpoint: baseUrl,
+  base: regions.resolveAlibabaProviderMediaBaseUrl(provider, { baseUrl, region }, VIDEO_PROVIDERS[provider].baseUrl),
+}));
+
+writeFileSync(out, `${JSON.stringify({ handlers: results, dashscopeBases }, null, 2)}\n`);

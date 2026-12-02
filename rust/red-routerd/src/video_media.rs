@@ -1,6 +1,9 @@
 //! Synchronous video generation for the media-only accounts (legacy
 //! `handleVideoGeneration` branches `kie-video`, `haiper-video`,
-//! `leonardo-video`, `segmind` and `fal-ai-video`).
+//! `leonardo-video`, `segmind` and `fal-ai-video`) and for the chat
+//! accounts of DeepInfra and the Alibaba family (`deepinfra-video` and
+//! `dashscope-video`), which present the chat account's key to the
+//! provider's video API.
 //!
 //! Each handler is written against a small [`Transport`], so the legacy
 //! handlers' requests and answers replay exactly in the unit tests (oracle
@@ -17,8 +20,16 @@ const FIXED_POLL: Duration = Duration::from_secs(5);
 const FIXED_DEADLINE: Duration = Duration::from_secs(300);
 const JSON_TYPE: &str = "application/json";
 
-/// The providers this module serves.
+/// The media-only providers this module serves.
 pub(super) const SERVED: [&str; 5] = ["kie", "haiper", "leonardo", "segmind", "fal-ai"];
+/// The chat providers whose accounts also generate video here.
+pub(super) const DUAL_USE: [&str; 5] = [
+    "deepinfra",
+    "alibaba",
+    "qwen-cloud",
+    "bailian-coding-plan",
+    "qwen-cloud-token-plan",
+];
 
 /// A finished generation: the answer's `created` when the provider gives it
 /// (fal), otherwise the current time, and the videos.
@@ -151,15 +162,23 @@ trait Transport {
 /// addresses, the answer read up to the exchange's limit.
 struct Http {
     allow_private: bool,
+    /// A chat account's endpoint and its pinned client, used for requests to
+    /// that origin.
+    pinned: Option<(reqwest::Url, reqwest::Client)>,
 }
 
 impl Transport for Http {
     async fn send(&mut self, exchange: Exchange) -> Result<Answer, Failure> {
         let url = reqwest::Url::parse(&exchange.url).map_err(|_| Failure::Network)?;
         let allow_private = self.allow_private && !exchange.download;
-        let client = super::super::search::direct_client(&url, allow_private)
-            .await
-            .ok_or(Failure::Network)?;
+        let client = match &self.pinned {
+            Some((upstream, client)) if !exchange.download && upstream.origin() == url.origin() => {
+                client.clone()
+            }
+            _ => super::super::search::direct_client(&url, allow_private)
+                .await
+                .ok_or(Failure::Network)?,
+        };
         let mut request = client
             .request(exchange.method, url)
             .timeout(exchange.timeout);
@@ -202,6 +221,7 @@ pub(super) async fn generate(
 ) -> Outcome {
     let mut transport = Http {
         allow_private: account.allow_private,
+        pinned: None,
     };
     run(
         provider,
@@ -212,6 +232,34 @@ pub(super) async fn generate(
         input,
     )
     .await
+}
+
+/// Generate through a chat account of a provider that also serves video: its
+/// key goes to the provider's video API (beside the account's endpoint, or
+/// the Alibaba region's media base).
+pub(super) async fn generate_for_target(
+    provider: &str,
+    target: &crate::ModelTarget,
+    allow_private: bool,
+    model: &str,
+    input: &SyncInput,
+) -> Outcome {
+    let key = target
+        .provider_key
+        .to_str()
+        .ok()
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or_default();
+    let base = if provider == "deepinfra" {
+        deepinfra_base(&target.upstream)
+    } else {
+        dashscope_media_base(provider, target.upstream.as_str())
+    };
+    let mut transport = Http {
+        allow_private,
+        pinned: Some((target.upstream.clone(), target.client.clone())),
+    };
+    run(provider, &mut transport, &base, key, model, input).await
 }
 
 async fn run<T: Transport>(
@@ -229,6 +277,10 @@ async fn run<T: Transport>(
         "leonardo" => leonardo(transport, base, key, input).await,
         "segmind" => segmind(transport, base, key, model, input).await,
         "fal-ai" => fal(transport, base, key, model, input).await,
+        "deepinfra" => deepinfra(transport, base, key, model, input).await,
+        "alibaba" | "qwen-cloud" | "bailian-coding-plan" | "qwen-cloud-token-plan" => {
+            dashscope(transport, provider, base, key, model, input).await
+        }
         _ => Err((
             400,
             format!("Video provider {provider} is not served by the native router"),
@@ -692,6 +744,751 @@ async fn segmind<T: Transport>(
     Ok(Generated::now(vec![mp4_data(&answer)]))
 }
 
+// ---------------------------------------------------------------- DeepInfra
+
+/// The DeepInfra inference API beside the account's endpoint
+/// (`https://api.deepinfra.com/v1/inference` for the stock account).
+fn deepinfra_base(upstream: &reqwest::Url) -> String {
+    let mut url = upstream.clone();
+    url.set_path("/v1/inference");
+    url.set_query(None);
+    url.set_fragment(None);
+    url.as_str().trim_end_matches('/').to_owned()
+}
+
+/// Legacy `buildDeepinfraVideoRequestBody`.
+fn deepinfra_payload(prompt: &str, body: &Map<String, Value>) -> String {
+    let mut fields = vec![format!("\"prompt\":{}", Value::from(prompt))];
+    if let Some(negative) = body
+        .get("negative_prompt")
+        .and_then(Value::as_str)
+        .filter(|negative| !negative.is_empty())
+    {
+        fields.push(format!("\"negative_prompt\":{}", Value::from(negative)));
+    }
+    let image = body
+        .get("image")
+        .filter(|image| !image.is_null())
+        .or_else(|| body.get("image_url"));
+    if let Some(image) = image
+        .and_then(Value::as_str)
+        .filter(|image| !image.is_empty())
+    {
+        fields.push(format!("\"image\":{}", Value::from(image)));
+    }
+    if let Some(seed) = number_value(body.get("seed")) {
+        fields.push(format!("\"seed\":{}", js_number_json(seed)));
+    }
+    format!("{{{}}}", fields.join(","))
+}
+
+/// Legacy `extractDeepinfraErrorMessage`.
+fn deepinfra_error(data: &Value) -> Option<String> {
+    if !(data.is_object() || data.is_array()) {
+        return None;
+    }
+    let direct = ["error", "detail", "message"]
+        .iter()
+        .filter_map(|key| data.get(*key))
+        .find(|value| !value.is_null());
+    let text = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    text(direct)
+        .or_else(|| text(direct.and_then(|direct| direct.get("message"))))
+        .or_else(|| {
+            text(
+                data.get("inference_status")
+                    .and_then(|status| status.get("error")),
+            )
+        })
+}
+
+/// Legacy `handleDeepinfraVideoGeneration`: one synchronous inference call
+/// answering the video URL.
+async fn deepinfra<T: Transport>(
+    transport: &mut T,
+    base: &str,
+    key: &str,
+    model: &str,
+    input: &SyncInput,
+) -> Outcome {
+    if key.is_empty() {
+        return Err((401, "DeepInfra API key is required".to_owned()));
+    }
+    let answer = transport
+        .send(Exchange::post(
+            format!("{base}/{model}"),
+            vec![
+                ("authorization", format!("Bearer {key}")),
+                ("content-type", JSON_TYPE.to_owned()),
+            ],
+            deepinfra_payload(input.prompt.as_deref().unwrap_or_default(), &input.body),
+        ))
+        .await
+        .map_err(|_| thrown(502, "TypeError: fetch failed"))?;
+    let data = answer
+        .json()
+        .filter(|data| !data.is_null())
+        .unwrap_or_else(|| json!({}));
+    if !answer.ok() {
+        return Err((
+            answer.status,
+            deepinfra_error(&data)
+                .unwrap_or_else(|| format!("DeepInfra returned HTTP {}", answer.status)),
+        ));
+    }
+    match data
+        .get("video_url")
+        .and_then(Value::as_str)
+        .filter(|url| !url.is_empty())
+    {
+        Some(url) => Ok(Generated::now(vec![mp4_url(url.to_owned())])),
+        None => Err((
+            502,
+            deepinfra_error(&data).unwrap_or_else(|| {
+                "DeepInfra video generation did not return video_url".to_owned()
+            }),
+        )),
+    }
+}
+
+// ---------------------------------------------------------------- DashScope
+
+/// The registered video models of the Alibaba family (legacy registry).
+fn dashscope_models(provider: &str) -> &'static [&'static str] {
+    const HAPPYHORSE: [&str; 3] = [
+        "happyhorse-1.1-i2v",
+        "happyhorse-1.1-t2v",
+        "happyhorse-1.1-r2v",
+    ];
+    match provider {
+        "alibaba" => &[
+            "happyhorse-1.1-i2v",
+            "happyhorse-1.1-t2v",
+            "happyhorse-1.1-r2v",
+            "happyhorse-1.0-video-edit",
+            "wan2.7-i2v-2026-04-25",
+            "wan2.6-i2v-flash",
+            "wan2.7-t2v-2026-06-12",
+            "wan2.7-r2v-2026-06-12",
+            "wan2.7-videoedit",
+        ],
+        "qwen-cloud" => &[
+            "happyhorse-1.1-i2v",
+            "happyhorse-1.1-t2v",
+            "happyhorse-1.1-r2v",
+            "happyhorse-1.0-video-edit",
+            "wan2.7-t2v",
+            "wan2.7-i2v",
+            "wan2.7-r2v-2026-06-12",
+            "wan2.7-videoedit",
+        ],
+        "bailian-coding-plan" | "qwen-cloud-token-plan" => &HAPPYHORSE,
+        _ => &[],
+    }
+}
+
+/// The text with an ASCII-case-insensitive suffix replaced.
+fn replace_suffix(text: &str, suffixes: &[&str], replacement: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    suffixes
+        .iter()
+        .find(|suffix| lower.ends_with(*suffix))
+        .map(|suffix| format!("{}{replacement}", &text[..text.len() - suffix.len()]))
+}
+
+/// Legacy `resolveAlibabaProviderMediaBaseUrl` for a connection whose
+/// endpoint already holds its region: the Coding Plan presets take the
+/// region's media host, any other endpoint its `/api/v1` root.
+fn dashscope_media_base(provider: &str, endpoint: &str) -> String {
+    let trimmed = endpoint.trim().trim_end_matches('/');
+    if provider == "bailian-coding-plan" {
+        let normalized = replace_suffix(trimmed, &["/chat/completions", "/messages"], "")
+            .unwrap_or_else(|| trimmed.to_owned())
+            .to_lowercase();
+        let preset = |hosts: [&str; 2]| {
+            hosts
+                .iter()
+                .any(|host| normalized == format!("https://{host}/apps/anthropic/v1"))
+        };
+        if preset([
+            "token-plan.ap-southeast-1.maas.aliyuncs.com",
+            "coding-intl.dashscope.aliyuncs.com",
+        ]) {
+            return "https://coding-intl.dashscope.aliyuncs.com/api/v1".to_owned();
+        }
+        if preset([
+            "token-plan.cn-beijing.maas.aliyuncs.com",
+            "coding.dashscope.aliyuncs.com",
+        ]) {
+            return "https://coding.dashscope.aliyuncs.com/api/v1".to_owned();
+        }
+    }
+    let compatible = replace_suffix(
+        trimmed,
+        &[
+            "/compatible-mode/v1/chat/completions",
+            "/compatible-mode/v1/models",
+            "/compatible-mode/v1",
+        ],
+        "/api/v1",
+    )
+    .unwrap_or_else(|| trimmed.to_owned());
+    replace_suffix(
+        &compatible,
+        &[
+            "/apps/anthropic/v1/messages",
+            "/apps/anthropic/messages",
+            "/apps/anthropic/v1",
+            "/apps/anthropic",
+        ],
+        "/api/v1",
+    )
+    .unwrap_or(compatible)
+}
+
+const MEDIA_TYPES: [&str; 7] = [
+    "first_frame",
+    "last_frame",
+    "first_clip",
+    "reference_image",
+    "reference_video",
+    "video",
+    "driving_audio",
+];
+
+/// Legacy `DashscopeMediaItem`.
+#[derive(Clone)]
+struct MediaItem {
+    kind: &'static str,
+    url: String,
+    voice: Option<String>,
+}
+
+impl MediaItem {
+    /// Legacy `copyDashscopeMediaItem` as a JSON object.
+    fn copy(&self, kind: &'static str) -> Ordered {
+        let mut entries = vec![
+            ("type".to_owned(), Ordered::String(kind.to_owned())),
+            ("url".to_owned(), Ordered::String(self.url.clone())),
+        ];
+        if let Some(voice) = &self.voice {
+            entries.push(("reference_voice".to_owned(), Ordered::String(voice.clone())));
+        }
+        Ordered::Object(entries)
+    }
+
+    /// A `{ type, url }` entry.
+    fn plain(&self, kind: &'static str) -> Ordered {
+        Ordered::Object(vec![
+            ("type".to_owned(), Ordered::String(kind.to_owned())),
+            ("url".to_owned(), Ordered::String(self.url.clone())),
+        ])
+    }
+}
+
+fn trimmed_text(value: Option<&Value>) -> Option<&str> {
+    string_value(value)
+}
+
+/// Legacy `toDashscopeMediaItem`.
+fn media_item(value: Option<&Value>, fallback: &'static str) -> Option<MediaItem> {
+    match value? {
+        Value::String(text) => {
+            let url = crate::audio_speech::js_trim(text);
+            (!url.is_empty()).then(|| MediaItem {
+                kind: fallback,
+                url: url.to_owned(),
+                voice: None,
+            })
+        }
+        Value::Object(object) => {
+            let url = ["url", "image_url", "video_url", "audio_url"]
+                .iter()
+                .find_map(|key| trimmed_text(object.get(*key)))?;
+            let kind = object
+                .get("type")
+                .and_then(Value::as_str)
+                .and_then(|kind| MEDIA_TYPES.iter().find(|known| **known == kind))
+                .copied()
+                .unwrap_or(fallback);
+            Some(MediaItem {
+                kind,
+                url: url.to_owned(),
+                voice: trimmed_text(object.get("reference_voice")).map(str::to_owned),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// `Array.isArray(value) ? value : [value]`.
+fn spread(value: Option<&Value>) -> Vec<Option<&Value>> {
+    match value {
+        Some(Value::Array(items)) => items.iter().map(Some).collect(),
+        other => vec![other],
+    }
+}
+
+/// Legacy `addDashscopeMedia` over its already spread values.
+fn add_media(media: &mut Vec<MediaItem>, values: Vec<Option<&Value>>, kind: &'static str) {
+    for value in values.into_iter().flat_map(spread) {
+        media.extend(media_item(value, kind));
+    }
+}
+
+fn dedupe(media: Vec<MediaItem>) -> Vec<MediaItem> {
+    let mut seen = std::collections::HashSet::new();
+    media
+        .into_iter()
+        .filter(|item| seen.insert((item.kind, item.url.clone())))
+        .collect()
+}
+
+/// Legacy `collectDashscopeMedia`.
+fn collect_media(body: &Map<String, Value>) -> Vec<MediaItem> {
+    if let Some(Value::Array(items)) = body.get("media") {
+        let explicit: Vec<MediaItem> = items
+            .iter()
+            .filter(|item| item.is_object())
+            .filter_map(|item| media_item(Some(item), "reference_image"))
+            .collect();
+        if !explicit.is_empty() {
+            return dedupe(explicit);
+        }
+    }
+    let mut media = Vec::new();
+    let images = ["image", "image_url", "imageUrls", "image_urls"]
+        .iter()
+        .flat_map(|key| spread(body.get(*key)));
+    for (index, value) in images.enumerate() {
+        let kind = if index == 0 {
+            "first_frame"
+        } else {
+            "reference_image"
+        };
+        media.extend(media_item(value, kind));
+    }
+    add_media(
+        &mut media,
+        spread(body.get("reference_images")),
+        "reference_image",
+    );
+    let videos = ["video", "video_url", "videoUrls", "video_urls"];
+    add_media(
+        &mut media,
+        videos.iter().map(|key| body.get(*key)).collect(),
+        "video",
+    );
+    add_media(
+        &mut media,
+        spread(body.get("reference_videos")),
+        "reference_video",
+    );
+    let audio = ["audio", "audio_url"];
+    add_media(
+        &mut media,
+        audio.iter().map(|key| body.get(*key)).collect(),
+        "driving_audio",
+    );
+    dedupe(media)
+}
+
+/// The `/^(\d+)[x*](\d+)$/i` dimensions of a trimmed size.
+fn dashscope_size(size: Option<&Value>) -> Option<(f64, f64)> {
+    let size = crate::audio_speech::js_trim(size?.as_str()?);
+    let (width, height) = size.split_once(['x', 'X', '*'])?;
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    if !digits(width) || !digits(height) {
+        return None;
+    }
+    Some((width.parse().ok()?, height.parse().ok()?))
+}
+
+/// Legacy `normalizeHappyHorseResolution`.
+fn happyhorse_resolution(body: &Map<String, Value>) -> Option<String> {
+    if let Some(resolution) = body.get("resolution").and_then(Value::as_str) {
+        let resolution = crate::audio_speech::js_trim(resolution);
+        if resolution.eq_ignore_ascii_case("720p") || resolution.eq_ignore_ascii_case("1080p") {
+            return Some(resolution.to_ascii_uppercase());
+        }
+    }
+    let (width, height) = dashscope_size(body.get("size"))?;
+    Some(
+        if width.max(height) >= 1920.0 {
+            "1080P"
+        } else {
+            "720P"
+        }
+        .to_owned(),
+    )
+}
+
+/// Legacy `normalizeHappyHorseRatio`.
+fn happyhorse_ratio(body: &Map<String, Value>) -> Option<String> {
+    let explicit = [body.get("ratio"), body.get("aspect_ratio")]
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(crate::audio_speech::js_trim)
+        .find(|ratio| {
+            ratio.split_once(':').is_some_and(|(left, right)| {
+                [left, right]
+                    .iter()
+                    .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+            })
+        });
+    if let Some(ratio) = explicit {
+        return Some(ratio.to_owned());
+    }
+    let (width, height) = dashscope_size(body.get("size"))?;
+    let ratio = if width == height {
+        "1:1"
+    } else if width * 9.0 == height * 16.0 {
+        "16:9"
+    } else if width * 16.0 == height * 9.0 {
+        "9:16"
+    } else if width * 3.0 == height * 4.0 {
+        "4:3"
+    } else if width * 4.0 == height * 3.0 {
+        "3:4"
+    } else {
+        return None;
+    };
+    Some(ratio.to_owned())
+}
+
+/// `JSON.parse` of a value with its keys as `serde_json` holds them.
+fn ordered(value: &Value) -> Ordered {
+    match value {
+        Value::Null => Ordered::Null,
+        Value::Bool(value) => Ordered::Bool(*value),
+        Value::Number(number) => Ordered::Number(number.as_f64().unwrap_or(f64::NAN)),
+        Value::String(text) => Ordered::String(text.clone()),
+        Value::Array(items) => Ordered::Array(items.iter().map(ordered).collect()),
+        Value::Object(object) => Ordered::Object(
+            object
+                .iter()
+                .map(|(key, value)| (key.clone(), ordered(value)))
+                .collect(),
+        ),
+    }
+}
+
+/// A JavaScript property assignment: an existing key keeps its place.
+fn assign(entries: &mut Vec<(String, Ordered)>, key: &str, value: Ordered) {
+    match entries.iter_mut().find(|(name, _)| name == key) {
+        Some(entry) => entry.1 = value,
+        None => entries.push((key.to_owned(), value)),
+    }
+}
+
+/// Legacy `buildModernDashscopeParameters`.
+fn dashscope_parameters(body: &Map<String, Value>, include_ratio: bool) -> Ordered {
+    let mut parameters = match body.get("parameters").map(ordered) {
+        Some(Ordered::Object(entries)) => entries,
+        _ => Vec::new(),
+    };
+    if let Some(resolution) = happyhorse_resolution(body) {
+        assign(&mut parameters, "resolution", Ordered::String(resolution));
+    }
+    if let Some(ratio) = happyhorse_ratio(body).filter(|_| include_ratio) {
+        assign(&mut parameters, "ratio", Ordered::String(ratio));
+    }
+    let duration = body.get("duration").filter(|duration| !duration.is_null());
+    if let Some(seconds) = duration
+        .map(|duration| js_number(Some(duration)))
+        .filter(|seconds| seconds.is_finite())
+    {
+        assign(&mut parameters, "duration", Ordered::Number(seconds));
+    }
+    for flag in ["prompt_extend", "watermark"] {
+        if let Some(value) = body.get(flag).and_then(Value::as_bool) {
+            assign(&mut parameters, flag, Ordered::Bool(value));
+        }
+    }
+    if let Some(seed) =
+        number_value(body.get("seed")).filter(|seed| seed.fract() == 0.0 && *seed >= 0.0)
+    {
+        assign(&mut parameters, "seed", Ordered::Number(seed));
+    }
+    if let Some(shot) = trimmed_text(body.get("shot_type")) {
+        assign(
+            &mut parameters,
+            "shot_type",
+            Ordered::String(shot.to_owned()),
+        );
+    }
+    Ordered::Object(parameters)
+}
+
+/// Legacy `buildDashscopeInput`.
+fn dashscope_input(prompt: &str, body: &Map<String, Value>) -> Vec<(String, Ordered)> {
+    let mut input = Vec::new();
+    if !prompt.is_empty() {
+        input.push(("prompt".to_owned(), Ordered::String(prompt.to_owned())));
+    }
+    if let Some(negative) = trimmed_text(body.get("negative_prompt")) {
+        input.push((
+            "negative_prompt".to_owned(),
+            Ordered::String(negative.to_owned()),
+        ));
+    }
+    input
+}
+
+fn dashscope_payload_of(
+    model: &str,
+    input: Vec<(String, Ordered)>,
+    parameters: Ordered,
+) -> Ordered {
+    Ordered::Object(vec![
+        ("model".to_owned(), Ordered::String(model.to_owned())),
+        ("input".to_owned(), Ordered::Object(input)),
+        ("parameters".to_owned(), parameters),
+    ])
+}
+
+fn is_frame(item: &MediaItem) -> bool {
+    matches!(item.kind, "first_frame" | "reference_image")
+}
+
+fn is_video(item: &MediaItem) -> bool {
+    matches!(item.kind, "video" | "first_clip" | "reference_video")
+}
+
+/// The first frame of an image-to-video request.
+fn first_frame(media: &[MediaItem]) -> Option<&MediaItem> {
+    media
+        .iter()
+        .find(|item| item.kind == "first_frame")
+        .or_else(|| media.iter().find(|item| item.kind == "reference_image"))
+}
+
+/// Legacy `buildHappyHorsePayload`.
+fn happyhorse_payload(
+    model: &str,
+    prompt: &str,
+    body: &Map<String, Value>,
+) -> Result<Ordered, String> {
+    let mut input = dashscope_input(prompt, body);
+    let media = collect_media(body);
+    if model.ends_with("-i2v") {
+        let frame = first_frame(&media)
+            .ok_or_else(|| format!("Image input is required for video model: {model}"))?;
+        input.push((
+            "media".to_owned(),
+            Ordered::Array(vec![frame.plain("first_frame")]),
+        ));
+    } else if model.ends_with("-r2v") {
+        let references: Vec<Ordered> = media
+            .iter()
+            .filter(|item| is_frame(item))
+            .map(|item| item.plain("reference_image"))
+            .collect();
+        if references.is_empty() {
+            return Err(format!(
+                "Reference image input is required for video model: {model}"
+            ));
+        }
+        input.push(("media".to_owned(), Ordered::Array(references)));
+    }
+    Ok(dashscope_payload_of(
+        model,
+        input,
+        dashscope_parameters(body, !model.ends_with("-i2v")),
+    ))
+}
+
+/// Legacy `buildAlibabaMediaPayload` (alibaba and qwen-cloud).
+fn alibaba_payload(
+    provider: &str,
+    model: &str,
+    prompt: &str,
+    body: &Map<String, Value>,
+) -> Result<Ordered, String> {
+    match model {
+        "happyhorse-1.1-i2v" | "happyhorse-1.1-t2v" | "happyhorse-1.1-r2v" => {
+            return happyhorse_payload(model, prompt, body)
+        }
+        _ => {}
+    }
+    let mut input = dashscope_input(prompt, body);
+    let media = collect_media(body);
+    let include_ratio = match model {
+        "happyhorse-1.0-video-edit" | "wan2.7-videoedit" => {
+            let source = media
+                .iter()
+                .find(|item| is_video(item))
+                .ok_or_else(|| format!("Video input is required for video model: {model}"))?;
+            let mut entries = vec![source.plain("video")];
+            entries.extend(
+                media
+                    .iter()
+                    .filter(|item| is_frame(item))
+                    .map(|item| item.copy("reference_image")),
+            );
+            input.push(("media".to_owned(), Ordered::Array(entries)));
+            true
+        }
+        "wan2.7-t2v" | "wan2.7-t2v-2026-06-12" => {
+            if let Some(audio) = media.iter().find(|item| item.kind == "driving_audio") {
+                input.push(("audio_url".to_owned(), Ordered::String(audio.url.clone())));
+            }
+            true
+        }
+        "wan2.7-i2v" | "wan2.7-i2v-2026-04-25" | "wan2.6-i2v-flash" => {
+            let frame = first_frame(&media)
+                .ok_or_else(|| format!("Image input is required for video model: {model}"))?;
+            let mut entries = vec![frame.plain("first_frame")];
+            entries.extend(
+                media
+                    .iter()
+                    .filter(|item| matches!(item.kind, "last_frame" | "driving_audio"))
+                    .map(|item| item.copy(item.kind)),
+            );
+            input.push(("media".to_owned(), Ordered::Array(entries)));
+            false
+        }
+        "wan2.7-r2v-2026-06-12" => {
+            let references: Vec<Ordered> = media
+                .iter()
+                .filter_map(|item| match item.kind {
+                    "first_frame" | "last_frame" | "reference_image" => {
+                        Some(item.copy("reference_image"))
+                    }
+                    "video" | "first_clip" | "reference_video" => {
+                        Some(item.copy("reference_video"))
+                    }
+                    _ => None,
+                })
+                .collect();
+            if references.is_empty() {
+                return Err(format!(
+                    "Reference image or video input is required for video model: {model}"
+                ));
+            }
+            input.push(("media".to_owned(), Ordered::Array(references)));
+            true
+        }
+        _ => return Err(format!("Unsupported {provider} video model: {model}")),
+    };
+    Ok(dashscope_payload_of(
+        model,
+        input,
+        dashscope_parameters(body, include_ratio),
+    ))
+}
+
+/// Legacy `handleDashscopeVideoGeneration`: create the async synthesis task,
+/// poll it until a final status or the deadline.
+async fn dashscope<T: Transport>(
+    transport: &mut T,
+    provider: &str,
+    base: &str,
+    key: &str,
+    model: &str,
+    input: &SyncInput,
+) -> Outcome {
+    let started = Instant::now();
+    let body = &input.body;
+    let timeout = duration_ms(positive_or(body.get("timeout_ms"), SYNC_TIMEOUT_MS));
+    let interval = duration_ms(positive_or(
+        body.get("poll_interval_ms"),
+        SYNC_POLL_INTERVAL_MS,
+    ));
+    if !dashscope_models(provider).contains(&model) {
+        return Err((400, format!("Unsupported {provider} video model: {model}")));
+    }
+    if key.is_empty() {
+        return Err((401, "Alibaba DashScope API key is required".to_owned()));
+    }
+    let prompt = input.prompt.as_deref().unwrap_or_default();
+    let payload = if matches!(provider, "alibaba" | "qwen-cloud") {
+        alibaba_payload(provider, model, prompt, body)
+    } else {
+        happyhorse_payload(model, prompt, body)
+    }
+    .map_err(|error| (400, error))?;
+    let network = |_| thrown(502, "TypeError: fetch failed");
+    let authorization = format!("Bearer {key}");
+    let created = transport
+        .send(Exchange::post(
+            format!("{base}/services/aigc/video-generation/video-synthesis"),
+            vec![
+                ("authorization", authorization.clone()),
+                ("content-type", JSON_TYPE.to_owned()),
+                ("x-dashscope-async", "enable".to_owned()),
+            ],
+            payload.stringify(),
+        ))
+        .await
+        .map_err(network)?;
+    let created = created.json().unwrap_or_else(|| json!({}));
+    let first_error = |value: &Value| {
+        value
+            .get("errors")
+            .and_then(|errors| errors.get(0))
+            .and_then(|error| error.get("message"))
+            .cloned()
+    };
+    let output = created.get("output");
+    let Some(task_id) = first_truthy([output.and_then(|output| output.get("task_id"))]) else {
+        let fallback = first_error(&created);
+        return Err((
+            502,
+            first_truthy([created.get("message"), fallback.as_ref()]).map_or_else(
+                || "DashScope video generation did not return task_id".to_owned(),
+                js_string,
+            ),
+        ));
+    };
+    let task_id = js_string(task_id);
+    let status_url = format!("{base}/tasks/{}", encoded(&task_id));
+    let deadline = started.checked_add(timeout);
+    let mut last_status = "PENDING".to_owned();
+    while deadline.is_none_or(|deadline| Instant::now() < deadline) {
+        transport.sleep(interval).await;
+        let polled = transport
+            .send(Exchange::get(
+                status_url.clone(),
+                vec![("authorization", authorization.clone())],
+            ))
+            .await
+            .map_err(network)?;
+        let polled = polled.json().unwrap_or_else(|| json!({}));
+        let output = polled.get("output");
+        let field = |key: &str| output.and_then(|output| output.get(key));
+        let status = first_truthy([field("task_status")]);
+        last_status = status.map_or_else(|| "PENDING".to_owned(), js_string);
+        match status.and_then(Value::as_str) {
+            Some("SUCCEEDED") => {
+                return match first_truthy([field("video_url")]) {
+                    Some(url) => Ok(Generated::now(vec![json!({ "url": url, "format": "mp4" })])),
+                    None => Err((502, "DashScope task SUCCEEDED but no video_url".to_owned())),
+                };
+            }
+            Some("FAILED" | "UNKNOWN_ERROR") => {
+                let fallback = output.and_then(first_error);
+                return Err((
+                    502,
+                    first_truthy([field("message"), fallback.as_ref()])
+                        .map_or_else(|| "DashScope video task FAILED".to_owned(), js_string),
+                ));
+            }
+            _ => {}
+        }
+    }
+    Err((
+        504,
+        format!("DashScope task {task_id} timed out (status: {last_status})"),
+    ))
+}
+
 // ---------------------------------------------------------------- fal
 
 /// Legacy `stringValue`: a string, trimmed, when not empty.
@@ -1106,7 +1903,7 @@ mod tests {
     #[tokio::test]
     async fn media_video_handlers_replay_the_legacy_handlers() {
         let oracle: Value = serde_json::from_str(include_str!("video_media_oracle.json")).unwrap();
-        for case in oracle.as_array().unwrap() {
+        for case in oracle["handlers"].as_array().unwrap() {
             let model = case["model"].as_str().unwrap();
             let mut body = case["body"].as_object().unwrap().clone();
             body.insert("model".to_owned(), Value::from(model));
@@ -1127,7 +1924,10 @@ mod tests {
                 script,
                 seen: Vec::new(),
             };
-            let base = crate::media_providers::default_base_url(provider).unwrap();
+            // A media account keeps the registry's API root; a chat account's
+            // video base is the one the legacy handler used.
+            let base = crate::media_providers::default_base_url(provider)
+                .unwrap_or_else(|| case["base"].as_str().unwrap());
             let outcome = run(provider, &mut replay, base, "secret", routed, &input).await;
             let requests: Vec<Value> = replay
                 .seen
@@ -1178,6 +1978,27 @@ mod tests {
             };
             assert_eq!(result, case["result"], "{model} {}", case["body"]);
         }
+    }
+
+    #[test]
+    fn video_bases_follow_the_legacy_resolution() {
+        let oracle: Value = serde_json::from_str(include_str!("video_media_oracle.json")).unwrap();
+        for case in oracle["dashscopeBases"].as_array().unwrap() {
+            assert_eq!(
+                dashscope_media_base(
+                    case["provider"].as_str().unwrap(),
+                    case["endpoint"].as_str().unwrap()
+                ),
+                case["base"].as_str().unwrap(),
+                "{case}"
+            );
+        }
+        let stock = reqwest::Url::parse("https://api.deepinfra.com/v1/openai/chat/completions?x=1")
+            .unwrap();
+        assert_eq!(
+            deepinfra_base(&stock),
+            "https://api.deepinfra.com/v1/inference"
+        );
     }
 
     #[test]

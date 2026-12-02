@@ -1161,3 +1161,226 @@ async fn kie_segmind_and_fal_media_accounts_generate_videos_synchronously() {
     provider_task.abort();
     database.close().await.unwrap();
 }
+
+// DeepInfra and Alibaba chat accounts generate videos with their own key at
+// the legacy video API beside their endpoint (DeepInfra's inference API,
+// DashScope's `/api/v1` root), priced per second.
+#[tokio::test]
+async fn deepinfra_and_alibaba_chat_accounts_generate_videos_synchronously() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("dual.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let pricing = sqlx::SqlitePool::connect(&url).await.unwrap();
+    sqlx::query("INSERT INTO key_value(namespace,key,value) VALUES ('pricing','alibaba',?)")
+        .bind(r#"{"happyhorse-1.1-t2v":{"output_cost_per_video_per_second":0.3}}"#)
+        .execute(&pricing)
+        .await
+        .unwrap();
+    pricing.close().await;
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    // (route, authorization, async header, body)
+    type Seen = Arc<Mutex<Vec<(String, Option<String>, Option<String>, String)>>>;
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    fn record(seen: &Seen, route: String, headers: &HeaderMap, body: &[u8]) {
+        let text = |name: &str| {
+            headers
+                .get(name)
+                .map(|value| value.to_str().unwrap().to_owned())
+        };
+        seen.lock().unwrap().push((
+            route,
+            text("authorization"),
+            text("x-dashscope-async"),
+            String::from_utf8(body.to_vec()).unwrap(),
+        ));
+    }
+    let (s1, s2, s3) = (seen.clone(), seen.clone(), seen.clone());
+    let app = Router::new()
+        .route(
+            "/v1/inference/{owner}/{model}",
+            post(
+                move |Path((owner, model)): Path<(String, String)>,
+                      headers: HeaderMap,
+                      body: Bytes| {
+                    let seen = s1.clone();
+                    async move {
+                        record(
+                            &seen,
+                            format!("POST inference/{owner}/{model}"),
+                            &headers,
+                            &body,
+                        );
+                        Json(serde_json::json!({
+                            "video_url":"https://cdn.example/d.mp4","seed":1,
+                            "inference_status":{"status":"succeeded"}
+                        }))
+                    }
+                },
+            ),
+        )
+        .route(
+            "/api/v1/services/aigc/video-generation/video-synthesis",
+            post(move |headers: HeaderMap, body: Bytes| {
+                let seen = s2.clone();
+                async move {
+                    record(&seen, "POST synthesis".to_owned(), &headers, &body);
+                    Json(serde_json::json!({"output":{"task_id":"ds-1","task_status":"PENDING"}}))
+                }
+            }),
+        )
+        .route(
+            "/api/v1/tasks/{id}",
+            get(move |Path(id): Path<String>, headers: HeaderMap| {
+                let seen = s3.clone();
+                async move {
+                    record(&seen, format!("GET tasks/{id}"), &headers, b"");
+                    Json(serde_json::json!({"output":{
+                        "task_status":"SUCCEEDED","video_url":"https://cdn.example/a.mp4"
+                    }}))
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for (id, provider, path, key) in [
+        (
+            "di",
+            "deepinfra",
+            "v1/openai/chat/completions",
+            "deepinfra-secret",
+        ),
+        (
+            "ali",
+            "alibaba",
+            "compatible-mode/v1/chat/completions",
+            "alibaba-secret",
+        ),
+    ] {
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/providers/{id}"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&serde_json::json!({
+                    "provider":provider,
+                    "upstream_url":format!("http://{address}/{path}"),
+                    "api_key":key
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK,
+            "{provider}"
+        );
+    }
+    let video_key = "dual-video-key-123456789012345678901234";
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/client-keys/dual-video"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":"dual-video","api_key":video_key,
+                "allowed_endpoints":["video"],
+                "max_tokens_per_minute":80,
+                "max_tokens_per_day":100,
+                "reservation_tokens":10
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let generate = |body: serde_json::Value| {
+        let request = client
+            .post(format!("{base}/v1/videos/generations"))
+            .bearer_auth(video_key)
+            .json(&body);
+        async move {
+            let answer = request.send().await.unwrap();
+            let status = answer.status();
+            (status, answer.json::<serde_json::Value>().await.unwrap())
+        }
+    };
+
+    let (status, deepinfra) = generate(serde_json::json!({
+        "model":"deepinfra/Wan-AI/Wan2.2-T2V-A14B","prompt":"a fox","seed":7
+    }))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{deepinfra}");
+    assert_eq!(
+        deepinfra["data"],
+        serde_json::json!([{"url":"https://cdn.example/d.mp4","format":"mp4"}])
+    );
+    let (status, alibaba) = generate(serde_json::json!({
+        "model":"ali/happyhorse-1.1-t2v","prompt":"a fox","duration":4,
+        "size":"1280x720","poll_interval_ms":1
+    }))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{alibaba}");
+    assert_eq!(
+        alibaba["data"],
+        serde_json::json!([{"url":"https://cdn.example/a.mp4","format":"mp4"}])
+    );
+    // An unregistered DashScope model is the legacy 400 and an image-to-video
+    // model without an image the handler's own.
+    let (status, unknown) = generate(serde_json::json!({
+        "model":"alibaba/wan2.6-i2v","prompt":"a fox"
+    }))
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        unknown["error"]["message"],
+        "Unsupported alibaba video model: wan2.6-i2v"
+    );
+    let (status, missing) = generate(serde_json::json!({
+        "model":"alibaba/happyhorse-1.1-i2v","prompt":"a fox"
+    }))
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        missing["error"]["message"],
+        "Image input is required for video model: happyhorse-1.1-i2v"
+    );
+
+    let seen = seen.lock().unwrap().clone();
+    let routes: Vec<&str> = seen.iter().map(|(route, ..)| route.as_str()).collect();
+    assert_eq!(
+        routes,
+        [
+            "POST inference/Wan-AI/Wan2.2-T2V-A14B",
+            "POST synthesis",
+            "GET tasks/ds-1"
+        ]
+    );
+    assert_eq!(seen[0].1.as_deref(), Some("Bearer deepinfra-secret"));
+    assert_eq!(seen[0].3, r#"{"prompt":"a fox","seed":7}"#);
+    assert_eq!(seen[1].1.as_deref(), Some("Bearer alibaba-secret"));
+    assert_eq!(seen[1].2.as_deref(), Some("enable"));
+    assert_eq!(
+        seen[1].3,
+        r#"{"model":"happyhorse-1.1-t2v","input":{"prompt":"a fox"},"parameters":{"resolution":"720P","ratio":"16:9","duration":4}}"#
+    );
+    assert_eq!(seen[2].1.as_deref(), Some("Bearer alibaba-secret"));
+
+    // The Alibaba video is charged its four seconds at $0.30.
+    let audit = sqlx::SqlitePool::connect(&url).await.unwrap();
+    let ledger: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT model, search_units, amount_microusd FROM redrouter_usage_ledger WHERE key_id='dual-video' AND usage_kind='video' AND model='happyhorse-1.1-t2v'",
+    )
+    .fetch_all(&audit)
+    .await
+    .unwrap();
+    assert_eq!(ledger, [("happyhorse-1.1-t2v".to_owned(), 4, 1_200_000)]);
+    audit.close().await;
+
+    gateway_task.abort();
+    provider_task.abort();
+    database.close().await.unwrap();
+}
