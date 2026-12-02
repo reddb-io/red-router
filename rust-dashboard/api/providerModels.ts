@@ -9,6 +9,10 @@ export interface ProviderModel {
   effective: CatalogModel;
   hidden?: boolean;
   visibility_only?: boolean;
+  /** The endpoints the model serves; empty or absent is chat only. */
+  supported_endpoints?: string[];
+  /** The generation preset of a custom video model. */
+  generation_preset?: string | null;
   revision: string;
 }
 export interface ProviderModelPage {
@@ -23,6 +27,10 @@ export interface ProviderModelInput {
   metadata: CatalogModel;
   hidden?: boolean;
   visibility_only?: boolean;
+  /** Omitted keeps the stored endpoints; an empty list is chat only. */
+  supported_endpoints?: string[];
+  /** Omitted keeps the stored preset; an empty string clears it. */
+  generation_preset?: string;
   revision?: string;
 }
 

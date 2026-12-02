@@ -37,6 +37,8 @@ type Draft = {
   capabilities: Partial<Record<Capability, string>>;
   inputModalities: string;
   outputModalities: string;
+  endpoints: string;
+  preset: string;
 };
 const empty = (): Draft => ({
   tenant: "",
@@ -58,6 +60,8 @@ const empty = (): Draft => ({
   capabilities: {},
   inputModalities: "",
   outputModalities: "",
+  endpoints: "",
+  preset: "",
 });
 const field = "rounded border border-border bg-surface px-3 py-2 text-sm text-text";
 const label = "flex flex-col gap-1 text-sm";
@@ -109,6 +113,8 @@ function editable(model: ProviderModel): Draft {
     ),
     inputModalities: metadata.modalities?.input.join(", ") ?? "",
     outputModalities: metadata.modalities?.output.join(", ") ?? "",
+    endpoints: model.supported_endpoints?.join(", ") ?? "",
+    preset: model.generation_preset ?? "",
   };
 }
 export default function CustomModels({
@@ -189,6 +195,8 @@ export default function CustomModels({
           metadata,
           hidden: draft.hidden,
           visibility_only: false,
+          supported_endpoints: modalities(draft.endpoints),
+          generation_preset: draft.preset.trim(),
           revision: editing?.revision,
         },
         editing?.id
@@ -400,6 +408,26 @@ export default function CustomModels({
                 disabled={busy}
                 placeholder="text"
                 onChange={(event) => change("outputModalities", event.target.value)}
+              />
+            </label>
+            <label className={label}>
+              Served endpoints
+              <input
+                className={field}
+                value={draft.endpoints}
+                disabled={busy}
+                placeholder="chat"
+                onChange={(event) => change("endpoints", event.target.value)}
+              />
+            </label>
+            <label className={label}>
+              Generation preset
+              <input
+                className={field}
+                value={draft.preset}
+                disabled={busy}
+                placeholder="muapi-video-job"
+                onChange={(event) => change("preset", event.target.value)}
               />
             </label>
           </div>
