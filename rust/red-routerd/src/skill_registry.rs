@@ -539,6 +539,7 @@ impl ControlPlane {
         input: &Value,
         (api_key_id, session_id): (&str, &str),
         identity: Option<&crate::policy::ClientIdentity>,
+        state: Option<&ProxyState>,
     ) -> Value {
         match tool {
             ServerTool::Memory(name) => {
@@ -546,6 +547,7 @@ impl ControlPlane {
                     Ok(pool) => {
                         let settings = self.memory_settings().await;
                         let context = crate::memory_tools::Context {
+                            state,
                             pool,
                             settings: &settings,
                             api_key_id,
@@ -586,10 +588,10 @@ impl ControlPlane {
         &self,
         answer: &mut Value,
         provider: crate::skill_injection::ToolProvider,
-        api_key_id: &str,
-        session_id: &str,
+        (api_key_id, session_id): (&str, &str),
         memory_tools: bool,
         identity: Option<&crate::policy::ClientIdentity>,
+        state: Option<&ProxyState>,
     ) -> bool {
         let skills = self.offered_skills(api_key_id).await.unwrap_or_default();
         let visible: Vec<&Skill> = skills.iter().collect();
@@ -614,8 +616,14 @@ impl ControlPlane {
         let mut results = Vec::with_capacity(calls.len());
         for (call, tool) in &calls {
             results.push(
-                self.run_server_tool(tool, &call.arguments, (api_key_id, session_id), identity)
-                    .await,
+                self.run_server_tool(
+                    tool,
+                    &call.arguments,
+                    (api_key_id, session_id),
+                    identity,
+                    state,
+                )
+                .await,
             );
         }
         let calls: Vec<crate::skill_injection::ToolCall> =
@@ -671,6 +679,7 @@ impl ControlPlane {
     /// error it throws.
     async fn run_loop_call(
         &self,
+        state: &ProxyState,
         tools: &LoopTools,
         call: &crate::tool_loop::ToolCall,
     ) -> Result<Value, String> {
@@ -679,6 +688,7 @@ impl ControlPlane {
             let pool = self.memory_pool().await?;
             let settings = self.memory_settings().await;
             let context = crate::memory_tools::Context {
+                state: Some(state),
                 pool,
                 settings: &settings,
                 api_key_id: &tools.api_key_id,
@@ -708,6 +718,7 @@ impl ControlPlane {
     /// once per request identity; a retry replays its result.
     pub(crate) async fn run_loop_calls(
         &self,
+        state: &ProxyState,
         tools: &LoopTools,
         calls: &[crate::tool_loop::ToolCall],
     ) -> Result<Vec<crate::tool_loop::Executed>, crate::tool_loop::ExecutionError> {
@@ -745,7 +756,7 @@ impl ControlPlane {
             match claim {
                 Claim::Claimed(id) => {
                     let started = std::time::Instant::now();
-                    let result = self.run_loop_call(tools, call).await;
+                    let result = self.run_loop_call(state, tools, call).await;
                     let duration = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                     let _ = crate::tool_fence::finalize(
                         pool,
