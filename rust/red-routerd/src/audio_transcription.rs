@@ -255,6 +255,17 @@ pub(crate) fn audio_format(file_name: Option<&str>, content_type: Option<&str>) 
 /// The key the route keeps the upload's name, type and forwarded fields under.
 const UPLOAD: &str = "upload";
 
+/// The fields the provider formats read (`formData.get`): Deepgram's language
+/// and Soniox's options (`transcription_providers`).
+const OPTION_FIELDS: [&str; 6] = [
+    "language",
+    "context",
+    "enable_speaker_diarization",
+    "diarization",
+    "speaker_labels",
+    "response_format",
+];
+
 /// The fields the legacy default branch forwards besides the model, in order.
 const MULTIPART_FIELDS: [&str; 5] = [
     "language",
@@ -352,12 +363,21 @@ pub(crate) fn json_body(form: &Form) -> Result<Vec<u8>, &'static str> {
         .iter()
         .filter_map(|name| form.field(name).map(|value| json!([name, value])))
         .collect();
+    let options: Map<String, Value> = OPTION_FIELDS
+        .iter()
+        .filter_map(|name| {
+            form.first_text(name)
+                .map(|value| ((*name).to_owned(), json!(value)))
+        })
+        .collect();
     body.insert(
         UPLOAD.to_owned(),
         json!({
             "name": file.file_name.as_deref().unwrap_or_default(),
             "type": file.content_type.as_deref().unwrap_or_default(),
             "fields": fields,
+            "options": options,
+            "granularities": granularities,
         }),
     );
     serde_json::to_vec(&Value::Object(body)).map_err(|_| "Invalid multipart body")

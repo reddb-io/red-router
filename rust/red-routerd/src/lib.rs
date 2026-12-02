@@ -233,6 +233,7 @@ mod text_completion;
 mod token_count;
 mod tool_call_ids;
 mod tool_fence;
+mod transcription_providers;
 // The loop keeps the legacy result fields (usage, termination) it does not
 // report yet.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -12813,17 +12814,35 @@ async fn proxy_attempts(
         // multipart form naming the routed model.
         let mut upstream_content_type = HeaderValue::from_static("application/json");
         // Legacy handleAudioTranscription: OpenRouter takes its JSON, the
-        // OpenAI-compatible providers the upload again as multipart.
+        // OpenAI-compatible providers the upload again as multipart, and the
+        // other provider formats run their own exchange in place of the send.
+        let mut transcription_flow = None;
         if attempt_protocol == ProviderProtocol::OpenAiTranscriptions {
             let routed = target.map_or(model.as_str(), |target| target.model.as_str());
-            let multipart = target
+            let transcription_provider = target
                 .and_then(|target| target.provider_name.as_deref())
                 .or_else(|| {
                     live_provider
                         .as_ref()
                         .and_then(|provider| provider.provider_name.as_deref())
-                })
-                .is_some_and(audio_transcription::serves_multipart);
+                });
+            let multipart =
+                transcription_provider.is_some_and(audio_transcription::serves_multipart);
+            if let Some(provider) =
+                transcription_provider.filter(|&provider| transcription_providers::serves(provider))
+            {
+                let Some(base_url) = transcription_providers::base_url(provider, url) else {
+                    return error(StatusCode::BAD_REQUEST, "Invalid multipart body");
+                };
+                let key = provider_key.to_str().unwrap_or_default();
+                transcription_flow = Some(transcription_providers::Request {
+                    provider: provider.to_owned(),
+                    base_url,
+                    key: key.strip_prefix("Bearer ").unwrap_or(key).to_owned(),
+                    model: routed.to_owned(),
+                    payload: payload.clone(),
+                });
+            }
             let (body, content_type) =
                 match audio_transcription::attempt_body(&payload, routed, multipart) {
                     Ok(built) => built,
@@ -13347,6 +13366,12 @@ async fn proxy_attempts(
                 HEADER_TIMEOUT,
             )
             .await)
+        } else if let Some(flow) = transcription_flow.take() {
+            let allow_private = state
+                .control_plane
+                .as_ref()
+                .is_some_and(|control| control.allows_private_targets());
+            transcription_providers::execute(flow, allow_private).await
         } else if let Some(turn) = cursor_turn.take() {
             let (cursor_client, built) =
                 build_upstream(include_antigravity_project, &payload).build_split();
@@ -15265,6 +15290,27 @@ async fn proxy_attempts(
         )
     {
         return media_upstream_failure(response, protocol).await;
+    }
+    // Legacy transcription provider formats: the handler's own
+    // errorResponse (a failed or timed-out job), else upstreamErrorResponse.
+    if !response.status().is_success()
+        && protocol == ProviderProtocol::OpenAiTranscriptions
+        && final_provider_name
+            .as_deref()
+            .is_some_and(transcription_providers::serves)
+    {
+        if response
+            .headers()
+            .contains_key(transcription_providers::LOCAL_ERROR_HEADER)
+        {
+            let status = response.status();
+            let text = provider_error_text(response).await;
+            return legacy_error_response(
+                status,
+                &transcription_providers::local_error_message(&text),
+            );
+        }
+        return media_upstream_failure(response, ProviderProtocol::OpenAiSpeech).await;
     }
     // Legacy default transcription branch: upstreamErrorResponse, as speech.
     if !response.status().is_success()

@@ -1,0 +1,6038 @@
+{
+  "cases": [
+    {
+      "provider": "deepgram",
+      "model": "nova-3",
+      "base": "https://api.deepgram.com/v1/listen",
+      "fields": [
+        [
+          "language",
+          " pt "
+        ]
+      ],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"results\":{\"channels\":[{\"alternatives\":[{\"transcript\":\"ola mundo\"}]}]}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true&language=pt",
+          "headers": {
+            "authorization": "Token secret",
+            "content-type": "audio/mpeg"
+          },
+          "body": "ID3-AUDIO"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"ola mundo\",\"noSpeechDetected\":false}"
+      }
+    },
+    {
+      "provider": "deepgram",
+      "model": "nova-2",
+      "base": "https://api.deepgram.com/v1/listen",
+      "fields": [],
+      "file": {
+        "name": "clip.mp4",
+        "type": "video/mp4",
+        "data": "MP4"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"results\":{\"channels\":[]}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepgram.com/v1/listen?model=nova-2&smart_format=true&punctuate=true&detect_language=true",
+          "headers": {
+            "authorization": "Token secret",
+            "content-type": "audio/mp4"
+          },
+          "body": "MP4"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"\",\"noSpeechDetected\":true}"
+      }
+    },
+    {
+      "provider": "deepgram",
+      "model": "nova-3",
+      "base": "https://api.deepgram.com/v1/listen",
+      "fields": [
+        [
+          "language",
+          "  "
+        ]
+      ],
+      "file": {
+        "name": "x",
+        "type": "audio/WAV",
+        "data": "W"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"results\":{\"channels\":[{\"alternatives\":[{\"transcript\":\"\"}]}]}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true&detect_language=true",
+          "headers": {
+            "authorization": "Token secret",
+            "content-type": "audio/wav"
+          },
+          "body": "W"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"\",\"noSpeechDetected\":true}"
+      }
+    },
+    {
+      "provider": "deepgram",
+      "model": "nova-3",
+      "base": "https://api.deepgram.com/v1/listen",
+      "fields": [],
+      "file": {
+        "name": "noext",
+        "type": "application/x-thing",
+        "data": "B"
+      },
+      "responses": [
+        {
+          "status": 401,
+          "body": "{\"err_msg\":\"bad key\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true&detect_language=true",
+          "headers": {
+            "authorization": "Token secret",
+            "content-type": "application/octet-stream"
+          },
+          "body": "B"
+        }
+      ],
+      "result": {
+        "status": 401,
+        "body": "{\"error\":{\"message\":\"bad key\",\"code\":401}}"
+      }
+    },
+    {
+      "provider": "deepgram",
+      "model": "nova-3",
+      "base": "https://api.deepgram.com/v1/listen",
+      "fields": [],
+      "file": {
+        "name": "a.flac",
+        "type": "",
+        "data": "F"
+      },
+      "responses": [
+        {
+          "status": 500,
+          "body": ""
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true&detect_language=true",
+          "headers": {
+            "authorization": "Token secret",
+            "content-type": "audio/flac"
+          },
+          "body": "F"
+        }
+      ],
+      "result": {
+        "status": 500,
+        "body": "{\"error\":{\"message\":\"Upstream error (500)\",\"code\":500}}"
+      }
+    },
+    {
+      "provider": "deepgram",
+      "model": "nova-3",
+      "base": "https://api.deepgram.com/v1/listen",
+      "fields": [],
+      "file": {
+        "name": "",
+        "type": "",
+        "data": "N"
+      },
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true&punctuate=true&detect_language=true",
+          "headers": {
+            "authorization": "Token secret",
+            "content-type": "application/octet-stream"
+          },
+          "body": "N"
+        }
+      ],
+      "result": {
+        "thrown": "TypeError: fetch failed"
+      }
+    },
+    {
+      "provider": "assemblyai",
+      "model": "universal-2",
+      "base": "https://api.assemblyai.com/v2/transcript",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"upload_url\":\"https://cdn.assemblyai.com/u1\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"t1\"}"
+        },
+        {
+          "status": 500,
+          "body": "busy"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"queued\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\",\"text\":\"hello\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.assemblyai.com/v2/upload",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/octet-stream"
+          },
+          "body": "ID3-AUDIO"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.assemblyai.com/v2/transcript",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"audio_url\":\"https://cdn.assemblyai.com/u1\",\"speech_models\":[\"universal-2\"],\"language_detection\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"hello\"}"
+      }
+    },
+    {
+      "provider": "assemblyai",
+      "model": "universal-2",
+      "base": "https://api.assemblyai.com/v2/transcript",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 401,
+          "body": "{\"error\":\"Unauthorized\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.assemblyai.com/v2/upload",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/octet-stream"
+          },
+          "body": "ID3-AUDIO"
+        }
+      ],
+      "result": {
+        "status": 401,
+        "body": "{\"error\":{\"message\":\"Unauthorized\",\"code\":401}}"
+      }
+    },
+    {
+      "provider": "assemblyai",
+      "model": "universal-3-pro",
+      "base": "https://api.assemblyai.com/v2/transcript",
+      "fields": [],
+      "file": {
+        "name": "voice.opus",
+        "type": "audio/wav",
+        "data": "RIFF-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"upload_url\":\"https://cdn.assemblyai.com/u2\"}"
+        },
+        {
+          "status": 400,
+          "body": "{\"error\":\"bad model\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.assemblyai.com/v2/upload",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/octet-stream"
+          },
+          "body": "RIFF-AUDIO"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.assemblyai.com/v2/transcript",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"audio_url\":\"https://cdn.assemblyai.com/u2\",\"speech_models\":[\"universal-3-pro\"],\"language_detection\":true}"
+        }
+      ],
+      "result": {
+        "status": 400,
+        "body": "{\"error\":{\"message\":\"bad model\",\"code\":400}}"
+      }
+    },
+    {
+      "provider": "assemblyai",
+      "model": "universal-2",
+      "base": "https://api.assemblyai.com/v2/transcript",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"upload_url\":\"https://cdn.assemblyai.com/u3\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":7}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"error\",\"error\":\"bad audio\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.assemblyai.com/v2/upload",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/octet-stream"
+          },
+          "body": "ID3-AUDIO"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.assemblyai.com/v2/transcript",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"audio_url\":\"https://cdn.assemblyai.com/u3\",\"speech_models\":[\"universal-2\"],\"language_detection\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 500,
+        "body": "{\"error\":{\"message\":\"bad audio\",\"type\":\"server_error\",\"code\":\"internal_server_error\"}}"
+      }
+    },
+    {
+      "provider": "assemblyai",
+      "model": "universal-2",
+      "base": "https://api.assemblyai.com/v2/transcript",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{}"
+        },
+        {
+          "status": 200,
+          "body": "{}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\",\"text\":null}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.assemblyai.com/v2/upload",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/octet-stream"
+          },
+          "body": "ID3-AUDIO"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.assemblyai.com/v2/transcript",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"speech_models\":[\"universal-2\"],\"language_detection\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/undefined",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"\"}"
+      }
+    },
+    {
+      "provider": "assemblyai",
+      "model": "universal-2",
+      "base": "https://api.assemblyai.com/v2/transcript",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"upload_url\":\"u\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"t6\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"error\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.assemblyai.com/v2/upload",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/octet-stream"
+          },
+          "body": "ID3-AUDIO"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.assemblyai.com/v2/transcript",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"audio_url\":\"u\",\"speech_models\":[\"universal-2\"],\"language_detection\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 500,
+        "body": "{\"error\":{\"message\":\"AssemblyAI transcription failed\",\"type\":\"server_error\",\"code\":\"internal_server_error\"}}"
+      }
+    },
+    {
+      "provider": "assemblyai",
+      "model": "universal-2",
+      "base": "https://api.assemblyai.com/v2/transcript",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"upload_url\":\"u\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"t7\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.assemblyai.com/v2/upload",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/octet-stream"
+          },
+          "body": "ID3-AUDIO"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.assemblyai.com/v2/transcript",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"audio_url\":\"u\",\"speech_models\":[\"universal-2\"],\"language_detection\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.assemblyai.com/v2/transcript/t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 504,
+        "body": "{\"error\":{\"message\":\"AssemblyAI transcription timed out after 120s\",\"type\":\"server_error\",\"code\":\"gateway_timeout\"}}"
+      }
+    },
+    {
+      "provider": "gladia",
+      "model": "solaria-1",
+      "base": "https://api.gladia.io/v2/pre-recorded",
+      "fields": [],
+      "file": {
+        "name": "voice.opus",
+        "type": "audio/wav",
+        "data": "RIFF-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"audio_url\":\"https://api.gladia.io/file/1\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"result_url\":\"https://api.gladia.io/v2/pre-recorded/j1\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"queued\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"done\",\"result\":{\"transcription\":{\"full_transcript\":\"hi there\"}}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.gladia.io/v2/upload",
+          "headers": {
+            "x-gladia-key": "secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.ogg\"\r\nContent-Type: audio/wav\r\n\r\nRIFF-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.gladia.io/v2/pre-recorded",
+          "headers": {
+            "x-gladia-key": "secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"audio_url\":\"https://api.gladia.io/file/1\",\"model\":\"solaria-1\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j1",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j1",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"hi there\"}"
+      }
+    },
+    {
+      "provider": "gladia",
+      "model": "solaria-mini",
+      "base": "https://api.gladia.io/v2/pre-recorded",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"audio_url\":\"https://api.gladia.io/file/2\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"j2\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.gladia.io/v2/upload",
+          "headers": {
+            "x-gladia-key": "secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.gladia.io/v2/pre-recorded",
+          "headers": {
+            "x-gladia-key": "secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"audio_url\":\"https://api.gladia.io/file/2\",\"model\":\"solaria-mini\"}"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "body": "{\"error\":{\"message\":\"Gladia did not return a result_url\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "gladia",
+      "model": "solaria-1",
+      "base": "https://api.gladia.io/v2/pre-recorded",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"audio_url\":\"a\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"result_url\":\"https://api.gladia.io/v2/pre-recorded/j3\"}"
+        },
+        {
+          "status": 404,
+          "body": "x"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"error\",\"error_code\":\"audio_too_long\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.gladia.io/v2/upload",
+          "headers": {
+            "x-gladia-key": "secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.gladia.io/v2/pre-recorded",
+          "headers": {
+            "x-gladia-key": "secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"audio_url\":\"a\",\"model\":\"solaria-1\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j3",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j3",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 500,
+        "body": "{\"error\":{\"message\":\"audio_too_long\",\"type\":\"server_error\",\"code\":\"internal_server_error\"}}"
+      }
+    },
+    {
+      "provider": "gladia",
+      "model": "solaria-1",
+      "base": "https://api.gladia.io/v2/pre-recorded",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"audio_url\":\"a\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"result_url\":\"https://api.gladia.io/v2/pre-recorded/j4\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"done\",\"result\":{}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.gladia.io/v2/upload",
+          "headers": {
+            "x-gladia-key": "secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.gladia.io/v2/pre-recorded",
+          "headers": {
+            "x-gladia-key": "secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"audio_url\":\"a\",\"model\":\"solaria-1\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j4",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"\"}"
+      }
+    },
+    {
+      "provider": "gladia",
+      "model": "solaria-1",
+      "base": "https://api.gladia.io/v2/pre-recorded",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 403,
+          "body": "{\"message\":\"forbidden\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.gladia.io/v2/upload",
+          "headers": {
+            "x-gladia-key": "secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        }
+      ],
+      "result": {
+        "status": 403,
+        "body": "{\"error\":{\"message\":\"forbidden\",\"code\":403}}"
+      }
+    },
+    {
+      "provider": "gladia",
+      "model": "solaria-1",
+      "base": "https://api.gladia.io/v2/pre-recorded",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"audio_url\":\"a\"}"
+        },
+        {
+          "status": 422,
+          "body": "{\"detail\":{\"message\":\"bad body\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.gladia.io/v2/upload",
+          "headers": {
+            "x-gladia-key": "secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.gladia.io/v2/pre-recorded",
+          "headers": {
+            "x-gladia-key": "secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"audio_url\":\"a\",\"model\":\"solaria-1\"}"
+        }
+      ],
+      "result": {
+        "status": 422,
+        "body": "{\"error\":{\"message\":\"bad body\",\"code\":422}}"
+      }
+    },
+    {
+      "provider": "gladia",
+      "model": "solaria-1",
+      "base": "https://api.gladia.io/v2/pre-recorded",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"audio_url\":\"a\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"result_url\":\"https://api.gladia.io/v2/pre-recorded/j5\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.gladia.io/v2/upload",
+          "headers": {
+            "x-gladia-key": "secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.gladia.io/v2/pre-recorded",
+          "headers": {
+            "x-gladia-key": "secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"audio_url\":\"a\",\"model\":\"solaria-1\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.gladia.io/v2/pre-recorded/j5",
+          "headers": {
+            "x-gladia-key": "secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 504,
+        "body": "{\"error\":{\"message\":\"Gladia transcription timed out after 120s\",\"type\":\"server_error\",\"code\":\"gateway_timeout\"}}"
+      }
+    },
+    {
+      "provider": "soniox",
+      "model": "stt-async-v4",
+      "base": "https://api.soniox.com/v1/transcriptions",
+      "fields": [],
+      "file": {
+        "name": "voice.opus",
+        "type": "audio/wav",
+        "data": "RIFF-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"f1\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"s1\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"queued\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"text\":\"hello world\",\"tokens\":[{\"text\":\"hello\",\"start_ms\":0,\"end_ms\":400}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/files",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.ogg\"\r\nContent-Type: audio/wav\r\n\r\nRIFF-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/transcriptions",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"stt-async-v4\",\"file_id\":\"f1\",\"enable_language_identification\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s1/transcript",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"hello world\"}"
+      }
+    },
+    {
+      "provider": "soniox",
+      "model": "stt-async-v5",
+      "base": "https://api.soniox.com/v1/transcriptions",
+      "fields": [
+        [
+          "enable_speaker_diarization",
+          "true"
+        ],
+        [
+          "context",
+          " meeting "
+        ],
+        [
+          "language",
+          "pt"
+        ],
+        [
+          "timestamp_granularities[]",
+          "word"
+        ],
+        [
+          "timestamp_granularities[]",
+          "segment"
+        ]
+      ],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"f2\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"s2\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"text\":\"\",\"tokens\":[{\"text\":\"Oi\",\"start_ms\":120,\"end_ms\":380,\"speaker\":1,\"language\":\"pt\"},{\"text\":\" tudo\",\"start_ms\":400,\"end_ms\":700,\"speaker\":1},{\"text\":\" bem\",\"start_ms\":900,\"end_ms\":1250,\"speaker\":\"2\"}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/files",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/transcriptions",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"stt-async-v5\",\"file_id\":\"f2\",\"enable_language_identification\":true,\"enable_speaker_diarization\":true,\"context\":\"meeting\",\"language_hints\":[\"pt\"]}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s2",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s2/transcript",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"task\":\"transcribe\",\"language\":\"pt\",\"duration\":1.25,\"text\":\"Oi tudo bem\",\"segments\":[{\"id\":0,\"start\":0.12,\"end\":0.7,\"text\":\"Oi tudo\",\"speaker\":\"1\"},{\"id\":1,\"start\":0.9,\"end\":1.25,\"text\":\"bem\",\"speaker\":\"2\"}],\"words\":[{\"word\":\"Oi\",\"start\":0.12,\"end\":0.38,\"speaker\":\"1\"},{\"word\":\" tudo\",\"start\":0.4,\"end\":0.7,\"speaker\":\"1\"},{\"word\":\" bem\",\"start\":0.9,\"end\":1.25,\"speaker\":\"2\"}]}"
+      }
+    },
+    {
+      "provider": "soniox",
+      "model": "stt-async-v4",
+      "base": "https://api.soniox.com/v1/transcriptions",
+      "fields": [
+        [
+          "response_format",
+          "VERBOSE_JSON"
+        ]
+      ],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"f3\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"s3\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"tokens\":[{\"text\":\"a \",\"start_ms\":10},{\"text\":\"b\",\"end_ms\":1500,\"language\":\"\"},{\"text\":\"c\",\"start_ms\":1600,\"end_ms\":1700,\"language\":\"en\"}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/files",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/transcriptions",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"stt-async-v4\",\"file_id\":\"f3\",\"enable_language_identification\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s3",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s3/transcript",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"task\":\"transcribe\",\"language\":\"en\",\"duration\":1.7,\"text\":\"a bc\",\"segments\":[{\"id\":0,\"start\":0.01,\"end\":1.7,\"text\":\"a bc\"}]}"
+      }
+    },
+    {
+      "provider": "soniox",
+      "model": "stt-async-v4",
+      "base": "https://api.soniox.com/v1/transcriptions",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"f4\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"s4\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"error\",\"error_message\":\"bad audio\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/files",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/transcriptions",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"stt-async-v4\",\"file_id\":\"f4\",\"enable_language_identification\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s4",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 500,
+        "body": "{\"error\":{\"message\":\"bad audio\",\"type\":\"server_error\",\"code\":\"internal_server_error\"}}"
+      }
+    },
+    {
+      "provider": "soniox",
+      "model": "stt-async-v4",
+      "base": "https://api.soniox.com/v1/transcriptions",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"f5\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"s5\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\"}"
+        },
+        {
+          "status": 404,
+          "body": "{\"message\":\"gone\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/files",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/transcriptions",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"stt-async-v4\",\"file_id\":\"f5\",\"enable_language_identification\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s5",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s5/transcript",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 404,
+        "body": "{\"error\":{\"message\":\"gone\",\"code\":404}}"
+      }
+    },
+    {
+      "provider": "soniox",
+      "model": "stt-async-v4",
+      "base": "https://api.soniox.com/v1/transcriptions",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"f6\"}"
+        },
+        {
+          "status": 400,
+          "body": "{\"error_message\":\"bad job\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/files",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/transcriptions",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"stt-async-v4\",\"file_id\":\"f6\",\"enable_language_identification\":true}"
+        }
+      ],
+      "result": {
+        "status": 400,
+        "body": "{\"error\":{\"message\":\"{\\\"error_message\\\":\\\"bad job\\\"}\",\"code\":400}}"
+      }
+    },
+    {
+      "provider": "soniox",
+      "model": "stt-async-v4",
+      "base": "https://api.soniox.com/v1/transcriptions",
+      "fields": [
+        [
+          "speaker_labels",
+          "YES"
+        ],
+        [
+          "diarization",
+          "no"
+        ]
+      ],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"f7\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"s7\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"text\":\"x\",\"tokens\":[]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/files",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/transcriptions",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"stt-async-v4\",\"file_id\":\"f7\",\"enable_language_identification\":true,\"enable_speaker_diarization\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s7/transcript",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"task\":\"transcribe\",\"duration\":0,\"text\":\"x\",\"segments\":[]}"
+      }
+    },
+    {
+      "provider": "soniox",
+      "model": "stt-async-v4",
+      "base": "https://api.soniox.com/v1/transcriptions",
+      "fields": [
+        [
+          "diarization",
+          "on"
+        ],
+        [
+          "timestamp_granularities[]",
+          "Word"
+        ]
+      ],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"f8\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"s8\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"tokens\":[{\"text\":\"a\",\"start_ms\":0,\"end_ms\":100,\"speaker\":null},{\"text\":\"b\",\"start_ms\":100,\"end_ms\":200,\"speaker\":0}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/files",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/transcriptions",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"stt-async-v4\",\"file_id\":\"f8\",\"enable_language_identification\":true,\"enable_speaker_diarization\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s8",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s8/transcript",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"task\":\"transcribe\",\"duration\":0.2,\"text\":\"ab\",\"segments\":[{\"id\":0,\"start\":0,\"end\":0.1,\"text\":\"a\"},{\"id\":1,\"start\":0.1,\"end\":0.2,\"text\":\"b\",\"speaker\":\"0\"}],\"words\":[{\"word\":\"a\",\"start\":0,\"end\":0.1},{\"word\":\"b\",\"start\":0.1,\"end\":0.2,\"speaker\":\"0\"}]}"
+      }
+    },
+    {
+      "provider": "soniox",
+      "model": "stt-async-v4",
+      "base": "https://api.soniox.com/v1/transcriptions",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"f9\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"id\":\"s9\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/files",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/transcriptions",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"stt-async-v4\",\"file_id\":\"f9\",\"enable_language_identification\":true}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.soniox.com/v1/transcriptions/s9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 504,
+        "body": "{\"error\":{\"message\":\"Soniox transcription timed out after 120s\",\"type\":\"server_error\",\"code\":\"gateway_timeout\"}}"
+      }
+    },
+    {
+      "provider": "soniox",
+      "model": "stt-async-v4",
+      "base": "https://api.soniox.com/v1/transcriptions",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 413,
+          "body": "too large"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.soniox.com/v1/files",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        }
+      ],
+      "result": {
+        "status": 413,
+        "body": "{\"error\":{\"message\":\"too large\",\"code\":413}}"
+      }
+    },
+    {
+      "provider": "nvidia",
+      "model": "nvidia/parakeet-ctc-1.1b-asr",
+      "base": "https://integrate.api.nvidia.com/v1/audio/transcriptions",
+      "fields": [
+        [
+          "language",
+          "en"
+        ]
+      ],
+      "file": {
+        "name": "voice.opus",
+        "type": "audio/wav",
+        "data": "RIFF-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"text\":\"a\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://integrate.api.nvidia.com/v1/audio/transcriptions",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nnvidia/parakeet-ctc-1.1b-asr\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.ogg\"\r\nContent-Type: audio/wav\r\n\r\nRIFF-AUDIO\r\n--BOUNDARY--\r\n"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"a\"}"
+      }
+    },
+    {
+      "provider": "nvidia",
+      "model": "openai/whisper-large-v3",
+      "base": "https://integrate.api.nvidia.com/v1/audio/transcriptions",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"transcript\":\"b\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://integrate.api.nvidia.com/v1/audio/transcriptions",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nopenai/whisper-large-v3\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"b\"}"
+      }
+    },
+    {
+      "provider": "nvidia",
+      "model": "openai/whisper-large-v3",
+      "base": "https://integrate.api.nvidia.com/v1/audio/transcriptions",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://integrate.api.nvidia.com/v1/audio/transcriptions",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nopenai/whisper-large-v3\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"\"}"
+      }
+    },
+    {
+      "provider": "nvidia",
+      "model": "openai/whisper-large-v3",
+      "base": "https://integrate.api.nvidia.com/v1/audio/transcriptions",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 422,
+          "body": "{\"detail\":\"bad\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://integrate.api.nvidia.com/v1/audio/transcriptions",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nopenai/whisper-large-v3\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        }
+      ],
+      "result": {
+        "status": 422,
+        "body": "{\"error\":{\"message\":\"bad\",\"code\":422}}"
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model": "openai/whisper-large-v3",
+      "base": "https://api-inference.huggingface.co/models",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"text\":\"x\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api-inference.huggingface.co/models/openai/whisper-large-v3",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "audio/mpeg"
+          },
+          "body": "ID3-AUDIO"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"x\"}"
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model": "a/../b",
+      "base": "https://api-inference.huggingface.co/models",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [],
+      "requests": [],
+      "result": {
+        "status": 400,
+        "body": "{\"error\":{\"message\":\"Invalid model ID\",\"type\":\"invalid_request_error\",\"code\":\"bad_request\"}}"
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model": "openai/whisper-large-v3-turbo",
+      "base": "https://api-inference.huggingface.co/models",
+      "fields": [],
+      "file": {
+        "name": "v.webm",
+        "type": "video/webm",
+        "data": "WEBM"
+      },
+      "responses": [
+        {
+          "status": 503,
+          "body": "{\"error\":\"loading\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api-inference.huggingface.co/models/openai/whisper-large-v3-turbo",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "audio/webm"
+          },
+          "body": "WEBM"
+        }
+      ],
+      "result": {
+        "status": 503,
+        "body": "{\"error\":{\"message\":\"loading\",\"code\":503}}"
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model": "openai/whisper-large-v3",
+      "base": "https://api-inference.huggingface.co/models",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"text\":5}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api-inference.huggingface.co/models/openai/whisper-large-v3",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "audio/mpeg"
+          },
+          "body": "ID3-AUDIO"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":5}"
+      }
+    },
+    {
+      "provider": "rev-ai",
+      "model": "machine",
+      "base": "https://api.rev.ai/speechtotext/v1",
+      "fields": [],
+      "file": {
+        "name": "voice.opus",
+        "type": "audio/wav",
+        "data": "RIFF-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"j1\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 502,
+          "body": "x"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"transcribed\"}"
+        },
+        {
+          "status": 200,
+          "body": "Speaker 0    00:00:00    hi",
+          "type": "text/plain"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"options\"\r\n\r\n{\"transcriber\":\"machine\"}\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"media\"; filename=\"voice.ogg\"\r\nContent-Type: audio/wav\r\n\r\nRIFF-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j1/transcript",
+          "headers": {
+            "authorization": "Bearer secret",
+            "accept": "text/plain"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"Speaker 0    00:00:00    hi\"}"
+      }
+    },
+    {
+      "provider": "rev-ai",
+      "model": "fusion",
+      "base": "https://api.rev.ai/speechtotext/v1",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"j2\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"failed\",\"failure_detail\":\"bad media\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"options\"\r\n\r\n{\"transcriber\":\"fusion\"}\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"media\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j2",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 500,
+        "body": "{\"error\":{\"message\":\"bad media\",\"type\":\"server_error\",\"code\":\"internal_server_error\"}}"
+      }
+    },
+    {
+      "provider": "rev-ai",
+      "model": "machine",
+      "base": "https://api.rev.ai/speechtotext/v1",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 401,
+          "body": "{\"title\":\"Authorization has been denied\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"options\"\r\n\r\n{\"transcriber\":\"machine\"}\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"media\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        }
+      ],
+      "result": {
+        "status": 401,
+        "body": "{\"error\":{\"message\":\"{\\\"title\\\":\\\"Authorization has been denied\\\"}\",\"code\":401}}"
+      }
+    },
+    {
+      "provider": "rev-ai",
+      "model": "machine",
+      "base": "https://api.rev.ai/speechtotext/v1",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"j4\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"transcribed\"}"
+        },
+        {
+          "status": 500,
+          "body": ""
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"options\"\r\n\r\n{\"transcriber\":\"machine\"}\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"media\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j4",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j4/transcript",
+          "headers": {
+            "authorization": "Bearer secret",
+            "accept": "text/plain"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 500,
+        "body": "{\"error\":{\"message\":\"Upstream error (500)\",\"code\":500}}"
+      }
+    },
+    {
+      "provider": "rev-ai",
+      "model": "low_cost",
+      "base": "https://api.rev.ai/speechtotext/v1",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"j5\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"failed\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"options\"\r\n\r\n{\"transcriber\":\"low_cost\"}\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"media\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j5",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 500,
+        "body": "{\"error\":{\"message\":\"Rev AI transcription failed\",\"type\":\"server_error\",\"code\":\"internal_server_error\"}}"
+      }
+    },
+    {
+      "provider": "rev-ai",
+      "model": "machine",
+      "base": "https://api.rev.ai/speechtotext/v1",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"j6\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"options\"\r\n\r\n{\"transcriber\":\"machine\"}\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"media\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.rev.ai/speechtotext/v1/jobs/j6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 504,
+        "body": "{\"error\":{\"message\":\"Rev AI transcription timed out after 120s\",\"type\":\"server_error\",\"code\":\"gateway_timeout\"}}"
+      }
+    },
+    {
+      "provider": "speechmatics",
+      "model": "enhanced",
+      "base": "https://asr.api.speechmatics.com/v2/jobs",
+      "fields": [],
+      "file": {
+        "name": "voice.opus",
+        "type": "audio/wav",
+        "data": "RIFF-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"sm1\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"done\"}}"
+        },
+        {
+          "status": 200,
+          "body": "hello\n",
+          "type": "text/plain"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://asr.api.speechmatics.com/v2/jobs",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"config\"\r\n\r\n{\"type\":\"transcription\",\"transcription_config\":{\"operating_point\":\"enhanced\"}}\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"data_file\"; filename=\"voice.ogg\"\r\nContent-Type: audio/wav\r\n\r\nRIFF-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm1/transcript?format=txt",
+          "headers": {
+            "authorization": "Bearer secret",
+            "accept": "text/plain"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"hello\\n\"}"
+      }
+    },
+    {
+      "provider": "speechmatics",
+      "model": "enhanced",
+      "base": "https://asr.api.speechmatics.com/v2/jobs",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://asr.api.speechmatics.com/v2/jobs",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"config\"\r\n\r\n{\"type\":\"transcription\",\"transcription_config\":{\"operating_point\":\"enhanced\"}}\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"data_file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "body": "{\"error\":{\"message\":\"Speechmatics did not return a job id\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "speechmatics",
+      "model": "standard",
+      "base": "https://asr.api.speechmatics.com/v2/jobs",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"sm3\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"rejected\",\"errors\":[{\"message\":\"bad file\"}]}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://asr.api.speechmatics.com/v2/jobs",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"config\"\r\n\r\n{\"type\":\"transcription\",\"transcription_config\":{\"operating_point\":\"standard\"}}\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"data_file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm3",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 500,
+        "body": "{\"error\":{\"message\":\"bad file\",\"type\":\"server_error\",\"code\":\"internal_server_error\"}}"
+      }
+    },
+    {
+      "provider": "speechmatics",
+      "model": "enhanced",
+      "base": "https://asr.api.speechmatics.com/v2/jobs",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"sm4\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"rejected\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://asr.api.speechmatics.com/v2/jobs",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"config\"\r\n\r\n{\"type\":\"transcription\",\"transcription_config\":{\"operating_point\":\"enhanced\"}}\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"data_file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm4",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 500,
+        "body": "{\"error\":{\"message\":\"Speechmatics transcription failed\",\"type\":\"server_error\",\"code\":\"internal_server_error\"}}"
+      }
+    },
+    {
+      "provider": "speechmatics",
+      "model": "enhanced",
+      "base": "https://asr.api.speechmatics.com/v2/jobs",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 400,
+          "body": "{\"error\":\"Bad Request\",\"detail\":\"bad config\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://asr.api.speechmatics.com/v2/jobs",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"config\"\r\n\r\n{\"type\":\"transcription\",\"transcription_config\":{\"operating_point\":\"enhanced\"}}\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"data_file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        }
+      ],
+      "result": {
+        "status": 400,
+        "body": "{\"error\":{\"message\":\"Bad Request\",\"code\":400}}"
+      }
+    },
+    {
+      "provider": "speechmatics",
+      "model": "enhanced",
+      "base": "https://asr.api.speechmatics.com/v2/jobs",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"sm6\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"running\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://asr.api.speechmatics.com/v2/jobs",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"config\"\r\n\r\n{\"type\":\"transcription\",\"transcription_config\":{\"operating_point\":\"enhanced\"}}\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"data_file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 504,
+        "body": "{\"error\":{\"message\":\"Speechmatics transcription timed out after 120s\",\"type\":\"server_error\",\"code\":\"gateway_timeout\"}}"
+      }
+    },
+    {
+      "provider": "speechmatics",
+      "model": "enhanced",
+      "base": "https://asr.api.speechmatics.com/v2/jobs",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"sm7\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"job\":{\"status\":\"done\"}}"
+        },
+        {
+          "status": 200,
+          "body": "",
+          "type": "text/plain"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://asr.api.speechmatics.com/v2/jobs",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "multipart/form-data; boundary=BOUNDARY"
+          },
+          "body": "--BOUNDARY\r\nContent-Disposition: form-data; name=\"config\"\r\n\r\n{\"type\":\"transcription\",\"transcription_config\":{\"operating_point\":\"enhanced\"}}\r\n--BOUNDARY\r\nContent-Disposition: form-data; name=\"data_file\"; filename=\"a.MP3\"\r\nContent-Type: application/octet-stream\r\n\r\nID3-AUDIO\r\n--BOUNDARY--\r\n"
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://asr.api.speechmatics.com/v2/jobs/sm7/transcript?format=txt",
+          "headers": {
+            "authorization": "Bearer secret",
+            "accept": "text/plain"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"\"}"
+      }
+    }
+  ]
+}

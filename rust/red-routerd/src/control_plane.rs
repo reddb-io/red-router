@@ -2494,6 +2494,11 @@ fn validate_agy_oauth_redirect_uri(
 }
 
 impl ControlPlane {
+    /// Whether provider calls may reach private network targets.
+    pub(crate) fn allows_private_targets(&self) -> bool {
+        self.0.allow_private
+    }
+
     pub async fn new(
         database: Arc<crate::storage::Database>,
         admin_key: &str,
@@ -6178,6 +6183,18 @@ impl ControlPlane {
                     {
                         ProviderProtocol::OpenAiTranscriptions
                     }
+                    // Legacy audioRegistry transcription formats: the
+                    // speech-only Deepgram and Soniox accounts and the NVIDIA
+                    // and Hugging Face chat accounts also transcribe.
+                    (
+                        ProviderProtocol::OpenAiTranscriptions,
+                        ProviderProtocol::OpenAiSpeech | ProviderProtocol::OpenAi,
+                    ) if crate::transcription_providers::account_transcribes(
+                        &account.record.provider,
+                    ) =>
+                    {
+                        ProviderProtocol::OpenAiTranscriptions
+                    }
                     // Legacy audio and moderation registries: the OpenAI-format
                     // providers serve these beside chat.
                     (ProviderProtocol::OpenAiSpeech, ProviderProtocol::OpenAi)
@@ -7835,6 +7852,19 @@ impl ControlPlane {
                 input.upstream_url = default_url.to_owned();
             }
         }
+        // A transcription-only account (AssemblyAI, Gladia, Rev AI,
+        // Speechmatics) keeps its API base under the transcription protocol;
+        // an empty one takes the legacy registry's.
+        let transcription_url =
+            crate::transcription_providers::transcription_only_url(&input.provider);
+        if let Some(default_url) = transcription_url {
+            if node_id.is_some() || input.credential_type != "static" {
+                return Err("transcription providers take a static API key");
+            }
+            if input.upstream_url.trim().is_empty() {
+                input.upstream_url = default_url.to_owned();
+            }
+        }
         if input.upstream_url.len() > 2048 {
             return Err("provider upstream URL is too long");
         }
@@ -7886,6 +7916,13 @@ impl ControlPlane {
             "openai-speech".to_owned()
         } else {
             return Err("speech providers serve speech only");
+        };
+        let protocol = if transcription_url.is_none() {
+            protocol
+        } else if matches!(protocol.as_str(), "auto" | "openai-transcriptions") {
+            "openai-transcriptions".to_owned()
+        } else {
+            return Err("transcription providers serve transcriptions only");
         };
         if search_only {
             if protocol != "auto" {
