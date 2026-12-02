@@ -3715,6 +3715,14 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::response_cache_store::list_response_cache_entries)
                 .delete(control_plane::response_cache_store::delete_response_cache_entries),
         )
+        .route(
+            "/api/admin/translator",
+            get(control_plane::translator_api::list_translator_pairs),
+        )
+        .route(
+            "/api/admin/translator/translate",
+            post(control_plane::translator_api::translate_body),
+        )
         // The same cache views under the admin prefix the dashboard calls.
         .route(
             "/api/admin/cache",

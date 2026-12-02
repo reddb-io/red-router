@@ -83,6 +83,8 @@ pub mod tenant_portal;
 pub mod tenant_profiles;
 #[path = "tenant_users.rs"]
 pub mod tenant_users;
+#[path = "translator_api.rs"]
+pub mod translator_api;
 #[path = "video_jobs.rs"]
 pub mod video_jobs;
 

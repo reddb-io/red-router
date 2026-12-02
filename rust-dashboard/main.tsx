@@ -42,6 +42,7 @@ const AccessTokens = lazy(() => import("./AccessTokens"));
 const Proxies = lazy(() => import("./Proxies"));
 const Settings = lazy(() => import("./Settings"));
 const Setup = lazy(() => import("./Setup"));
+const Translator = lazy(() => import("./Translator"));
 
 const pageComponents: Record<SpaPageId, ComponentType> = {
   overview: Overview,
@@ -69,6 +70,7 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   proxies: Proxies,
   settings: Settings,
   setup: Setup,
+  translator: Translator,
 };
 
 interface NavigationArea {
@@ -113,7 +115,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Tools",
     description: "Test your gateway",
     icon: "build",
-    pages: ["playground"],
+    pages: ["playground", "translator"],
   },
   {
     id: "system",
@@ -149,6 +151,7 @@ const pageIcons: Record<SpaPageId, string> = {
   proxies: "lan",
   settings: "tune",
   setup: "checklist",
+  translator: "translate",
 };
 
 function NavIcon({ name, className = "" }: { name: string; className?: string }) {

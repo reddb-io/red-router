@@ -23,7 +23,8 @@ export type SpaPageId =
   | "access-tokens"
   | "proxies"
   | "settings"
-  | "setup";
+  | "setup"
+  | "translator";
 
 export interface SpaPageRoute {
   id: SpaPageId;
@@ -59,7 +60,8 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     id: "playground",
     path: "/dashboard/playground",
     label: "Playground",
-    aliases: ["/tools/playground"],
+    aliases: ["/tools/playground", "/dashboard/media-providers"],
+    prefixes: ["/dashboard/media-providers/"],
   },
   {
     id: "providers",
@@ -236,6 +238,12 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/setup",
     label: "Setup",
     aliases: ["/dashboard/onboarding", "/home/setup"],
+  },
+  {
+    id: "translator",
+    path: "/dashboard/translator",
+    label: "Translator",
+    aliases: ["/tools/translator"],
   },
 ] as const;
 
