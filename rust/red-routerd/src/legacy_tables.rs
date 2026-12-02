@@ -277,13 +277,15 @@ pub enum NamespaceClass {
 }
 
 /// The feature flag overrides with a native setting: the guardrail flags
-/// (`guardrails::LEGACY_FLAGS`) and `PROXY_SKIP_RECENTLY_FAILED`.
+/// (`guardrails::LEGACY_FLAGS`), `PROXY_SKIP_RECENTLY_FAILED` and the
+/// server tool loop flag (`skills::TOOL_LOOP_FLAG`).
 const FEATURE_FLAG_KEYS: &[&str] = &[
     "PII_REDACTION_ENABLED",
     "PII_RESPONSE_SANITIZATION",
     "PII_RESPONSE_SANITIZATION_MODE",
     "INJECTION_GUARD_MODE",
     "PROXY_SKIP_RECENTLY_FAILED",
+    "SERVER_OWNED_TOOL_LOOP_ENABLED",
 ];
 
 const DATABASESETTINGS_SEED: &[(&str, &str)] = &[
@@ -585,6 +587,7 @@ mod tests {
         for flag in crate::guardrails::LEGACY_FLAGS {
             assert!(FEATURE_FLAG_KEYS.contains(flag), "{flag}");
         }
+        assert!(FEATURE_FLAG_KEYS.contains(&crate::skills::TOOL_LOOP_FLAG));
     }
 
     #[test]

@@ -12606,3 +12606,6 @@ include!("cases/explain_routing.rs");
 include!("cases/ws_bridge.rs");
 include!("cases/provider_images.rs");
 include!("cases/skills.rs");
+include!("cases/skill_builtins.rs");
+include!("cases/memory_tools.rs");
+include!("cases/tool_loop.rs");

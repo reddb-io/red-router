@@ -78,6 +78,7 @@ async fn resilience_settings_import_onto_native_runtime_settings_once() {
            ('settings','memoryMaxTokens','500.4'),
            ('settings','memoryStrategy','\"recent\"'),
            ('settings','skillsEnabled','true'),
+           ('feature_flags','SERVER_OWNED_TOOL_LOOP_ENABLED','true'),
            ('settings','memoryEmbeddingSource','\"auto\"'),
            ('settings','qdrantEnabled','false'),
            ('settings','customBannedSignals','[\" Account Frozen \",\"\",\"tos strike\"]'),
@@ -116,7 +117,7 @@ async fn resilience_settings_import_onto_native_runtime_settings_once() {
     );
     assert_eq!(
         global["skills"],
-        serde_json::json!({"enabled":true,"provider":"skillsmp"})
+        serde_json::json!({"enabled":true,"provider":"skillsmp","serverToolLoop":true})
     );
     let stored = destination.runtime_settings().await.unwrap().unwrap();
     assert!(stored.quota_preflight_enabled);

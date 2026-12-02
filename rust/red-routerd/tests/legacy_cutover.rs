@@ -168,6 +168,7 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         CREATE TABLE skills (id TEXT PRIMARY KEY, api_key_id TEXT NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL DEFAULT '1.0.0', description TEXT, schema TEXT NOT NULL, handler TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), mode TEXT NOT NULL DEFAULT 'auto', source_provider TEXT, tags TEXT, install_count INTEGER NOT NULL DEFAULT 0);
         INSERT INTO skills VALUES ('skill-1', 'key-a', 'lint', '1.2.0', 'Lints code', '{"input":{"path":"string"},"output":{}}', 'lint-handler', 1, '2026-01-02T03:04:05.678Z', '2026-01-02 03:04:05', 'on', NULL, '["dev",3]', 0);
         INSERT INTO skills VALUES ('skill-2', 'system', 'docs', '1.0.0', NULL, '{"input":{"content":"string"},"output":{"result":"string"}}', '// SKILL.md', 1, '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 'weird', 'github', NULL, 4);
+        INSERT INTO skills VALUES ('skill-3', 'key-a', 'read', '1.0.0', 'Reads a workspace file', '{"input":{"path":"string"}}', 'file_read', 1, '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 'on', NULL, NULL, 0);
         CREATE TABLE files (id TEXT PRIMARY KEY, bytes INTEGER NOT NULL, created_at INTEGER NOT NULL, filename TEXT NOT NULL, purpose TEXT NOT NULL, content BLOB, mime_type TEXT, api_key_id TEXT, deleted_at INTEGER, status TEXT DEFAULT 'validating', expires_at INTEGER);
         INSERT INTO files (id, bytes, created_at, filename, purpose, content, mime_type, api_key_id, expires_at) VALUES ('file-in', 3, 1767323045, 'in.jsonl', 'batch', X'7B7D0A', 'application/jsonl', NULL, 1769915045);
         INSERT INTO files (id, bytes, created_at, filename, purpose, content, mime_type, api_key_id) VALUES ('file-out', 2, 1767323100, 'batch_b1_output.jsonl', 'batch_output', X'7B7D', NULL, NULL);
@@ -262,7 +263,7 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         ),
         (2, 1, 1, 1)
     );
-    assert_eq!(report.skills.skills, 2);
+    assert_eq!(report.skills.skills, 3);
     assert_eq!(report.routing.bindings, 1);
     assert_eq!(report.memories.memories, 2);
     assert_eq!(
@@ -346,6 +347,7 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         [
             "skill-1|key-a|on|-|[\"dev\"]|0|2026-01-02T03:04:05.000Z",
             "skill-2|system|on|local|[]|4|2026-01-02T03:04:05.678Z",
+            "skill-3|key-a|on|-|[]|0|2026-01-02T03:04:05.678Z",
         ]
     );
     let job: (String, String, Option<String>, String, String) = sqlx::query_as(

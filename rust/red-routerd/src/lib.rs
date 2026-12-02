@@ -112,6 +112,7 @@ pub mod legacy_webhooks;
 mod log_redaction;
 mod login_guard;
 mod memory;
+mod memory_tools;
 mod mistral_ambiguous_auth;
 mod model_alias_response;
 mod model_endpoint_policy;
@@ -161,6 +162,7 @@ mod request_dedup;
 mod request_log;
 mod request_queue;
 mod request_resource_errors;
+mod request_tool_loop;
 mod resilience;
 // The exact-match response cache rules; the fuzzy-cache helpers are not
 // used yet.
@@ -188,6 +190,7 @@ mod session_stickiness;
 pub mod shared_budget;
 pub mod shared_usage;
 mod shared_wallet_credits;
+mod skill_builtins;
 mod skill_injection;
 mod skills;
 pub mod spa;
@@ -202,6 +205,11 @@ mod strip_model_prefix;
 mod text_completion;
 mod token_count;
 mod tool_call_ids;
+mod tool_fence;
+// The loop keeps the legacy result fields (usage, termination) it does not
+// report yet.
+#[cfg_attr(not(test), allow(dead_code))]
+mod tool_loop;
 mod tool_schemas;
 mod translation;
 mod upstream_error_payload;
@@ -8629,6 +8637,8 @@ async fn proxy_request(
     // Headers the attempts add to the answer (the compression plan, the
     // Codex turn state).
     let extra_headers = std::sync::Arc::new(std::sync::Mutex::new(HeaderMap::new()));
+    let shape = request_tool_loop::RequestShape::of(&request);
+    let loop_state = state.clone();
     let response = proxy_attempts(
         state,
         request,
@@ -8639,6 +8649,19 @@ async fn proxy_request(
         extra_headers.clone(),
     )
     .await;
+    // Legacy applyServerOwnedToolLoopIfNeeded: an armed request whose
+    // answering connection is known runs the loop instead of the
+    // single-shot calls.
+    let armed = hooks.tool_loop.lock().ok().and_then(|mut slot| slot.take());
+    let answered_by = hooks.answered_by.lock().ok().and_then(|slot| slot.clone());
+    let response = if armed.is_some() && answered_by.is_some() {
+        if let Ok(mut slot) = hooks.skills.lock() {
+            *slot = None;
+        }
+        request_tool_loop::run(response, armed, answered_by, &loop_state, protocol, &shape).await
+    } else {
+        response
+    };
     let response = store_cached_response(response, &hooks.cache).await;
     let response = tap_memory_extraction(response, &hooks.memory);
     let mut response = run_skill_calls(response, &hooks.skills).await;
@@ -8669,6 +8692,10 @@ struct AnswerHooks {
     cache: std::sync::Mutex<Option<CacheWrite>>,
     memory: std::sync::Mutex<Option<control_plane::memories::ExtractionWrite>>,
     skills: std::sync::Mutex<Option<SkillCalls>>,
+    /// The server-owned tool loop, when the request is armed for it.
+    tool_loop: std::sync::Mutex<Option<request_tool_loop::Armed>>,
+    /// The connection and model that answered.
+    answered_by: std::sync::Mutex<Option<(Arc<str>, String)>>,
 }
 
 /// A non-streaming chat answer whose skill calls run server-side.
@@ -8677,6 +8704,8 @@ struct SkillCalls {
     api_key_id: String,
     session_id: String,
     provider: skill_injection::ToolProvider,
+    /// Memory is on: the memory tools' calls run too.
+    memory_tools: bool,
 }
 
 /// The longest answer read for skill calls; a longer one passes untouched.
@@ -8725,6 +8754,7 @@ async fn run_skill_calls(
             calls.provider,
             &calls.api_key_id,
             &calls.session_id,
+            calls.memory_tools,
         )
         .await
     {
@@ -8991,6 +9021,11 @@ async fn proxy_attempts(
 ) -> Response {
     let request_started = std::time::Instant::now();
     let original_headers = request.headers().clone();
+    // A server-owned tool loop follow-up leg (`request_tool_loop`).
+    let follow_up = request
+        .extensions()
+        .get::<request_tool_loop::FollowUpLeg>()
+        .cloned();
     let responses_compact = request
         .extensions()
         .get::<codex_request::CompactResponses>()
@@ -10052,6 +10087,7 @@ async fn proxy_attempts(
     let wants_stream = parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true);
     if let (Some(control), Some(identity)) = (&state.control_plane, policy.identity()) {
         if !policy.runtime_limits().response_cache_bypass
+            && follow_up.is_none()
             && (!wants_stream || protocol == ProviderProtocol::OpenAi)
             && response_cache::can_use_exact_cache(&original_headers)
             && response_cache::cacheable_for_read(&parsed, &original_headers)
@@ -10122,13 +10158,15 @@ async fn proxy_attempts(
         _ => None,
     };
     let mut memory_unrouted_injected = false;
-    // Legacy injectMemoryAndSkills (chatCore): with skills on, the skills a
-    // client key sees are offered as tools on its non-streaming chat
-    // requests and their calls run server-side on the answer
-    // (`x-omniroute-no-memory` opts out, as it clears the legacy memory
-    // owner); every request's tools are then sorted by name. Responses
-    // requests are not offered skills (the legacy wrote chat-format tools
-    // into their body).
+    // Legacy injectMemoryAndSkills (chatCore): with memory on, the memory
+    // tools (`memory_save`, `memory_update`, `memory_search`,
+    // `memory_delete`) and, with skills on, the skills a client key sees
+    // are offered as tools on its non-streaming chat requests and their
+    // calls run server-side on the answer (`x-omniroute-no-memory` opts
+    // out, as it clears the legacy memory owner); every request's tools are
+    // then sorted by name. Responses requests are not offered these tools
+    // (the legacy wrote chat-format tools into their body).
+    let mut tool_loop_armed: Option<request_tool_loop::Armed> = None;
     if matches!(
         protocol,
         ProviderProtocol::OpenAi | ProviderProtocol::Anthropic | ProviderProtocol::OpenAiResponses
@@ -10137,25 +10175,38 @@ async fn proxy_attempts(
             if protocol != ProviderProtocol::OpenAiResponses
                 && parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true)
                 && !memory::no_memory_requested(&original_headers)
+                && follow_up.is_none()
             {
-                if let Some(skills) = control
+                let format = if protocol == ProviderProtocol::Anthropic {
+                    "claude"
+                } else {
+                    "openai"
+                };
+                let memory_on = control.memory_settings().await.enabled;
+                let memory_names = if memory_on {
+                    memory_tools::inject_into(
+                        &mut parsed,
+                        skill_injection::ToolProvider::for_format(format),
+                    )
+                } else {
+                    Vec::new()
+                };
+                let mut skill_names = Vec::new();
+                let skills = control
                     .offered_skills(identity.id.as_ref())
                     .await
-                    .filter(|skills| !skills.is_empty())
-                {
-                    let format = if protocol == ProviderProtocol::Anthropic {
-                        "claude"
-                    } else {
-                        "openai"
-                    };
+                    .filter(|skills| !skills.is_empty());
+                if let Some(skills) = &skills {
                     let visible: Vec<&control_plane::skill_registry::Skill> =
                         skills.iter().collect();
-                    skill_injection::inject_into(
+                    skill_names = skill_injection::inject_into(
                         &mut parsed,
                         &visible,
                         format,
                         Some(requested_model.as_str()),
                     );
+                }
+                if memory_on || skills.is_some() {
                     // Legacy pipelineSessionId: the caller's session, else a
                     // fresh request id.
                     let session_id = original_headers
@@ -10164,6 +10215,33 @@ async fn proxy_attempts(
                         .filter(|value| !value.is_empty())
                         .map(str::to_owned)
                         .or_else(|| request_uuid_v4().ok());
+                    // Legacy shouldRunServerOwnedToolLoop: with the flag on,
+                    // the loop owns the injected tools' calls.
+                    if let Some(session_id) = &session_id {
+                        if control.skills_settings().await.server_tool_loop_enabled() {
+                            tool_loop_armed = Some(request_tool_loop::Armed {
+                                control: control.clone(),
+                                format: if format == "claude" {
+                                    tool_loop::SourceFormat::Claude
+                                } else {
+                                    tool_loop::SourceFormat::OpenAi
+                                },
+                                ownership: tool_loop::Ownership {
+                                    builtin_names: memory_names.clone(),
+                                    custom_names: skill_names.clone(),
+                                    custom_enabled: skills.is_some(),
+                                },
+                                tools: control_plane::skill_registry::LoopTools {
+                                    api_key_id: identity.id.to_string(),
+                                    session_id: session_id.clone(),
+                                    request_identity: String::new(),
+                                    memory_tools: memory_on,
+                                    skills: skills.clone().unwrap_or_default(),
+                                },
+                                source_body: serde_json::Value::Null,
+                            });
+                        }
+                    }
                     if let (Some(session_id), Ok(mut slot)) =
                         (session_id, answer_hooks.skills.lock())
                     {
@@ -10172,6 +10250,7 @@ async fn proxy_attempts(
                             api_key_id: identity.id.to_string(),
                             session_id,
                             provider: skill_injection::ToolProvider::for_format(format),
+                            memory_tools: memory_on,
                         });
                     }
                 }
@@ -10182,6 +10261,22 @@ async fn proxy_attempts(
             .and_then(serde_json::Value::as_array_mut)
         {
             skill_injection::sort_tools(tools);
+        }
+    }
+    // The loop resumes from the post-injection body, which also keys its
+    // execution fence (legacy derivePostInjectionRequestIdentity).
+    if let Some(mut armed) = tool_loop_armed {
+        if let Ok(request_id) = request_uuid_v4() {
+            armed.tools.request_identity = tool_loop::request_identity(
+                &armed.tools.api_key_id,
+                request_tool_loop::stable_request_id(&original_headers),
+                &request_id,
+                &parsed,
+            );
+            armed.source_body = parsed.clone();
+            if let Ok(mut slot) = answer_hooks.tool_loop.lock() {
+                *slot = Some(armed);
+            }
         }
     }
     // Legacy prompt compression (chatCore): with the setting on, a
@@ -10261,6 +10356,19 @@ async fn proxy_attempts(
             StatusCode::TOO_MANY_REQUESTS,
             "All permitted route targets are at their concurrency cap",
         );
+    }
+    // A tool loop follow-up leg stays on the connection and model that
+    // answered the first leg (legacy LEASE_CONNECTION_MISMATCH otherwise).
+    if let Some(leg) = &follow_up {
+        eligible.retain(|target| {
+            target.provider_id.as_deref() == Some(&*leg.provider_id) && target.model == leg.model
+        });
+        if eligible.is_empty() {
+            return error(
+                StatusCode::CONFLICT,
+                "Follow-up connection does not match initial connection",
+            );
+        }
     }
     if let Some(target) = product_target {
         parsed["model"] = serde_json::Value::String(target);
@@ -13157,6 +13265,9 @@ async fn proxy_attempts(
                 .clone()
                 .map(|provider_id| (provider_id, target.model.clone()))
         });
+        if let Ok(mut slot) = answer_hooks.answered_by.lock() {
+            slot.clone_from(&final_target_identity);
+        }
         final_accounting = accounting_attempt;
         final_provider_name = provider_name.map(str::to_ascii_lowercase);
         final_served_model = response

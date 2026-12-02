@@ -344,18 +344,6 @@ impl ControlPlane {
 /// `GLOBAL_SKILL_OWNER_IDS`).
 pub(crate) const GLOBAL_OWNERS: [&str; 3] = ["system", "skillsmp", "skillssh"];
 
-/// The legacy builtin handlers (`src/lib/skills/builtins.ts`); none is
-/// ported, so a skill naming one answers like any unknown handler.
-pub(crate) const LEGACY_BUILTIN_HANDLERS: [&str; 7] = [
-    "file_read",
-    "file_write",
-    "http_request",
-    "web_search",
-    "web_fetch",
-    "eval_code",
-    "execute_command",
-];
-
 /// Legacy `compareVersions`: major, minor, patch as numbers.
 fn compare_versions(left: &str, right: &str) -> std::cmp::Ordering {
     let parts = |version: &str| -> Vec<Option<f64>> {
@@ -401,20 +389,66 @@ pub(crate) fn find_skill<'a>(skills: &[&'a Skill], identifier: &str) -> Option<&
     versions.first().copied()
 }
 
-/// Legacy `toSafeSkillErrorMessage`.
-fn safe_error(message: &str) -> String {
-    let safe = crate::error_sanitization::sanitize_error_message(message);
-    if safe.is_empty() {
-        "Skill execution failed".to_owned()
-    } else {
-        safe
+use crate::skill_builtins::safe_error;
+
+/// The legacy executor timeout of one handler run.
+const HANDLER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// What a handler run left: the projected output, the error and the
+/// status (legacy `runHandler`).
+struct HandlerRun {
+    output: Option<Value>,
+    error: Option<String>,
+    status: &'static str,
+}
+
+/// Legacy `runHandler` for a builtin handler: `None` when the handler is
+/// not a ported builtin.
+async fn run_builtin(handler: &str, api_key_id: &str, input: &Value) -> Option<HandlerRun> {
+    if !crate::skill_builtins::is_ported(handler) {
+        return None;
     }
+    let context = crate::skill_builtins::Context::for_key(api_key_id);
+    let run = tokio::time::timeout(
+        HANDLER_TIMEOUT,
+        crate::skill_builtins::run(handler, input, &context),
+    )
+    .await;
+    Some(match run {
+        Err(_) => HandlerRun {
+            output: None,
+            error: Some(safe_error("Skill execution timed out")),
+            status: "error",
+        },
+        Ok(None) => return None,
+        Ok(Some(Err(error))) => HandlerRun {
+            output: None,
+            error: Some(safe_error(&error)),
+            status: "error",
+        },
+        Ok(Some(Ok(result))) => {
+            let failure = result
+                .as_object()
+                .filter(|fields| crate::skill_builtins::is_failure_output(fields));
+            HandlerRun {
+                output: Some(crate::skill_builtins::project_for_boundary(&result)),
+                error: failure.map(crate::skill_builtins::failure_message),
+                status: if failure.is_some() {
+                    "error"
+                } else {
+                    "success"
+                },
+            }
+        }
+    })
 }
 
 /// Legacy `skillExecutor.execute` of one call: a disabled skill refuses
 /// without history; otherwise the run is recorded in
-/// `redrouter_skill_executions`. No handler is ported, so the run fails
-/// with the legacy `Handler not found` error.
+/// `redrouter_skill_executions`. A builtin handler (`skill_builtins`) runs
+/// within the legacy 30 s; any other handler fails with the legacy
+/// `Handler not found` error. The answer is the run's projected output,
+/// else its error.
 async fn execute(
     pool: &AnyPool,
     skill: &Skill,
@@ -442,15 +476,36 @@ async fn execute(
     if recorded.is_err() {
         return serde_json::json!({"error": "Skill execution failed"});
     }
-    let error = safe_error(&format!("Handler not found: {}", skill.handler));
+    let Some(run) = run_builtin(&skill.handler, api_key_id, input).await else {
+        let error = safe_error(&format!("Handler not found: {}", skill.handler));
+        let duration = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        let _ = sqlx::query("UPDATE redrouter_skill_executions SET status = 'error', error_message = ?, duration_ms = ? WHERE id = ?")
+            .bind(&error)
+            .bind(duration)
+            .bind(&id)
+            .execute(pool)
+            .await;
+        return serde_json::json!({ "error": error });
+    };
     let duration = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
-    let _ = sqlx::query("UPDATE redrouter_skill_executions SET status = 'error', error_message = ?, duration_ms = ? WHERE id = ?")
-        .bind(&error)
+    let _ = sqlx::query("UPDATE redrouter_skill_executions SET output = ?, status = ?, error_message = ?, duration_ms = ? WHERE id = ?")
+        .bind(run.output.as_ref().map(Value::to_string))
+        .bind(run.status)
+        .bind(run.error.as_deref())
         .bind(duration)
         .bind(&id)
         .execute(pool)
         .await;
-    serde_json::json!({ "error": error })
+    // Legacy interception: the output, else the error, at the boundary.
+    let answer = run.output.unwrap_or_else(|| {
+        serde_json::json!({
+            "error": run.error.as_deref().map_or_else(
+                || "Skill execution returned no output".to_owned(),
+                safe_error,
+            )
+        })
+    });
+    crate::skill_builtins::project_for_boundary(&answer)
 }
 
 impl ControlPlane {
@@ -471,56 +526,235 @@ impl ControlPlane {
         )
     }
 
-    /// Legacy `handleToolCallExecution` with custom skill execution on: the
-    /// answer's calls of skills the key sees run server-side and their
-    /// results join the answer; other tool calls are left to the client.
-    /// `true` when the answer changed.
+    /// Runs one server-side tool call: a memory tool or a skill the key
+    /// sees; the answer is the projected result, else its error.
+    async fn run_server_tool(
+        &self,
+        tool: &ServerTool<'_>,
+        input: &Value,
+        api_key_id: &str,
+        session_id: &str,
+    ) -> Value {
+        match tool {
+            ServerTool::Memory(name) => {
+                let result = match self.memory_pool().await {
+                    Ok(pool) => {
+                        let settings = self.memory_settings().await;
+                        let context = crate::memory_tools::Context {
+                            pool,
+                            settings: &settings,
+                            api_key_id,
+                            session_id,
+                        };
+                        crate::memory_tools::run(name, input, &context).await
+                    }
+                    Err(error) => Err(error.to_owned()),
+                };
+                match result {
+                    Ok(value) => crate::skill_builtins::project_for_boundary(&value),
+                    Err(error) => serde_json::json!({ "error": safe_error(&error) }),
+                }
+            }
+            ServerTool::Skill(skill, identifier) => match self.skill_pool().await {
+                Ok(pool) => execute(pool, skill, identifier, api_key_id, session_id, input).await,
+                Err(_) => serde_json::json!({ "error": "Skill execution failed" }),
+            },
+        }
+    }
+
+    /// Legacy `handleToolCallExecution`: the answer's calls of the memory
+    /// tools (with memory on) and of the skills the key sees (with skills
+    /// on) run server-side and their results join the answer; other tool
+    /// calls are left to the client. `true` when the answer changed.
     pub(crate) async fn run_skill_calls(
         &self,
         answer: &mut Value,
         provider: crate::skill_injection::ToolProvider,
         api_key_id: &str,
         session_id: &str,
+        memory_tools: bool,
     ) -> bool {
-        let Some(skills) = self.offered_skills(api_key_id).await else {
-            return false;
-        };
-        let Ok(pool) = self.skill_pool().await else {
-            return false;
-        };
+        let skills = self.offered_skills(api_key_id).await.unwrap_or_default();
         let visible: Vec<&Skill> = skills.iter().collect();
-        let calls: Vec<(crate::skill_injection::ToolCall, String, &Skill)> =
+        let calls: Vec<(crate::skill_injection::ToolCall, ServerTool<'_>)> =
             crate::skill_injection::tool_calls(answer, provider)
                 .into_iter()
                 .filter(|call| !call.name.is_empty())
                 .filter_map(|call| {
+                    if let Some(tool) =
+                        crate::memory_tools::tool_for(&call.name).filter(|_| memory_tools)
+                    {
+                        return Some((call, ServerTool::Memory(tool)));
+                    }
                     let identifier = crate::skill_injection::called_skill(&call.name);
                     let skill = find_skill(&visible, &identifier)?;
-                    Some((call, identifier, skill))
+                    Some((call, ServerTool::Skill(skill, identifier)))
                 })
                 .collect();
         if calls.is_empty() {
             return false;
         }
         let mut results = Vec::with_capacity(calls.len());
-        for (call, identifier, skill) in &calls {
+        for (call, tool) in &calls {
             results.push(
-                execute(
-                    pool,
-                    skill,
-                    identifier,
-                    api_key_id,
-                    session_id,
-                    &call.arguments,
-                )
-                .await,
+                self.run_server_tool(tool, &call.arguments, api_key_id, session_id)
+                    .await,
             );
         }
         let calls: Vec<crate::skill_injection::ToolCall> =
-            calls.into_iter().map(|(call, _, _)| call).collect();
+            calls.into_iter().map(|(call, _)| call).collect();
         crate::skill_injection::apply_results(answer, provider, &calls, &results);
         true
     }
+}
+
+/// The legacy fence lease of one server-owned call.
+const FENCE_LEASE_MS: u64 = 120_000;
+
+/// Legacy `skillExecutor.executeClaimed`: the skill runs without a history
+/// row (the fence keeps it); a failed run is an error.
+async fn run_claimed(
+    skill: &Skill,
+    identifier: &str,
+    api_key_id: &str,
+    input: &Value,
+) -> Result<Value, String> {
+    if !skill.enabled {
+        return Err(format!("Skill is disabled: {identifier}"));
+    }
+    let Some(run) = run_builtin(&skill.handler, api_key_id, input).await else {
+        return Err(format!("Handler not found: {}", skill.handler));
+    };
+    if run.status != "success" {
+        return Err(format!(
+            "Skill execution failed: {}",
+            run.error.as_deref().unwrap_or("unknown error")
+        ));
+    }
+    Ok(run.output.unwrap_or(Value::Null))
+}
+
+/// What the server-owned tool loop may run for one request (legacy
+/// `ExecutionContext`).
+pub(crate) struct LoopTools {
+    pub(crate) api_key_id: String,
+    pub(crate) session_id: String,
+    pub(crate) request_identity: String,
+    /// The memory tools are on (memory on).
+    pub(crate) memory_tools: bool,
+    /// The skills the key sees, when skill execution is on.
+    pub(crate) skills: Vec<Skill>,
+}
+
+impl ControlPlane {
+    /// Runs one server-owned call's handler: its projected result or the
+    /// error it throws.
+    async fn run_loop_call(
+        &self,
+        tools: &LoopTools,
+        call: &crate::tool_loop::ToolCall,
+    ) -> Result<Value, String> {
+        if let Some(tool) = crate::memory_tools::tool_for(&call.name).filter(|_| tools.memory_tools)
+        {
+            let pool = self.memory_pool().await?;
+            let settings = self.memory_settings().await;
+            let context = crate::memory_tools::Context {
+                pool,
+                settings: &settings,
+                api_key_id: &tools.api_key_id,
+                session_id: &tools.session_id,
+            };
+            let value = crate::memory_tools::run(tool, &call.arguments, &context).await?;
+            return Ok(crate::skill_builtins::project_for_boundary(&value));
+        }
+        let visible: Vec<&Skill> = tools.skills.iter().collect();
+        let identifier = crate::skill_injection::called_skill(&call.name);
+        let Some(skill) = find_skill(&visible, &identifier) else {
+            return Err(format!("No handler for tool: {}", call.name));
+        };
+        let value = run_claimed(skill, &identifier, &tools.api_key_id, &call.arguments).await?;
+        Ok(crate::skill_builtins::project_for_boundary(&value))
+    }
+
+    /// Legacy `executeServerOwned` with the execution fence: each call runs
+    /// once per request identity; a retry replays its result.
+    pub(crate) async fn run_loop_calls(
+        &self,
+        tools: &LoopTools,
+        calls: &[crate::tool_loop::ToolCall],
+    ) -> Result<Vec<crate::tool_loop::Executed>, crate::tool_loop::ExecutionError> {
+        use crate::tool_fence::{Claim, Finished};
+        use crate::tool_loop::{Executed, ExecutionError};
+        let pool = self
+            .skill_pool()
+            .await
+            .map_err(|_| ExecutionError::Unknown)?;
+        let replay = |call: &crate::tool_loop::ToolCall, finished: Finished| {
+            if finished.success {
+                Ok(Executed {
+                    id: call.id.clone(),
+                    name: call.name.clone(),
+                    result: crate::skill_builtins::project_for_boundary(&finished.output),
+                    replayed: true,
+                })
+            } else {
+                Err(ExecutionError::Failed(finished.error))
+            }
+        };
+        let mut results = Vec::with_capacity(calls.len());
+        for call in calls {
+            let digest = crate::tool_loop::canonical_sha256(&call.arguments);
+            let fence = crate::tool_fence::Call {
+                api_key_id: &tools.api_key_id,
+                request_identity: &tools.request_identity,
+                tool_call_id: &call.id,
+                tool_name: &call.name,
+                input_digest: &digest,
+            };
+            let claim = crate::tool_fence::claim(pool, &fence, FENCE_LEASE_MS)
+                .await
+                .map_err(|_| ExecutionError::Unknown)?;
+            match claim {
+                Claim::Claimed(id) => {
+                    let started = std::time::Instant::now();
+                    let result = self.run_loop_call(tools, call).await;
+                    let duration = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    let _ = crate::tool_fence::finalize(
+                        pool,
+                        &id,
+                        result.as_ref().map_err(String::as_str),
+                        duration,
+                    )
+                    .await;
+                    match result {
+                        Ok(value) => results.push(Executed {
+                            id: call.id.clone(),
+                            name: call.name.clone(),
+                            result: value,
+                            replayed: false,
+                        }),
+                        Err(error) => return Err(ExecutionError::Failed(Some(safe_error(&error)))),
+                    }
+                }
+                Claim::Replay(finished) => results.push(replay(call, finished)?),
+                Claim::InProgress(id) => match crate::tool_fence::wait(pool, &id).await {
+                    Ok(Some(finished)) => results.push(replay(call, finished)?),
+                    Ok(None) => return Err(ExecutionError::InProgress),
+                    Err(_) => return Err(ExecutionError::Unknown),
+                },
+                Claim::Unknown => return Err(ExecutionError::Unknown),
+                Claim::IdentityConflict => return Err(ExecutionError::IdentityConflict),
+            }
+        }
+        Ok(results)
+    }
+}
+
+/// What a server-side tool call runs: a memory tool, or a skill with the
+/// identifier the call named.
+enum ServerTool<'a> {
+    Memory(&'static str),
+    Skill(&'a Skill, String),
 }
 
 fn storage_error(error: &'static str) -> Response {
