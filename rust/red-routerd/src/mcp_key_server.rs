@@ -2703,9 +2703,11 @@ mod tests {
         let input = issue_input(
             &args(json!({"name":"bot","limits":{"rpm":5,"tokensPerDay":1000,"usdPerMonth":2.5},"id_format":"flat"})),
             "red",
+            &["ci".to_owned()],
         )
         .unwrap();
         assert_eq!(input.label, "bot");
+        assert_eq!(input.tags, Some(vec!["ci".to_owned()]));
         assert_eq!(input.model_id_format.as_deref(), Some("flat"));
         assert_eq!(input.max_requests_per_minute, Some(5));
         assert_eq!(input.max_tokens_per_day, Some(1000));

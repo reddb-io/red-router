@@ -9753,7 +9753,7 @@ impl ControlPlane {
                     let now = SystemTime::now()
                         .duration_since(UNIX_EPOCH)
                         .map_err(|_| "system clock is before the Unix epoch")?;
-                    limits.created_at = Some(crate::proxy_registry::iso(
+                    limits.created_at = Some(proxy_registry::iso(
                         i64::try_from(now.as_millis()).map_err(|_| "system clock overflow")?,
                     ));
                 }
