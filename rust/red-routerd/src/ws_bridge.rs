@@ -675,7 +675,7 @@ impl Session {
             endpoint,
             body: Value::Object(payload).to_string(),
             headers,
-            connect: self.connect.clone(),
+            connect: self.connect,
         };
         let outbound = self.outbound.clone();
         let active = self.active.clone();
