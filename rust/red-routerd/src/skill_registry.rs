@@ -404,11 +404,16 @@ struct HandlerRun {
 
 /// Legacy `runHandler` for a builtin handler: `None` when the handler is
 /// not a ported builtin.
-async fn run_builtin(handler: &str, api_key_id: &str, input: &Value) -> Option<HandlerRun> {
+async fn run_builtin(
+    handler: &str,
+    api_key_id: &str,
+    caller: Option<crate::skill_builtins::Caller<'_>>,
+    input: &Value,
+) -> Option<HandlerRun> {
     if !crate::skill_builtins::is_ported(handler) {
         return None;
     }
-    let context = crate::skill_builtins::Context::for_key(api_key_id);
+    let context = crate::skill_builtins::Context::for_key(api_key_id, caller);
     let run = tokio::time::timeout(
         HANDLER_TIMEOUT,
         crate::skill_builtins::run(handler, input, &context),
@@ -453,8 +458,8 @@ async fn execute(
     pool: &AnyPool,
     skill: &Skill,
     identifier: &str,
-    api_key_id: &str,
-    session_id: &str,
+    (api_key_id, session_id): (&str, &str),
+    caller: Option<crate::skill_builtins::Caller<'_>>,
     input: &Value,
 ) -> Value {
     if !skill.enabled {
@@ -476,7 +481,7 @@ async fn execute(
     if recorded.is_err() {
         return serde_json::json!({"error": "Skill execution failed"});
     }
-    let Some(run) = run_builtin(&skill.handler, api_key_id, input).await else {
+    let Some(run) = run_builtin(&skill.handler, api_key_id, caller, input).await else {
         let error = safe_error(&format!("Handler not found: {}", skill.handler));
         let duration = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
         let _ = sqlx::query("UPDATE redrouter_skill_executions SET status = 'error', error_message = ?, duration_ms = ? WHERE id = ?")
@@ -532,8 +537,8 @@ impl ControlPlane {
         &self,
         tool: &ServerTool<'_>,
         input: &Value,
-        api_key_id: &str,
-        session_id: &str,
+        (api_key_id, session_id): (&str, &str),
+        identity: Option<&crate::policy::ClientIdentity>,
     ) -> Value {
         match tool {
             ServerTool::Memory(name) => {
@@ -556,7 +561,18 @@ impl ControlPlane {
                 }
             }
             ServerTool::Skill(skill, identifier) => match self.skill_pool().await {
-                Ok(pool) => execute(pool, skill, identifier, api_key_id, session_id, input).await,
+                Ok(pool) => {
+                    let caller = identity.map(|identity| (self, identity));
+                    execute(
+                        pool,
+                        skill,
+                        identifier,
+                        (api_key_id, session_id),
+                        caller,
+                        input,
+                    )
+                    .await
+                }
                 Err(_) => serde_json::json!({ "error": "Skill execution failed" }),
             },
         }
@@ -573,6 +589,7 @@ impl ControlPlane {
         api_key_id: &str,
         session_id: &str,
         memory_tools: bool,
+        identity: Option<&crate::policy::ClientIdentity>,
     ) -> bool {
         let skills = self.offered_skills(api_key_id).await.unwrap_or_default();
         let visible: Vec<&Skill> = skills.iter().collect();
@@ -597,7 +614,7 @@ impl ControlPlane {
         let mut results = Vec::with_capacity(calls.len());
         for (call, tool) in &calls {
             results.push(
-                self.run_server_tool(tool, &call.arguments, api_key_id, session_id)
+                self.run_server_tool(tool, &call.arguments, (api_key_id, session_id), identity)
                     .await,
             );
         }
@@ -617,12 +634,13 @@ async fn run_claimed(
     skill: &Skill,
     identifier: &str,
     api_key_id: &str,
+    caller: Option<crate::skill_builtins::Caller<'_>>,
     input: &Value,
 ) -> Result<Value, String> {
     if !skill.enabled {
         return Err(format!("Skill is disabled: {identifier}"));
     }
-    let Some(run) = run_builtin(&skill.handler, api_key_id, input).await else {
+    let Some(run) = run_builtin(&skill.handler, api_key_id, caller, input).await else {
         return Err(format!("Handler not found: {}", skill.handler));
     };
     if run.status != "success" {
@@ -640,6 +658,8 @@ pub(crate) struct LoopTools {
     pub(crate) api_key_id: String,
     pub(crate) session_id: String,
     pub(crate) request_identity: String,
+    /// The calling client key (the web builtins' accounts and usage).
+    pub(crate) identity: Option<crate::policy::ClientIdentity>,
     /// The memory tools are on (memory on).
     pub(crate) memory_tools: bool,
     /// The skills the key sees, when skill execution is on.
@@ -672,7 +692,15 @@ impl ControlPlane {
         let Some(skill) = find_skill(&visible, &identifier) else {
             return Err(format!("No handler for tool: {}", call.name));
         };
-        let value = run_claimed(skill, &identifier, &tools.api_key_id, &call.arguments).await?;
+        let caller = tools.identity.as_ref().map(|identity| (self, identity));
+        let value = run_claimed(
+            skill,
+            &identifier,
+            &tools.api_key_id,
+            caller,
+            &call.arguments,
+        )
+        .await?;
         Ok(crate::skill_builtins::project_for_boundary(&value))
     }
 

@@ -1365,13 +1365,24 @@ pub async fn web_fetch(State(state): State<ProxyState>, request: Request) -> Res
     let Ok(body) = serde_json::from_slice::<Value>(&bytes) else {
         return crate::legacy_error_response(StatusCode::BAD_REQUEST, "Invalid JSON body");
     };
-    let Some(fetch) = parse_request(&body) else {
+    run(&control, &caller.tenant_id, &body, legacy_header.as_deref()).await
+}
+
+/// One fetch for a caller (legacy `executeWebFetch`): the route after its
+/// key policy and body checks, and the `web_fetch` skill builtin.
+pub(crate) async fn run(
+    control: &ControlPlane,
+    tenant_id: &str,
+    body: &Value,
+    legacy_header: Option<&str>,
+) -> Response {
+    let Some(fetch) = parse_request(body) else {
         return crate::legacy_error_response(StatusCode::BAD_REQUEST, "Invalid request");
     };
     let Some(resolution) = resolve_model(
         fetch.provider.as_deref(),
         fetch.model.as_deref(),
-        legacy_header.as_deref(),
+        legacy_header,
     ) else {
         return crate::legacy_error_response(
             StatusCode::BAD_REQUEST,
@@ -1380,7 +1391,6 @@ pub async fn web_fetch(State(state): State<ProxyState>, request: Request) -> Res
     };
     let lookup = |provider: &'static str| {
         let control = control.clone();
-        let tenant_id = caller.tenant_id.as_str();
         async move { control.web_fetch_account(tenant_id, provider).await }
     };
     // Resolve the provider and its account (explicit never falls back).

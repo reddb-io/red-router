@@ -33,8 +33,9 @@
 //! on every platform, a drive prefix counts as absolute, and a returned
 //! workspace path uses `/`; a path that leaves the workspace and comes back
 //! (`../<workspace>/x`) refuses; the HTTP response's status text is the
-//! canonical one. `web_search` and `web_fetch` wait for the search and
-//! fetch executors.
+//! canonical one. `web_search` and `web_fetch` run the search and fetch
+//! routes' executors for the calling key (`control_plane::search`,
+//! `control_plane::web_fetch`).
 use serde_json::{json, Map, Value};
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -51,13 +52,17 @@ pub(crate) const HANDLERS: [&str; 7] = [
     "execute_command",
 ];
 
-/// The builtin handlers ported so far.
+/// The builtin handlers ported so far (all of them).
 pub(crate) fn is_ported(handler: &str) -> bool {
-    matches!(
-        handler,
-        "file_read" | "file_write" | "http_request" | "eval_code" | "execute_command"
-    )
+    HANDLERS.contains(&handler)
 }
+
+/// The control plane and client key a call runs for: the search and fetch
+/// builtins use the key's tenant accounts and record its usage.
+pub(crate) type Caller<'a> = (
+    &'a crate::control_plane::ControlPlane,
+    &'a crate::policy::ClientIdentity,
+);
 
 const FORBIDDEN_SEGMENTS: [&str; 6] = [".env", ".git", ".ssh", ".omniroute", ".codex", "secrets"];
 const ALLOWED_HTTP_METHODS: [&str; 6] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
@@ -155,12 +160,14 @@ pub(crate) struct Context<'a> {
     pub(crate) limits: &'a Limits,
     /// The container runtime; `None` resolves the host's.
     pub(crate) sandbox: Option<SandboxHost>,
+    /// The caller, for the search and fetch builtins.
+    pub(crate) caller: Option<Caller<'a>>,
 }
 
 impl<'a> Context<'a> {
     /// The legacy context of a client key: the data directory's workspaces
     /// and the process limits.
-    pub(crate) fn for_key(api_key_id: &'a str) -> Self {
+    pub(crate) fn for_key(api_key_id: &'a str, caller: Option<Caller<'a>>) -> Self {
         let data_dir = crate::data_paths::resolve_data_dir(
             &crate::data_paths::DataDirEnv::from_process(),
             false,
@@ -170,6 +177,7 @@ impl<'a> Context<'a> {
             workspaces: data_dir.join("skills").join("workspaces"),
             limits: Limits::process(),
             sandbox: None,
+            caller,
         }
     }
 }
@@ -185,6 +193,8 @@ pub(crate) async fn run(
         "file_read" => file_read(input, context).await,
         "file_write" => file_write(input, context).await,
         "http_request" => http_request(input, context).await,
+        "web_search" => web_search(input, context).await,
+        "web_fetch" => web_fetch(input, context).await,
         "eval_code" => match plan_eval_code(input, context.limits) {
             Ok(plan) => Ok(run_plan(plan, context).await),
             Err(error) => Err(error),
@@ -805,6 +815,121 @@ async fn http_request(input: &Value, context: &Context<'_>) -> Result<Value, Str
         truncated,
         context.api_key_id,
     ))
+}
+
+// ----- Web search and fetch -----
+
+/// The fields of an input that are set (not `undefined`).
+fn picked(input: &Value, fields: &[&str]) -> Value {
+    Value::Object(
+        fields
+            .iter()
+            .filter_map(|field| {
+                input
+                    .get(*field)
+                    .map(|value| ((*field).to_owned(), value.clone()))
+            })
+            .collect(),
+    )
+}
+
+/// A route answer's JSON, else the error message it carries (legacy
+/// executors throw it).
+async fn route_answer(response: axum::response::Response, fallback: &str) -> Result<Value, String> {
+    let ok = response.status().is_success();
+    let bytes = axum::body::to_bytes(response.into_body(), 8 << 20)
+        .await
+        .map_err(|_| fallback.to_owned())?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| fallback.to_owned())?;
+    if ok {
+        return Ok(value);
+    }
+    Err(value
+        .pointer("/error/message")
+        .or_else(|| value.get("error"))
+        .or_else(|| value.get("message"))
+        .and_then(Value::as_str)
+        .unwrap_or(fallback)
+        .to_owned())
+}
+
+/// Legacy `web_search` over `executeWebSearch` (`control_plane::search`):
+/// the key's tenant accounts, cache and usage.
+async fn web_search(input: &Value, context: &Context<'_>) -> Result<Value, String> {
+    if !input.get("query").is_some_and(truthy) {
+        return Err("Missing required field: query".to_owned());
+    }
+    let Some((control, identity)) = context.caller else {
+        return Err("Web search is unavailable".to_owned());
+    };
+    let body = picked(
+        input,
+        &[
+            "query",
+            "provider",
+            "limit",
+            "max_results",
+            "search_type",
+            "country",
+            "language",
+            "time_range",
+            "offset",
+            "filters",
+            "content",
+            "provider_options",
+            "strict_filters",
+        ],
+    );
+    let response =
+        crate::control_plane::search::run(control, &identity.tenant_id, Some(identity), &body)
+            .await;
+    let data = route_answer(response, "Web search failed").await?;
+    Ok(json!({
+        "success": true,
+        "provider": data.get("provider").cloned().unwrap_or(Value::Null),
+        "query": data.get("query").cloned().unwrap_or(Value::Null),
+        "results": data.get("results").cloned().unwrap_or(Value::Null),
+        "answer": data.get("answer").cloned().unwrap_or(Value::Null),
+        "usage": data.get("usage").cloned().unwrap_or(Value::Null),
+        "metrics": data.get("metrics").cloned().unwrap_or(Value::Null),
+        "cached": data.get("cached").cloned().unwrap_or(Value::Bool(false)),
+        "context": context.api_key_id,
+    }))
+}
+
+/// Legacy `web_fetch` over `executeWebFetch` (`control_plane::web_fetch`).
+async fn web_fetch(input: &Value, context: &Context<'_>) -> Result<Value, String> {
+    if required_text(input, "url").is_none() {
+        return Err("Missing required field: url".to_owned());
+    }
+    let Some((control, identity)) = context.caller else {
+        return Err("Web fetch is unavailable".to_owned());
+    };
+    let body = picked(
+        input,
+        &[
+            "url",
+            "format",
+            "depth",
+            "wait_for_selector",
+            "include_metadata",
+            "provider",
+        ],
+    );
+    let response =
+        crate::control_plane::web_fetch::run(control, &identity.tenant_id, &body, None).await;
+    let fetched = route_answer(response, "Web fetch failed").await?;
+    let field = |key: &str| fetched.get(key).cloned().unwrap_or(Value::Null);
+    Ok(json!({
+        "success": true,
+        "provider": field("provider"),
+        "url": field("url"),
+        "content": field("content"),
+        "links": field("links"),
+        "metadata": field("metadata"),
+        "screenshot_url": field("screenshot_url"),
+        "context": context.api_key_id,
+    }))
 }
 
 // ----- Container sandbox -----
@@ -1518,6 +1643,7 @@ mod tests {
             workspaces: directory.path().join("skills").join("workspaces"),
             limits: &limits,
             sandbox: None,
+            caller: None,
         };
         let base = directory.path().display().to_string().replace('\\', "/");
         for (index, case) in oracle()["files"].as_array().unwrap().iter().enumerate() {
@@ -1640,6 +1766,7 @@ mod tests {
                 runtime: Runtime::Docker,
                 program: "red-router-track-u-missing-runtime".to_owned(),
             }),
+            caller: None,
         };
         let answer = run("execute_command", &json!({"command": "ls"}), &context)
             .await
