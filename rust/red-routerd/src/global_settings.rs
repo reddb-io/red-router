@@ -510,6 +510,7 @@ impl Snapshot {
 
     /// The modality bridge settings (the legacy `modalityBridge*` and
     /// `visionBridge*` rows).
+    #[allow(dead_code)] // Read by the bridge guardrails (row 15).
     pub(crate) fn modality_bridge(&self) -> &crate::modality_bridge::ModalityBridgeSettings {
         &self.modality_bridge
     }
