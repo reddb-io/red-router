@@ -20,6 +20,7 @@ async fn issue_agent_runs_are_audited_and_reports_reach_github() {
             github_repo: github.as_ref().map(|_| "acme/demo".to_owned()),
             github_token: github.as_ref().map(|_| "github-fixture-token".to_owned()),
             github_api: github.unwrap_or_default(),
+            api_key: None,
         }
     };
     control.set_issue_agent(config(false, None));
@@ -153,10 +154,34 @@ async fn issue_agent_runs_are_audited_and_reports_reach_github() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"]["details"][0]["field"], "timeoutMs");
 
-    // A non-dry run asks the chat route in-process and reports its answer.
+    // A non-dry run needs the configured client key; without it the run is
+    // refused before it is audited.
     let mut live = run.clone();
     live["dryRun"] = serde_json::json!(false);
-    let (_, body) = call(reqwest::Method::POST, "/api/issue-agent/runs", Some(live)).await;
+    let (status, body) = call(
+        reqwest::Method::POST,
+        "/api/issue-agent/runs",
+        Some(live.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "ISSUE_AGENT_API_KEY_REQUIRED");
+    assert_eq!(std::fs::read_to_string(&audit).unwrap().lines().count(), 1);
+
+    // With the key it asks the chat route in-process as that client and
+    // reports its answer.
+    let (status, _) = call(
+        reqwest::Method::PUT,
+        "/api/admin/client-keys/issue-agent",
+        Some(serde_json::json!({"label":"Issue Agent", "api_key":RUST_CLIENT_KEY, "enabled":true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let mut keyed = config(true, None);
+    keyed.api_key = Some(RUST_CLIENT_KEY.to_owned());
+    control_handle.set_issue_agent(keyed);
+    let (status, body) = call(reqwest::Method::POST, "/api/issue-agent/runs", Some(live)).await;
+    assert_ne!(status, StatusCode::UNAUTHORIZED, "{body}");
     assert_eq!(body["runner"], "omniroute-chat-completions", "{body}");
     assert!(body["completion"].is_object(), "{body}");
     assert_eq!(std::fs::read_to_string(audit).unwrap().lines().count(), 2);

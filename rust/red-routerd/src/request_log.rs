@@ -188,7 +188,7 @@ impl Drop for Pending {
         // The write is a background task; without a runtime there is none.
         if tokio::runtime::Handle::try_current().is_ok() {
             // Legacy chatCore runPluginOnStreamCompleteHook once a stream
-            // ends (without usage yet).
+            // ends, with the usage of its settled row.
             if attempt.stream
                 && attempt.error != SUPERSEDED
                 && self.control.plugins_listen("onStreamComplete")
@@ -206,7 +206,8 @@ impl Drop for Pending {
                 if !attempt.error.is_empty() {
                     payload["errorCode"] = serde_json::json!(attempt.error);
                 }
-                self.control.plugin_on_stream_complete(payload);
+                self.control
+                    .plugin_on_stream_complete(payload, attempt.usage_event_id.clone());
             }
             self.control.record_request_attempt(attempt);
         }

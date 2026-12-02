@@ -14,10 +14,12 @@
 //! Deliberate differences: both routes answer instance admins only (the
 //! legacy run route relied on the loopback guard and the report route on
 //! any dashboard authentication), the in-process chat request goes to
-//! `/v1/chat/completions` without credentials like the legacy one, so the
-//! client key policy answers it (a non-dry run reports that answer as its
-//! `completion`), and GitHub calls time out after 30 seconds with answers
-//! capped at 1 MiB.
+//! `/v1/chat/completions` with the client key named by
+//! `OMNIROUTE_ISSUE_AGENT_API_KEY` and a non-dry run without one is refused
+//! with `ISSUE_AGENT_API_KEY_REQUIRED` before it is audited (the legacy
+//! request carried no credentials, so it only worked with
+//! `REQUIRE_API_KEY` off), and GitHub calls time out after 30 seconds with
+//! answers capped at 1 MiB.
 use super::*;
 use crate::issue_agent;
 use axum::body::{Body, Bytes};
@@ -44,6 +46,9 @@ pub struct IssueAgentConfig {
     pub github_token: Option<String>,
     /// The GitHub REST API origin.
     pub github_api: String,
+    /// `OMNIROUTE_ISSUE_AGENT_API_KEY`: the client key non-dry runs call
+    /// the chat route with.
+    pub api_key: Option<String>,
 }
 
 impl IssueAgentConfig {
@@ -60,6 +65,9 @@ impl IssueAgentConfig {
             github_repo: var("GITHUB_ISSUES_REPO"),
             github_token: var("GITHUB_ISSUES_TOKEN"),
             github_api: "https://api.github.com".to_owned(),
+            api_key: var("OMNIROUTE_ISSUE_AGENT_API_KEY")
+                .map(|key| key.trim().to_owned())
+                .filter(|key| !key.is_empty()),
         }
     }
 }
@@ -197,6 +205,16 @@ pub async fn run(State(state): State<ProxyState>, headers: HeaderMap, body: Byte
         Ok(run) => run,
         Err(error) => return failed(&error),
     };
+    let live = run["dryRun"] != true;
+    if live && config.api_key.is_none() {
+        return answer(
+            StatusCode::BAD_REQUEST,
+            json!({
+                "error": "Issue Agent non-dry runs need a client key (OMNIROUTE_ISSUE_AGENT_API_KEY)",
+                "code": "ISSUE_AGENT_API_KEY_REQUIRED",
+            }),
+        );
+    }
     let data_dir = config.data_dir.clone();
     let audited = {
         let run = run.clone();
@@ -208,15 +226,16 @@ pub async fn run(State(state): State<ProxyState>, headers: HeaderMap, body: Byte
     };
     let mut view = run.clone();
     view["auditPath"] = json!(audit_path);
-    if run["dryRun"] == true {
+    let Some(api_key) = config.api_key.filter(|_| live) else {
         return Json(view).into_response();
-    }
+    };
     let request =
         issue_agent::triage_request(&run, &body, &issue_agent::ExecutionEnv::from_process());
     let mut chat = match axum::http::Request::builder()
         .method(axum::http::Method::POST)
         .uri("/v1/chat/completions")
         .header(header::CONTENT_TYPE, "application/json")
+        .header(header::AUTHORIZATION, format!("Bearer {api_key}"))
         .body(Body::from(request.body.to_string()))
     {
         Ok(chat) => chat,
