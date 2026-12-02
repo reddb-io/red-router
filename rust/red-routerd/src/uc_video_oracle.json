@@ -1,0 +1,928 @@
+{
+ "cases": [
+  {
+   "name": "complete at once",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "a cat"
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "data": [
+       {
+        "url": "https://cdn/v.mp4"
+       }
+      ],
+      "id": "r-1",
+      "status": "completed"
+     }
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"a cat\"}"
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "<now>",
+     "data": [
+      {
+       "url": "https://cdn/v.mp4",
+       "format": "mp4",
+       "request_id": "r-1",
+       "status": "completed"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "every field",
+   "model": "uc/i2v-turbo",
+   "body": {
+    "prompt": "  a dog  ",
+    "size": " 720x1280 ",
+    "aspect_ratio": "9:16",
+    "resolution": " 720p ",
+    "duration": "5",
+    "image_url": " https://img/x.png "
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "video_url": "https://cdn/w.mp4"
+     }
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"i2v-turbo\",\"prompt\":\"a dog\",\"size\":\"720x1280\",\"aspect_ratio\":\"9:16\",\"resolution\":\"720p\",\"duration\":5,\"image\":\"https://img/x.png\"}"
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "<now>",
+     "data": [
+      {
+       "url": "https://cdn/w.mp4",
+       "format": "mp4"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "blank fields",
+   "model": "uc-direct/t2v-turbo",
+   "body": {
+    "prompt": "p",
+    "size": "  ",
+    "aspect_ratio": 3,
+    "duration": "abc",
+    "image": "  ",
+    "media": "data:image/png;base64,QUJD"
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "video": {
+       "url": "https://cdn/x.mp4"
+      }
+     }
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-turbo\",\"prompt\":\"p\",\"image\":\"data:image/png;base64,QUJD\"}"
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "<now>",
+     "data": [
+      {
+       "url": "https://cdn/x.mp4",
+       "format": "mp4"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "duration null",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p",
+    "duration": null
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "output": "https://cdn/o.mp4"
+     }
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "<now>",
+     "data": [
+      {
+       "url": "https://cdn/o.mp4",
+       "format": "mp4"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "duration number",
+   "model": "",
+   "body": {
+    "prompt": "p",
+    "duration": 8
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "url": "https://cdn/u.mp4",
+      "request_id": "rq"
+     }
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"wan-2.2-spicy\",\"prompt\":\"p\",\"duration\":8}"
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "<now>",
+     "data": [
+      {
+       "url": "https://cdn/u.mp4",
+       "format": "mp4",
+       "request_id": "rq"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "polls to completion",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p",
+    "poll_interval_ms": 1,
+    "timeout_ms": 1000000000
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "status": "queued",
+      "status_url": "https://api.uncensored.com/api/v1/videos/generations/job-1",
+      "job_id": "job-1"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "status": "processing"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "status": "succeeded",
+      "data": [
+       {
+        "url": "https://cdn/p.mp4"
+       }
+      ]
+     }
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    },
+    {
+     "method": "GET",
+     "url": "https://api.uncensored.com/api/v1/videos/generations/job-1",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret"
+     },
+     "body": null
+    },
+    {
+     "method": "GET",
+     "url": "https://api.uncensored.com/api/v1/videos/generations/job-1",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret"
+     },
+     "body": null
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "<now>",
+     "data": [
+      {
+       "url": "https://cdn/p.mp4",
+       "format": "mp4",
+       "status": "succeeded"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "complete status without url",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p",
+    "poll_interval_ms": 1,
+    "timeout_ms": 1000000000
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "status": "pending",
+      "status_url": "https://api.uncensored.com/api/v1/videos/generations/job-1"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "status": "DONE"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "status": "done",
+      "url": "https://cdn/late.mp4"
+     }
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    },
+    {
+     "method": "GET",
+     "url": "https://api.uncensored.com/api/v1/videos/generations/job-1",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret"
+     },
+     "body": null
+    },
+    {
+     "method": "GET",
+     "url": "https://api.uncensored.com/api/v1/videos/generations/job-1",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret"
+     },
+     "body": null
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "<now>",
+     "data": [
+      {
+       "url": "https://cdn/late.mp4",
+       "format": "mp4",
+       "status": "done"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "poll fails",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p",
+    "poll_interval_ms": 1,
+    "timeout_ms": 1000000000
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "status": "pending",
+      "status_url": "https://api.uncensored.com/api/v1/videos/generations/job-1"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "status": "Failed"
+     }
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    },
+    {
+     "method": "GET",
+     "url": "https://api.uncensored.com/api/v1/videos/generations/job-1",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret"
+     },
+     "body": null
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "UC direct video job failed (status: Failed)"
+   }
+  },
+  {
+   "name": "poll http error",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p",
+    "poll_interval_ms": 1,
+    "timeout_ms": 1000000000
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "status": "pending",
+      "status_url": "https://api.uncensored.com/api/v1/videos/generations/job-1"
+     }
+    },
+    {
+     "status": 429,
+     "body": "slow"
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    },
+    {
+     "method": "GET",
+     "url": "https://api.uncensored.com/api/v1/videos/generations/job-1",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret"
+     },
+     "body": null
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 429,
+    "error": "UC direct status poll failed (HTTP 429)",
+    "retryable": true
+   }
+  },
+  {
+   "name": "poll non json",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p",
+    "poll_interval_ms": 1,
+    "timeout_ms": 1000000000
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "status": "pending",
+      "status_url": "https://api.uncensored.com/api/v1/videos/generations/job-1"
+     }
+    },
+    {
+     "status": 200,
+     "text": "<html>"
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    },
+    {
+     "method": "GET",
+     "url": "https://api.uncensored.com/api/v1/videos/generations/job-1",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret"
+     },
+     "body": null
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "UC direct status poll returned a non-JSON response"
+   }
+  },
+  {
+   "name": "poll transport",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p",
+    "poll_interval_ms": 1,
+    "timeout_ms": 1000000000
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "status": "pending",
+      "status_url": "https://api.uncensored.com/api/v1/videos/generations/job-1"
+     }
+    },
+    {
+     "throw": true
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    },
+    {
+     "method": "GET",
+     "url": "https://api.uncensored.com/api/v1/videos/generations/job-1",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret"
+     },
+     "body": null
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "fetch failed"
+   }
+  },
+  {
+   "name": "times out",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p",
+    "timeout_ms": 0
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "status": "pending",
+      "status_url": "https://api.uncensored.com/api/v1/videos/generations/job-1"
+     }
+    },
+    {
+     "status": 200,
+     "body": {
+      "status": "pending"
+     }
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    },
+    {
+     "method": "GET",
+     "url": "https://api.uncensored.com/api/v1/videos/generations/job-1",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret"
+     },
+     "body": null
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 504,
+    "error": "UC direct video generation timed out waiting for a result"
+   }
+  },
+  {
+   "name": "callback only",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p"
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "request_id": "cb-1"
+     }
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "<now>",
+     "data": [
+      {
+       "request_id": "cb-1",
+       "status": "pending",
+       "format": "mp4"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "callback with status",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p"
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "id": "cb-2",
+      "status": "queued"
+     }
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "<now>",
+     "data": [
+      {
+       "request_id": "cb-2",
+       "status": "queued",
+       "format": "mp4"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "nothing to follow",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p"
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "status": "queued"
+     }
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "UC direct video job returned no url, status_url, or job id"
+   }
+  },
+  {
+   "name": "submit failed status",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p"
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": {
+      "status": "cancelled"
+     }
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "UC direct video job failed (status: cancelled)"
+   }
+  },
+  {
+   "name": "submit 402",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p"
+   },
+   "answers": [
+    {
+     "status": 402,
+     "text": "insufficient funds"
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 402,
+    "error": "insufficient funds"
+   }
+  },
+  {
+   "name": "submit 500 empty",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p"
+   },
+   "answers": [
+    {
+     "status": 500,
+     "text": ""
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 500,
+    "error": "UC direct video generation failed (HTTP 500)"
+   }
+  },
+  {
+   "name": "submit long error",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p"
+   },
+   "answers": [
+    {
+     "status": 403,
+     "text": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 403,
+    "error": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+   }
+  },
+  {
+   "name": "submit non json",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p"
+   },
+   "answers": [
+    {
+     "status": 200,
+     "text": "nope"
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "UC direct returned a non-JSON video response"
+   }
+  },
+  {
+   "name": "submit transport",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p"
+   },
+   "answers": [
+    {
+     "throw": true
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "fetch failed"
+   }
+  },
+  {
+   "name": "array answer",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "p"
+   },
+   "answers": [
+    {
+     "status": 200,
+     "body": [
+      1
+     ]
+    }
+   ],
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.uncensored.com/api/v1/videos/generations",
+     "headers": {
+      "X-api-key": "uai_sk_live_secret",
+      "Content-Type": "application/json"
+     },
+     "body": "{\"model\":\"t2v-standard\",\"prompt\":\"p\"}"
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "UC direct video job returned no url, status_url, or job id"
+   }
+  },
+  {
+   "name": "no prompt",
+   "model": "uc/t2v-standard",
+   "body": {
+    "prompt": "  "
+   },
+   "answers": [],
+   "sent": [],
+   "result": {
+    "success": false,
+    "status": 400,
+    "error": "Prompt is required for UC video generation"
+   }
+  }
+ ]
+}

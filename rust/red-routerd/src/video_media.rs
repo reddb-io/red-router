@@ -25,8 +25,8 @@ const FIXED_DEADLINE: Duration = Duration::from_secs(300);
 const JSON_TYPE: &str = "application/json";
 
 /// The media-only providers this module serves.
-pub(super) const SERVED: [&str; 7] = [
-    "kie", "haiper", "leonardo", "segmind", "fal-ai", "comfyui", "sdwebui",
+pub(super) const SERVED: [&str; 8] = [
+    "kie", "haiper", "leonardo", "segmind", "fal-ai", "comfyui", "sdwebui", "uc",
 ];
 /// ComfyUI's history polling (`pollComfyResult` for video).
 const COMFY_POLL: Duration = Duration::from_secs(2);
@@ -308,6 +308,7 @@ async fn run<T: Transport>(
         "deepinfra" => deepinfra(transport, base, key, model, input).await,
         "agnes" => agnes(transport, base, key, model, input).await,
         "nanogpt" => openai_video(transport, base, key, model, input).await,
+        "uc" => uc(transport, base, key, model, input).await,
         "alibaba" | "qwen-cloud" | "bailian-coding-plan" | "qwen-cloud-token-plan" => {
             dashscope(transport, provider, base, key, model, input).await
         }
@@ -320,6 +321,280 @@ async fn run<T: Transport>(
 
 fn sanitized(message: &str) -> String {
     crate::error_sanitization::sanitize_error_message(message)
+}
+
+// ---------------------------------------------------------------- UC direct
+
+/// The uc-direct video endpoint beside the account's API base (legacy
+/// `UC_DIRECT_VIDEO_URL`, `https://api.uncensored.com/api/v1/videos/generations`).
+const UC_VIDEO_PATH: &str = "/videos/generations";
+/// Legacy `UC_DEFAULT_VIDEO_MODEL`.
+const UC_DEFAULT_MODEL: &str = "wan-2.2-spicy";
+/// Legacy `UC_POLL_TIMEOUT_MS_DEFAULT` and `UC_POLL_INTERVAL_MS_DEFAULT`.
+const UC_POLL_TIMEOUT_MS: f64 = 300_000.0;
+const UC_POLL_INTERVAL_MS: f64 = 3_000.0;
+/// A UC key that is not a uc-direct key names the persona web session, which
+/// has no native credential.
+const UC_WEB_SESSION: &str = "UC video needs a web-session credential";
+
+/// Legacy `extractUcDirectVideo`.
+#[derive(Default)]
+struct UcJob {
+    url: Option<String>,
+    status_url: Option<String>,
+    status: Option<String>,
+    request_id: Option<String>,
+}
+
+fn uc_job(answer: &Value) -> UcJob {
+    let mut job = UcJob::default();
+    let Some(record) = answer.as_object() else {
+        return job;
+    };
+    let non_empty = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    job.status = record
+        .get("status")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    job.status_url = record
+        .get("status_url")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    job.request_id = non_empty(
+        ["request_id", "id", "job_id"]
+            .into_iter()
+            .find_map(|key| record.get(key).filter(|value| !value.is_null())),
+    );
+    if let Some(Value::Array(items)) = record.get("data") {
+        job.url = items.iter().find_map(|item| non_empty(item.get("url")));
+    }
+    job.url = job
+        .url
+        .or_else(|| non_empty(record.get("url")))
+        .or_else(|| non_empty(record.get("video_url")))
+        .or_else(|| non_empty(record.get("video").and_then(|video| video.get("url"))))
+        .or_else(|| non_empty(record.get("output")));
+    job
+}
+
+/// Legacy `isDirectFailed`.
+fn uc_failed(job: &UcJob) -> bool {
+    matches!(
+        job.status.as_deref().map(str::to_lowercase).as_deref(),
+        Some("failed" | "error" | "canceled" | "cancelled")
+    )
+}
+
+/// Legacy `buildDirectSuccess`.
+fn uc_finished(job: UcJob, url: String) -> Generated {
+    let mut video = Map::new();
+    video.insert("url".to_owned(), Value::from(url));
+    video.insert("format".to_owned(), Value::from("mp4"));
+    if let Some(id) = job.request_id {
+        video.insert("request_id".to_owned(), Value::from(id));
+    }
+    if let Some(status) = job.status.filter(|status| !status.is_empty()) {
+        video.insert("status".to_owned(), Value::from(status));
+    }
+    Generated::now(vec![Value::Object(video)])
+}
+
+/// Legacy `normalizePositiveNumber` of a body field.
+fn uc_positive(input: &SyncInput, key: &str, fallback: f64) -> f64 {
+    let value = input
+        .body
+        .get(key)
+        .map_or(f64::NAN, super::jina_foundation::js_number);
+    if value.is_finite() && value >= 0.0 {
+        value
+    } else {
+        fallback
+    }
+}
+
+/// The first 500 UTF-16 code units of a text (`text.slice(0, 500)`).
+fn utf16_head(text: &str) -> &str {
+    let mut units = 0;
+    let mut end = 0;
+    for (index, character) in text.char_indices() {
+        units += character.len_utf16();
+        if units > 500 {
+            break;
+        }
+        end = index + character.len_utf8();
+    }
+    &text[..end]
+}
+
+/// Legacy `handleUcVideoGeneration` on the uc-direct REST path: submit the
+/// job with the account's `X-api-key`, then poll its `status_url` until the
+/// video, a failed status or the deadline; a callback-only job answers its id.
+async fn uc<T: Transport>(
+    transport: &mut T,
+    base: &str,
+    key: &str,
+    model: &str,
+    input: &SyncInput,
+) -> Outcome {
+    let Some(prompt) = input.prompt.as_deref() else {
+        return Err((400, "Prompt is required for UC video generation".to_owned()));
+    };
+    if !crate::media_providers::uc_direct_key(key) {
+        return Err((400, UC_WEB_SESSION.to_owned()));
+    }
+    let key = crate::audio_speech::js_trim(key).to_owned();
+    // Legacy resolveUcVideoModel.
+    let model = model
+        .strip_prefix("uc-direct/")
+        .or_else(|| model.strip_prefix("uc/"))
+        .unwrap_or(model);
+    let model = if model.is_empty() {
+        UC_DEFAULT_MODEL
+    } else {
+        model
+    };
+    let mut body = Map::new();
+    body.insert("model".to_owned(), Value::from(model));
+    body.insert("prompt".to_owned(), Value::from(prompt));
+    for field in ["size", "aspect_ratio", "resolution"] {
+        if let Some(Value::String(text)) = input.body.get(field) {
+            let text = crate::audio_speech::js_trim(text);
+            if !text.is_empty() {
+                body.insert(field.to_owned(), Value::from(text));
+            }
+        }
+    }
+    if let Some(duration) = input.body.get("duration").filter(|value| !value.is_null()) {
+        let duration = super::jina_foundation::js_number(duration);
+        if duration.is_finite() {
+            body.insert("duration".to_owned(), crate::a2a::js_number_value(duration));
+        }
+    }
+    // Legacy resolveUcInputImage.
+    if let Some(image) = ["image", "image_url", "input_image", "media"]
+        .into_iter()
+        .filter_map(|field| input.body.get(field).and_then(Value::as_str))
+        .map(crate::audio_speech::js_trim)
+        .find(|image| !image.is_empty())
+    {
+        body.insert("image".to_owned(), Value::from(image));
+    }
+    let fetch_failed = || (502, sanitized(FETCH_FAILED));
+    let answer = transport
+        .send(Exchange::post(
+            format!("{base}{UC_VIDEO_PATH}"),
+            vec![
+                ("x-api-key", key.clone()),
+                ("content-type", JSON_TYPE.to_owned()),
+            ],
+            Value::Object(body).to_string(),
+        ))
+        .await
+        .map_err(|_| fetch_failed())?;
+    if !answer.ok() {
+        let text = answer.text();
+        let detail = utf16_head(&text);
+        return Err((
+            answer.status,
+            if detail.is_empty() {
+                format!("UC direct video generation failed (HTTP {})", answer.status)
+            } else {
+                detail.to_owned()
+            },
+        ));
+    }
+    let Some(submitted) = answer.json() else {
+        return Err((
+            502,
+            "UC direct returned a non-JSON video response".to_owned(),
+        ));
+    };
+    let mut job = uc_job(&submitted);
+    let job_failed = |job: &UcJob| {
+        format!(
+            "UC direct video job failed (status: {})",
+            job.status.as_deref().unwrap_or_default()
+        )
+    };
+    if uc_failed(&job) {
+        return Err((502, job_failed(&job)));
+    }
+    if let Some(url) = job.url.take() {
+        return Ok(uc_finished(job, url));
+    }
+    let Some(status_url) = job.status_url.take().filter(|url| !url.is_empty()) else {
+        return match job.request_id {
+            Some(id) => {
+                let status = job
+                    .status
+                    .filter(|status| !status.is_empty())
+                    .unwrap_or_else(|| "pending".to_owned());
+                Ok(Generated::now(vec![json!({
+                    "request_id": id, "status": status, "format": "mp4"
+                })]))
+            }
+            None => Err((
+                502,
+                "UC direct video job returned no url, status_url, or job id".to_owned(),
+            )),
+        };
+    };
+    let timeout =
+        Duration::try_from_secs_f64(uc_positive(input, "timeout_ms", UC_POLL_TIMEOUT_MS) / 1000.0)
+            .ok();
+    let interval = Duration::try_from_secs_f64(
+        uc_positive(input, "poll_interval_ms", UC_POLL_INTERVAL_MS) / 1000.0,
+    )
+    .unwrap_or(Duration::MAX);
+    let deadline = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
+    loop {
+        let answer = transport
+            .send(Exchange::get(
+                status_url.clone(),
+                vec![("x-api-key", key.clone())],
+            ))
+            .await
+            .map_err(|_| fetch_failed())?;
+        if !answer.ok() {
+            return Err((
+                answer.status,
+                format!("UC direct status poll failed (HTTP {})", answer.status),
+            ));
+        }
+        let Some(polled) = answer.json() else {
+            return Err((
+                502,
+                "UC direct status poll returned a non-JSON response".to_owned(),
+            ));
+        };
+        let mut job = uc_job(&polled);
+        if uc_failed(&job) {
+            return Err((502, job_failed(&job)));
+        }
+        if let Some(url) = job.url.take() {
+            return Ok(uc_finished(job, url));
+        }
+        if deadline.is_some_and(|deadline| {
+            Instant::now()
+                .checked_add(interval)
+                .is_none_or(|next| next >= deadline)
+        }) {
+            break;
+        }
+        transport.sleep(interval).await;
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            break;
+        }
+    }
+    Err((
+        504,
+        "UC direct video generation timed out waiting for a result".to_owned(),
+    ))
 }
 
 /// A failure the legacy handler threw and caught: the error's `String()`,
@@ -2848,6 +3123,130 @@ mod tests {
             };
             assert_eq!(result, case["result"], "{model} {}", case["body"]);
         }
+    }
+
+    #[tokio::test]
+    async fn uc_direct_video_replays_the_legacy_handler() {
+        let oracle: Value = serde_json::from_str(include_str!("uc_video_oracle.json")).unwrap();
+        for case in oracle["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let body = case["body"].as_object().unwrap().clone();
+            let prompt = body
+                .get("prompt")
+                .and_then(Value::as_str)
+                .map(crate::audio_speech::js_trim)
+                .filter(|prompt| !prompt.is_empty())
+                .map(str::to_owned);
+            let input = SyncInput {
+                model: case["model"].as_str().unwrap().to_owned(),
+                prompt,
+                body,
+            };
+            let model = case["model"].as_str().unwrap();
+            let routed = model.strip_prefix("uc/").unwrap_or(model);
+            let script = case["answers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|answer| {
+                    answer.get("throw").is_none().then(|| Answer {
+                        status: u16::try_from(answer["status"].as_u64().unwrap()).unwrap(),
+                        body: match answer.get("text") {
+                            Some(text) => text.as_str().unwrap().as_bytes().to_vec(),
+                            None => match &answer["body"] {
+                                Value::String(text) => text.as_bytes().to_vec(),
+                                other => other.to_string().into_bytes(),
+                            },
+                        },
+                    })
+                })
+                .collect();
+            let mut replay = Replay {
+                script,
+                seen: Vec::new(),
+            };
+            let base = crate::media_providers::default_base_url("uc").unwrap();
+            let outcome = run(
+                "uc",
+                &mut replay,
+                base,
+                " uai_sk_live_secret ",
+                routed,
+                &input,
+            )
+            .await;
+            let sent: Vec<Value> = replay
+                .seen
+                .iter()
+                .map(|exchange| {
+                    let headers: BTreeMap<String, &str> = exchange
+                        .headers
+                        .iter()
+                        .map(|(name, value)| ((*name).to_owned(), value.as_str()))
+                        .collect();
+                    json!({
+                        "method": exchange.method.as_str(),
+                        "url": exchange.url,
+                        "headers": headers,
+                        "body": exchange.body.as_ref().map(|body| serde_json::from_slice::<Value>(body).unwrap()),
+                    })
+                })
+                .collect();
+            let expected: Vec<Value> = case["sent"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|request| {
+                    let headers: BTreeMap<String, Value> = request["headers"]
+                        .as_object()
+                        .unwrap()
+                        .iter()
+                        .map(|(name, value)| (name.to_ascii_lowercase(), value.clone()))
+                        .collect();
+                    json!({
+                        "method": request["method"],
+                        "url": request["url"],
+                        "headers": headers,
+                        "body": request["body"].as_str().map(|body| serde_json::from_str::<Value>(body).unwrap()),
+                    })
+                })
+                .collect();
+            assert_eq!(sent, expected, "{name}");
+            let result = match outcome {
+                Ok(generated) => json!({
+                    "success": true,
+                    "data": {"created": "<now>", "data": generated.data}
+                }),
+                Err((status, error)) => {
+                    let mut failed = json!({"success": false, "status": status, "error": error});
+                    if status == 429 {
+                        failed["retryable"] = json!(true);
+                    }
+                    failed
+                }
+            };
+            assert_eq!(result, case["result"], "{name}");
+        }
+        let blocked = SyncInput {
+            model: "uc/t2v-turbo".to_owned(),
+            prompt: Some("p".to_owned()),
+            body: Map::new(),
+        };
+        let mut replay = Replay {
+            script: VecDeque::new(),
+            seen: Vec::new(),
+        };
+        let refused = run(
+            "uc",
+            &mut replay,
+            "https://uc",
+            "clerk-cookie",
+            "t2v-turbo",
+            &blocked,
+        )
+        .await;
+        assert_eq!(refused.err(), Some((400, UC_WEB_SESSION.to_owned())));
+        assert!(replay.seen.is_empty());
     }
 
     #[test]

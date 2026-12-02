@@ -7866,6 +7866,14 @@ impl ControlPlane {
             if node_id.is_some() || input.credential_type != "static" {
                 return Err("media providers take a static API key");
             }
+            // A UC account holds a uc-direct key; a UC web session (the
+            // persona path) has no native credential.
+            if input.provider == "uc"
+                && (!input.api_key.is_empty() || existing.is_none())
+                && !crate::media_providers::uc_direct_key(&input.api_key)
+            {
+                return Err("UC accounts take a uc-direct API key (uai_...)");
+            }
             input.upstream_url = match input.upstream_url.trim() {
                 "" => default_base.to_owned(),
                 configured => crate::search_providers::normalize_base_url(configured)?,

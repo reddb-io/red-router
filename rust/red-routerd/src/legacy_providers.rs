@@ -1623,6 +1623,9 @@ pub async fn import(
             None => credential,
         };
         if credential.is_empty() || credential.len() > 8192 { return Err("invalid legacy provider credential"); }
+        // A UC connection imports only with a uc-direct key; the persona web
+        // session (a Clerk credential) has no native equivalent.
+        if provider == "uc" && !crate::media_providers::uc_direct_key(&credential) { return Err("legacy UC web session requires migration"); }
         let encrypted = crate::control_plane::encrypt(&credential, id, storage_key)?;
         sqlx::query("CREATE TABLE IF NOT EXISTS redrouter_legacy_provider_migration (provider_id TEXT PRIMARY KEY,source_enabled BIGINT NOT NULL)").execute(&mut *target).await.map_err(|_| "cannot initialize provider migration state")?;
         sqlx::query("INSERT INTO redrouter_legacy_provider_migration (provider_id,source_enabled) VALUES (?,?)").bind(id).bind(i64::from(source_enabled)).execute(&mut *target).await.map_err(|_| "provider migration state already exists")?;

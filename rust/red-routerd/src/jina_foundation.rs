@@ -45,7 +45,7 @@ fn trimmed(value: &Value) -> Option<Value> {
 }
 
 /// JavaScript `Number(value)` for a JSON value (`z.coerce.number()`).
-fn js_number(value: &Value) -> f64 {
+pub(super) fn js_number(value: &Value) -> f64 {
     match value {
         Value::Null => 0.0,
         Value::Bool(value) => f64::from(u8::from(*value)),

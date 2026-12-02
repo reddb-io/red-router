@@ -500,6 +500,54 @@ async fn imports_an_opencode_go_account_on_its_chat_completions_endpoint() {
     db.close().await.unwrap();
 }
 
+// A UC connection imports as a media account only with a uc-direct key; a
+// UC web session refuses by name.
+#[tokio::test]
+async fn imports_a_uc_direct_key_and_refuses_a_uc_web_session() {
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("legacy.sqlite");
+    let dest = dir.path().join("rust.sqlite");
+    let mut input = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql("CREATE TABLE provider_connections (id TEXT PRIMARY KEY,provider TEXT,auth_type TEXT,name TEXT,display_name TEXT,email TEXT,is_active INTEGER,api_key TEXT,tenant_id TEXT,access_token TEXT,refresh_token TEXT,id_token TEXT,expires_at TEXT,token_expires_at TEXT,scope TEXT,project_id TEXT,provider_specific_data TEXT,rate_limited_until TEXT,per_key_proxy_enabled INTEGER,proxy_enabled INTEGER,max_concurrent INTEGER,quota_window_thresholds_json TEXT,rate_limit_overrides_json TEXT,default_model TEXT,\"group\" TEXT,test_status TEXT);")
+        .execute(&mut input).await.unwrap();
+    sqlx::query("INSERT INTO provider_connections (id,provider,auth_type,name,is_active,api_key,tenant_id) VALUES ('uc-direct','uc','apikey','UC direct',1,'uai_sk_live_imported','red'),('uc-web','uc','apikey','UC web',1,?,'red')")
+        .bind(legacy_ciphertext()).execute(&mut input).await.unwrap();
+    input.close().await.unwrap();
+    let file = Url::from_file_path(&dest).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    assert_eq!(
+        legacy_providers::import(&source, &dest, "uc-web", STORAGE_KEY)
+            .await
+            .err(),
+        Some("legacy UC web session requires migration")
+    );
+    let report = legacy_providers::import(&source, &dest, "uc-direct", STORAGE_KEY)
+        .await
+        .unwrap();
+    assert_eq!(report.imported, 1);
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    let providers = db.providers().await.unwrap();
+    assert_eq!(providers.len(), 1);
+    assert_eq!(providers[0].provider, "uc");
+    assert_eq!(
+        providers[0].upstream_url,
+        "https://api.uncensored.com/api/v1"
+    );
+    db.close().await.unwrap();
+}
+
 // A Jina AI (Foundation API) key imports on the legacy embeddings endpoint
 // under the embeddings protocol; rerank, classify and segment sit beside it.
 #[tokio::test]
