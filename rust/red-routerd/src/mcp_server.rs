@@ -1955,6 +1955,75 @@ pub async fn status(State(state): State<ProxyState>, headers: HeaderMap) -> Resp
     .into_response()
 }
 
+/// zod `z.number().int().positive()` (with an optional maximum), optional.
+fn optional_positive(body: &Value, key: &str, max: f64) -> bool {
+    body.get(key).is_none_or(|value| {
+        value
+            .as_f64()
+            .is_some_and(|number| number.fract() == 0.0 && number > 0.0 && number <= max)
+    })
+}
+
+/// Legacy `RetrieveRequestSchema`.
+fn valid_retrieve_request(body: &Value) -> bool {
+    body.is_object()
+        && body
+            .get("hash")
+            .and_then(Value::as_str)
+            .is_some_and(|hash| (6..=64).contains(&hash.encode_utf16().count()))
+        && body.get("mode").is_none_or(|mode| {
+            mode.as_str().is_some_and(|mode| {
+                ["full", "head", "tail", "lines", "grep", "stats"].contains(&mode)
+            })
+        })
+        && optional_positive(body, "n", 10_000.0)
+        && optional_positive(body, "start", f64::MAX)
+        && optional_positive(body, "end", f64::MAX)
+        && body.get("pattern").is_none_or(|pattern| {
+            pattern
+                .as_str()
+                .is_some_and(|pattern| pattern.encode_utf16().count() <= 512)
+        })
+        && body.get("unique").is_none_or(Value::is_boolean)
+}
+
+/// `POST /api/compression/retrieve` (legacy management route): an anonymous
+/// CCR block, whole or queried, from the store or its durable tier. Blocks
+/// stored for a client key or an MCP session are not visible here.
+pub async fn compression_retrieve(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let _ = mcp_admin!(state, headers);
+    let Ok(body) = serde_json::from_slice::<Value>(&body) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "Invalid JSON body"})),
+        )
+            .into_response();
+    };
+    if !valid_retrieve_request(&body) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "Invalid request"})),
+        )
+            .into_response();
+    }
+    let hash = body["hash"].as_str().unwrap_or_default();
+    let Some(block) = crate::compression_ccr::retrieve_durable(hash, None, now_ms()).await else {
+        return Json(json!({"found": false})).into_response();
+    };
+    Json(match body.get("mode").and_then(Value::as_str) {
+        None | Some("full") => json!({"found": true, "block": block}),
+        Some(_) => match crate::compression_ccr::query_block(&block, &body) {
+            Ok(content) => json!({"found": true, "block": content}),
+            Err(error) => json!({"found": true, "error": error}),
+        },
+    })
+    .into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

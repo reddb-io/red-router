@@ -3895,6 +3895,10 @@ pub fn router(state: ProxyState) -> Router {
         )
         .route("/api/mcp/tools", get(control_plane::mcp_server::tools))
         .route("/api/mcp/status", get(control_plane::mcp_server::status))
+        .route(
+            "/api/compression/retrieve",
+            post(control_plane::mcp_server::compression_retrieve),
+        )
         .route("/api/mcp/audit", get(control_plane::mcp_server::audit))
         .route(
             "/api/mcp/audit/stats",

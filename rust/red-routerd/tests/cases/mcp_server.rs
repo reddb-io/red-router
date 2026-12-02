@@ -380,5 +380,44 @@ async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
         refused["entries"][0]["errorCode"],
         "scope_denied:missing_scopes"
     );
+    // The legacy management retrieve route serves anonymous blocks only.
+    let retrieve = |key: &'static str, body: &'static str| {
+        client
+            .post(format!("{base}/api/compression/retrieve"))
+            .bearer_auth(key)
+            .header("content-type", "application/json")
+            .body(body)
+            .send()
+    };
+    assert_eq!(
+        retrieve(CONNECT_KEY, r#"{"hash":"0123456789abcdef01234567"}"#)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let invalid = retrieve(ADMIN_KEY, "{").await.unwrap();
+    assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        invalid.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({"error": "Invalid JSON body"})
+    );
+    assert_eq!(
+        retrieve(ADMIN_KEY, r#"{"hash":"abc"}"#)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let missing: serde_json::Value = retrieve(
+        ADMIN_KEY,
+        r#"{"hash":"feedfacefeedfacefeedface","mode":"head","n":1}"#,
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(missing, serde_json::json!({"found": false}));
     gateway_task.abort();
 }
