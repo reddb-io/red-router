@@ -1305,6 +1305,7 @@ pub(crate) fn normalize(
                     author: text(item, "author"),
                     image_url: text(item, "image"),
                     full_text: text(item, "text"),
+                    ..Item::default()
                 },
                 "nimble-search" => Item {
                     title: text(item, "title"),
