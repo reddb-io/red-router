@@ -22,6 +22,8 @@ pub mod provider_nodes;
 #[path = "provider_rules.rs"]
 pub mod provider_rules;
 pub(crate) use credential_crypto::{decrypt_async, encrypt_async};
+#[path = "fish_audio_voices.rs"]
+pub mod fish_audio_voices;
 #[path = "payload_rules_api.rs"]
 pub mod payload_rules_api;
 #[path = "prometheus_metrics.rs"]
@@ -6012,7 +6014,12 @@ impl ControlPlane {
         {
             return Err("invalid provider model");
         }
-        let registered = crate::model_permissions::legacy_provider_id(prefix);
+        // Legacy parseSpeechModel also reads the `fish-audio/` spelling.
+        let registered = crate::model_permissions::legacy_provider_id(prefix).or_else(|| {
+            (request_protocol == ProviderProtocol::OpenAiSpeech
+                && prefix == crate::fish_audio::SPEECH_ALIAS)
+                .then_some(crate::fish_audio::PROVIDER)
+        });
         let provider = registered.unwrap_or(prefix);
         if validate_provider(provider).is_err() {
             return Ok(None);
@@ -7748,6 +7755,18 @@ impl ControlPlane {
                 configured => crate::search_providers::normalize_base_url(configured)?,
             };
         }
+        // A Fish Audio account keeps its TTS endpoint (legacy audioRegistry
+        // `fishaudio`) under the speech protocol; an empty one takes the
+        // public API.
+        let fish_audio = input.provider == crate::fish_audio::PROVIDER;
+        if fish_audio {
+            if node_id.is_some() || input.credential_type != "static" {
+                return Err("Fish Audio providers take a static API key");
+            }
+            if input.upstream_url.trim().is_empty() {
+                input.upstream_url = crate::fish_audio::TTS_URL.to_owned();
+            }
+        }
         if input.upstream_url.len() > 2048 {
             return Err("provider upstream URL is too long");
         }
@@ -7793,6 +7812,13 @@ impl ControlPlane {
                 .map(|provider| provider.protocol.clone())
                 .unwrap_or_else(|| "auto".to_owned())
         });
+        let protocol = if !fish_audio {
+            protocol
+        } else if matches!(protocol.as_str(), "auto" | "openai-speech") {
+            "openai-speech".to_owned()
+        } else {
+            return Err("Fish Audio providers serve speech only");
+        };
         if search_only {
             if protocol != "auto" {
                 return Err("web fetch and search providers own their API protocol");

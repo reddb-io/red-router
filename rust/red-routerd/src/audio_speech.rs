@@ -1,9 +1,10 @@
 //! OpenAI-compatible text to speech (legacy `/v1/audio/speech` route and the
 //! default branch of `handleAudioSpeech`).
 //!
-//! The route validates the body like `v1AudioSpeechSchema` and builds the
-//! OpenAI speech body the legacy handler sends, so the request then travels the
-//! ordinary proxy path (key policy, model routing, provider credentials); the
+//! The route validates the body like `v1AudioSpeechSchema` and forwards it
+//! through the ordinary proxy path (key policy, model routing, provider
+//! credentials); each attempt then builds the body its provider takes (the
+//! OpenAI speech body of the legacy default branch, or Fish Audio's), and the
 //! provider's audio stream passes through.
 
 use serde_json::{json, Map, Value};
@@ -58,10 +59,11 @@ fn response_format(value: Option<&Value>) -> String {
     }
 }
 
-/// `v1AudioSpeechSchema` (a model id and a non-empty trimmed input), then the
-/// legacy OpenAI-compatible speech body: `voice || "alloy"`, the normalized
-/// response format and `speed || 1.0`.
-pub(crate) fn request_body(body: &Value) -> Result<Vec<u8>, &'static str> {
+/// `v1AudioSpeechSchema` (a model id and a non-empty trimmed input, other
+/// fields kept as its `catchall` does): the validated body the route forwards,
+/// with the trimmed model and input. Each attempt shapes it for the chosen
+/// provider (`attempt_body`, or `fish_audio::attempt_body`).
+pub(crate) fn validated_body(body: &Value) -> Result<Vec<u8>, &'static str> {
     let object = body.as_object().ok_or(INVALID_REQUEST)?;
     let model = model_id(object.get("model")).ok_or(INVALID_REQUEST)?;
     let input = object
@@ -70,9 +72,22 @@ pub(crate) fn request_body(body: &Value) -> Result<Vec<u8>, &'static str> {
         .map(js_trim)
         .filter(|input| !input.is_empty())
         .ok_or(INVALID_REQUEST)?;
+    let mut validated = object.clone();
+    validated.insert("model".to_owned(), json!(model));
+    validated.insert("input".to_owned(), json!(input));
+    serde_json::to_vec(&Value::Object(validated)).map_err(|_| INVALID_REQUEST)
+}
+
+/// The legacy OpenAI-compatible speech body of a validated request for the
+/// routed model: `voice || "alloy"`, the normalized response format and
+/// `speed || 1.0`.
+pub(crate) fn attempt_body(payload: &[u8], model: &str) -> Result<Vec<u8>, &'static str> {
+    let body = serde_json::from_slice::<Value>(payload).map_err(|_| INVALID_REQUEST)?;
+    let object = body.as_object().ok_or(INVALID_REQUEST)?;
+    let input = object.get("input").cloned().ok_or(INVALID_REQUEST)?;
     let mut upstream = Map::new();
     upstream.insert("model".to_owned(), json!(model));
-    upstream.insert("input".to_owned(), json!(input));
+    upstream.insert("input".to_owned(), input);
     upstream.insert(
         "voice".to_owned(),
         object
@@ -148,7 +163,12 @@ mod tests {
     use super::*;
 
     fn body(value: Value) -> Result<Value, &'static str> {
-        request_body(&value).map(|bytes| serde_json::from_slice(&bytes).unwrap())
+        let validated = validated_body(&value)?;
+        let model = serde_json::from_slice::<Value>(&validated).unwrap()["model"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        attempt_body(&validated, &model).map(|bytes| serde_json::from_slice(&bytes).unwrap())
     }
 
     #[test]

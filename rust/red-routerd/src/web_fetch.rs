@@ -1290,7 +1290,7 @@ fn retry_after_human(remaining_ms: u64) -> String {
 
 /// Legacy `rateLimitedProviderResponse` (`unavailableResponse` 429 with the
 /// earliest account reset).
-fn rate_limited(provider: &str, until_ms: u64) -> Response {
+pub(super) fn rate_limited(provider: &str, until_ms: u64) -> Response {
     let now = u64::try_from(unix_time_ms().unwrap_or_default()).unwrap_or_default();
     let remaining = until_ms.saturating_sub(now);
     let message = crate::error_sanitization::sanitize_error_message(&format!(

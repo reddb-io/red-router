@@ -1,0 +1,1313 @@
+{
+ "cases": [
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  "
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "voice": "voice-123"
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "reference_id": "voice-123"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "voice": "  padded  "
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "reference_id": "padded"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "voice": "   "
+   },
+   "error": "reference_id must be a non-empty string or array of non-empty strings"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "voice": ""
+   },
+   "error": "reference_id must be a non-empty string or array of non-empty strings"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "voice": null
+   },
+   "error": "reference_id must be a non-empty string or array of non-empty strings"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "voice": 7
+   },
+   "error": "reference_id must be a non-empty string or array of non-empty strings"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "voice": [
+     "a",
+     " b "
+    ]
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "reference_id": [
+     "a",
+     "b"
+    ]
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "voice": []
+   },
+   "error": "reference_id must be a non-empty string or array of non-empty strings"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "voice": [
+     "a",
+     ""
+    ]
+   },
+   "error": "reference_id must be a non-empty string or array of non-empty strings"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "voice": [
+     "a",
+     1
+    ]
+   },
+   "error": "reference_id must be a non-empty string or array of non-empty strings"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "response_format": "WAV"
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "wav"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "response_format": "ogg"
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "opus"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "response_format": "pcm"
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "pcm"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "response_format": "opus"
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "opus"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "response_format": "flac"
+   },
+   "error": "response_format must be one of: wav, pcm, mp3, opus"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "response_format": ""
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "response_format": 3
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "speed": 1
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "prosody": {
+     "speed": 1
+    }
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "speed": 1.5
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "prosody": {
+     "speed": 1.5
+    }
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "speed": 0
+   },
+   "error": "prosody.speed must be >= 0.5"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "speed": 0.5
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "prosody": {
+     "speed": 0.5
+    }
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "speed": 2.5
+   },
+   "error": "prosody.speed must be <= 2"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "speed": "1"
+   },
+   "error": "prosody.speed must be a finite number"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "speed": null
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "speed": null,
+    "provider_options": {
+     "fishaudio": {
+      "prosody": {
+       "speed": 0.75
+      }
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "prosody": {
+     "speed": 0.75
+    }
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "speed": 1.25,
+    "provider_options": {
+     "fishaudio": {
+      "prosody": {
+       "speed": 0.75,
+       "volume": -3
+      }
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "prosody": {
+     "speed": 1.25,
+     "volume": -3
+    }
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": null
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": []
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": "x"
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": null
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": [
+      1
+     ]
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "other": {
+      "temperature": 5
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {}
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "reference_id": "ref-1"
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "reference_id": "ref-1"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "reference_id": "ref-1"
+     }
+    },
+    "voice": "voice-ignored"
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "reference_id": "ref-1"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "reference_id": null
+     }
+    },
+    "voice": "voice-used"
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "reference_id": "voice-used"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "reference_id": [
+       "r1",
+       "r2"
+      ]
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "reference_id": [
+     "r1",
+     "r2"
+    ]
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "reference_id": ""
+     }
+    }
+   },
+   "error": "reference_id must be a non-empty string or array of non-empty strings"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "references": []
+     }
+    }
+   },
+   "error": "inline references require Fish Audio MessagePack; create a persistent voice via /v1/providers/fishaudio/voices and pass its id as voice/reference_id"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "references": null
+     }
+    }
+   },
+   "error": "inline references require Fish Audio MessagePack; create a persistent voice via /v1/providers/fishaudio/voices and pass its id as voice/reference_id"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "temperature": 0.7,
+      "top_p": 0.9
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "temperature": 0.7,
+    "top_p": 0.9
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "temperature": 0
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "temperature": 0
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "temperature": 1
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "temperature": 1
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "temperature": 1.5
+     }
+    }
+   },
+   "error": "temperature must be <= 1"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "temperature": -0.1
+     }
+    }
+   },
+   "error": "temperature must be >= 0"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "temperature": "0.5"
+     }
+    }
+   },
+   "error": "temperature must be a finite number"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "temperature": null
+     }
+    }
+   },
+   "error": "temperature must be a finite number"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "top_p": 2
+     }
+    }
+   },
+   "error": "top_p must be <= 1"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "chunk_length": 200
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "chunk_length": 200
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "chunk_length": 99
+     }
+    }
+   },
+   "error": "chunk_length must be >= 100"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "chunk_length": 301
+     }
+    }
+   },
+   "error": "chunk_length must be <= 300"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "chunk_length": 150.5
+     }
+    }
+   },
+   "error": "chunk_length must be an integer"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "chunk_length": 150
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "chunk_length": 150
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "normalize": true
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "normalize": true
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "normalize": "yes"
+     }
+    }
+   },
+   "error": "normalize must be a boolean"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "normalize": null
+     }
+    }
+   },
+   "error": "normalize must be a boolean"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "sample_rate": 44100
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "sample_rate": 44100
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "sample_rate": 44000
+     }
+    }
+   },
+   "error": "sample_rate must be one of: 8000, 16000, 24000, 32000, 44100, 48000"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "sample_rate": "44100"
+     }
+    }
+   },
+   "error": "sample_rate must be one of: 8000, 16000, 24000, 32000, 44100, 48000"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "mp3_bitrate": 128
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "mp3_bitrate": 128
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "mp3_bitrate": 96
+     }
+    }
+   },
+   "error": "mp3_bitrate must be one of: 64, 128, 192"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "opus_bitrate": -1000
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "opus_bitrate": -1000
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "opus_bitrate": 16000
+     }
+    }
+   },
+   "error": "opus_bitrate must be one of: -1000, 24000, 32000, 48000, 64000"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "latency": "balanced"
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "latency": "balanced"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "latency": "fast"
+     }
+    }
+   },
+   "error": "latency must be one of: low, normal, balanced"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "latency": null
+     }
+    }
+   },
+   "error": "latency must be one of: low, normal, balanced"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "max_new_tokens": 1024
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "max_new_tokens": 1024
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "max_new_tokens": 0
+     }
+    }
+   },
+   "error": "max_new_tokens must be >= 1"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "max_new_tokens": 1.5
+     }
+    }
+   },
+   "error": "max_new_tokens must be an integer"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "repetition_penalty": 1.2
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "repetition_penalty": 1.2
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "repetition_penalty": -1
+     }
+    }
+   },
+   "error": "repetition_penalty must be >= 0"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "min_chunk_length": 50
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "min_chunk_length": 50
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "min_chunk_length": 101
+     }
+    }
+   },
+   "error": "min_chunk_length must be <= 100"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "condition_on_previous_chunks": false
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "condition_on_previous_chunks": false
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "condition_on_previous_chunks": 0
+     }
+    }
+   },
+   "error": "condition_on_previous_chunks must be a boolean"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "early_stop_threshold": 0.5
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "early_stop_threshold": 0.5
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "early_stop_threshold": 2
+     }
+    }
+   },
+   "error": "early_stop_threshold must be <= 1"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "features": [
+       "a",
+       " b "
+      ]
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "features": [
+     "a",
+     "b"
+    ]
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "features": []
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "features": []
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "features": [
+       "a",
+       ""
+      ]
+     }
+    }
+   },
+   "error": "features must be an array of non-empty strings"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "features": "a"
+     }
+    }
+   },
+   "error": "features must be an array of non-empty strings"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "features": null
+     }
+    }
+   },
+   "error": "features must be an array of non-empty strings"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "temperature": 9,
+      "features": "a"
+     }
+    }
+   },
+   "error": "temperature must be <= 1"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "features": "a",
+      "prosody": 3
+     }
+    }
+   },
+   "error": "features must be an array of non-empty strings"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "latency": "fast",
+      "temperature": 9
+     }
+    }
+   },
+   "error": "temperature must be <= 1"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "prosody": null
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3"
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "prosody": []
+     }
+    }
+   },
+   "error": "prosody must be an object"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "prosody": "x"
+     }
+    }
+   },
+   "error": "prosody must be an object"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "prosody": {
+       "volume": 5,
+       "normalize_loudness": true
+      }
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "prosody": {
+     "volume": 5,
+     "normalize_loudness": true
+    }
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "prosody": {
+       "volume": 25
+      }
+     }
+    }
+   },
+   "error": "prosody.volume must be <= 20"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "prosody": {
+       "volume": -20
+      }
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "prosody": {
+     "volume": -20
+    }
+   }
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "prosody": {
+       "normalize_loudness": 1
+      }
+     }
+    }
+   },
+   "error": "prosody.normalize_loudness must be a boolean"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "prosody": {
+       "speed": 3
+      }
+     }
+    }
+   },
+   "error": "prosody.speed must be <= 2"
+  },
+  {
+   "body": {
+    "model": "fishaudio/s1",
+    "input": "  Hello fish  ",
+    "provider_options": {
+     "fishaudio": {
+      "reference_id": "ref",
+      "temperature": 0.5,
+      "top_p": 0.5,
+      "chunk_length": 100,
+      "normalize": false,
+      "sample_rate": 48000,
+      "mp3_bitrate": 192,
+      "opus_bitrate": 64000,
+      "latency": "low",
+      "max_new_tokens": 10,
+      "repetition_penalty": 0,
+      "min_chunk_length": 0,
+      "condition_on_previous_chunks": true,
+      "early_stop_threshold": 1,
+      "features": [
+       "x"
+      ],
+      "prosody": {
+       "speed": 2,
+       "volume": 20,
+       "normalize_loudness": false
+      }
+     }
+    }
+   },
+   "result": {
+    "text": "Hello fish",
+    "format": "mp3",
+    "reference_id": "ref",
+    "temperature": 0.5,
+    "top_p": 0.5,
+    "chunk_length": 100,
+    "normalize": false,
+    "sample_rate": 48000,
+    "mp3_bitrate": 192,
+    "opus_bitrate": 64000,
+    "latency": "low",
+    "max_new_tokens": 10,
+    "repetition_penalty": 0,
+    "min_chunk_length": 0,
+    "condition_on_previous_chunks": true,
+    "early_stop_threshold": 1,
+    "features": [
+     "x"
+    ],
+    "prosody": {
+     "speed": 2,
+     "volume": 20,
+     "normalize_loudness": false
+    }
+   }
+  }
+ ]
+}

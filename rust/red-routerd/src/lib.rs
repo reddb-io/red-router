@@ -64,6 +64,7 @@ pub mod error_text_classification;
 pub mod fastllm_control;
 pub mod fastllm_plan;
 pub mod fastllm_supervisor;
+mod fish_audio;
 mod gitlab_duo;
 mod global_settings;
 mod guardrail_filters;
@@ -4165,6 +4166,20 @@ pub fn router(state: ProxyState) -> Router {
             "/v1/providers/{provider}/images/generations",
             post(provider_images::provider_images_generations),
         )
+        // Legacy Fish Audio voice-model management.
+        .route(
+            "/v1/providers/{provider}/voices",
+            get(control_plane::fish_audio_voices::list_voices)
+                .post(control_plane::fish_audio_voices::create_voice)
+                .options(control_plane::fish_audio_voices::voices_options),
+        )
+        .route(
+            "/v1/providers/{provider}/voices/{voice_id}",
+            get(control_plane::fish_audio_voices::get_voice)
+                .patch(control_plane::fish_audio_voices::update_voice)
+                .delete(control_plane::fish_audio_voices::delete_voice)
+                .options(control_plane::fish_audio_voices::voices_options),
+        )
         .route(
             "/api/v1/explain/routing",
             get(routing_events::explain_routing),
@@ -6066,8 +6081,8 @@ async fn proxy_json_body(
     proxy_request(state, request, protocol, None).await
 }
 
-/// Legacy `/v1/audio/speech`: the OpenAI-compatible speech body; the
-/// provider's audio passes through.
+/// Legacy `/v1/audio/speech`: the validated body, shaped per attempt for the
+/// chosen provider; the provider's audio passes through.
 async fn audio_speech_handler(State(state): State<ProxyState>, request: Request) -> Response {
     if let Some(refusal) =
         authenticate_before_body(&state, &request, ProviderProtocol::OpenAiSpeech).await
@@ -6083,7 +6098,7 @@ async fn audio_speech_handler(State(state): State<ProxyState>, request: Request)
     if let Some(blocked) = media_injection_guard(&state, &body).await {
         return blocked;
     }
-    let json = match audio_speech::request_body(&body) {
+    let json = match audio_speech::validated_body(&body) {
         Ok(json) => json,
         Err(message) => return error(StatusCode::BAD_REQUEST, message),
     };
@@ -12259,6 +12274,30 @@ async fn proxy_attempts(
                     .as_ref()
                     .and_then(|provider| provider.provider_id.as_deref())
             });
+        // Legacy handleAudioSpeech: the validated request becomes the chosen
+        // provider's body, Fish Audio's with the model in a header, else the
+        // OpenAI-compatible default for the routed model.
+        let mut fish_audio_model = None;
+        if attempt_protocol == ProviderProtocol::OpenAiSpeech {
+            let routed = target.map_or(model.as_str(), |target| target.model.as_str());
+            if attempt_provider_name == Some(fish_audio::PROVIDER) {
+                payload = match fish_audio::attempt_body(&payload) {
+                    Ok(payload) => payload,
+                    Err(message) => {
+                        return legacy_error_response(StatusCode::BAD_REQUEST, &message)
+                    }
+                };
+                let Ok(header) = HeaderValue::from_str(routed) else {
+                    return error(StatusCode::BAD_REQUEST, audio_speech::INVALID_REQUEST);
+                };
+                fish_audio_model = Some(header);
+            } else {
+                payload = match audio_speech::attempt_body(&payload, routed) {
+                    Ok(payload) => payload,
+                    Err(message) => return error(StatusCode::BAD_REQUEST, message),
+                };
+            }
+        }
         // Legacy translator applyReasoningInputPolicy: the Responses body sent
         // to Muse Code carries replayed reasoning as opaque state only.
         if attempt_provider_name == Some("muse-code")
@@ -12405,6 +12444,10 @@ async fn proxy_attempts(
                 ProviderAuthScheme::Auto => unreachable!("authentication was resolved"),
             };
             upstream = github_copilot_headers(upstream, attempt_provider_name, attempt_provider_id);
+            // Legacy handleFishAudioSpeech: the model travels as a header.
+            if let Some(model) = &fish_audio_model {
+                upstream = upstream.header("model", model.clone());
+            }
             // Legacy applyClineAuthHeaders: the Cline client identification.
             if attempt_provider_name == Some("cline") {
                 for (name, value) in cline::protocol_headers(&original_headers) {
