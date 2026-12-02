@@ -1,0 +1,2089 @@
+{
+ "process_pii": [
+  [
+   "",
+   {
+    "text": "",
+    "detections": []
+   }
+  ],
+  [
+   "nothing to see here",
+   {
+    "text": "nothing to see here",
+    "detections": []
+   }
+  ],
+  [
+   "mail me at john.doe+tag@example.co.uk today",
+   {
+    "text": "mail me at [EMAIL_REDACTED] today",
+    "detections": [
+     {
+      "type": "email",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  [
+   "j​ohn@exa‍mple.com and soft­hyphen",
+   {
+    "text": "j​ohn@exa‍mple.com and soft­hyphen",
+    "detections": []
+   }
+  ],
+  [
+   "emoji 😀 then john@example.com and 😀 again 123-45-6789",
+   {
+    "text": "emoji 😀 then [EMAIL_REDACTED] and 😀 again [SSN_REDACTED]",
+    "detections": [
+     {
+      "type": "email",
+      "count": 1
+     },
+     {
+      "type": "ssn_us",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  [
+   "ssn 123-45-6789, not 123-45-67890",
+   {
+    "text": "ssn [SSN_REDACTED], not 123-45-67890",
+    "detections": [
+     {
+      "type": "ssn_us",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  [
+   "cards 4111 1111 1111 1111 / 4111-1111-1111-1112 / 378282246310005 / 3782 822463 10005",
+   {
+    "text": "cards [CARD_REDACTED] / [CARD_REDACTED] / 378282246310005 / 3782 822463 10005",
+    "detections": [
+     {
+      "type": "credit_card",
+      "count": 2
+     }
+    ]
+   }
+  ],
+  [
+   "phone (555) 123-4567 and +1 555.123.4567 and 5551234567",
+   {
+    "text": "phone (555) 123-4567 and +1 555.123.4567 and [PHONE_REDACTED]",
+    "detections": [
+     {
+      "type": "phone_br",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  [
+   "br (11) 98765-4321, +55 11 3456-7890, 11987654321",
+   {
+    "text": "br ([PHONE_REDACTED], +55 [PHONE_REDACTED], [PHONE_REDACTED]",
+    "detections": [
+     {
+      "type": "phone_br",
+      "count": 3
+     }
+    ]
+   }
+  ],
+  [
+   "cpf 529.982.247-25 and 52998224725 and 111.111.111-11 and 123.456.789-00",
+   {
+    "text": "cpf [CPF_REDACTED] and [PHONE_REDACTED] and [CPF_REDACTED] and [CPF_REDACTED]",
+    "detections": [
+     {
+      "type": "cpf",
+      "count": 3
+     },
+     {
+      "type": "phone_br",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  [
+   "cnpj 11.222.333/0001-81 and 11222333000181 and 11.222.333/0001-82",
+   {
+    "text": "cnpj [CNPJ_REDACTED] and 11222333000181 and [CNPJ_REDACTED]",
+    "detections": [
+     {
+      "type": "cnpj",
+      "count": 2
+     }
+    ]
+   }
+  ],
+  [
+   "ip 192.168.0.1 and 999.1.1.1 and v1.2.3.4",
+   {
+    "text": "ip 192.168.0.1 and 999.1.1.1 and v1.2.3.4",
+    "detections": []
+   }
+  ],
+  [
+   "v6 2001:0db8:85a3:0000:0000:8a2e:0370:7334 and fe80::1 and :: and 1::2:3 and 2001:db8::",
+   {
+    "text": "v6 2001:0db8:85a3:0000:0000:8a2e:0370:7334 and fe80::1 and :: and 1::2:3 and 2001:db8::",
+    "detections": []
+   }
+  ],
+  [
+   "aws AKIAIOSFODNN7EXAMPLE and AKIAIOSFODNN7EXAMPLEX",
+   {
+    "text": "aws AKIAIOSFODNN7EXAMPLE and AKIAIOSFODNN7EXAMPLEX",
+    "detections": []
+   }
+  ],
+  [
+   "keys sk-abcdefghijklmnopqrstuvwxyz api_ABCDEFGHIJKLMNOPQRSTUV TOKEN-abcdefghijklmnopqrst1234",
+   {
+    "text": "keys sk-abcdefghijklmnopqrstuvwxyz api_ABCDEFGHIJKLMNOPQRSTUV TOKEN-abcdefghijklmnopqrst1234",
+    "detections": []
+   }
+  ],
+  [
+   "joined a@b.cc,c@d.ee;x@y.zz",
+   {
+    "text": "joined [EMAIL_REDACTED],[EMAIL_REDACTED];[EMAIL_REDACTED]",
+    "detections": [
+     {
+      "type": "email",
+      "count": 3
+     }
+    ]
+   }
+  ],
+  [
+   "end with john@example.com",
+   {
+    "text": "end with [EMAIL_REDACTED]",
+    "detections": [
+     {
+      "type": "email",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  [
+   "end with 4111 1111 1111",
+   {
+    "text": "end with 4111 1111 1111",
+    "detections": []
+   }
+  ],
+  [
+   "trailing ssn 123-45-678",
+   {
+    "text": "trailing ssn 123-45-678",
+    "detections": []
+   }
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com",
+   {
+    "text": "[EMAIL_REDACTED]",
+    "detections": [
+     {
+      "type": "email",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  [
+   "wordaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com",
+   {
+    "text": "[EMAIL_REDACTED]",
+    "detections": [
+     {
+      "type": "email",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  [
+   "phone 0800 123 4567 and 12345678901234",
+   {
+    "text": "phone 0800 123 4567 and 12345678901234",
+    "detections": []
+   }
+  ],
+  [
+   "tel:+15551234567 and 1-800-555-0199",
+   {
+    "text": "tel:+[PHONE_REDACTED] and 1-800-555-0199",
+    "detections": [
+     {
+      "type": "phone_br",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  [
+   "cpf in a URL https://x.test/?cpf=52998224725&mail=a@b.io",
+   {
+    "text": "cpf in a URL https://x.test/?cpf=[PHONE_REDACTED]&mail=[EMAIL_REDACTED]",
+    "detections": [
+     {
+      "type": "email",
+      "count": 1
+     },
+     {
+      "type": "phone_br",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  [
+   "ГОСТ ü 中文 user@例え.jp john@example.com",
+   {
+    "text": "ГОСТ ü 中文 user@例え.jp [EMAIL_REDACTED]",
+    "detections": [
+     {
+      "type": "email",
+      "count": 1
+     }
+    ]
+   }
+  ]
+ ],
+ "detect_only": [
+  [
+   "",
+   {
+    "text": "",
+    "detections": []
+   }
+  ],
+  [
+   "nothing to see here",
+   {
+    "text": "nothing to see here",
+    "detections": []
+   }
+  ],
+  [
+   "mail me at john.doe+tag@example.co.uk today",
+   {
+    "text": "mail me at john.doe+tag@example.co.uk today",
+    "detections": [
+     {
+      "type": "email",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  [
+   "j​ohn@exa‍mple.com and soft­hyphen",
+   {
+    "text": "j​ohn@exa‍mple.com and soft­hyphen",
+    "detections": []
+   }
+  ],
+  [
+   "emoji 😀 then john@example.com and 😀 again 123-45-6789",
+   {
+    "text": "emoji 😀 then john@example.com and 😀 again 123-45-6789",
+    "detections": [
+     {
+      "type": "email",
+      "count": 1
+     },
+     {
+      "type": "ssn_us",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  [
+   "ssn 123-45-6789, not 123-45-67890",
+   {
+    "text": "ssn 123-45-6789, not 123-45-67890",
+    "detections": [
+     {
+      "type": "ssn_us",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  [
+   "cards 4111 1111 1111 1111 / 4111-1111-1111-1112 / 378282246310005 / 3782 822463 10005",
+   {
+    "text": "cards 4111 1111 1111 1111 / 4111-1111-1111-1112 / 378282246310005 / 3782 822463 10005",
+    "detections": [
+     {
+      "type": "credit_card",
+      "count": 2
+     }
+    ]
+   }
+  ],
+  [
+   "phone (555) 123-4567 and +1 555.123.4567 and 5551234567",
+   {
+    "text": "phone (555) 123-4567 and +1 555.123.4567 and 5551234567",
+    "detections": [
+     {
+      "type": "phone_br",
+      "count": 1
+     }
+    ]
+   }
+  ]
+ ],
+ "sanitize": [
+  [
+   "",
+   false,
+   {
+    "text": "",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "",
+   true,
+   {
+    "text": "",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "nothing to see here",
+   false,
+   {
+    "text": "nothing to see here",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "nothing to see here",
+   true,
+   {
+    "text": "nothing to see here",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "mail me at john.doe+tag@example.co.uk today",
+   false,
+   {
+    "text": "mail me at [EMAIL_REDACTED] today",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "mail me at john.doe+tag@example.co.uk today",
+   true,
+   {
+    "text": "mail me at [EMAIL_REDACTED] today",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "j​ohn@exa‍mple.com and soft­hyphen",
+   false,
+   {
+    "text": "[EMAIL_REDACTED] and soft­hyphen",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "j​ohn@exa‍mple.com and soft­hyphen",
+   true,
+   {
+    "text": "[EMAIL_REDACTED] and soft­hyphen",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "emoji 😀 then john@example.com and 😀 again 123-45-6789",
+   false,
+   {
+    "text": "emoji 😀 then [EMAIL_REDACTED] and 😀 again [SSN_REDACTED]",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     },
+     {
+      "pattern": "ssn",
+      "count": 1,
+      "severity": "high"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "emoji 😀 then john@example.com and 😀 again 123-45-6789",
+   true,
+   {
+    "text": "emoji 😀 then [EMAIL_REDACTED] and 😀 again 123-45-6789",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true,
+    "endMatchIndex": 44
+   }
+  ],
+  [
+   "ssn 123-45-6789, not 123-45-67890",
+   false,
+   {
+    "text": "ssn [SSN_REDACTED], not 123-45-67890",
+    "detections": [
+     {
+      "pattern": "ssn",
+      "count": 1,
+      "severity": "high"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "ssn 123-45-6789, not 123-45-67890",
+   true,
+   {
+    "text": "ssn [SSN_REDACTED], not 123-45-67890",
+    "detections": [
+     {
+      "pattern": "ssn",
+      "count": 1,
+      "severity": "high"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "cards 4111 1111 1111 1111 / 4111-1111-1111-1112 / 378282246310005 / 3782 822463 10005",
+   false,
+   {
+    "text": "cards [CC_REDACTED] / 4111-1111-1111-1112 / [CC_REDACTED] / [CC_REDACTED]",
+    "detections": [
+     {
+      "pattern": "credit_card",
+      "count": 3,
+      "severity": "high"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "cards 4111 1111 1111 1111 / 4111-1111-1111-1112 / 378282246310005 / 3782 822463 10005",
+   true,
+   {
+    "text": "cards [CC_REDACTED] / 4111-1111-1111-1112 / [CC_REDACTED] / 3782 822463 10005",
+    "detections": [
+     {
+      "pattern": "credit_card",
+      "count": 2,
+      "severity": "high"
+     }
+    ],
+    "redacted": true,
+    "endMatchIndex": 68
+   }
+  ],
+  [
+   "phone (555) 123-4567 and +1 555.123.4567 and 5551234567",
+   false,
+   {
+    "text": "phone [PHONE_REDACTED] and [PHONE_REDACTED] and [PHONE_REDACTED]",
+    "detections": [
+     {
+      "pattern": "phone_us",
+      "count": 3,
+      "severity": "medium"
+     },
+     {
+      "pattern": "phone_br",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "phone (555) 123-4567 and +1 555.123.4567 and 5551234567",
+   true,
+   {
+    "text": "phone [PHONE_REDACTED] and [PHONE_REDACTED] and 5551234567",
+    "detections": [
+     {
+      "pattern": "phone_us",
+      "count": 2,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true,
+    "endMatchIndex": 45
+   }
+  ],
+  [
+   "br (11) 98765-4321, +55 11 3456-7890, 11987654321",
+   false,
+   {
+    "text": "br [PHONE_REDACTED], [PHONE_REDACTED], [PHONE_REDACTED]",
+    "detections": [
+     {
+      "pattern": "phone_us",
+      "count": 1,
+      "severity": "medium"
+     },
+     {
+      "pattern": "phone_br",
+      "count": 3,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "br (11) 98765-4321, +55 11 3456-7890, 11987654321",
+   true,
+   {
+    "text": "br [PHONE_REDACTED], [PHONE_REDACTED], 11987654321",
+    "detections": [
+     {
+      "pattern": "phone_br",
+      "count": 2,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true,
+    "endMatchIndex": 38
+   }
+  ],
+  [
+   "cpf 529.982.247-25 and 52998224725 and 111.111.111-11 and 123.456.789-00",
+   false,
+   {
+    "text": "cpf [CPF_REDACTED] and [PHONE_REDACTED] and 111.111.111-11 and 123.456.789-00",
+    "detections": [
+     {
+      "pattern": "phone_br",
+      "count": 1,
+      "severity": "medium"
+     },
+     {
+      "pattern": "cpf",
+      "count": 2,
+      "severity": "high"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "cpf 529.982.247-25 and 52998224725 and 111.111.111-11 and 123.456.789-00",
+   true,
+   {
+    "text": "cpf [CPF_REDACTED] and [PHONE_REDACTED] and 111.111.111-11 and 123.456.789-00",
+    "detections": [
+     {
+      "pattern": "phone_br",
+      "count": 1,
+      "severity": "medium"
+     },
+     {
+      "pattern": "cpf",
+      "count": 2,
+      "severity": "high"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "cnpj 11.222.333/0001-81 and 11222333000181 and 11.222.333/0001-82",
+   false,
+   {
+    "text": "cnpj [CNPJ_REDACTED] and [CNPJ_REDACTED] and 11.222.333/0001-82",
+    "detections": [
+     {
+      "pattern": "cnpj",
+      "count": 2,
+      "severity": "high"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "cnpj 11.222.333/0001-81 and 11222333000181 and 11.222.333/0001-82",
+   true,
+   {
+    "text": "cnpj [CNPJ_REDACTED] and [CNPJ_REDACTED] and 11.222.333/0001-82",
+    "detections": [
+     {
+      "pattern": "cnpj",
+      "count": 2,
+      "severity": "high"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "ip 192.168.0.1 and 999.1.1.1 and v1.2.3.4",
+   false,
+   {
+    "text": "ip [IP_REDACTED] and [IP_REDACTED] and v1.2.3.4",
+    "detections": [
+     {
+      "pattern": "ip_address",
+      "count": 2,
+      "severity": "low"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "ip 192.168.0.1 and 999.1.1.1 and v1.2.3.4",
+   true,
+   {
+    "text": "ip [IP_REDACTED] and [IP_REDACTED] and v1.2.3.4",
+    "detections": [
+     {
+      "pattern": "ip_address",
+      "count": 2,
+      "severity": "low"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "v6 2001:0db8:85a3:0000:0000:8a2e:0370:7334 and fe80::1 and :: and 1::2:3 and 2001:db8::",
+   false,
+   {
+    "text": "v6 [IP_REDACTED] and [IP_REDACTED] and [IP_REDACTED] and [IP_REDACTED] and [IP_REDACTED]",
+    "detections": [
+     {
+      "pattern": "ipv6_address",
+      "count": 5,
+      "severity": "low"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "v6 2001:0db8:85a3:0000:0000:8a2e:0370:7334 and fe80::1 and :: and 1::2:3 and 2001:db8::",
+   true,
+   {
+    "text": "v6 [IP_REDACTED] and [IP_REDACTED] and [IP_REDACTED] and [IP_REDACTED] and 2001:db8::",
+    "detections": [
+     {
+      "pattern": "ipv6_address",
+      "count": 4,
+      "severity": "low"
+     }
+    ],
+    "redacted": true,
+    "endMatchIndex": 77
+   }
+  ],
+  [
+   "aws AKIAIOSFODNN7EXAMPLE and AKIAIOSFODNN7EXAMPLEX",
+   false,
+   {
+    "text": "aws [AWS_KEY_REDACTED] and AKIAIOSFODNN7EXAMPLEX",
+    "detections": [
+     {
+      "pattern": "aws_key",
+      "count": 1,
+      "severity": "high"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "aws AKIAIOSFODNN7EXAMPLE and AKIAIOSFODNN7EXAMPLEX",
+   true,
+   {
+    "text": "aws [AWS_KEY_REDACTED] and AKIAIOSFODNN7EXAMPLEX",
+    "detections": [
+     {
+      "pattern": "aws_key",
+      "count": 1,
+      "severity": "high"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "keys sk-abcdefghijklmnopqrstuvwxyz api_ABCDEFGHIJKLMNOPQRSTUV TOKEN-abcdefghijklmnopqrst1234",
+   false,
+   {
+    "text": "keys [API_KEY_REDACTED] [API_KEY_REDACTED] [API_KEY_REDACTED]",
+    "detections": [
+     {
+      "pattern": "api_key_generic",
+      "count": 3,
+      "severity": "high"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "keys sk-abcdefghijklmnopqrstuvwxyz api_ABCDEFGHIJKLMNOPQRSTUV TOKEN-abcdefghijklmnopqrst1234",
+   true,
+   {
+    "text": "keys [API_KEY_REDACTED] [API_KEY_REDACTED] TOKEN-abcdefghijklmnopqrst1234",
+    "detections": [
+     {
+      "pattern": "api_key_generic",
+      "count": 2,
+      "severity": "high"
+     }
+    ],
+    "redacted": true,
+    "endMatchIndex": 62
+   }
+  ],
+  [
+   "joined a@b.cc,c@d.ee;x@y.zz",
+   false,
+   {
+    "text": "joined [EMAIL_REDACTED],[EMAIL_REDACTED];[EMAIL_REDACTED]",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 3,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "joined a@b.cc,c@d.ee;x@y.zz",
+   true,
+   {
+    "text": "joined [EMAIL_REDACTED],[EMAIL_REDACTED];x@y.zz",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 2,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true,
+    "endMatchIndex": 21
+   }
+  ],
+  [
+   "end with john@example.com",
+   false,
+   {
+    "text": "end with [EMAIL_REDACTED]",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "end with john@example.com",
+   true,
+   {
+    "text": "end with john@example.com",
+    "detections": [],
+    "redacted": false,
+    "endMatchIndex": 9
+   }
+  ],
+  [
+   "end with 4111 1111 1111",
+   false,
+   {
+    "text": "end with 4111 1111 1111",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "end with 4111 1111 1111",
+   true,
+   {
+    "text": "end with 4111 1111 1111",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "trailing ssn 123-45-678",
+   false,
+   {
+    "text": "trailing ssn 123-45-678",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "trailing ssn 123-45-678",
+   true,
+   {
+    "text": "trailing ssn 123-45-678",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com",
+   false,
+   {
+    "text": "[EMAIL_REDACTED]",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com",
+   true,
+   {
+    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "wordaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com",
+   false,
+   {
+    "text": "[EMAIL_REDACTED]",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "wordaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com",
+   true,
+   {
+    "text": "wordaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@example.com",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "phone 0800 123 4567 and 12345678901234",
+   false,
+   {
+    "text": "phone 0800 123 4567 and 12345678901234",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "phone 0800 123 4567 and 12345678901234",
+   true,
+   {
+    "text": "phone 0800 123 4567 and 12345678901234",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "tel:+15551234567 and 1-800-555-0199",
+   false,
+   {
+    "text": "tel:[PHONE_REDACTED] and [PHONE_REDACTED]",
+    "detections": [
+     {
+      "pattern": "phone_us",
+      "count": 2,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "tel:+15551234567 and 1-800-555-0199",
+   true,
+   {
+    "text": "tel:[PHONE_REDACTED] and 1-800-555-0199",
+    "detections": [
+     {
+      "pattern": "phone_us",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true,
+    "endMatchIndex": 21
+   }
+  ],
+  [
+   "cpf in a URL https://x.test/?cpf=52998224725&mail=a@b.io",
+   false,
+   {
+    "text": "cpf in a URL https://x.test/?cpf=[PHONE_REDACTED]&mail=[EMAIL_REDACTED]",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     },
+     {
+      "pattern": "phone_br",
+      "count": 1,
+      "severity": "medium"
+     },
+     {
+      "pattern": "cpf",
+      "count": 1,
+      "severity": "high"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "cpf in a URL https://x.test/?cpf=52998224725&mail=a@b.io",
+   true,
+   {
+    "text": "cpf in a URL https://x.test/?cpf=[PHONE_REDACTED]&mail=a@b.io",
+    "detections": [
+     {
+      "pattern": "phone_br",
+      "count": 1,
+      "severity": "medium"
+     },
+     {
+      "pattern": "cpf",
+      "count": 1,
+      "severity": "high"
+     }
+    ],
+    "redacted": true,
+    "endMatchIndex": 50
+   }
+  ],
+  [
+   "ГОСТ ü 中文 user@例え.jp john@example.com",
+   false,
+   {
+    "text": "ГОСТ ü 中文 user@例え.jp [EMAIL_REDACTED]",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "ГОСТ ü 中文 user@例え.jp john@example.com",
+   true,
+   {
+    "text": "ГОСТ ü 中文 user@例え.jp john@example.com",
+    "detections": [],
+    "redacted": false,
+    "endMatchIndex": 21
+   }
+  ]
+ ],
+ "modes": [
+  [
+   "warn",
+   "mail me at john.doe+tag@example.co.uk today",
+   {
+    "text": "mail me at john.doe+tag@example.co.uk today",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": false
+   }
+  ],
+  [
+   "warn",
+   "nothing to see here",
+   {
+    "text": "nothing to see here",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "off",
+   "mail me at john.doe+tag@example.co.uk today",
+   {
+    "text": "mail me at john.doe+tag@example.co.uk today",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": false
+   }
+  ],
+  [
+   "off",
+   "nothing to see here",
+   {
+    "text": "nothing to see here",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "false",
+   "mail me at john.doe+tag@example.co.uk today",
+   {
+    "text": "mail me at john.doe+tag@example.co.uk today",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": false
+   }
+  ],
+  [
+   "false",
+   "nothing to see here",
+   {
+    "text": "nothing to see here",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "bogus",
+   "mail me at john.doe+tag@example.co.uk today",
+   {
+    "text": "mail me at [EMAIL_REDACTED] today",
+    "detections": [
+     {
+      "pattern": "email",
+      "count": 1,
+      "severity": "medium"
+     }
+    ],
+    "redacted": true
+   }
+  ],
+  [
+   "bogus",
+   "nothing to see here",
+   {
+    "text": "nothing to see here",
+    "detections": [],
+    "redacted": false
+   }
+  ],
+  [
+   "block",
+   "mail me at john.doe+tag@example.co.uk today",
+   {
+    "thrown": "[PII] Blocked response due to PII detection"
+   }
+  ],
+  [
+   "block",
+   "nothing to see here",
+   {
+    "text": "nothing to see here",
+    "detections": [],
+    "redacted": false
+   }
+  ]
+ ],
+ "pre": [
+  [
+   "true",
+   {
+    "messages": [
+     {
+      "role": "user",
+      "content": "mail john@example.com"
+     }
+    ]
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 1,
+     "redacted": true
+    },
+    "modifiedPayload": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "mail [EMAIL_REDACTED]"
+      }
+     ]
+    }
+   }
+  ],
+  [
+   "true",
+   {
+    "system": "ssn 123-45-6789",
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "card 4111 1111 1111 1111"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "x"
+        }
+       },
+       "cpf 529.982.247-25"
+      ]
+     }
+    ]
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 3,
+     "redacted": true
+    },
+    "modifiedPayload": {
+     "system": "ssn [SSN_REDACTED]",
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "card [CARD_REDACTED]"
+        },
+        {
+         "type": "image_url",
+         "image_url": {
+          "url": "x"
+         }
+        },
+        "cpf [CPF_REDACTED]"
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  [
+   "true",
+   {
+    "system": [
+     {
+      "type": "text",
+      "text": "a@b.io"
+     },
+     "plain c@d.io"
+    ],
+    "messages": []
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 2,
+     "redacted": true
+    },
+    "modifiedPayload": {
+     "system": [
+      {
+       "type": "text",
+       "text": "[EMAIL_REDACTED]"
+      },
+      "plain [EMAIL_REDACTED]"
+     ],
+     "messages": []
+    }
+   }
+  ],
+  [
+   "true",
+   {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "t",
+        "content": [
+         {
+          "type": "text",
+          "text": "leak e@f.io"
+         },
+         {
+          "type": "text",
+          "content": "nested g@h.io"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 2,
+     "redacted": true
+    },
+    "modifiedPayload": {
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "tool_result",
+         "tool_use_id": "t",
+         "content": [
+          {
+           "type": "text",
+           "text": "leak [EMAIL_REDACTED]"
+          },
+          {
+           "type": "text",
+           "content": "nested [EMAIL_REDACTED]"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  [
+   "true",
+   {
+    "input": [
+     "x@y.io",
+     {
+      "role": "user",
+      "content": "z@w.io"
+     },
+     {
+      "type": "message",
+      "text": "q@r.io"
+     },
+     5
+    ]
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 3,
+     "redacted": true
+    },
+    "modifiedPayload": {
+     "input": [
+      "[EMAIL_REDACTED]",
+      {
+       "role": "user",
+       "content": "[EMAIL_REDACTED]"
+      },
+      {
+       "type": "message",
+       "text": "[EMAIL_REDACTED]"
+      },
+      5
+     ]
+    }
+   }
+  ],
+  [
+   "true",
+   {
+    "input": "single a@b.io"
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 1,
+     "redacted": true
+    },
+    "modifiedPayload": {
+     "input": "single [EMAIL_REDACTED]"
+    }
+   }
+  ],
+  [
+   "true",
+   {
+    "prompt": "complete a@b.io"
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 1,
+     "redacted": true
+    },
+    "modifiedPayload": {
+     "prompt": "complete [EMAIL_REDACTED]"
+    }
+   }
+  ],
+  [
+   "true",
+   {
+    "prompt": [
+     "one a@b.io",
+     3
+    ]
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 1,
+     "redacted": true
+    },
+    "modifiedPayload": {
+     "prompt": [
+      "one [EMAIL_REDACTED]",
+      3
+     ]
+    }
+   }
+  ],
+  [
+   "true",
+   {
+    "messages": [
+     {
+      "role": "user",
+      "content": "nothing here"
+     }
+    ]
+   },
+   {
+    "block": false,
+    "meta": null
+   }
+  ],
+  [
+   "true",
+   {
+    "messages": [
+     {
+      "role": "user",
+      "content": "ip 10.0.0.1 only"
+     }
+    ]
+   },
+   {
+    "block": false,
+    "meta": null
+   }
+  ],
+  [
+   "true",
+   [
+    1,
+    2
+   ],
+   {
+    "block": false,
+    "meta": null
+   }
+  ],
+  [
+   "true",
+   null,
+   {
+    "block": false,
+    "meta": null
+   }
+  ],
+  [
+   "false",
+   {
+    "messages": [
+     {
+      "role": "user",
+      "content": "mail john@example.com"
+     }
+    ]
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 1
+    }
+   }
+  ],
+  [
+   "false",
+   {
+    "system": "ssn 123-45-6789",
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "card 4111 1111 1111 1111"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "x"
+        }
+       },
+       "cpf 529.982.247-25"
+      ]
+     }
+    ]
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 3
+    }
+   }
+  ],
+  [
+   "false",
+   {
+    "system": [
+     {
+      "type": "text",
+      "text": "a@b.io"
+     },
+     "plain c@d.io"
+    ],
+    "messages": []
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 2
+    }
+   }
+  ],
+  [
+   "false",
+   {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "t",
+        "content": [
+         {
+          "type": "text",
+          "text": "leak e@f.io"
+         },
+         {
+          "type": "text",
+          "content": "nested g@h.io"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 2
+    }
+   }
+  ],
+  [
+   "false",
+   {
+    "input": [
+     "x@y.io",
+     {
+      "role": "user",
+      "content": "z@w.io"
+     },
+     {
+      "type": "message",
+      "text": "q@r.io"
+     },
+     5
+    ]
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 3
+    }
+   }
+  ],
+  [
+   "false",
+   {
+    "input": "single a@b.io"
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 1
+    }
+   }
+  ],
+  [
+   "false",
+   {
+    "prompt": "complete a@b.io"
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 1
+    }
+   }
+  ],
+  [
+   "false",
+   {
+    "prompt": [
+     "one a@b.io",
+     3
+    ]
+   },
+   {
+    "block": false,
+    "meta": {
+     "detections": 1
+    }
+   }
+  ],
+  [
+   "false",
+   {
+    "messages": [
+     {
+      "role": "user",
+      "content": "nothing here"
+     }
+    ]
+   },
+   {
+    "block": false,
+    "meta": null
+   }
+  ],
+  [
+   "false",
+   {
+    "messages": [
+     {
+      "role": "user",
+      "content": "ip 10.0.0.1 only"
+     }
+    ]
+   },
+   {
+    "block": false,
+    "meta": null
+   }
+  ],
+  [
+   "false",
+   [
+    1,
+    2
+   ],
+   {
+    "block": false,
+    "meta": null
+   }
+  ],
+  [
+   "false",
+   null,
+   {
+    "block": false,
+    "meta": null
+   }
+  ]
+ ],
+ "post": [
+  [
+   "redact",
+   {
+    "id": "x",
+    "object": "chat.completion",
+    "model": "m",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "mail john@example.com"
+      },
+      "finish_reason": "stop"
+     }
+    ]
+   },
+   {
+    "block": false,
+    "meta": {
+     "redacted": true
+    },
+    "modifiedResponse": {
+     "id": "x",
+     "object": "chat.completion",
+     "model": "m",
+     "choices": [
+      {
+       "index": 0,
+       "message": {
+        "role": "assistant",
+        "content": "mail [EMAIL_REDACTED]"
+       },
+       "finish_reason": "stop"
+      }
+     ]
+    }
+   }
+  ],
+  [
+   "redact",
+   {
+    "id": "john@example.com",
+    "model": "a@b.io",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "ssn 123-45-6789"
+     }
+    ],
+    "stop_reason": "end_turn"
+   },
+   {
+    "block": false,
+    "meta": {
+     "redacted": true
+    },
+    "modifiedResponse": {
+     "id": "john@example.com",
+     "model": "a@b.io",
+     "type": "message",
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "ssn [SSN_REDACTED]"
+      }
+     ],
+     "stop_reason": "end_turn"
+    }
+   }
+  ],
+  [
+   "redact",
+   {
+    "object": "response",
+    "output_text": "ip 192.168.1.1",
+    "output": [
+     {
+      "type": "message",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "card 4111 1111 1111 1111"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "block": false,
+    "meta": {
+     "redacted": true
+    },
+    "modifiedResponse": {
+     "object": "response",
+     "output_text": "ip [IP_REDACTED]",
+     "output": [
+      {
+       "type": "message",
+       "content": [
+        {
+         "type": "output_text",
+         "text": "card [CC_REDACTED]"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  [
+   "redact",
+   {
+    "choices": [
+     {
+      "message": {
+       "content": "clean"
+      }
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 1
+    }
+   },
+   {
+    "block": false
+   }
+  ],
+  [
+   "redact",
+   {
+    "nested": {
+     "deep": [
+      {
+       "text": "x@y.io",
+       "number": 5,
+       "flag": true,
+       "nothing": null
+      }
+     ]
+    }
+   },
+   {
+    "block": false,
+    "meta": {
+     "redacted": true
+    },
+    "modifiedResponse": {
+     "nested": {
+      "deep": [
+       {
+        "text": "[EMAIL_REDACTED]",
+        "number": 5,
+        "flag": true,
+        "nothing": null
+       }
+      ]
+     }
+    }
+   }
+  ],
+  [
+   "redact",
+   [
+    1
+   ],
+   {
+    "block": false
+   }
+  ],
+  [
+   "warn",
+   {
+    "id": "x",
+    "object": "chat.completion",
+    "model": "m",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "mail john@example.com"
+      },
+      "finish_reason": "stop"
+     }
+    ]
+   },
+   {
+    "block": false
+   }
+  ],
+  [
+   "warn",
+   {
+    "id": "john@example.com",
+    "model": "a@b.io",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "ssn 123-45-6789"
+     }
+    ],
+    "stop_reason": "end_turn"
+   },
+   {
+    "block": false
+   }
+  ],
+  [
+   "warn",
+   {
+    "object": "response",
+    "output_text": "ip 192.168.1.1",
+    "output": [
+     {
+      "type": "message",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "card 4111 1111 1111 1111"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "block": false
+   }
+  ],
+  [
+   "warn",
+   {
+    "choices": [
+     {
+      "message": {
+       "content": "clean"
+      }
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 1
+    }
+   },
+   {
+    "block": false
+   }
+  ],
+  [
+   "warn",
+   {
+    "nested": {
+     "deep": [
+      {
+       "text": "x@y.io",
+       "number": 5,
+       "flag": true,
+       "nothing": null
+      }
+     ]
+    }
+   },
+   {
+    "block": false
+   }
+  ],
+  [
+   "warn",
+   [
+    1
+   ],
+   {
+    "block": false
+   }
+  ],
+  [
+   "block",
+   {
+    "id": "x",
+    "object": "chat.completion",
+    "model": "m",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "mail john@example.com"
+      },
+      "finish_reason": "stop"
+     }
+    ]
+   },
+   {
+    "thrown": "[PII] Blocked response due to PII detection"
+   }
+  ],
+  [
+   "block",
+   {
+    "id": "john@example.com",
+    "model": "a@b.io",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "ssn 123-45-6789"
+     }
+    ],
+    "stop_reason": "end_turn"
+   },
+   {
+    "thrown": "[PII] Blocked response due to PII detection"
+   }
+  ],
+  [
+   "block",
+   {
+    "object": "response",
+    "output_text": "ip 192.168.1.1",
+    "output": [
+     {
+      "type": "message",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "card 4111 1111 1111 1111"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "thrown": "[PII] Blocked response due to PII detection"
+   }
+  ],
+  [
+   "block",
+   {
+    "choices": [
+     {
+      "message": {
+       "content": "clean"
+      }
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 1
+    }
+   },
+   {
+    "block": false
+   }
+  ],
+  [
+   "block",
+   {
+    "nested": {
+     "deep": [
+      {
+       "text": "x@y.io",
+       "number": 5,
+       "flag": true,
+       "nothing": null
+      }
+     ]
+    }
+   },
+   {
+    "thrown": "[PII] Blocked response due to PII detection"
+   }
+  ],
+  [
+   "block",
+   [
+    1
+   ],
+   {
+    "block": false
+   }
+  ]
+ ]
+}

@@ -998,6 +998,15 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
     if DIAGNOSTIC.contains(&key) {
         return SettingClass::Diagnostic;
     }
+    // The `memory` global setting; the memory features without a native
+    // port refuse with a named reason while configured.
+    if let Some(class) = crate::memory::classify_legacy_setting(key, &parse_value(raw)) {
+        return match class {
+            crate::memory::LegacySetting::AtDefault => SettingClass::AtDefault,
+            crate::memory::LegacySetting::Imported => SettingClass::Imported,
+            crate::memory::LegacySetting::Refused(reason) => SettingClass::Refused { reason },
+        };
+    }
     match key {
         "resilienceSettings" => {
             return match resilience_import(raw) {
@@ -1068,6 +1077,25 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
                     SettingClass::AtDefault
                 }
                 _ => SettingClass::Imported,
+            };
+        }
+        // The `guardrails` global setting; a stored value the legacy schema
+        // would not have accepted is refused.
+        "guardrailAssignments" | "guardrailContentFilter" => {
+            let value = parse_value(raw);
+            let settings = if key == "guardrailAssignments" {
+                crate::guardrails::legacy_settings(Some(&value), None, &[])
+            } else {
+                crate::guardrails::legacy_settings(None, Some(&value), &[])
+            };
+            return if settings == crate::guardrails::GuardrailSettings::default() {
+                SettingClass::AtDefault
+            } else if settings.validate().is_err() {
+                SettingClass::Refused {
+                    reason: "legacy guardrail setting does not pass the native validation",
+                }
+            } else {
+                SettingClass::Imported
             };
         }
         "credentialRedactionEnabled" => {
@@ -1522,6 +1550,35 @@ pub async fn import(
             Value::Bool(true),
         ));
     }
+    let setting = |name: &str| {
+        rows.iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, raw)| parse_value(raw))
+    };
+    let guardrails = crate::guardrails::legacy_settings(
+        setting("guardrailAssignments").as_ref(),
+        setting("guardrailContentFilter").as_ref(),
+        &feature_flag_rows(source).await?,
+    );
+    if guardrails != crate::guardrails::GuardrailSettings::default() {
+        guardrails.validate()?;
+        global.push((
+            crate::global_settings::GUARDRAILS,
+            serde_json::to_value(guardrails).map_err(|_| "invalid legacy guardrail settings")?,
+        ));
+    }
+    let memory_rows: serde_json::Map<String, Value> = rows
+        .iter()
+        .filter(|(key, _)| crate::memory::LEGACY_KEYS.contains(&key.as_str()))
+        .map(|(key, raw)| (key.clone(), parse_value(raw)))
+        .collect();
+    let memory = crate::memory::legacy_settings(&memory_rows);
+    if memory != crate::memory::MemorySettings::default() {
+        global.push((
+            crate::global_settings::MEMORY,
+            serde_json::to_value(memory).map_err(|_| "invalid legacy memory settings")?,
+        ));
+    }
     if rows.iter().any(|(key, raw)| {
         key == "promptCacheAffinityEnabled" && parse_value(raw) == Value::Bool(false)
     }) {
@@ -1841,6 +1898,48 @@ async fn settings_rows(path: &Path) -> Result<Vec<(String, String)>, &'static st
         .await
         .map_err(|_| "cannot close legacy database")?;
     Ok(settings)
+}
+
+/// The legacy guardrail feature flag overrides (`key_value` namespace
+/// `feature_flags`); the cutover refuses every other flag.
+async fn feature_flag_rows(path: &Path) -> Result<Vec<(String, String)>, &'static str> {
+    let mut connection = SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true)
+        .connect()
+        .await
+        .map_err(|_| "cannot open legacy SQLite database read-only")?;
+    let has_table: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='key_value'",
+    )
+    .fetch_one(&mut connection)
+    .await
+    .map_err(|_| "cannot inspect legacy schema")?;
+    let mut flags = Vec::new();
+    if has_table == 1 {
+        let rows = sqlx::query("SELECT key, value FROM key_value WHERE namespace='feature_flags'")
+            .fetch_all(&mut connection)
+            .await
+            .map_err(|_| "cannot read legacy feature flags")?;
+        for row in rows {
+            let key: String = row
+                .try_get("key")
+                .map_err(|_| "invalid legacy feature flag")?;
+            let value: Option<String> = row
+                .try_get("value")
+                .map_err(|_| "invalid legacy feature flag")?;
+            if let Some(value) =
+                value.filter(|_| crate::guardrails::LEGACY_FLAGS.contains(&key.as_str()))
+            {
+                flags.push((key, value));
+            }
+        }
+    }
+    connection
+        .close()
+        .await
+        .map_err(|_| "cannot close legacy database")?;
+    Ok(flags)
 }
 
 #[cfg(test)]

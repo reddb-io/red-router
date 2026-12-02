@@ -3,6 +3,7 @@ import {
   addRustProxyPoolMember,
   createRustProxy,
   deleteRustProxy,
+  getRustProxyHealth,
   getRustProxySettings,
   listRustProxies,
   listRustProxyAssignments,
@@ -12,6 +13,7 @@ import {
   updateRustProxy,
   type RustProxy,
   type RustProxyAssignment,
+  type RustProxyHealth,
   type RustProxyScope,
   type RustProxySettings,
   type RustProxyStrategy,
@@ -50,15 +52,32 @@ interface Snapshot {
   proxies: RustProxy[];
   assignments: RustProxyAssignment[];
   settings: RustProxySettings;
+  health: RustProxyHealth[];
 }
 
 async function loadSnapshot(): Promise<Snapshot> {
-  const [proxies, assignments, settings] = await Promise.all([
+  const [proxies, assignments, settings, health] = await Promise.all([
     listRustProxies(),
     listRustProxyAssignments(),
     getRustProxySettings(),
+    getRustProxyHealth(),
   ]);
-  return { proxies, assignments, settings };
+  return { proxies, assignments, settings, health };
+}
+
+// The last 24 hours of attempts through a proxy, from the daemon's memory.
+function healthLabel(health: RustProxyHealth | undefined): string {
+  if (!health || health.totalRequests === 0) return "no traffic";
+  const rate = health.successRate === null ? "-" : `${health.successRate}%`;
+  const latency = health.avgLatencyMs === null ? "" : `, ${health.avgLatencyMs} ms`;
+  return `${rate} of ${health.totalRequests}${latency}`;
+}
+
+// A member the refusal memory set aside moves to the back of its pools.
+function setAsideLabel(health: RustProxyHealth | undefined): string {
+  if (!health?.setAside) return "-";
+  const until = new Date(health.setAside.endsAt).toLocaleTimeString();
+  return `${health.setAside.kind.split("_").join(" ")} until ${until}`;
 }
 
 export default function Proxies() {
@@ -351,6 +370,8 @@ export default function Proxies() {
                   <th className="px-3 py-2">Auth</th>
                   <th className="px-3 py-2">Status</th>
                   <th className="px-3 py-2">Pools</th>
+                  <th className="px-3 py-2">Health (24 h)</th>
+                  <th className="px-3 py-2">Set aside</th>
                   <th className="px-3 py-2" />
                 </tr>
               </thead>
@@ -368,6 +389,12 @@ export default function Proxies() {
                     <td className="px-3 py-2">{proxy.status}</td>
                     <td className="px-3 py-2">
                       {snapshot.assignments.filter((entry) => entry.proxyId === proxy.id).length}
+                    </td>
+                    <td className="px-3 py-2">
+                      {healthLabel(snapshot.health.find((entry) => entry.proxyId === proxy.id))}
+                    </td>
+                    <td className="px-3 py-2">
+                      {setAsideLabel(snapshot.health.find((entry) => entry.proxyId === proxy.id))}
                     </td>
                     <td className="space-x-3 px-3 py-2 text-right">
                       <button

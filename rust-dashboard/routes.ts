@@ -17,9 +17,14 @@ export type SpaPageId =
   | "legacy-usage"
   | "organizations"
   | "audit"
+  | "guardrails"
+  | "memory"
   | "oidc"
   | "access-tokens"
-  | "proxies";
+  | "proxies"
+  | "settings"
+  | "setup"
+  | "translator";
 
 export interface SpaPageRoute {
   id: SpaPageId;
@@ -55,7 +60,8 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     id: "playground",
     path: "/dashboard/playground",
     label: "Playground",
-    aliases: ["/tools/playground"],
+    aliases: ["/tools/playground", "/dashboard/media-providers"],
+    prefixes: ["/dashboard/media-providers/"],
   },
   {
     id: "providers",
@@ -181,6 +187,17 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     prefixes: ["/dashboard/audit/", "/observe/audit/"],
   },
   {
+    id: "guardrails",
+    path: "/dashboard/guardrails",
+    label: "Guardrails",
+    aliases: ["/dashboard/settings/guardrails"],
+  },
+  {
+    id: "memory",
+    path: "/dashboard/memory",
+    label: "Memory",
+  },
+  {
     id: "oidc",
     path: "/dashboard/oidc",
     label: "Single sign-on",
@@ -197,6 +214,36 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/system/proxy",
     label: "Outbound proxies",
     aliases: ["/system/proxy", "/dashboard/settings/proxy", "/system/settings/proxy"],
+  },
+  {
+    id: "settings",
+    path: "/dashboard/settings",
+    label: "Settings",
+    aliases: [
+      "/system/settings",
+      "/dashboard/settings/prompts",
+      "/dashboard/settings/cache",
+      "/dashboard/settings/advanced",
+      "/dashboard/settings/ai",
+      "/dashboard/settings/routing",
+      "/system/settings/prompts",
+      "/system/settings/cache",
+      "/system/settings/advanced",
+      "/system/settings/ai",
+      "/system/settings/routing",
+    ],
+  },
+  {
+    id: "setup",
+    path: "/dashboard/setup",
+    label: "Setup",
+    aliases: ["/dashboard/onboarding", "/home/setup"],
+  },
+  {
+    id: "translator",
+    path: "/dashboard/translator",
+    label: "Translator",
+    aliases: ["/tools/translator"],
   },
 ] as const;
 

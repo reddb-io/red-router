@@ -1,7 +1,7 @@
 // Legacy `/v1/batches`: a batch reads its JSONL input file, runs every line
 // through the proxy as the client key that created it, and writes the
 // answers and the failures to `batch_output` files; a finished batch cannot
-// be cancelled, another key cannot see it, and an unserved endpoint or a
+// be cancelled, another key cannot see it, and an unknown endpoint or a
 // foreign input file is refused.
 #[tokio::test]
 async fn a_batch_runs_its_lines_as_its_key_and_writes_output_files() {
@@ -104,7 +104,7 @@ async fn a_batch_runs_its_lines_as_its_key_and_writes_output_files() {
             .json(&body)
             .send()
     };
-    // A foreign input file and an unserved endpoint are refused.
+    // A foreign input file and an unknown endpoint are refused.
     let foreign = create(
         stranger,
         serde_json::json!({"input_file_id":input_file,"endpoint":"/v1/chat/completions","completion_window":"24h"}),
@@ -119,7 +119,7 @@ async fn a_batch_runs_its_lines_as_its_key_and_writes_output_files() {
         .contains("Input file not found"));
     let unserved = create(
         owner,
-        serde_json::json!({"input_file_id":input_file,"endpoint":"/v1/moderations","completion_window":"24h"}),
+        serde_json::json!({"input_file_id":input_file,"endpoint":"/v1/audio/speech","completion_window":"24h"}),
     )
     .await
     .unwrap();

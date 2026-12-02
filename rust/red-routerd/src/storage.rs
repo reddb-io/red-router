@@ -1233,12 +1233,17 @@ impl Database {
                         crate::control_plane::batches_api::CREATE,
                         crate::control_plane::batches_api::CREATE_OWNER_INDEX,
                         crate::control_plane::batches_api::CREATE_ITEMS,
+                        crate::control_plane::video_jobs::CREATE,
+                        crate::control_plane::video_jobs::CREATE_OWNER_INDEX,
+                        crate::control_plane::video_jobs::CREATE_UPSTREAM_INDEX,
                         crate::control_plane::cli_tokens::CREATE,
                         crate::control_plane::proxy_registry::CREATE_REGISTRY,
                         crate::control_plane::proxy_registry::CREATE_ASSIGNMENTS,
                         crate::control_plane::proxy_registry::CREATE_ROTATION,
                         crate::control_plane::proxy_registry::CREATE_SETTINGS,
                         crate::control_plane::proxy_registry::CREATE_DIRECT_ACCOUNTS,
+                        crate::control_plane::proxy_subscriptions::CREATE,
+                        crate::control_plane::proxy_subscriptions::CREATE_MEMBERS,
                         crate::control_plane::tenant_users::CREATE,
                         crate::control_plane::tenant_users::CREATE_TENANT_INDEX,
                         crate::control_plane::tenant_users::CREATE_INVITES,
@@ -1251,6 +1256,15 @@ impl Database {
                         crate::control_plane::compression_analytics::CREATE_TIME_INDEX,
                         crate::control_plane::compression_analytics::CREATE_BREAKDOWN,
                         crate::control_plane::compression_analytics::CREATE_BREAKDOWN_INDEX,
+                        crate::control_plane::guardrail_events::CREATE,
+                        crate::control_plane::guardrail_events::CREATE_TIME_INDEX,
+                        crate::control_plane::memories::CREATE,
+                        crate::control_plane::memories::CREATE_KEY_INDEX,
+                        crate::control_plane::memories::CREATE_CREATED_INDEX,
+                        crate::control_plane::memories::CREATE_FTS,
+                        crate::control_plane::memories::CREATE_FTS_INSERT,
+                        crate::control_plane::memories::CREATE_FTS_DELETE,
+                        crate::control_plane::memories::CREATE_FTS_UPDATE,
                         crate::control_plane::routing_api::CREATE_BINDINGS,
                         crate::control_plane::routing_api::CREATE_TENANT_POLICIES,
                         crate::control_plane::webhooks::CREATE,
@@ -6575,7 +6589,7 @@ fn read_sql_usage_export_event(
         .map_err(|_| "invalid usage export event")?;
     let usage_kind: String = text("usage_kind")?;
     let search_units: i64 = integer("search_units")?;
-    if !matches!(usage_kind.as_str(), "tokens" | "rerank")
+    if !crate::native_usage::USAGE_KINDS.contains(&usage_kind.as_str())
         || search_units < 0
         || (usage_kind == "tokens" && search_units != 0)
     {

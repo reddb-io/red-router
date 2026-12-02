@@ -52,6 +52,11 @@
 //!   auto, always).
 //! - `credential_redaction`: the legacy `credentialRedactionEnabled`, the
 //!   credential masker guardrail (`credential_masker`).
+//! - `guardrails`: the legacy `guardrailAssignments` and
+//!   `guardrailContentFilter` settings and the guardrail feature flag
+//!   overrides, the guardrail registry (`guardrails`).
+//! - `memory`: the legacy `memoryEnabled`, `memoryMaxTokens`,
+//!   `memoryRetentionDays` and `memoryStrategy` (`memory`); off by default.
 //! - `combo_auto_promote`: the legacy `comboAutoPromoteEnabled`, which moves
 //!   a combo's successful target to the front of the stored combo.
 //! - `combo_connection_aware_expansion`: the legacy `connectionAwareExpansion`,
@@ -114,6 +119,8 @@ pub(crate) const COMBO_AUTO_PROMOTE: &str = "combo_auto_promote";
 pub(crate) const STRIP_MODEL_PREFIX: &str = "strip_model_prefix";
 pub(crate) const COMBO_CONNECTION_AWARE_EXPANSION: &str = "combo_connection_aware_expansion";
 pub(crate) const CREDENTIAL_REDACTION: &str = "credential_redaction";
+pub(crate) const GUARDRAILS: &str = "guardrails";
+pub(crate) const MEMORY: &str = "memory";
 pub(crate) const CREDENTIAL_HEALTH_INTERVAL_MINUTES: &str = "credential_health_interval_minutes";
 /// Legacy `resolveCredentialHealthSweepInterval` ceiling (a day).
 const MAX_CREDENTIAL_HEALTH_INTERVAL_MINUTES: u64 = 1_440;
@@ -274,6 +281,8 @@ pub(crate) struct Snapshot {
     strip_model_prefix: bool,
     combo_connection_aware_expansion: bool,
     credential_redaction: bool,
+    guardrails: crate::guardrails::GuardrailSettings,
+    memory: crate::memory::MemorySettings,
     credential_health_interval_minutes: Option<u64>,
     model_auto_sync_providers: Vec<String>,
     claude_classifier_compat: crate::claude_classifier_compat::ClaudeClassifierCompatMode,
@@ -448,6 +457,16 @@ impl Snapshot {
     /// Whether the credential masker guardrail is on.
     pub(crate) fn credential_redaction(&self) -> bool {
         self.credential_redaction
+    }
+
+    /// The guardrail registry settings.
+    pub(crate) fn guardrails(&self) -> &crate::guardrails::GuardrailSettings {
+        &self.guardrails
+    }
+
+    /// The memory settings.
+    pub(crate) fn memory(&self) -> &crate::memory::MemorySettings {
+        &self.memory
     }
 
     /// The operator's credential health cadence in minutes (0 is off), when
@@ -633,6 +652,8 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_boolean()
             .then_some(value)
             .ok_or("invalid credential redaction"),
+        GUARDRAILS => crate::guardrails::validate_setting(value),
+        MEMORY => crate::memory::validate_setting(value),
         CREDENTIAL_HEALTH_INTERVAL_MINUTES => value
             .as_u64()
             .filter(|minutes| *minutes <= MAX_CREDENTIAL_HEALTH_INTERVAL_MINUTES)
@@ -793,6 +814,14 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             CREDENTIAL_REDACTION => {
                 snapshot.credential_redaction = value == Value::Bool(true);
+            }
+            GUARDRAILS => {
+                snapshot.guardrails =
+                    serde_json::from_value(value).map_err(|_| "invalid guardrail settings")?;
+            }
+            MEMORY => {
+                snapshot.memory =
+                    serde_json::from_value(value).map_err(|_| "invalid memory settings")?;
             }
             CREDENTIAL_HEALTH_INTERVAL_MINUTES => {
                 snapshot.credential_health_interval_minutes = value.as_u64();

@@ -145,6 +145,15 @@ function UsageBreakdown({ keyId, until }: { keyId: string; until: number }) {
   );
 }
 
+/** The unit a non-token ledger row counts in its `search_units` column. */
+const UNIT_LABELS: Record<string, string> = {
+  rerank: "search units",
+  image: "images",
+  speech: "characters",
+  transcription: "audio seconds",
+  video: "video seconds",
+};
+
 function money(micros: number): string {
   return Number.isSafeInteger(micros)
     ? `$${(micros / 1_000_000).toFixed(6)}`
@@ -267,8 +276,8 @@ export default function UsageReport() {
                       {entry.provider} / {entry.model}
                     </td>
                     <td>
-                      {entry.usage_kind === "rerank"
-                        ? `${entry.search_units.toLocaleString()} search units`
+                      {UNIT_LABELS[entry.usage_kind]
+                        ? `${entry.search_units.toLocaleString()} ${UNIT_LABELS[entry.usage_kind]}`
                         : `${entry.tokens_input.toLocaleString()} in / ${entry.tokens_output.toLocaleString()} out / ${entry.tokens_reasoning.toLocaleString()} reasoning`}
                     </td>
                     <td>{entry.pricing_known ? money(entry.amount_microusd) : "Unpriced"}</td>

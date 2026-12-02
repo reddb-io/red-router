@@ -43,6 +43,8 @@ pub mod fallback_chains;
 pub mod files_api;
 #[path = "github_token_renewal.rs"]
 mod github_token_renewal;
+#[path = "guardrail_events.rs"]
+pub mod guardrail_events;
 #[path = "kiro_refresh.rs"]
 mod kiro_refresh;
 #[path = "learned_queue_limits.rs"]
@@ -57,8 +59,14 @@ pub mod legacy_usage_sink_adoption;
 pub mod log_export;
 #[path = "managed_model_aliases.rs"]
 pub mod managed_model_aliases;
+#[path = "memories.rs"]
+pub mod memories;
+#[path = "proxy_health.rs"]
+pub mod proxy_health;
 #[path = "proxy_registry.rs"]
 pub mod proxy_registry;
+#[path = "proxy_subscriptions.rs"]
+pub mod proxy_subscriptions;
 #[path = "quota_pools.rs"]
 pub mod quota_pools;
 #[path = "quota_schedules.rs"]
@@ -75,6 +83,10 @@ pub mod tenant_portal;
 pub mod tenant_profiles;
 #[path = "tenant_users.rs"]
 pub mod tenant_users;
+#[path = "translator_api.rs"]
+pub mod translator_api;
+#[path = "video_jobs.rs"]
+pub mod video_jobs;
 
 use crate::{
     availability::{AvailabilityStatus, ConnectionCooldownProfile, ProviderAvailability},
@@ -149,6 +161,9 @@ const PROVIDER_QUOTA_POLL_GAP: Duration = Duration::from_millis(500);
 const PROVIDER_QUOTA_LEASE_MS: i64 = 15_000;
 const PROVIDER_QUOTA_TTL_SECONDS: u64 = 180;
 const PROVIDER_QUOTA_MAX_BODY_BYTES: usize = 512 * 1024;
+/// The quota fetch deadline; a registry proxy client carries no overall
+/// timeout of its own, so the direct client's is set per request.
+const PROVIDER_QUOTA_TIMEOUT: Duration = Duration::from_secs(30);
 const USAGE_MAINTENANCE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const USAGE_MAINTENANCE_BATCH_SIZE: i64 = 10_000;
 const CONTEXT_RELAY_GENERATION_LEASE_MS: i64 = 60_000;
@@ -662,11 +677,14 @@ pub(crate) struct NativeUsageRecord<'a> {
     pub(crate) connection_id: Option<&'a str>,
 }
 
-pub(crate) struct NativeRerankUsageRecord<'a> {
+/// A unit-priced answer (rerank search units, images, speech characters or
+/// transcription seconds) for the native usage ledger.
+pub(crate) struct NativeUnitUsageRecord<'a> {
+    pub(crate) kind: crate::native_usage::UsageKind,
     pub(crate) provider: &'a str,
     pub(crate) model: &'a str,
-    pub(crate) search_units: u64,
-    pub(crate) price: Option<&'a crate::native_usage::RerankPrice>,
+    pub(crate) units: u64,
+    pub(crate) price: Option<&'a crate::native_usage::UnitPrice>,
     pub(crate) attribution: &'a crate::native_usage::UsageAttribution,
 }
 
@@ -2744,6 +2762,7 @@ impl ControlPlane {
             plane.spawn_oauth_refresh_sync(oauth_refresh_cadence);
             plane.spawn_provider_quota_sync(quota_cadence);
             plane.spawn_usage_maintenance(USAGE_MAINTENANCE_INTERVAL);
+            plane.spawn_memory_cleanup();
             plane.spawn_model_auto_sync();
         }
         // Restored availability and breaker state feeds the webhook alerts too.
@@ -3278,8 +3297,23 @@ impl ControlPlane {
         )
         .await
         .map_err(|_| "credential_unavailable")?;
+        // Legacy quotaCache runs the usage fetch inside the connection's
+        // proxy context (`runWithProxyContext(resolveProxyForConnection)`):
+        // the quota call leaves through the registry proxy the account
+        // resolves to, and an account whose assigned pools are all dead is
+        // not fetched, as for model discovery.
+        let client = match self
+            .account_proxy(&provider.id, Some(provider.provider.as_str()))
+            .await
+        {
+            proxy_registry::AccountProxy::Direct => self.0.oauth_refresh_client.clone(),
+            proxy_registry::AccountProxy::Via(proxied, _) => proxied.client,
+            proxy_registry::AccountProxy::Blocked => return Err("unavailable"),
+        };
         if oauth.oauth_provider == "agy" {
-            return self.fetch_agy_quota(provider, access_token.as_str()).await;
+            return self
+                .fetch_agy_quota(provider, access_token.as_str(), &client)
+                .await;
         }
         let request = match oauth.oauth_provider.as_str() {
             "codex" => {
@@ -3287,9 +3321,9 @@ impl ControlPlane {
                     .codex_quota_account_id(provider)
                     .await
                     .map_err(|_| "session_unavailable")?;
-                self.0
-                    .oauth_refresh_client
+                client
                     .get(self.0.oauth_refresh.codex_quota_endpoint.clone())
+                    .timeout(PROVIDER_QUOTA_TIMEOUT)
                     .bearer_auth(access_token.as_str())
                     .header(header::ACCEPT, "application/json")
                     .header(header::USER_AGENT, CODEX_USAGE_USER_AGENT)
@@ -3297,10 +3331,9 @@ impl ControlPlane {
                     .header("version", CODEX_USAGE_VERSION)
                     .header("chatgpt-account-id", account_id)
             }
-            "claude" => self
-                .0
-                .oauth_refresh_client
+            "claude" => client
                 .get(self.0.oauth_refresh.claude_quota_endpoint.clone())
+                .timeout(PROVIDER_QUOTA_TIMEOUT)
                 .bearer_auth(access_token.as_str())
                 .header(header::ACCEPT, "application/json, text/plain, */*")
                 .header(header::USER_AGENT, CLAUDE_USAGE_USER_AGENT)
@@ -3350,6 +3383,7 @@ impl ControlPlane {
         &self,
         provider: &StoredProvider,
         access_token: &str,
+        client: &reqwest::Client,
     ) -> Result<crate::provider_quota::Observation, &'static str> {
         let project = self
             .agy_quota_project_id(provider)
@@ -3357,6 +3391,7 @@ impl ControlPlane {
             .map_err(|_| "session_unavailable")?;
         let user_quota = self
             .fetch_agy_quota_value(
+                client,
                 &self.0.oauth_refresh.agy_quota_endpoints,
                 access_token,
                 &project,
@@ -3367,6 +3402,7 @@ impl ControlPlane {
         // unavailable, so do not discard a valid model-bucket observation.
         let summary = self
             .fetch_agy_quota_value(
+                client,
                 &self.0.oauth_refresh.agy_quota_summary_endpoints,
                 access_token,
                 &project,
@@ -3379,6 +3415,7 @@ impl ControlPlane {
 
     async fn fetch_agy_quota_value(
         &self,
+        client: &reqwest::Client,
         endpoints: &[reqwest::Url],
         access_token: &str,
         project: &str,
@@ -3386,10 +3423,9 @@ impl ControlPlane {
         let body = serde_json::json!({"project":project}).to_string();
         let mut last_error = "unavailable";
         for endpoint in endpoints {
-            let response = self
-                .0
-                .oauth_refresh_client
+            let response = client
                 .post(endpoint.clone())
+                .timeout(PROVIDER_QUOTA_TIMEOUT)
                 .bearer_auth(access_token)
                 .header(header::ACCEPT, "application/json")
                 .header(header::CONTENT_TYPE, "application/json")
@@ -4996,7 +5032,7 @@ impl ControlPlane {
                     prices: record.prices,
                     kind: crate::native_usage::UsageKind::Tokens,
                     search_units: 0,
-                    rerank_price: None,
+                    unit_price: None,
                     now_ms: unix_time_ms()?,
                     reserved: identity.usage_quota.is_some(),
                 },
@@ -5028,13 +5064,18 @@ impl ControlPlane {
         Ok(())
     }
 
-    pub(crate) async fn begin_native_rerank_usage(
+    /// Reserve a unit-priced attempt. `legacy_free` answers the legacy routes
+    /// that never priced their media (transcriptions, translations and image
+    /// edits): their units are recorded at a zero price.
+    pub(crate) async fn begin_native_unit_usage(
         &self,
         identity: &crate::policy::ClientIdentity,
-        provider: &str,
-        model: &str,
+        target: (&str, &str),
+        kind: crate::native_usage::UsageKind,
+        legacy_free: bool,
         attribution: &crate::native_usage::UsageAttribution,
-    ) -> Result<(String, Option<crate::native_usage::RerankPrice>), &'static str> {
+    ) -> Result<(String, Option<crate::native_usage::UnitPrice>), &'static str> {
+        let (provider, model) = target;
         let usage = self
             .0
             .native_usage
@@ -5042,7 +5083,14 @@ impl ControlPlane {
             .await
             .clone()
             .ok_or("native usage storage unavailable")?;
-        let price = self.native_rerank_price(provider, model).await?;
+        let price = if legacy_free {
+            Some(crate::native_usage::UnitPrice {
+                per_unit: 0.0,
+                source: "legacy-free",
+            })
+        } else {
+            self.native_unit_price(provider, model, kind).await?
+        };
         let shared_reservation = usage
             .shared_budget_reservation(&identity.tenant_id, &identity.id, attribution)
             .await?;
@@ -5052,7 +5100,7 @@ impl ControlPlane {
             || shared_reservation.is_some())
             && price.is_none()
         {
-            return Err("native spend budget requires rerank pricing");
+            return Err("native spend budget requires unit pricing");
         }
         let event_id = format!("usage_{}", random_token(16)?);
         if identity.usage_quota.is_some() || shared_reservation.is_some() {
@@ -5090,11 +5138,11 @@ impl ControlPlane {
         Ok((event_id, price))
     }
 
-    pub(crate) async fn record_native_rerank_usage(
+    pub(crate) async fn record_native_unit_usage(
         &self,
         event_id: &str,
         identity: &crate::policy::ClientIdentity,
-        record: NativeRerankUsageRecord<'_>,
+        record: NativeUnitUsageRecord<'_>,
     ) -> Result<(), &'static str> {
         let store = self
             .0
@@ -5121,9 +5169,9 @@ impl ControlPlane {
                     model: record.model,
                     usage: &zero,
                     prices: None,
-                    kind: crate::native_usage::UsageKind::Rerank,
-                    search_units: record.search_units,
-                    rerank_price: record.price,
+                    kind: record.kind,
+                    search_units: record.units,
+                    unit_price: record.price,
                     now_ms: unix_time_ms()?,
                     reserved: identity.usage_quota.is_some(),
                 },
@@ -5176,7 +5224,7 @@ impl ControlPlane {
                 prices: attempt.prices.as_ref(),
                 kind: crate::native_usage::UsageKind::Tokens,
                 search_units: 0,
-                rerank_price: None,
+                unit_price: None,
                 now_ms: unix_time_ms()?,
                 reserved: false,
             })
@@ -5209,52 +5257,71 @@ impl ControlPlane {
         .map(Some)
     }
 
-    async fn native_rerank_price(
+    /// Legacy calculateModalCost: the provider's pricing record for the model
+    /// (then its last path segment, like normalizeModelName), reading the
+    /// first present field of the modality like the legacy `??` chain.
+    async fn native_unit_price(
         &self,
         provider: &str,
         model: &str,
-    ) -> Result<Option<crate::native_usage::RerankPrice>, &'static str> {
+        kind: crate::native_usage::UsageKind,
+    ) -> Result<Option<crate::native_usage::UnitPrice>, &'static str> {
+        use crate::native_usage::UsageKind;
+        let fields: [&str; 2] = match kind {
+            UsageKind::Rerank => ["search_unit_cost", "input_cost_per_query"],
+            UsageKind::Image => ["output_cost_per_image", "input_cost_per_image"],
+            UsageKind::Speech => ["input_cost_per_character", "output_cost_per_character"],
+            UsageKind::Transcription => ["input_cost_per_second", "output_cost_per_second"],
+            UsageKind::Video => [
+                "output_cost_per_video_per_second",
+                "input_cost_per_video_per_second",
+            ],
+            UsageKind::Tokens => return Err("token usage has no unit price"),
+        };
+        let normalized = model.rsplit('/').next().unwrap_or(model);
         let pool = self
             .0
             .database
             .sql_pool()
-            .ok_or("native rerank pricing requires SQLite storage")?;
+            .ok_or("native unit pricing requires SQLite storage")?;
         let rows = sqlx::query("SELECT namespace,value FROM key_value WHERE namespace IN ('pricing','models_dev_pricing','pricing_synced') AND lower(key) = lower($1) ORDER BY CASE namespace WHEN 'pricing' THEN 1 WHEN 'models_dev_pricing' THEN 2 ELSE 3 END")
             .bind(provider)
             .fetch_all(pool)
             .await
-            .map_err(|_| "rerank pricing unavailable")?;
+            .map_err(|_| "unit pricing unavailable")?;
         for row in rows {
             let namespace: String = row
                 .try_get("namespace")
-                .map_err(|_| "invalid rerank pricing")?;
-            let raw: String = row.try_get("value").map_err(|_| "invalid rerank pricing")?;
+                .map_err(|_| "invalid unit pricing")?;
+            let raw: String = row.try_get("value").map_err(|_| "invalid unit pricing")?;
             let Ok(models) = serde_json::from_str::<serde_json::Value>(&raw) else {
                 continue;
             };
-            let Some(record) = models.get(model).and_then(serde_json::Value::as_object) else {
+            let Some(record) = models
+                .get(model)
+                .or_else(|| models.get(normalized))
+                .and_then(serde_json::Value::as_object)
+            else {
                 continue;
             };
-            let value = record
-                .get("search_unit_cost")
-                .or_else(|| record.get("input_cost_per_query"));
+            let value = fields
+                .iter()
+                .filter_map(|field| record.get(*field))
+                .find(|value| !value.is_null());
             let Some(value) = value else {
                 continue;
             };
-            let per_search_unit = value
+            let per_unit = value
                 .as_f64()
                 .filter(|price| price.is_finite() && *price >= 0.0)
-                .ok_or("invalid rerank pricing")?;
+                .ok_or("invalid unit pricing")?;
             let source = match namespace.as_str() {
                 "pricing" => "dashboard-user",
                 "models_dev_pricing" => "models.dev",
                 "pricing_synced" => "litellm",
-                _ => return Err("invalid rerank pricing"),
+                _ => return Err("invalid unit pricing"),
             };
-            return Ok(Some(crate::native_usage::RerankPrice {
-                per_search_unit,
-                source,
-            }));
+            return Ok(Some(crate::native_usage::UnitPrice { per_unit, source }));
         }
         Ok(None)
     }
@@ -5846,6 +5913,25 @@ impl ControlPlane {
                         if account.record.provider == "openrouter" =>
                     {
                         ProviderProtocol::OpenAiTranscriptions
+                    }
+                    // Legacy audio and moderation registries: the OpenAI-format
+                    // providers serve these beside chat.
+                    (ProviderProtocol::OpenAiSpeech, ProviderProtocol::OpenAi)
+                        if crate::audio_speech::serves_speech(&account.record.provider) =>
+                    {
+                        ProviderProtocol::OpenAiSpeech
+                    }
+                    (ProviderProtocol::OpenAiTranslations, ProviderProtocol::OpenAi)
+                        if crate::audio_translation::serves_translations(
+                            &account.record.provider,
+                        ) =>
+                    {
+                        ProviderProtocol::OpenAiTranslations
+                    }
+                    (ProviderProtocol::OpenAiModerations, ProviderProtocol::OpenAi)
+                        if crate::moderations::serves_moderations(&account.record.provider) =>
+                    {
+                        ProviderProtocol::OpenAiModerations
                     }
                     (requested, actual) if requested == actual => requested,
                     _ => return None,
@@ -13768,6 +13854,18 @@ async fn probe_provider(
             "model":&model,
             "input_audio":{"data":"","format":"wav"}
         }),
+        ProviderProtocol::OpenAiSpeech => serde_json::json!({
+            "model":&model,
+            "input":"OK",
+            "voice":"alloy"
+        }),
+        // A multipart upload cannot be probed with a JSON body; the model
+        // alone reaches the endpoint and its credential check.
+        ProviderProtocol::OpenAiTranslations => serde_json::json!({"model":&model}),
+        ProviderProtocol::OpenAiModerations => serde_json::json!({
+            "model":&model,
+            "input":"RedRouter connection test"
+        }),
         ProviderProtocol::CohereRerank => serde_json::json!({
             "model":&model,
             "query":"RedRouter connection test",
@@ -15163,7 +15261,9 @@ fn validate_scope_list(values: &[String]) -> Result<(), &'static str> {
                     | "inference:embeddings"
                     | "inference:images"
                     | "inference:audio"
+                    | "inference:moderations"
                     | "inference:rerank"
+                    | "inference:video"
                     | crate::self_service::SELF_USAGE_SCOPE
                     | crate::self_service::SELF_ACCOUNT_QUOTA_SCOPE
                     | crate::self_service::MANAGE_SCOPE
@@ -15182,7 +15282,15 @@ fn validate_endpoint_list(values: &[String]) -> Result<(), &'static str> {
         || values.iter().any(|value| {
             !matches!(
                 value.as_str(),
-                "chat" | "embeddings" | "images" | "audio" | "rerank" | "files" | "batches"
+                "chat"
+                    | "embeddings"
+                    | "images"
+                    | "audio"
+                    | "moderations"
+                    | "rerank"
+                    | "video"
+                    | "files"
+                    | "batches"
             )
         })
     {
@@ -15367,6 +15475,9 @@ fn validate_combo(input: &ComboInput) -> Result<(), &'static str> {
         ProviderProtocol::OpenAiEmbeddings
             | ProviderProtocol::OpenAiImages
             | ProviderProtocol::OpenAiTranscriptions
+            | ProviderProtocol::OpenAiSpeech
+            | ProviderProtocol::OpenAiTranslations
+            | ProviderProtocol::OpenAiModerations
             | ProviderProtocol::CohereRerank
     ) {
         return Err("strategy requires a conversational protocol");

@@ -28,6 +28,8 @@ const SharedBudgets = lazy(() => import("./SharedBudgets"));
 const QuotaShare = lazy(() => import("./QuotaShare"));
 const UsageSinks = lazy(() => import("./UsageSinks"));
 const Webhooks = lazy(() => import("./Webhooks"));
+const Guardrails = lazy(() => import("./Guardrails"));
+const Memory = lazy(() => import("./Memory"));
 const UsageReport = lazy(() => import("./UsageReport"));
 const RequestLog = lazy(() => import("./RequestLog"));
 const OidcSettings = lazy(() => import("./OidcSettings"));
@@ -38,6 +40,9 @@ const AuditLog = lazy(() => import("./AuditLog"));
 const ProviderResilience = lazy(() => import("./ProviderResilience"));
 const AccessTokens = lazy(() => import("./AccessTokens"));
 const Proxies = lazy(() => import("./Proxies"));
+const Settings = lazy(() => import("./Settings"));
+const Setup = lazy(() => import("./Setup"));
+const Translator = lazy(() => import("./Translator"));
 
 const pageComponents: Record<SpaPageId, ComponentType> = {
   overview: Overview,
@@ -58,9 +63,14 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   "legacy-usage": LegacyUsage,
   organizations: Organizations,
   audit: AuditLog,
+  guardrails: Guardrails,
+  memory: Memory,
   oidc: OidcSettings,
   "access-tokens": AccessTokens,
   proxies: Proxies,
+  settings: Settings,
+  setup: Setup,
+  translator: Translator,
 };
 
 interface NavigationArea {
@@ -77,7 +87,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Home",
     description: "Runtime overview",
     icon: "space_dashboard",
-    pages: ["overview"],
+    pages: ["overview", "setup"],
   },
   {
     id: "routing",
@@ -105,14 +115,14 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Tools",
     description: "Test your gateway",
     icon: "build",
-    pages: ["playground"],
+    pages: ["playground", "translator"],
   },
   {
     id: "system",
     label: "System",
-    description: "Authentication and security",
+    description: "Settings, authentication and security",
     icon: "settings",
-    pages: ["oidc", "access-tokens", "proxies"],
+    pages: ["settings", "guardrails", "memory", "oidc", "access-tokens", "proxies"],
   },
 ] as const;
 
@@ -134,9 +144,14 @@ const pageIcons: Record<SpaPageId, string> = {
   "legacy-usage": "query_stats",
   organizations: "business",
   audit: "policy",
+  guardrails: "shield",
+  memory: "psychology",
   oidc: "settings_account_box",
   "access-tokens": "terminal",
   proxies: "lan",
+  settings: "tune",
+  setup: "checklist",
+  translator: "translate",
 };
 
 function NavIcon({ name, className = "" }: { name: string; className?: string }) {

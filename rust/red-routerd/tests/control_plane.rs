@@ -12479,6 +12479,13 @@ include!("cases/image_edits.rs");
 include!("cases/files_api.rs");
 include!("cases/batches_api.rs");
 include!("cases/audio_transcription.rs");
+include!("cases/media_endpoints.rs");
+include!("cases/media_usage.rs");
+include!("cases/media_check_order.rs");
+include!("cases/video_generation.rs");
+include!("cases/text_completions.rs");
+include!("cases/token_count_routes.rs");
+include!("cases/provider_scoped_routes.rs");
 include!("cases/client_key_rotation.rs");
 include!("cases/tenant_lifecycle.rs");
 include!("cases/tenant_portal.rs");
@@ -12495,6 +12502,7 @@ include!("cases/webhooks.rs");
 include!("cases/usage_export_deliveries.rs");
 include!("cases/log_export_destinations.rs");
 include!("cases/log_export_runs.rs");
+include!("cases/memory.rs");
 
 include!("cases/provider_nodes.rs");
 
@@ -12542,6 +12550,7 @@ include!("cases/custom_system_prompt.rs");
 include!("cases/provider_strategies.rs");
 
 include!("cases/no_thinking_alias.rs");
+include!("cases/usage_client_filter.rs");
 
 include!("cases/cooldown_wait.rs");
 
