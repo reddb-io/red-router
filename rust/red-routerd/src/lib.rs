@@ -205,6 +205,12 @@ mod media_providers;
 #[cfg_attr(not(test), allow(dead_code))]
 mod response_cache;
 mod responses_adapter;
+// The Responses client through the Chat hub: the pure translators, wired once
+// the shared client translator hook lands.
+#[allow(dead_code)]
+mod responses_client_stream;
+#[allow(dead_code)]
+mod responses_client_translation;
 pub mod responses_helpers;
 mod responses_input_sanitizer;
 pub mod responses_request;
