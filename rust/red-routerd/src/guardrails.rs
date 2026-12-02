@@ -20,9 +20,9 @@
 //! The media bridges (vision, audio, video) are asynchronous (they call
 //! models), so the proxy runs the ones [`Context::bridges`] leaves on, in
 //! plan order, just before [`check_request`]: their legacy default
-//! priorities (5 to 7) put them first. The vision bridge
-//! (`vision_bridge.rs`) runs; the audio and video bridges stay in the
-//! catalog so stored assignments resolve with the legacy priorities.
+//! priorities (5 to 7) put them first. The vision (`vision_bridge.rs`) and
+//! audio (`audio_bridge.rs`) bridges run; the video bridge stays in the
+//! catalog so stored assignments resolve with the legacy priority.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -54,9 +54,10 @@ pub(crate) const PII_MASKER: &str = "pii-masker";
 pub(crate) const PROMPT_INJECTION: &str = "prompt-injection";
 pub(crate) const CREDENTIAL_MASKER: &str = "credential-masker";
 pub(crate) const VISION_BRIDGE: &str = "vision-bridge";
+pub(crate) const AUDIO_BRIDGE: &str = "audio-bridge";
 
 /// The media bridges the daemon runs (see [`Context::bridges`]).
-const BRIDGES: &[&str] = &[VISION_BRIDGE];
+const BRIDGES: &[&str] = &[VISION_BRIDGE, AUDIO_BRIDGE];
 
 /// Legacy `GUARDRAIL_CATALOG`.
 pub(crate) const CATALOG: &[CatalogEntry] = &[
@@ -70,7 +71,7 @@ pub(crate) const CATALOG: &[CatalogEntry] = &[
         mutates_data: true,
     },
     CatalogEntry {
-        id: "audio-bridge",
+        id: AUDIO_BRIDGE,
         label: "Audio bridge",
         description: "Transcribes audio for models that cannot hear it.",
         stage: CatalogStage::Request,

@@ -238,6 +238,7 @@ mod usage_stream;
 #[allow(dead_code)]
 mod modality_bridge;
 // The bridge guardrails (row 15) and their daemon side.
+mod audio_bridge;
 mod bridge_cache;
 mod media_parts;
 mod modality_bridge_host;

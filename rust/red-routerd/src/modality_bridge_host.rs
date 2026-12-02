@@ -5,15 +5,17 @@
 //!
 //! A bridge reads the calling key's model listing (the same rows its
 //! `/v1/models` shows) for capabilities, combos and "usable" models, and
-//! makes its model calls through the daemon's own router in process, as the
-//! calling key (an environment key calls as `env-key`), like the legacy
-//! self-loop: `x-omniroute-disabled-guardrails` keeps the sub-call from
+//! makes its model calls (vision describes on `/v1/chat/completions`, audio
+//! transcriptions on `/v1/audio/transcriptions`) through the daemon's own
+//! router in process, as the calling key (an environment key calls as
+//! `env-key`), like the legacy self-loop: `x-omniroute-disabled-guardrails` keeps the sub-call from
 //! re-entering the bridge, `x-omniroute-compression: off` keeps compression
 //! away from the media payload, and the in-process [`BridgeCall`] marker
 //! skips the client's concurrency permit the parent request already holds
 //! (the legacy admission bypass). Product client keys have no per-key
 //! listing, so the bridges stand aside for them.
 
+use crate::audio_bridge::AudioHost;
 use crate::control_plane::batches_api::BatchPrincipal;
 use crate::vision_bridge::{CatalogRow, VisionCatalog, VisionHost};
 use crate::{guardrails, policy, ProxyState};
@@ -70,6 +72,44 @@ impl VisionHost for RouterHost<'_> {
     }
 }
 
+impl AudioHost for RouterHost<'_> {
+    async fn transcribe(&self, body: Vec<u8>, boundary: String) -> Result<(u16, String), String> {
+        let mut request = axum::http::Request::builder()
+            .method("POST")
+            .uri("/v1/audio/transcriptions")
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .header(header::ACCEPT, "application/json")
+            .body(Body::from(body))
+            .map_err(|error| error.to_string())?;
+        request
+            .extensions_mut()
+            .insert(BatchPrincipal(self.principal.clone()));
+        request.extensions_mut().insert(BridgeCall);
+        let response = match crate::router(self.state.clone()).oneshot(request).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
+        let status = response.status().as_u16();
+        let bytes = to_bytes(response.into_body(), MAX_ANSWER_BYTES)
+            .await
+            .map_err(|_| "Audio transcription answer could not be read".to_owned())?;
+        Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
+    }
+
+    async fn fetch_clip(&self, url: &str) -> Result<(Vec<u8>, String), String> {
+        crate::cursor_images::fetch_limited(url, false, crate::audio_bridge::MAX_REMOTE_BYTES).await
+    }
+
+    fn boundary_suffix(&self) -> String {
+        crate::request_uuid_v4()
+            .map(|id| id.replace('-', ""))
+            .unwrap_or_default()
+    }
+}
+
 /// The calling key's principal for in-process calls.
 fn principal(policy: &policy::ClientPolicy) -> Arc<str> {
     policy
@@ -95,6 +135,10 @@ async fn vision_catalog(state: &ProxyState, policy: &policy::ClientPolicy) -> Vi
             models
                 .into_iter()
                 .map(|model| CatalogRow {
+                    audio: model
+                        .input_modalities
+                        .as_ref()
+                        .map(|inputs| inputs.iter().any(|input| input == "audio")),
                     vision: model
                         .capabilities
                         .as_ref()
@@ -133,15 +177,33 @@ pub(crate) async fn run_bridges(
     };
     let mut modified = false;
     let mut segments = Vec::new();
+    let mut catalog = None;
+    let host = RouterHost {
+        state,
+        principal: principal(policy),
+    };
     for bridge in bridges {
-        if bridge == guardrails::VISION_BRIDGE && crate::vision_bridge::wants(body, &settings) {
-            let catalog = vision_catalog(state, policy).await;
-            let host = RouterHost {
-                state,
-                principal: principal(policy),
-            };
-            let outcome = crate::vision_bridge::run(body, &settings, &catalog, &host).await;
+        let wanted = match bridge {
+            guardrails::VISION_BRIDGE => crate::vision_bridge::wants(body, &settings),
+            guardrails::AUDIO_BRIDGE => crate::audio_bridge::wants(body, &settings),
+            _ => false,
+        };
+        if !wanted {
+            continue;
+        }
+        if catalog.is_none() {
+            catalog = Some(vision_catalog(state, policy).await);
+        }
+        let Some(catalog) = catalog.as_ref() else {
+            continue;
+        };
+        if bridge == guardrails::VISION_BRIDGE {
+            let outcome = crate::vision_bridge::run(body, &settings, catalog, &host).await;
             modified |= outcome.modified();
+            segments.extend(outcome.header_segment());
+        } else {
+            let outcome = crate::audio_bridge::run(body, &settings, catalog, &host).await;
+            modified |= outcome != crate::audio_bridge::AudioOutcome::Unchanged;
             segments.extend(outcome.header_segment());
         }
     }

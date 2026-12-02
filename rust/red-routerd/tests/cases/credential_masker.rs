@@ -239,8 +239,9 @@ async fn the_credential_masker_redacts_requests_and_answers() {
         .await
         .unwrap();
     assert_eq!(listing["guardrails"][0]["name"], "vision-bridge");
-    assert_eq!(listing["guardrails"][4]["name"], "credential-masker");
-    assert_eq!(listing["guardrails"][4]["priority"], 95);
+    assert_eq!(listing["guardrails"][1]["name"], "audio-bridge");
+    assert_eq!(listing["guardrails"][5]["name"], "credential-masker");
+    assert_eq!(listing["guardrails"][5]["priority"], 95);
     assert_eq!(listing["catalog"].as_array().unwrap().len(), 7);
 
     // The PII masker (legacy PII_REDACTION_ENABLED) runs through the same

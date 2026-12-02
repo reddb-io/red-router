@@ -358,6 +358,16 @@ async fn addresses(url: &reqwest::Url) -> Result<(Option<String>, Vec<SocketAddr
 /// Legacy `fetchImageBytes`: manual redirects, each hop re-checked; an
 /// `image/*` answer read up to the decode ceiling.
 pub(crate) async fn fetch(url: &str) -> Result<(Vec<u8>, String), String> {
+    fetch_limited(url, true, MAX_DECODE_BYTES).await
+}
+
+/// [`fetch`] under another size ceiling, of any content type when
+/// `image_only` is off (the audio bridge's remote clips).
+pub(crate) async fn fetch_limited(
+    url: &str,
+    image_only: bool,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, String), String> {
     let mut current = url.to_owned();
     for _ in 0..=MAX_REDIRECTS {
         let parsed = validate(&current).map_err(str::to_owned)?;
@@ -405,12 +415,12 @@ pub(crate) async fn fetch(url: &str) -> Result<(Vec<u8>, String), String> {
             .unwrap_or_default()
             .trim()
             .to_owned();
-        if !mime.starts_with("image/") {
+        if image_only && !mime.starts_with("image/") {
             return Err("Image URL did not return an image content type.".to_owned());
         }
         if response
             .content_length()
-            .is_some_and(|length| length > MAX_DECODE_BYTES as u64)
+            .is_some_and(|length| length > max_bytes as u64)
         {
             return Err(TOO_LARGE.to_owned());
         }
@@ -418,7 +428,7 @@ pub(crate) async fn fetch(url: &str) -> Result<(Vec<u8>, String), String> {
         loop {
             match response.chunk().await {
                 Ok(Some(chunk)) => {
-                    if data.len() + chunk.len() > MAX_DECODE_BYTES {
+                    if data.len() + chunk.len() > max_bytes {
                         return Err(TOO_LARGE.to_owned());
                     }
                     data.extend_from_slice(&chunk);

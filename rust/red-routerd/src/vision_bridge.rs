@@ -511,6 +511,9 @@ pub(crate) struct CatalogRow {
     pub(crate) id: String,
     /// The row's `vision` capability, when it states one.
     pub(crate) vision: Option<bool>,
+    /// Whether the row's input modalities include audio, when it lists
+    /// them.
+    pub(crate) audio: Option<bool>,
     /// A combo's routable member ids.
     pub(crate) members: Option<Vec<String>>,
 }
@@ -529,11 +532,33 @@ impl VisionCatalog {
         self.rows.as_ref()?.iter().find(|row| row.id == id)
     }
 
-    /// Legacy `hasUsableCredentialsForModel`: whether the key can use the
-    /// model; `None` when unknown.
+    /// Legacy `hasUsableCredentialsForModel`: whether the key reaches the
+    /// model's provider (it lists the model, or another model under the same
+    /// `provider/` prefix); `None` when unknown.
     pub(crate) fn usable(&self, model: &str) -> Option<bool> {
         let rows = self.rows.as_ref()?;
-        Some(rows.iter().any(|row| row.id == model))
+        let provider = model.split_once('/').map(|(provider, _)| provider);
+        Some(rows.iter().any(|row| {
+            row.id == model
+                || provider.is_some_and(|provider| {
+                    row.members.is_none()
+                        && row.id.split_once('/').map(|(prefix, _)| prefix) == Some(provider)
+                })
+        }))
+    }
+
+    /// Legacy `getResolvedModelCapabilities(model).supportsAudio`.
+    pub(crate) fn audio(&self, model: &str) -> Option<bool> {
+        if let Some(audio) = self
+            .row(model)
+            .filter(|row| row.members.is_none())
+            .and_then(|row| row.audio)
+        {
+            return Some(audio);
+        }
+        let spec =
+            |id: &str| crate::model_specs::model_spec(id).and_then(|spec| spec.supports_audio);
+        spec(model).or_else(|| spec(model.split_once('/')?.1))
     }
 
     /// Legacy `getResolvedModelCapabilities(model).supportsVision`.
@@ -1399,6 +1424,7 @@ mod tests {
                     .map(|(id, vision, members)| CatalogRow {
                         id: (*id).to_owned(),
                         vision: *vision,
+                        audio: None,
                         members: members
                             .map(|members| members.iter().map(|m| (*m).to_owned()).collect()),
                     })

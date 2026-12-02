@@ -1,0 +1,669 @@
+{
+ "extract": [
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "no audio"
+     }
+    ]
+   },
+   "parts": [],
+   "replaced": [
+    {
+     "messages": [
+      {
+       "role": "user",
+       "content": "no audio"
+      }
+     ]
+    },
+    {
+     "messages": [
+      {
+       "role": "user",
+       "content": "no audio"
+      }
+     ]
+    },
+    {
+     "messages": [
+      {
+       "role": "user",
+       "content": "no audio"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "transcribe"
+       },
+       {
+        "type": "input_audio",
+        "input_audio": {
+         "data": "UklGRg==",
+         "format": " WAV "
+        }
+       },
+       {
+        "type": "input_audio",
+        "input_audio": {
+         "data": "AAAA"
+        }
+       },
+       {
+        "type": "input_audio",
+        "input_audio": {
+         "data": "",
+         "format": "mp3"
+        }
+       },
+       {
+        "type": "audio_url",
+        "audio_url": {
+         "url": "https://cdn.example.com/talk.MP3?x=1"
+        }
+       },
+       {
+        "type": "audio_url",
+        "audio_url": "https://cdn.example.com/noext"
+       },
+       {
+        "type": "audio_url",
+        "audio_url": "https://cdn.example.com/clip.xyz"
+       },
+       {
+        "type": "audio_url",
+        "audio_url": "data:audio/x-wav;base64,AAAA"
+       },
+       {
+        "type": "audio_url",
+        "audio_url": "data:audio/unknown;base64,AAAA"
+       },
+       {
+        "type": "audio_url",
+        "audio_url": "not a url"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "document",
+        "source": {
+         "media_type": "audio/MPEG",
+         "data": "SUQz"
+        }
+       },
+       {
+        "type": "document",
+        "source": {
+         "media_type": "audio/x-custom",
+         "data": "SUQz"
+        }
+       },
+       {
+        "type": "tool_result",
+        "content": [
+         {
+          "type": "input_audio",
+          "input_audio": {
+           "data": "BBBB"
+          }
+         }
+        ]
+       },
+       {
+        "type": "input_audio",
+        "input_audio": {
+         "data": "CCCC",
+         "format": 5
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "parts": [
+    {
+     "messageIndex": 0,
+     "partIndex": 1,
+     "ref": "UklGRg==",
+     "shape": "input_audio",
+     "format": "wav"
+    },
+    {
+     "messageIndex": 0,
+     "partIndex": 2,
+     "ref": "AAAA",
+     "shape": "input_audio"
+    },
+    {
+     "messageIndex": 0,
+     "partIndex": 4,
+     "ref": "https://cdn.example.com/talk.MP3?x=1",
+     "shape": "audio_url",
+     "format": "mp3"
+    },
+    {
+     "messageIndex": 0,
+     "partIndex": 5,
+     "ref": "https://cdn.example.com/noext",
+     "shape": "audio_url"
+    },
+    {
+     "messageIndex": 0,
+     "partIndex": 6,
+     "ref": "https://cdn.example.com/clip.xyz",
+     "shape": "audio_url"
+    },
+    {
+     "messageIndex": 0,
+     "partIndex": 7,
+     "ref": "data:audio/x-wav;base64,AAAA",
+     "shape": "audio_url",
+     "format": "wav"
+    },
+    {
+     "messageIndex": 0,
+     "partIndex": 8,
+     "ref": "data:audio/unknown;base64,AAAA",
+     "shape": "audio_url"
+    },
+    {
+     "messageIndex": 0,
+     "partIndex": 9,
+     "ref": "not a url",
+     "shape": "audio_url"
+    },
+    {
+     "messageIndex": 1,
+     "partIndex": 0,
+     "ref": "SUQz",
+     "shape": "audio_source",
+     "format": "mp3"
+    },
+    {
+     "messageIndex": 1,
+     "partIndex": 1,
+     "ref": "SUQz",
+     "shape": "audio_source"
+    },
+    {
+     "messageIndex": 1,
+     "partIndex": 3,
+     "ref": "CCCC",
+     "shape": "input_audio"
+    }
+   ],
+   "replaced": [
+    {
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "transcribe"
+        },
+        {
+         "type": "input_audio",
+         "input_audio": {
+          "data": "UklGRg==",
+          "format": " WAV "
+         }
+        },
+        {
+         "type": "input_audio",
+         "input_audio": {
+          "data": "AAAA"
+         }
+        },
+        {
+         "type": "input_audio",
+         "input_audio": {
+          "data": "",
+          "format": "mp3"
+         }
+        },
+        {
+         "type": "audio_url",
+         "audio_url": {
+          "url": "https://cdn.example.com/talk.MP3?x=1"
+         }
+        },
+        {
+         "type": "audio_url",
+         "audio_url": "https://cdn.example.com/noext"
+        },
+        {
+         "type": "audio_url",
+         "audio_url": "https://cdn.example.com/clip.xyz"
+        },
+        {
+         "type": "audio_url",
+         "audio_url": "data:audio/x-wav;base64,AAAA"
+        },
+        {
+         "type": "audio_url",
+         "audio_url": "data:audio/unknown;base64,AAAA"
+        },
+        {
+         "type": "audio_url",
+         "audio_url": "not a url"
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "document",
+         "source": {
+          "media_type": "audio/MPEG",
+          "data": "SUQz"
+         }
+        },
+        {
+         "type": "document",
+         "source": {
+          "media_type": "audio/x-custom",
+          "data": "SUQz"
+         }
+        },
+        {
+         "type": "tool_result",
+         "content": [
+          {
+           "type": "input_audio",
+           "input_audio": {
+            "data": "BBBB"
+           }
+          }
+         ]
+        },
+        {
+         "type": "input_audio",
+         "input_audio": {
+          "data": "CCCC",
+          "format": 5
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "transcribe"
+        },
+        {
+         "type": "text",
+         "text": "[Audio 1]: hi"
+        },
+        {
+         "type": "input_audio",
+         "input_audio": {
+          "data": "AAAA"
+         }
+        },
+        {
+         "type": "input_audio",
+         "input_audio": {
+          "data": "",
+          "format": "mp3"
+         }
+        },
+        {
+         "type": "audio_url",
+         "audio_url": {
+          "url": "https://cdn.example.com/talk.MP3?x=1"
+         }
+        },
+        {
+         "type": "audio_url",
+         "audio_url": "https://cdn.example.com/noext"
+        },
+        {
+         "type": "audio_url",
+         "audio_url": "https://cdn.example.com/clip.xyz"
+        },
+        {
+         "type": "audio_url",
+         "audio_url": "data:audio/x-wav;base64,AAAA"
+        },
+        {
+         "type": "audio_url",
+         "audio_url": "data:audio/unknown;base64,AAAA"
+        },
+        {
+         "type": "audio_url",
+         "audio_url": "not a url"
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "document",
+         "source": {
+          "media_type": "audio/MPEG",
+          "data": "SUQz"
+         }
+        },
+        {
+         "type": "document",
+         "source": {
+          "media_type": "audio/x-custom",
+          "data": "SUQz"
+         }
+        },
+        {
+         "type": "tool_result",
+         "content": [
+          {
+           "type": "input_audio",
+           "input_audio": {
+            "data": "BBBB"
+           }
+          }
+         ]
+        },
+        {
+         "type": "input_audio",
+         "input_audio": {
+          "data": "CCCC",
+          "format": 5
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "transcribe"
+        },
+        {
+         "type": "text",
+         "text": "[Audio 1]: a"
+        },
+        {
+         "type": "input_audio",
+         "input_audio": {
+          "data": "AAAA"
+         }
+        },
+        {
+         "type": "input_audio",
+         "input_audio": {
+          "data": "",
+          "format": "mp3"
+         }
+        },
+        {
+         "type": "text",
+         "text": "[Audio 3]: c"
+        },
+        {
+         "type": "text",
+         "text": "[Audio 4]: d"
+        },
+        {
+         "type": "text",
+         "text": "[Audio 5]: e"
+        },
+        {
+         "type": "text",
+         "text": "[Audio 6]: f"
+        },
+        {
+         "type": "text",
+         "text": "[Audio 7]: g"
+        },
+        {
+         "type": "text",
+         "text": "[Audio 8]: h"
+        }
+       ]
+      },
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "[Audio 9]: i"
+        },
+        {
+         "type": "text",
+         "text": "[Audio 10]: j"
+        },
+        {
+         "type": "tool_result",
+         "content": [
+          {
+           "type": "input_audio",
+           "input_audio": {
+            "data": "BBBB"
+           }
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": "[Audio 11]: k"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "transcriptionModels": [
+  "vertex/gemini-2.5-flash",
+  "vertex/gemini-2.5-pro",
+  "vertex/gemini-2.0-flash",
+  "openai/whisper-1",
+  "openai/gpt-4o-transcription",
+  "openrouter/deepgram/nova-3",
+  "openrouter/microsoft/mai-transcribe-1.5",
+  "openrouter/nvidia/parakeet-tdt-0.6b-v3",
+  "openrouter/mistralai/voxtral-mini-transcribe",
+  "openrouter/qwen/qwen3-asr-flash-2026-02-10",
+  "openrouter/google/chirp-3",
+  "openrouter/openai/gpt-4o-mini-transcribe",
+  "openrouter/openai/whisper-large-v3",
+  "openrouter/openai/whisper-large-v3-turbo",
+  "openrouter/openai/whisper-1",
+  "openrouter/openai/gpt-4o-transcribe",
+  "cohere/cohere-transcribe-03-2026",
+  "groq/whisper-large-v3",
+  "groq/whisper-large-v3-turbo",
+  "groq/distil-whisper-large-v3-en",
+  "deepgram/nova-3",
+  "deepgram/nova-2",
+  "deepgram/whisper-large",
+  "pollinations/whisper",
+  "together/openai/whisper-large-v3",
+  "together/openai/whisper-large-v3-turbo",
+  "assemblyai/universal-3-pro",
+  "assemblyai/universal-2",
+  "soniox/stt-async-v5",
+  "soniox/stt-async-v4",
+  "nvidia/parakeet-ctc-1.1b-asr",
+  "nvidia/openai/whisper-large-v3",
+  "huggingface/openai/whisper-large-v3-turbo",
+  "huggingface/openai/whisper-large-v3",
+  "qwen/qwen3-asr",
+  "kie/elevenlabs/speech-to-text",
+  "kie/elevenlabs/audio-isolation",
+  "gladia/solaria-1",
+  "gladia/solaria-mini",
+  "rev-ai/machine",
+  "rev-ai/low_cost",
+  "rev-ai/fusion",
+  "speechmatics/enhanced",
+  "nanogpt/whisper-1",
+  "nanogpt/gpt-4o-transcription",
+  "selfhosted-stt/whisper-1"
+ ],
+ "selections": [
+  {
+   "configured": "auto",
+   "usable": [],
+   "selected": null
+  },
+  {
+   "configured": "auto",
+   "usable": [
+    "groq"
+   ],
+   "selected": "groq/whisper-large-v3"
+  },
+  {
+   "configured": "auto",
+   "usable": [
+    "openai",
+    "groq"
+   ],
+   "selected": "openai/whisper-1"
+  },
+  {
+   "configured": "auto",
+   "usable": [
+    "deepgram"
+   ],
+   "selected": "deepgram/nova-3"
+  },
+  {
+   "configured": "",
+   "usable": [],
+   "selected": null
+  },
+  {
+   "configured": "",
+   "usable": [
+    "groq"
+   ],
+   "selected": "groq/whisper-large-v3"
+  },
+  {
+   "configured": "",
+   "usable": [
+    "openai",
+    "groq"
+   ],
+   "selected": "openai/whisper-1"
+  },
+  {
+   "configured": "",
+   "usable": [
+    "deepgram"
+   ],
+   "selected": "deepgram/nova-3"
+  },
+  {
+   "configured": "  ",
+   "usable": [],
+   "selected": null
+  },
+  {
+   "configured": "  ",
+   "usable": [
+    "groq"
+   ],
+   "selected": "groq/whisper-large-v3"
+  },
+  {
+   "configured": "  ",
+   "usable": [
+    "openai",
+    "groq"
+   ],
+   "selected": "openai/whisper-1"
+  },
+  {
+   "configured": "  ",
+   "usable": [
+    "deepgram"
+   ],
+   "selected": "deepgram/nova-3"
+  },
+  {
+   "configured": " openai/whisper-1 ",
+   "usable": [],
+   "selected": "openai/whisper-1"
+  },
+  {
+   "configured": " openai/whisper-1 ",
+   "usable": [
+    "groq"
+   ],
+   "selected": null
+  },
+  {
+   "configured": " openai/whisper-1 ",
+   "usable": [
+    "openai",
+    "groq"
+   ],
+   "selected": "openai/whisper-1"
+  },
+  {
+   "configured": " openai/whisper-1 ",
+   "usable": [
+    "deepgram"
+   ],
+   "selected": null
+  },
+  {
+   "configured": "missing/stt",
+   "usable": [],
+   "selected": null
+  },
+  {
+   "configured": "missing/stt",
+   "usable": [
+    "groq"
+   ],
+   "selected": null
+  },
+  {
+   "configured": "missing/stt",
+   "usable": [
+    "openai",
+    "groq"
+   ],
+   "selected": null
+  },
+  {
+   "configured": "missing/stt",
+   "usable": [
+    "deepgram"
+   ],
+   "selected": null
+  }
+ ]
+}
