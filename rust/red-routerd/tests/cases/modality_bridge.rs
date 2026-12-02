@@ -79,9 +79,16 @@ async fn the_video_runtime_status_answers_loopback_admins() {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["cache-control"], "no-store");
     let stats: serde_json::Value = response.json().await.unwrap();
+    // The counters are process-wide: other cases of this binary may have
+    // bridged already, so only the video counters (no bridge yet) are zero.
     for modality in ["vision", "audio", "video"] {
-        assert_eq!(stats[modality]["attempts"], 0, "{modality}");
-        assert_eq!(stats[modality]["lastUsedAt"], serde_json::Value::Null);
+        assert!(stats[modality]["attempts"].is_u64(), "{modality}");
+        assert!(
+            stats[modality]["averageLatencyMs"].is_number(),
+            "{modality}"
+        );
     }
+    assert_eq!(stats["video"]["attempts"], 0);
+    assert_eq!(stats["video"]["lastUsedAt"], serde_json::Value::Null);
     server.abort();
 }
