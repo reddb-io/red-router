@@ -346,6 +346,8 @@ struct OAuthRefreshConfig {
     github_oauth_endpoint: reqwest::Url,
     cline_endpoint: reqwest::Url,
     cursor_endpoint: reqwest::Url,
+    codebuddy_cn_endpoint: reqwest::Url,
+    codebuddy_intl_endpoint: reqwest::Url,
     /// The test server standing in for every Kiro refresh endpoint.
     kiro_test_endpoint: Option<reqwest::Url>,
     xai_endpoint: reqwest::Url,
@@ -2195,6 +2197,12 @@ impl OAuthRefreshConfig {
                 .map_err(|_| "invalid Cline OAuth refresh URL")?,
             cursor_endpoint: reqwest::Url::parse(crate::cursor::REFRESH_URL)
                 .map_err(|_| "invalid Cursor token exchange URL")?,
+            codebuddy_cn_endpoint: reqwest::Url::parse(crate::codebuddy::Edition::Cn.refresh_url())
+                .map_err(|_| "invalid CodeBuddy CN refresh URL")?,
+            codebuddy_intl_endpoint: reqwest::Url::parse(
+                crate::codebuddy::Edition::Intl.refresh_url(),
+            )
+            .map_err(|_| "invalid CodeBuddy international refresh URL")?,
             kiro_test_endpoint: None,
             xai_endpoint: reqwest::Url::parse(XAI_OAUTH_TOKEN_URL)
                 .map_err(|_| "invalid xAI OAuth token URL")?,
@@ -2304,6 +2312,14 @@ impl OAuthRefreshConfig {
         cursor_endpoint.set_path("/cursor-refresh");
         cursor_endpoint.set_query(None);
         cursor_endpoint.set_fragment(None);
+        let mut codebuddy_cn_endpoint = codex_endpoint.clone();
+        codebuddy_cn_endpoint.set_path("/codebuddy-cn-refresh");
+        codebuddy_cn_endpoint.set_query(None);
+        codebuddy_cn_endpoint.set_fragment(None);
+        let mut codebuddy_intl_endpoint = codex_endpoint.clone();
+        codebuddy_intl_endpoint.set_path("/codebuddy-intl-refresh");
+        codebuddy_intl_endpoint.set_query(None);
+        codebuddy_intl_endpoint.set_fragment(None);
         let mut xai_endpoint = codex_endpoint.clone();
         xai_endpoint.set_path("/xai-token");
         xai_endpoint.set_query(None);
@@ -2342,6 +2358,8 @@ impl OAuthRefreshConfig {
             github_oauth_endpoint,
             cline_endpoint,
             cursor_endpoint,
+            codebuddy_cn_endpoint,
+            codebuddy_intl_endpoint,
             kiro_test_endpoint,
             xai_endpoint,
             xai_client_id: "test-xai-client".to_owned(),
@@ -3915,6 +3933,9 @@ impl ControlPlane {
         if oauth_provider == "cursor" {
             return self.exchange_cursor_token(refresh_token).await;
         }
+        if let Some(edition) = crate::codebuddy::Edition::of(Some(oauth_provider)) {
+            return self.exchange_codebuddy_token(edition, refresh_token).await;
+        }
         let (endpoint, client_id, client_secret, claude) = match oauth_provider {
             "codex" => (
                 &self.0.oauth_refresh.codex_endpoint,
@@ -4225,6 +4246,90 @@ impl ControlPlane {
                 status: Some(status),
             },
         )?;
+        Ok(OAuthTokenPair {
+            access_token: Zeroizing::new(validate_oauth_token(&refreshed.access_token)?),
+            refresh_token: Zeroizing::new(validate_oauth_token(&refreshed.refresh_token)?),
+            expires_at_unix: refreshed.expires_at_unix,
+        })
+    }
+
+    /// Legacy `refreshCodebuddyCnToken` / `refreshCodebuddyIntlToken`: an
+    /// empty JSON POST carrying the refresh token in `X-Refresh-Token`,
+    /// answered `{code: 0, data: {...}}`. The legacy refresh names no
+    /// terminal outcome (every failure is a retryable null), so none is
+    /// terminal here either.
+    async fn exchange_codebuddy_token(
+        &self,
+        edition: crate::codebuddy::Edition,
+        refresh_token: &str,
+    ) -> Result<OAuthTokenPair, OAuthExchangeFailure> {
+        let refresh_token = validate_oauth_token(refresh_token)?;
+        let headers =
+            edition
+                .refresh_headers(&refresh_token)
+                .ok_or(OAuthExchangeFailure::Transient {
+                    category: "invalid_response",
+                    status: None,
+                })?;
+        let endpoint = match edition {
+            crate::codebuddy::Edition::Cn => &self.0.oauth_refresh.codebuddy_cn_endpoint,
+            crate::codebuddy::Edition::Intl => &self.0.oauth_refresh.codebuddy_intl_endpoint,
+        };
+        let response = self
+            .0
+            .oauth_refresh_client
+            .post(endpoint.clone())
+            .headers(headers)
+            .header(header::CONTENT_TYPE.as_str(), "application/json")
+            .body("{}")
+            .timeout(Duration::from_secs(15))
+            .send()
+            .await
+            .map_err(|error| OAuthExchangeFailure::Transient {
+                category: if error.is_timeout() {
+                    "timeout"
+                } else {
+                    "unavailable"
+                },
+                status: None,
+            })?;
+        let status = response.status().as_u16();
+        let body = read_bounded_response(response, OAUTH_REFRESH_MAX_BODY_BYTES)
+            .await
+            .map_err(|category| OAuthExchangeFailure::Transient {
+                category,
+                status: Some(status),
+            })?;
+        if !(200..300).contains(&status) {
+            let value: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let code = oauth_error_code(&value);
+            if oauth_terminal_error(edition.provider(), status, &code) {
+                return Err(OAuthExchangeFailure::Terminal { code, status });
+            }
+            return Err(OAuthExchangeFailure::Transient {
+                category: if status == 429 {
+                    "rate_limited"
+                } else if status >= 500 {
+                    "upstream_error"
+                } else {
+                    "request_rejected"
+                },
+                status: Some(status),
+            });
+        }
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+        let now = unix_time_seconds()
+            .ok()
+            .and_then(|value| i64::try_from(value).ok())
+            .ok_or(OAuthExchangeFailure::Transient {
+                category: "invalid_response",
+                status: Some(status),
+            })?;
+        let refreshed = crate::codebuddy::parse_refresh(edition, &value, &refresh_token, now)
+            .ok_or(OAuthExchangeFailure::Transient {
+                category: "invalid_response",
+                status: Some(status),
+            })?;
         Ok(OAuthTokenPair {
             access_token: Zeroizing::new(validate_oauth_token(&refreshed.access_token)?),
             refresh_token: Zeroizing::new(validate_oauth_token(&refreshed.refresh_token)?),
@@ -7729,6 +7834,8 @@ impl ControlPlane {
                         | "cline"
                         | "kiro"
                         | "cursor"
+                        | "codebuddy-cn"
+                        | "codebuddy-intl"
                 ) {
                     return Err("unsupported OAuth provider");
                 }
@@ -12318,6 +12425,8 @@ impl ControlPlane {
                         | "cline"
                         | "kiro"
                         | "cursor"
+                        | "codebuddy-cn"
+                        | "codebuddy-intl"
                 ) || record.generation < 0
                     || record.refresh_token_ciphertext.is_empty()
                 {
@@ -15878,6 +15987,9 @@ fn oauth_rotation_group(provider: &str, provider_id: &str) -> Result<String, &'s
         "cline" => "cline-workos",
         "kiro" => "kiro-aws",
         "cursor" => return Ok(format!("cursor-session:{provider_id}")),
+        // Not grouped by the legacy serializer: each gateway refreshes on its own lane.
+        "codebuddy-cn" => "codebuddy-cn",
+        "codebuddy-intl" => "codebuddy-intl",
         _ => return Err("unsupported OAuth provider"),
     }
     .to_owned())
@@ -16419,6 +16531,8 @@ fn oauth_terminal_error(provider: &str, status: u16, code: &str) -> bool {
         }
         "cline" => crate::cline::terminal_refresh_error(code),
         "cursor" => crate::cursor::terminal_refresh_status(status),
+        // Legacy refreshCodebuddy*Token returns a retryable null on every failure.
+        "codebuddy-cn" | "codebuddy-intl" => false,
         "kiro" => matches!(
             code,
             "InvalidGrantException" | "ExpiredTokenException" | "invalid_grant" | "invalid_client"

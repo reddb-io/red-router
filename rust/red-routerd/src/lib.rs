@@ -26,6 +26,7 @@ pub mod claude_classifier_compat;
 pub mod client_key_catalog;
 pub mod client_key_limits;
 mod cline;
+mod codebuddy;
 mod codex_identity;
 mod codex_request;
 mod codex_stream_peek;
@@ -11800,6 +11801,35 @@ async fn proxy_attempts(
                 }
             }
         }
+        // Legacy CodeBuddy executors: both gateways only stream, so the shaped
+        // request goes streaming and a client that asked for one object gets
+        // the stream folded back like a Cline answer.
+        let codebuddy_edition = if attempt_protocol == ProviderProtocol::OpenAi {
+            codebuddy::Edition::of(
+                target
+                    .and_then(|target| target.provider_name.as_deref())
+                    .or_else(|| {
+                        live_provider
+                            .as_ref()
+                            .and_then(|provider| provider.provider_name.as_deref())
+                    }),
+            )
+        } else {
+            None
+        };
+        if let Some(edition) = codebuddy_edition {
+            let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&payload) else {
+                return error(StatusCode::BAD_REQUEST, "Invalid request body");
+            };
+            cline_folded |= edition.shape(&mut value);
+            payload = match serde_json::to_vec(&value) {
+                Ok(shaped) => shaped,
+                Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
+            };
+        }
+        let codebuddy_headers = codebuddy_edition.map(|edition| {
+            edition.headers(parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true))
+        });
         // Legacy KiroExecutor: the chat request is translated to a
         // CodeWhisperer conversation and the event stream answer back; a
         // client that asked for one object gets the stream folded.
@@ -12225,6 +12255,10 @@ async fn proxy_attempts(
             }
             // Assigned, so the Kiro event-stream Accept replaces the client's.
             if let Some(headers) = kiro_headers.as_ref() {
+                upstream = upstream.headers(headers.clone());
+            }
+            // Assigned: the CodeBuddy client identity replaces the client's.
+            if let Some(headers) = codebuddy_headers.as_ref() {
                 upstream = upstream.headers(headers.clone());
             }
             if let Some(headers) = target
