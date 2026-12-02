@@ -6312,6 +6312,15 @@ async fn images_edits(State(state): State<ProxyState>, request: Request) -> Resp
         Ok(json) => json,
         Err(message) => return error(StatusCode::BAD_REQUEST, message),
     };
+    // fal's FLUX.2 edit models run on a fal media account (legacy
+    // `handleFalAIImageEdit`).
+    if input
+        .model
+        .as_deref()
+        .is_some_and(control_plane::video_jobs::fal_edit_model)
+    {
+        return control_plane::video_jobs::fal_image_edit(state, parts.headers, input).await;
+    }
     parts.headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),

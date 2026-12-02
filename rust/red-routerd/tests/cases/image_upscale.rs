@@ -2,7 +2,8 @@
 // media accounts upscale a multipart or JSON source image with the legacy
 // requests, only the accounts the key's connection grants allow serve it,
 // the legacy checks answer their 400s, and an upscale is charged as one image
-// under native usage accounting.
+// under native usage accounting. A fal media account edits images with the
+// FLUX.2 edit models within the same grants.
 #[tokio::test]
 async fn media_accounts_upscale_images_within_the_key_grants() {
     let directory = TempDir::new().unwrap();
@@ -32,6 +33,8 @@ async fn media_accounts_upscale_images_within_the_key_grants() {
         ));
     }
     let (s1, s2, s3) = (seen.clone(), seen.clone(), seen.clone());
+    let fal_seen: Arc<Mutex<Vec<(Option<String>, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    let s4 = fal_seen.clone();
     let app = Router::new()
         .route(
             "/t1/image/v1/enhance",
@@ -65,6 +68,21 @@ async fn media_accounts_upscale_images_within_the_key_grants() {
                     Json(serde_json::json!({"image":"QUJD","seed":1,"finish_reason":"SUCCESS"}))
                 }
             }),
+        )
+        .route(
+            "/fal/fal-ai/flux-2-pro/edit",
+            post(move |headers: HeaderMap, body: Bytes| {
+                let seen = s4.clone();
+                async move {
+                    let key = headers
+                        .get("authorization")
+                        .map(|v| v.to_str().unwrap().to_owned());
+                    seen.lock()
+                        .unwrap()
+                        .push((key, String::from_utf8(body.to_vec()).unwrap()));
+                    Json(serde_json::json!({"images":[{"b64_json":"RURJVA=="}],"created":5}))
+                }
+            }),
         );
     let provider_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let (base, gateway_task) = gateway(control).await;
@@ -73,6 +91,7 @@ async fn media_accounts_upscale_images_within_the_key_grants() {
         ("topaz-1", "topaz", "t1", "topaz-one"),
         ("topaz-2", "topaz", "t2", "topaz-two"),
         ("stab-1", "stability-ai", "s", "stability-secret"),
+        ("fal-1", "fal-ai", "fal", "fal-secret"),
     ] {
         assert_eq!(
             client
@@ -93,6 +112,22 @@ async fn media_accounts_upscale_images_within_the_key_grants() {
     }
     let images_key = "upscale-key-12345678901234567890123456";
     let video_key = "upscale-video-key-1234567890123456789012";
+    let edits_key = "upscale-edits-key-1234567890123456789012";
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/client-keys/edits"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":"edits","api_key":edits_key,
+                "allowed_endpoints":["images"],
+                "scopes":["inference:images"]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
     for (id, key, endpoint) in [
         ("upscale", images_key, "images"),
         ("upscale-video", video_key, "video"),
@@ -246,6 +281,47 @@ async fn media_accounts_upscale_images_within_the_key_grants() {
         ]
     );
     audit.close().await;
+
+    // fal edits: the grants leave no fal account for the upscale key.
+    let edit = |key: &'static str| {
+        let request = client
+            .post(format!("{base}/v1/images/edits"))
+            .bearer_auth(key)
+            .json(&serde_json::json!({
+                "model":"fal-ai/fal-ai/flux-2-pro",
+                "prompt":"make it blue",
+                "image":"data:image/png;base64,QUJD",
+                "size":"1024x768"
+            }));
+        async move {
+            let answer = request.send().await.unwrap();
+            let status = answer.status();
+            (status, answer.json::<serde_json::Value>().await.unwrap())
+        }
+    };
+    let (status, refused) = edit(images_key).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{refused}");
+    assert_eq!(
+        refused["error"]["message"],
+        "No credentials for provider: fal-ai"
+    );
+    let (status, edited) = edit(edits_key).await;
+    assert_eq!(status, StatusCode::OK, "{edited}");
+    assert_eq!(
+        edited,
+        serde_json::json!({
+            "created":5,
+            "data":[{"b64_json":"RURJVA==","revised_prompt":"make it blue"}]
+        })
+    );
+    let fal_seen = fal_seen.lock().unwrap().clone();
+    assert_eq!(
+        fal_seen,
+        [(
+            Some("Key fal-secret".to_owned()),
+            r#"{"prompt":"make it blue","image_urls":["data:image/png;base64,QUJD"],"image_size":"landscape_4_3","output_format":"png","sync_mode":true,"num_images":1}"#.to_owned()
+        )]
+    );
 
     gateway_task.abort();
     provider_task.abort();

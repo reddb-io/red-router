@@ -1,0 +1,513 @@
+{
+ "handlers": [
+  {
+   "model": "fal-ai/flux-2-pro",
+   "fields": {
+    "prompt": "make it blue"
+   },
+   "images": [
+    {
+     "base64": "cG5nLWJ5dGVz",
+     "mime": "image/png"
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"images\":[{\"url\":\"https://93.184.216.34/out.png\",\"content_type\":\"image/png\"}],\"seed\":3}"
+    },
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "T1VU"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://fal.run/fal-ai/flux-2-pro/edit",
+     "headers": {
+      "content-type": "application/json",
+      "authorization": "Key secret"
+     },
+     "body": "{\"prompt\":\"make it blue\",\"image_urls\":[\"data:image/png;base64,cG5nLWJ5dGVz\"],\"image_size\":\"auto\",\"output_format\":\"png\",\"sync_mode\":true,\"num_images\":1}"
+    },
+    {
+     "method": "GET",
+     "url": "https://93.184.216.34/out.png",
+     "headers": {},
+     "body": null
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "b64_json": "T1VU",
+       "revised_prompt": "make it blue"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "model": "fal-ai/flux-2-flex",
+   "fields": {
+    "prompt": "p",
+    "size": "1024x1024",
+    "response_format": "jpeg"
+   },
+   "images": [
+    {
+     "base64": "cG5nLWJ5dGVz",
+     "mime": "image/png"
+    },
+    {
+     "base64": "anBlZy1ieXRlcw==",
+     "mime": ""
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"data\":[{\"b64_json\":\"QUJD\"}],\"created\":17}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://fal.run/fal-ai/flux-2-flex/edit",
+     "headers": {
+      "content-type": "application/json",
+      "authorization": "Key secret"
+     },
+     "body": "{\"prompt\":\"p\",\"image_urls\":[\"data:image/png;base64,cG5nLWJ5dGVz\",\"data:image/png;base64,anBlZy1ieXRlcw==\"],\"image_size\":\"square_hd\",\"output_format\":\"jpeg\",\"sync_mode\":true,\"num_images\":1}"
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": 17,
+     "data": [
+      {
+       "b64_json": "QUJD",
+       "revised_prompt": "p"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "model": "fal-ai/flux-2-max",
+   "fields": {
+    "prompt": "p",
+    "size": "800x600",
+    "response_format": "webp"
+   },
+   "images": [
+    {
+     "base64": "cG5nLWJ5dGVz",
+     "mime": "image/png"
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"QUJD\",\"url\":\"https://93.184.216.34/x.png\"}"
+    },
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "WFg="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://fal.run/fal-ai/flux-2-max/edit",
+     "headers": {
+      "content-type": "application/json",
+      "authorization": "Key secret"
+     },
+     "body": "{\"prompt\":\"p\",\"image_urls\":[\"data:image/png;base64,cG5nLWJ5dGVz\"],\"image_size\":{\"width\":800,\"height\":600},\"output_format\":\"png\",\"sync_mode\":true,\"num_images\":1}"
+    },
+    {
+     "method": "GET",
+     "url": "https://93.184.216.34/x.png",
+     "headers": {},
+     "body": null
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "b64_json": "QUJD",
+       "revised_prompt": "p"
+      },
+      {
+       "b64_json": "WFg=",
+       "revised_prompt": "p"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "model": "fal-ai/flux-2-pro",
+   "fields": {
+    "prompt": "p",
+    "size": "abcx5x9",
+    "response_format": "b64_json"
+   },
+   "images": [
+    {
+     "base64": "cG5nLWJ5dGVz",
+     "mime": "image/png"
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"images\":[\"data:image/png;base64,QUJD\",\"https://93.184.216.34/s.png\",\"raw64\",5,null,{\"image_url\":\"data:image/jpeg;base64,SlBH\"},{\"file_url\":\"plain\"},{}]}"
+    },
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "U1RS"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://fal.run/fal-ai/flux-2-pro/edit",
+     "headers": {
+      "content-type": "application/json",
+      "authorization": "Key secret"
+     },
+     "body": "{\"prompt\":\"p\",\"image_urls\":[\"data:image/png;base64,cG5nLWJ5dGVz\"],\"image_size\":{\"width\":1024,\"height\":5},\"output_format\":\"png\",\"sync_mode\":true,\"num_images\":1}"
+    },
+    {
+     "method": "GET",
+     "url": "https://93.184.216.34/s.png",
+     "headers": {},
+     "body": null
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "b64_json": "QUJD",
+       "revised_prompt": "p"
+      },
+      {
+       "b64_json": "U1RS",
+       "revised_prompt": "p"
+      },
+      {
+       "b64_json": "raw64",
+       "revised_prompt": "p"
+      },
+      {
+       "b64_json": "SlBH",
+       "revised_prompt": "p"
+      },
+      {
+       "b64_json": "plain",
+       "revised_prompt": "p"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "model": "fal-ai/flux-2-pro",
+   "fields": {
+    "prompt": "p",
+    "size": "big",
+    "response_format": "url"
+   },
+   "images": [
+    {
+     "base64": "cG5nLWJ5dGVz",
+     "mime": "image/png"
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"result\":{\"sample\":\"https://93.184.216.34/r.png\",\"images\":[{\"base64\":\"QkFT\"}]},\"sample\":\"data:image/webp;base64,V0VC\",\"created\":\"x\"}"
+    },
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "UlI="
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://fal.run/fal-ai/flux-2-pro/edit",
+     "headers": {
+      "content-type": "application/json",
+      "authorization": "Key secret"
+     },
+     "body": "{\"prompt\":\"p\",\"image_urls\":[\"data:image/png;base64,cG5nLWJ5dGVz\"],\"image_size\":\"auto\",\"output_format\":\"png\",\"sync_mode\":true,\"num_images\":1}"
+    },
+    {
+     "method": "GET",
+     "url": "https://93.184.216.34/r.png",
+     "headers": {},
+     "body": null
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "x",
+     "data": [
+      {
+       "b64_json": "V0VC",
+       "revised_prompt": "p"
+      },
+      {
+       "b64_json": "UlI=",
+       "revised_prompt": "p"
+      },
+      {
+       "b64_json": "QkFT",
+       "revised_prompt": "p"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "model": "fal-ai/flux-2-pro",
+   "fields": {
+    "prompt": "p",
+    "size": " 1.5x2"
+   },
+   "images": [
+    {
+     "base64": "cG5nLWJ5dGVz",
+     "mime": "image/png"
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://fal.run/fal-ai/flux-2-pro/edit",
+     "headers": {
+      "content-type": "application/json",
+      "authorization": "Key secret"
+     },
+     "body": "{\"prompt\":\"p\",\"image_urls\":[\"data:image/png;base64,cG5nLWJ5dGVz\"],\"image_size\":{\"width\":1.5,\"height\":2},\"output_format\":\"png\",\"sync_mode\":true,\"num_images\":1}"
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": []
+    }
+   }
+  },
+  {
+   "model": "fal-ai/flux-2-pro",
+   "fields": {
+    "prompt": "p"
+   },
+   "images": [
+    {
+     "base64": "cG5nLWJ5dGVz",
+     "mime": "image/png"
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"images\":[{\"url\":\"  \"}]}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://fal.run/fal-ai/flux-2-pro/edit",
+     "headers": {
+      "content-type": "application/json",
+      "authorization": "Key secret"
+     },
+     "body": "{\"prompt\":\"p\",\"image_urls\":[\"data:image/png;base64,cG5nLWJ5dGVz\"],\"image_size\":\"auto\",\"output_format\":\"png\",\"sync_mode\":true,\"num_images\":1}"
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Image provider error: Invalid image source"
+   }
+  },
+  {
+   "model": "fal-ai/flux-2-pro",
+   "fields": {
+    "prompt": "p"
+   },
+   "images": [
+    {
+     "base64": "cG5nLWJ5dGVz",
+     "mime": "image/png"
+    }
+   ],
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"images\":[{\"url\":\"https://93.184.216.34/gone.png\"}]}"
+    },
+    {
+     "status": 404,
+     "type": "application/json",
+     "text": "gone"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://fal.run/fal-ai/flux-2-pro/edit",
+     "headers": {
+      "content-type": "application/json",
+      "authorization": "Key secret"
+     },
+     "body": "{\"prompt\":\"p\",\"image_urls\":[\"data:image/png;base64,cG5nLWJ5dGVz\"],\"image_size\":\"auto\",\"output_format\":\"png\",\"sync_mode\":true,\"num_images\":1}"
+    },
+    {
+     "method": "GET",
+     "url": "https://93.184.216.34/gone.png",
+     "headers": {},
+     "body": null
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Image provider error: Remote image fetch error 404"
+   }
+  },
+  {
+   "model": "fal-ai/flux-2-pro",
+   "fields": {
+    "prompt": "p"
+   },
+   "images": [
+    {
+     "base64": "cG5nLWJ5dGVz",
+     "mime": "image/png"
+    }
+   ],
+   "responses": [
+    {
+     "status": 422,
+     "type": "application/json",
+     "text": "{\"detail\":[{\"msg\":\"bad image\"}]}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://fal.run/fal-ai/flux-2-pro/edit",
+     "headers": {
+      "content-type": "application/json",
+      "authorization": "Key secret"
+     },
+     "body": "{\"prompt\":\"p\",\"image_urls\":[\"data:image/png;base64,cG5nLWJ5dGVz\"],\"image_size\":\"auto\",\"output_format\":\"png\",\"sync_mode\":true,\"num_images\":1}"
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 422,
+    "error": "{\"detail\":[{\"msg\":\"bad image\"}]}"
+   }
+  },
+  {
+   "model": "fal-ai/flux-2-pro",
+   "fields": {
+    "prompt": "p"
+   },
+   "images": [
+    {
+     "base64": "cG5nLWJ5dGVz",
+     "mime": "image/png"
+    }
+   ],
+   "responses": [
+    {
+     "status": 500,
+     "type": "application/json",
+     "text": ""
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://fal.run/fal-ai/flux-2-pro/edit",
+     "headers": {
+      "content-type": "application/json",
+      "authorization": "Key secret"
+     },
+     "body": "{\"prompt\":\"p\",\"image_urls\":[\"data:image/png;base64,cG5nLWJ5dGVz\"],\"image_size\":\"auto\",\"output_format\":\"png\",\"sync_mode\":true,\"num_images\":1}"
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 500,
+    "error": ""
+   }
+  }
+ ],
+ "models": [
+  {
+   "model": "fal-ai/flux-2-pro",
+   "edit": true
+  },
+  {
+   "model": "fal-ai/flux-2-flex",
+   "edit": true
+  },
+  {
+   "model": "fal-ai/flux-2-max",
+   "edit": true
+  },
+  {
+   "model": "flux-2-pro",
+   "edit": false
+  },
+  {
+   "model": "fal-ai/flux-2-pro/edit",
+   "edit": false
+  },
+  {
+   "model": null,
+   "edit": false
+  }
+ ]
+}

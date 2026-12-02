@@ -20,6 +20,9 @@
 //! with `n: 1`).
 use super::*;
 
+#[path = "image_edit_fal.rs"]
+pub(super) mod fal_edit;
+
 const UPSCALE_CATEGORY: &str = "images";
 const UPSCALE_FALLBACK: &str = "Image upscale provider error";
 const INVALID_BODY: &str = "Invalid request body. Send JSON or multipart/form-data with an image.";
@@ -363,6 +366,8 @@ struct Call {
     url: String,
     headers: Vec<(&'static str, String)>,
     form: Option<Vec<(&'static str, Part)>>,
+    /// A JSON request body.
+    json: Option<String>,
     /// A caller-supplied source image: never fetched from a private or
     /// loopback host, nor followed through a redirect.
     untrusted: bool,
@@ -375,6 +380,7 @@ impl Call {
             url,
             headers,
             form: None,
+            json: None,
             untrusted: false,
         }
     }
@@ -389,6 +395,18 @@ impl Call {
             url,
             headers,
             form: Some(form),
+            json: None,
+            untrusted: false,
+        }
+    }
+
+    fn post_json(url: String, headers: Vec<(&'static str, String)>, body: String) -> Self {
+        Self {
+            method: reqwest::Method::POST,
+            url,
+            headers,
+            form: None,
+            json: Some(body),
             untrusted: false,
         }
     }
@@ -499,6 +517,9 @@ impl Transport for Http {
         let mut request = client.request(call.method, url).timeout(timeout);
         for (name, value) in call.headers {
             request = request.header(name, value);
+        }
+        if let Some(body) = call.json {
+            request = request.body(body);
         }
         if let Some(form) = call.form {
             let (content_type, body) = multipart(form);

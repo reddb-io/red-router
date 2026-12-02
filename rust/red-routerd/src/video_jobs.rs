@@ -927,6 +927,21 @@ pub async fn music_generations(State(state): State<ProxyState>, request: Request
     media::music::generate(state, request).await
 }
 
+/// Whether a `/v1/images/edits` model is a fal edit model (see
+/// `image_edit_fal.rs`).
+pub(crate) fn fal_edit_model(model: &str) -> bool {
+    upscale::fal_edit::edit_model(model).is_some()
+}
+
+/// A `/v1/images/edits` request for a fal edit model, its body checked.
+pub(crate) async fn fal_image_edit(
+    state: ProxyState,
+    headers: HeaderMap,
+    input: crate::image_edit::EditInput,
+) -> Response {
+    upscale::fal_edit::edit(state, headers, input).await
+}
+
 /// `POST /v1/images/upscale` (see `image_upscale.rs`).
 pub async fn images_upscale(State(state): State<ProxyState>, request: Request) -> Response {
     upscale::upscale(state, request).await
