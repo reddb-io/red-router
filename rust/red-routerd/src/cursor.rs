@@ -464,6 +464,9 @@ fn estimate_output_tokens(length: usize) -> u64 {
     }
 }
 
+/// A KV blob: its id and bytes.
+type Blob = (Vec<u8>, Vec<u8>);
+
 /// One Cursor turn, ready to send.
 pub(crate) struct Turn {
     frame: Vec<u8>,
@@ -481,8 +484,8 @@ pub(crate) struct Turn {
     follow_up: bool,
     /// Each `role: "tool"` message: its tool call id and text.
     results: Vec<(String, String)>,
-    /// The images' KV blobs (id, bytes), answered on the stream.
-    blobs: Vec<(Vec<u8>, Vec<u8>)>,
+    /// The images' KV blobs, answered on the stream.
+    blobs: Vec<Blob>,
     /// The latest structured TodoWrite list of the history.
     todo_history: Option<tools::TodoHistory>,
 }
@@ -538,7 +541,7 @@ pub(crate) fn prepare(payload: &[u8], model: &str, images: &[Image]) -> Result<T
         .collect();
     let follow_up = messages.last().and_then(role) == Some("tool")
         || results.iter().any(|(id, _)| !id.is_empty());
-    let (selected, blobs): (Vec<Vec<u8>>, Vec<(Vec<u8>, Vec<u8>)>) = images
+    let (selected, blobs): (Vec<Vec<u8>>, Vec<Blob>) = images
         .iter()
         .map(|image| {
             let (body, blob) = image.selected();

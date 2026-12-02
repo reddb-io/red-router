@@ -264,7 +264,7 @@ fn decode_data_url(url: &str) -> Result<(Vec<u8>, String), &'static str> {
     }
     let body = normalized.trim_end_matches('=');
     let padding = normalized.len() - body.len();
-    if normalized.len() % 4 != 0
+    if !normalized.len().is_multiple_of(4)
         || padding > 2
         || body.is_empty()
         || !body
