@@ -45,7 +45,7 @@ use crate::{
 };
 use regex::Regex;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 /// One Responses API server-sent event: the `event:` name and its `data:`.
@@ -728,8 +728,14 @@ impl ResponsesClientStream {
             requested
         };
         let id = format!("msg_{}_{index}", self.response_id);
-        if !self.messages.contains_key(&index) {
-            self.messages.insert(index, MessageItem::default());
+        let opened = match self.messages.entry(index) {
+            Entry::Vacant(slot) => {
+                slot.insert(MessageItem::default());
+                true
+            }
+            Entry::Occupied(_) => false,
+        };
+        if opened {
             self.emit(
                 events,
                 "response.output_item.added",

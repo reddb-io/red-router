@@ -1329,9 +1329,7 @@ pub(crate) fn responses_to_chat_request(
 /// present.
 pub(crate) fn chat_token_field(body: &mut Map<String, Value>) {
     if let Some(limit) = body.remove("max_output_tokens") {
-        if !body.contains_key("max_tokens") {
-            body.insert("max_tokens".to_owned(), limit);
-        }
+        body.entry("max_tokens").or_insert(limit);
     }
 }
 
