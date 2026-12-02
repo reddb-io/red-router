@@ -99,6 +99,7 @@ pub mod legacy_cutover;
 pub mod legacy_fallback_chains;
 pub mod legacy_keys;
 pub mod legacy_log_exports;
+pub mod legacy_mcp;
 pub mod legacy_memories;
 mod legacy_model_index;
 pub mod legacy_models;
@@ -3999,6 +4000,12 @@ pub fn router(state: ProxyState) -> Router {
             post(control_plane::mcp_server::post_sse).get(control_plane::mcp_server::get_sse),
         )
         .route("/api/mcp/tools", get(control_plane::mcp_server::tools))
+        .route("/api/mcp/status", get(control_plane::mcp_server::status))
+        .route("/api/mcp/audit", get(control_plane::mcp_server::audit))
+        .route(
+            "/api/mcp/audit/stats",
+            get(control_plane::mcp_server::audit_stats_route),
+        )
         .route(
             "/api/settings/mcp",
             get(control_plane::mcp_server::get_settings)

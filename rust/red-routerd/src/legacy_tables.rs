@@ -49,7 +49,6 @@ pub const ARCHIVED: &[&str] = &[
     "provider_quota_reset_events",
     "api_key_token_limit_reset_logs",
     "config_audit_log",
-    "mcp_tool_audit",
     "server_tool_executions",
     "skill_executions",
     "guardrail_events",
@@ -139,6 +138,7 @@ const INVENTORY: &[(&str, TableClass)] = &[
     ("memories", Handled),
     ("skills", Handled),
     ("a2a_tasks", Handled),
+    ("mcp_tool_audit", Handled),
     ("a2a_task_events", Handled),
     ("registered_keys", Handled),
     ("provider_key_limits", Handled),
@@ -278,8 +278,9 @@ pub enum NamespaceClass {
 }
 
 /// The feature flag overrides with a native setting: the guardrail flags
-/// (`guardrails::LEGACY_FLAGS`), `PROXY_SKIP_RECENTLY_FAILED` and the
-/// server tool loop flag (`skills::TOOL_LOOP_FLAG`).
+/// (`guardrails::LEGACY_FLAGS`), `PROXY_SKIP_RECENTLY_FAILED`, the
+/// server tool loop flag (`skills::TOOL_LOOP_FLAG`) and the MCP scope
+/// enforcement flag (`mcp_server::ENFORCE_SCOPES_FLAG`).
 const FEATURE_FLAG_KEYS: &[&str] = &[
     "PII_REDACTION_ENABLED",
     "PII_RESPONSE_SANITIZATION",
@@ -287,6 +288,7 @@ const FEATURE_FLAG_KEYS: &[&str] = &[
     "INJECTION_GUARD_MODE",
     "PROXY_SKIP_RECENTLY_FAILED",
     "SERVER_OWNED_TOOL_LOOP_ENABLED",
+    "OMNIROUTE_MCP_ENFORCE_SCOPES",
 ];
 
 const DATABASESETTINGS_SEED: &[(&str, &str)] = &[
@@ -590,6 +592,7 @@ mod tests {
             assert!(FEATURE_FLAG_KEYS.contains(flag), "{flag}");
         }
         assert!(FEATURE_FLAG_KEYS.contains(&crate::skills::TOOL_LOOP_FLAG));
+        assert!(FEATURE_FLAG_KEYS.contains(&crate::control_plane::mcp_server::ENFORCE_SCOPES_FLAG));
     }
 
     #[test]

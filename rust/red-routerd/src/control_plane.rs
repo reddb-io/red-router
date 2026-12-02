@@ -15611,25 +15611,28 @@ fn decode_access_schedule(value: &str) -> Result<Option<AccessScheduleConfig>, &
 }
 
 fn validate_scope_list(values: &[String]) -> Result<(), &'static str> {
-    if values.len() > 20
+    // Room for every inference, self-service and management scope plus the
+    // management MCP connect and per-tool scopes.
+    if values.len() > 40
         || values.iter().any(|value| {
-            !matches!(
-                value.as_str(),
-                "inference:*"
-                    | "inference:chat"
-                    | "inference:embeddings"
-                    | "inference:images"
-                    | "inference:audio"
-                    | "inference:moderations"
-                    | "inference:rerank"
-                    | "inference:video"
-                    | crate::self_service::SELF_USAGE_SCOPE
-                    | crate::self_service::SELF_ACCOUNT_QUOTA_SCOPE
-                    | crate::self_service::MANAGE_SCOPE
-                    | crate::self_service::ADMIN_SCOPE
-                    | crate::usage_command::USAGE_COMMAND_SCOPE
-                    | session_leases::LEASE_SCOPE
-            )
+            !mcp_server::is_key_scope(value)
+                && !matches!(
+                    value.as_str(),
+                    "inference:*"
+                        | "inference:chat"
+                        | "inference:embeddings"
+                        | "inference:images"
+                        | "inference:audio"
+                        | "inference:moderations"
+                        | "inference:rerank"
+                        | "inference:video"
+                        | crate::self_service::SELF_USAGE_SCOPE
+                        | crate::self_service::SELF_ACCOUNT_QUOTA_SCOPE
+                        | crate::self_service::MANAGE_SCOPE
+                        | crate::self_service::ADMIN_SCOPE
+                        | crate::usage_command::USAGE_COMMAND_SCOPE
+                        | session_leases::LEASE_SCOPE
+                )
         })
     {
         return Err("invalid client key scopes");

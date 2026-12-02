@@ -103,6 +103,9 @@
 //!   default) and `mcpTransport` (`stdio`, `sse` or `streamable-http`;
 //!   `stdio` by default), which open the management MCP server's HTTP
 //!   transports (`mcp_server`).
+//! - `mcp_enforce_scopes`: the legacy `OMNIROUTE_MCP_ENFORCE_SCOPES`
+//!   feature flag override, which enforces the management MCP tools'
+//!   per-tool scopes (unset reads the environment variable).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -154,6 +157,7 @@ pub(crate) const WS_AUTH: &str = "ws_auth";
 pub(crate) const ACP_CUSTOM_AGENTS: &str = "acp_custom_agents";
 pub(crate) const MCP_ENABLED: &str = "mcp_enabled";
 pub(crate) const MCP_TRANSPORT: &str = "mcp_transport";
+pub(crate) const MCP_ENFORCE_SCOPES: &str = "mcp_enforce_scopes";
 /// Legacy `mcpTransport` values.
 pub(crate) const MCP_TRANSPORTS: [&str; 3] = ["stdio", "sse", "streamable-http"];
 
@@ -330,6 +334,7 @@ pub(crate) struct Snapshot {
     acp_custom_agents: Vec<crate::acp::AgentDef>,
     mcp_enabled: bool,
     mcp_transport: Option<String>,
+    mcp_enforce_scopes: Option<bool>,
 }
 
 impl Snapshot {
@@ -500,6 +505,11 @@ impl Snapshot {
     /// unless set).
     pub(crate) fn mcp_transport(&self) -> &str {
         self.mcp_transport.as_deref().unwrap_or("stdio")
+    }
+
+    /// The stored per-tool MCP scope enforcement override, if any.
+    pub(crate) fn mcp_enforce_scopes(&self) -> Option<bool> {
+        self.mcp_enforce_scopes
     }
 
     /// The operator's ACP CLI agents (legacy `customAgents`).
@@ -708,6 +718,10 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_some_and(|transport| MCP_TRANSPORTS.contains(&transport))
             .then_some(value)
             .ok_or("invalid MCP transport"),
+        MCP_ENFORCE_SCOPES => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid MCP scope enforcement switch"),
         ACP_CUSTOM_AGENTS => crate::acp::validate_setting(value),
         STRIP_MODEL_PREFIX => value
             .is_boolean()
@@ -937,6 +951,9 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
                     .as_str()
                     .filter(|transport| MCP_TRANSPORTS.contains(transport))
                     .map(str::to_owned);
+            }
+            MCP_ENFORCE_SCOPES => {
+                snapshot.mcp_enforce_scopes = value.as_bool();
             }
             ACP_CUSTOM_AGENTS => {
                 snapshot.acp_custom_agents =
