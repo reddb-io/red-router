@@ -73,7 +73,9 @@ const PROTOCOLS: Array<{ value: RustComboProtocol; label: string }> = [
   { value: "cohere-rerank", label: "Cohere Rerank" },
   { value: "anthropic", label: "Anthropic Messages" },
   { value: "openai-to-anthropic", label: "OpenAI → Anthropic" },
+  { value: "openai-to-responses", label: "OpenAI → Responses" },
   { value: "openai-to-antigravity", label: "OpenAI → Antigravity" },
+  { value: "openai-to-gemini", label: "OpenAI → Gemini" },
   { value: "gemini", label: "Gemini generateContent" },
   { value: "antigravity", label: "Antigravity native" },
 ];
@@ -100,6 +102,29 @@ const STRATEGIES: Array<{ value: RustComboStrategy; label: string }> = [
   { value: "quota-weighted", label: "Quota weighted" },
   { value: "lkgp", label: "Last known good" },
 ];
+
+// The provider protocols a combo of each client protocol can hold: a chat
+// combo translates each attempt for its own account, every other protocol
+// keeps to its one provider protocol (combo_protocols.rs in the daemon).
+const HELD_PROVIDER_PROTOCOLS: Partial<Record<RustComboProtocol, RustComboProtocol[]>> = {
+  openai: ["openai", "anthropic", "openai-responses", "antigravity", "gemini"],
+  "openai-to-anthropic": ["anthropic"],
+  "openai-to-responses": ["openai-responses"],
+  "openai-to-antigravity": ["antigravity"],
+  "openai-to-gemini": ["gemini"],
+  anthropic: ["anthropic"],
+  "openai-responses": ["openai-responses"],
+  antigravity: ["antigravity"],
+  gemini: ["gemini"],
+};
+
+/** Whether a combo of `parent` protocol can flatten a nested combo of `nested` protocol. */
+function nestedProtocolAllowed(parent: RustComboProtocol, nested: RustComboProtocol): boolean {
+  if (parent === nested) return true;
+  const reachable = HELD_PROVIDER_PROTOCOLS[parent];
+  const held = HELD_PROVIDER_PROTOCOLS[nested];
+  return Boolean(reachable && held?.every((protocol) => reachable.includes(protocol)));
+}
 
 const EMPTY_TARGET: TargetDraft = {
   kind: "model",
@@ -251,8 +276,10 @@ function comboInput(draft: Draft, providers: RustProvider[], combos: RustCombo[]
       if (!nested || comboId === id) {
         throw new Error(`Target ${index + 1} must select another configured combo`);
       }
-      if (!nested.enabled || nested.protocol !== draft.protocol) {
-        throw new Error(`Nested combo ${comboId} must be enabled and use the same protocol`);
+      if (!nested.enabled || !nestedProtocolAllowed(draft.protocol, nested.protocol)) {
+        throw new Error(
+          `Nested combo ${comboId} must be enabled and hold only accounts this combo's protocol reaches`
+        );
       }
       if (draft.strategy === "weighted") {
         throw new Error("Weighted combos cannot contain nested combo references");
@@ -1034,7 +1061,7 @@ export default function RustCombosPageClient() {
                             (combo) =>
                               combo.id !== draft.id &&
                               combo.enabled &&
-                              combo.protocol === draft.protocol
+                              nestedProtocolAllowed(draft.protocol, combo.protocol)
                           )
                           .map((combo) => (
                             <option key={combo.id} value={combo.id}>

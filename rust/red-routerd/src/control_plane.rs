@@ -5,6 +5,8 @@ mod antigravity_bootstrap;
 pub(crate) use antigravity_bootstrap::AgyRequestProject;
 #[path = "combo_pools.rs"]
 mod combo_pools;
+#[path = "combo_protocols.rs"]
+pub(crate) mod combo_protocols;
 #[path = "credential_crypto.rs"]
 mod credential_crypto;
 #[path = "key_groups.rs"]
@@ -6190,6 +6192,11 @@ impl ControlPlane {
                     (ProviderProtocol::OpenAi, ProviderProtocol::Gemini) => {
                         ProviderProtocol::OpenAiToGemini
                     }
+                    // Legacy translator: a Responses-format provider serves chat
+                    // through the Responses translation (`responses_adapter`).
+                    (ProviderProtocol::OpenAi, ProviderProtocol::OpenAiResponses) => {
+                        ProviderProtocol::OpenAiToResponses
+                    }
                     // Legacy imageRegistry: these providers serve images beside chat.
                     (ProviderProtocol::OpenAiImages, ProviderProtocol::OpenAi)
                         if crate::image_generation::serves_images(&account.record.provider) =>
@@ -8246,7 +8253,7 @@ impl ControlPlane {
             return Err("provider tenant is unavailable");
         }
         if let (true, Some(live)) = (input.enabled, live.as_ref()) {
-            self.ensure_provider_protocol_compatible(id, tenant_id, live.protocol)
+            self.ensure_provider_protocol_compatible(id, tenant_id, &input.provider, live.protocol)
                 .await?;
         } else {
             self.ensure_provider_not_in_enabled_combo(id, tenant_id)
@@ -8994,6 +9001,7 @@ impl ControlPlane {
         &self,
         id: &str,
         tenant_id: &str,
+        provider: &str,
         protocol: ProviderProtocol,
     ) -> Result<(), &'static str> {
         let records = self.0.database.combos().await?;
@@ -9001,7 +9009,12 @@ impl ControlPlane {
             .iter()
             .filter(|combo| combo.enabled && combo.tenant_id == tenant_id)
         {
-            if ProviderProtocol::parse(&combo.protocol)?.accepts_provider(protocol) {
+            let combo_protocol = ProviderProtocol::parse(&combo.protocol)?;
+            // The combo serves the account as it is, or translates each
+            // attempt for it (`combo_protocols`); a translated target also
+            // needs a model its protocol can name.
+            let attempt = combo_protocols::attempt_protocol(combo_protocol, protocol);
+            if attempt == Some(combo_protocol) {
                 continue;
             }
             let view = combo_view(combo)?;
@@ -9012,7 +9025,12 @@ impl ControlPlane {
                 &view.targets,
                 &records,
             )?;
-            if targets.iter().any(|target| target.provider_id == id) {
+            if targets.iter().any(|target| {
+                target.provider_id == id
+                    && attempt.is_none_or(|attempt| {
+                        !combo_protocols::valid_target_model(attempt, provider, &target.model)
+                    })
+            }) {
                 return Err("provider protocol is incompatible with an enabled combo");
             }
         }
@@ -9348,18 +9366,30 @@ impl ControlPlane {
         )?;
         if input.enabled {
             let protocol = ProviderProtocol::parse(&input.protocol)?;
-            let accepts = |provider: &StoredProvider| {
+            // The combo serves the account as it is, or translates each
+            // attempt for it (`combo_protocols`): a chat combo mixes accounts
+            // of every protocol a chat request translates to. A translated
+            // target also needs a model its protocol can name.
+            let accepts = |provider: &StoredProvider, model: &str| {
                 ProviderProtocol::from_configuration(&provider.upstream_url, &provider.protocol)
                     .ok()
-                    .is_some_and(|provider| protocol.accepts_provider(provider))
+                    .and_then(|account| combo_protocols::attempt_protocol(protocol, account))
+                    .is_some_and(|attempt| {
+                        attempt == protocol
+                            || combo_protocols::valid_target_model(
+                                attempt,
+                                &provider.provider,
+                                model,
+                            )
+                    })
             };
             if !input.targets.iter().all(|target| {
                 if target.is_combo_reference() {
                     return true;
                 }
                 if target.is_provider_pool() {
-                    // A pool needs at least one enabled account, and every
-                    // account it can expand into must speak the protocol.
+                    // A pool needs at least one enabled account, and the combo
+                    // must reach every account it can expand into.
                     let mut accounts = providers
                         .iter()
                         .filter(|provider| {
@@ -9368,7 +9398,8 @@ impl ControlPlane {
                                 && provider.enabled
                         })
                         .peekable();
-                    return accounts.peek().is_some() && accounts.all(accepts);
+                    return accounts.peek().is_some()
+                        && accounts.all(|account| accepts(account, &target.model));
                 }
                 providers
                     .iter()
@@ -9377,9 +9408,9 @@ impl ControlPlane {
                             && provider.tenant_id == tenant_id
                             && provider.enabled
                     })
-                    .is_some_and(accepts)
+                    .is_some_and(|account| accepts(account, &target.model))
             }) {
-                return Err("combo targets require enabled providers with the same protocol");
+                return Err("combo targets require enabled providers the combo protocol reaches");
             }
         }
         let targets_json = if input.auto.is_some()
@@ -12115,14 +12146,26 @@ impl ControlPlane {
                     runtime.availability = Some(availability);
                     live.insert(provider.id.clone(), runtime);
                 }
-                if live
-                    .get(&provider.id)
-                    .is_none_or(|provider| !protocol.accepts_provider(provider.protocol))
-                {
+                // The attempt protocol of this target: the combo's own, or
+                // the translation for the account (`combo_protocols`).
+                let Some(target_protocol) = live.get(&provider.id).and_then(|account| {
+                    combo_protocols::attempt_protocol(protocol, account.protocol)
+                }) else {
                     if aliases.public_name(&record.id).is_some() {
                         continue;
                     }
                     return Err("combo provider protocol changed");
+                };
+                // A translated target whose model its protocol cannot name is
+                // left out, like the direct path leaves its account out.
+                if target_protocol != protocol
+                    && !combo_protocols::valid_target_model(
+                        target_protocol,
+                        &provider.provider,
+                        &target.model,
+                    )
+                {
+                    continue;
                 }
                 let quota = self.quota_state(&provider.id).await;
                 let model_quota = self.model_quota_state(&provider.id, &target.model).await;
@@ -12137,7 +12180,7 @@ impl ControlPlane {
                 let mut compiled_target = ProxyState::control_target(
                     live.get(&provider.id).ok_or("combo provider unavailable")?,
                     crate::ControlTargetConfig {
-                        protocol,
+                        protocol: target_protocol,
                         model: target.model,
                         weight: target.weight.unwrap_or(1),
                         input_cost_per_million: target
@@ -15212,7 +15255,11 @@ fn resolve_nested_combo_targets(
             if !nested.enabled {
                 return Err("nested combo is disabled");
             }
-            if nested.tenant_id != state.tenant_id || nested.protocol != state.protocol {
+            // A nested combo flattens where the parent reaches every account
+            // it can hold (`combo_protocols::accepts_nested`).
+            if nested.tenant_id != state.tenant_id
+                || !combo_protocols::accepts_nested_named(state.protocol, &nested.protocol)
+            {
                 return Err("nested combo tenant or protocol mismatch");
             }
             let view = combo_view(nested)?;
