@@ -36,6 +36,9 @@ async fn custom_video_models_and_video_combos_generate() {
                         credential(&headers, "authorization"),
                         text,
                     ));
+                    if text.contains("\"slow\"") {
+                        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                    }
                     if broken {
                         return (StatusCode::INTERNAL_SERVER_ERROR, "boom").into_response();
                     }
@@ -126,7 +129,7 @@ async fn custom_video_models_and_video_combos_generate() {
             (status, answer.json::<serde_json::Value>().await.unwrap())
         }
     };
-    for id in ["plain", "broken"] {
+    for id in ["plain", "broken", "slow"] {
         let (status, created) = model(serde_json::json!({
             "provider":"media-gw","metadata":{"id":id},"supported_endpoints":["videos"]
         }))
@@ -177,7 +180,7 @@ async fn custom_video_models_and_video_combos_generate() {
         StatusCode::OK
     );
     for (id, models) in [
-        ("video-combo", vec!["broken", "plain"]),
+        ("video-combo", vec!["slow", "broken", "plain"]),
         ("video-broken", vec!["broken"]),
         ("video-chat", vec!["chat-only"]),
     ] {
@@ -269,7 +272,9 @@ async fn custom_video_models_and_video_combos_generate() {
     assert_eq!(refused["error"]["message"], "Prompt is required");
     assert!(take().is_empty());
 
-    // A video combo: the first target fails, the next one answers.
+    // A video combo starts its targets together: the slow one and the
+    // failing one do not hold back the one that answers.
+    let started = std::time::Instant::now();
     let (status, video) =
         generate(serde_json::json!({"model":"video-combo","prompt":"a fox"})).await;
     assert_eq!(status, StatusCode::OK, "{video}");
@@ -277,13 +282,18 @@ async fn custom_video_models_and_video_combos_generate() {
         video["data"],
         serde_json::json!([{"url":"https://cdn.example/c.mp4"}])
     );
-    assert_eq!(take(), [openai("broken"), openai("plain")]);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "the combo waited for its slow target"
+    );
+    let raced = take();
+    assert!(raced.contains(&openai("plain")), "{raced:?}");
     // Every target failed: the last failure, named by its provider.
     let (status, failed) =
         generate(serde_json::json!({"model":"video-broken","prompt":"a fox"})).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{failed}");
     assert_eq!(failed["error"]["message"], "[media-gw] boom");
-    assert_eq!(take(), [openai("broken")]);
+    assert!(take().contains(&openai("broken")));
     // A combo without a video model.
     let (status, refused) =
         generate(serde_json::json!({"model":"video-chat","prompt":"a fox"})).await;
@@ -292,7 +302,33 @@ async fn custom_video_models_and_video_combos_generate() {
         refused["error"]["message"],
         "No video-capable targets in combo \"video-chat\""
     );
-    assert!(take().is_empty());
+
+    // The model list types a custom model by its endpoints (legacy
+    // `classifyModelSupportedEndpoints`); a chat-only one stays a chat row.
+    let listed: serde_json::Value = client
+        .get(format!("{base}/v1/models"))
+        .bearer_auth(video_key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let row = |id: &str| {
+        listed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .cloned()
+            .unwrap_or_else(|| panic!("{id} is not listed: {listed}"))
+    };
+    let plain = row("media-gw/plain");
+    assert_eq!(plain["type"], "video", "{plain}");
+    assert_eq!(plain["supported_endpoints"], serde_json::json!(["videos"]));
+    let chat = row("media-gw/chat-only");
+    assert_eq!(chat["type"], "chat", "{chat}");
+    assert!(chat.get("supported_endpoints").is_none(), "{chat}");
 
     gateway_task.abort();
     provider_task.abort();

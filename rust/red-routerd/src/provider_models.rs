@@ -538,6 +538,28 @@ impl ModelOverrides {
             .filter(|declared| declared.supported.iter().any(|served| served == endpoint))
     }
 
+    /// The endpoints the organization's custom model declares, when it
+    /// declares any, as the legacy endpoint names.
+    pub(crate) fn custom_endpoints(
+        &self,
+        tenant: &str,
+        provider: &str,
+        model: &str,
+    ) -> Option<Vec<&'static str>> {
+        let declared = self.endpoints.get(&record_id(tenant, provider, model))?;
+        let names: Vec<&'static str> = declared
+            .supported
+            .iter()
+            .filter_map(|endpoint| {
+                ENDPOINT_VALUES
+                    .iter()
+                    .copied()
+                    .find(|name| *name == endpoint.as_str())
+            })
+            .collect();
+        (!names.is_empty()).then_some(names)
+    }
+
     pub(crate) fn is_hidden(&self, tenant: &str, provider: &str, model: &str) -> bool {
         self.visibility
             .get(tenant)

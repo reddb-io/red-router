@@ -2416,7 +2416,8 @@ async fn generate(state: ProxyState, request: Request) -> Response {
         }
     }
     match attempt(&state, &control, policy, request, &input, &input.model).await {
-        Attempt::Done(response) | Attempt::Abort(response) => *response,
+        Attempt::Generated(won) => finish(&control, *won, &input.body).await,
+        Attempt::Abort(response) => *response,
         Attempt::Refused { status, message } => fail(status, &message),
         Attempt::PromptRequired { .. } => fail(400, "Prompt is required"),
         Attempt::Failed {
@@ -2436,8 +2437,8 @@ fn generation_failure(status: u16, message: &str, fallback: &str) -> Response {
 
 /// How one video target ended.
 enum Attempt {
-    /// The finished answer.
-    Done(Box<Response>),
+    /// The generation finished; its usage is recorded by the answer.
+    Generated(Box<Won>),
     /// A failure that ends the request whatever the target (storage or
     /// accounting).
     Abort(Box<Response>),
@@ -2540,9 +2541,11 @@ async fn video_combo_targets(
 }
 
 /// Legacy `executeVideoCombo`: the combo's video-capable targets (registry
-/// models and custom video models) are tried in the combo's order and the
-/// first success answers; when all fail, the first handler failure with a
-/// 400, 401 or 403 is reported, else the last failure.
+/// models and custom video models) all start at once and the first success
+/// answers; when all fail, the first handler failure with a 400, 401 or 403
+/// is reported, else the last failure. The targets still running when one
+/// succeeds are dropped, which cancels their requests (the legacy left them
+/// running), and only the answering target's usage is recorded.
 async fn generate_combo(
     state: &ProxyState,
     control: &ControlPlane,
@@ -2551,6 +2554,7 @@ async fn generate_combo(
     input: &SyncInput,
     targets: Vec<String>,
 ) -> Response {
+    use futures_util::stream::{FuturesUnordered, StreamExt as _};
     let name = &input.model;
     if targets.is_empty() {
         return fail(400, &format!("Combo \"{name}\" has no usable targets"));
@@ -2572,11 +2576,26 @@ async fn generate_combo(
             &format!("No video-capable targets in combo \"{name}\""),
         );
     }
+    let mut running: FuturesUnordered<_> = capable
+        .iter()
+        .map(|target| attempt(state, control, policy, request, input, target))
+        .collect();
     let mut last = None;
     let mut terminal = None;
-    for target in &capable {
-        match attempt(state, control, policy, request, input, target).await {
-            Attempt::Done(response) | Attempt::Abort(response) => return *response,
+    // A storage or accounting failure of one target does not stop the
+    // others; it answers when no target succeeds.
+    let mut aborted = None;
+    while let Some(ended) = running.next().await {
+        match ended {
+            Attempt::Generated(won) => {
+                drop(running);
+                return finish(control, *won, &input.body).await;
+            }
+            Attempt::Abort(response) => {
+                if aborted.is_none() {
+                    aborted = Some(response);
+                }
+            }
             Attempt::Refused { status, message } => last = Some((status, message)),
             Attempt::PromptRequired { provider } => {
                 last = Some((400, format!("[{provider}] Prompt is required")));
@@ -2594,43 +2613,61 @@ async fn generate_combo(
             }
         }
     }
+    if let Some(response) = aborted {
+        return *response;
+    }
     let (status, message) = terminal
         .or(last)
         .unwrap_or_else(|| (502, "All combo targets failed".to_owned()));
     generation_failure(status, &message, "Video combo targets all failed")
 }
 
-/// Record a generation's usage and answer the legacy success body, or
-/// report the handler's failure. `provider` is the provider as the request
-/// names it and the native provider the usage is recorded under.
-async fn settle(
-    control: &ControlPlane,
+/// A finished generation whose usage is not recorded yet.
+struct Won {
+    usage: Option<UnitAttempt>,
+    /// The native provider the usage is recorded under.
+    provider: String,
+    routed: String,
+    generated: media::Generated,
+}
+
+/// A handler's result as the target's outcome. `provider` is the provider
+/// as the request names it and the native provider the usage is recorded
+/// under.
+fn outcome(
     usage: Option<UnitAttempt>,
     provider: (&str, &str),
     routed: &str,
-    body: &Map<String, Value>,
     generated: Result<media::Generated, (u16, String)>,
 ) -> Attempt {
     let (named, provider) = provider;
-    let generated = match generated {
-        Ok(generated) => generated,
-        Err((status, message)) => {
-            return Attempt::Failed {
-                provider: named.to_owned(),
-                status,
-                message,
-            }
-        }
-    };
-    if let Some(attempt) = usage {
+    match generated {
+        Ok(generated) => Attempt::Generated(Box::new(Won {
+            usage,
+            provider: provider.to_owned(),
+            routed: routed.to_owned(),
+            generated,
+        })),
+        Err((status, message)) => Attempt::Failed {
+            provider: named.to_owned(),
+            status,
+            message,
+        },
+    }
+}
+
+/// Record the answering generation's usage and build the legacy success
+/// body.
+async fn finish(control: &ControlPlane, won: Won, body: &Map<String, Value>) -> Response {
+    if let Some(attempt) = won.usage {
         let recorded = control
             .record_native_unit_usage(
                 &attempt.event_id,
                 &attempt.identity,
                 NativeUnitUsageRecord {
                     kind: crate::native_usage::UsageKind::Video,
-                    provider,
-                    model: routed,
+                    provider: &won.provider,
+                    model: &won.routed,
                     units: charged_seconds(body),
                     price: attempt.price.as_ref(),
                     attribution: &attempt.attribution,
@@ -2638,14 +2675,14 @@ async fn settle(
             )
             .await;
         if recorded.is_err() {
-            return Attempt::Abort(Box::new(crate::error(
+            return crate::error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Usage accounting unavailable",
-            )));
+            );
         }
     }
     // fal answers its own `created`; the others the current time.
-    let created = match generated.created {
+    let created = match won.generated.created {
         Some(created) => serde_json::from_str(&js_number_json(created)).unwrap_or(Value::Null),
         None => Value::from(
             SystemTime::now()
@@ -2653,9 +2690,7 @@ async fn settle(
                 .map_or(0, |elapsed| elapsed.as_secs()),
         ),
     };
-    Attempt::Done(Box::new(
-        Json(json!({ "created": created, "data": generated.data })).into_response(),
-    ))
+    Json(json!({ "created": created, "data": won.generated.data })).into_response()
 }
 
 /// A custom video model (the legacy `isCustomModel` branch): a prompt is
@@ -2716,15 +2751,12 @@ async fn attempt_custom(
         input,
     )
     .await;
-    settle(
-        control,
+    outcome(
         usage,
         (&custom.named, &custom.provider),
         &custom.model,
-        &input.body,
         generated,
     )
-    .await
 }
 
 /// One `provider/model` video target (legacy `postHandler` past the combo
@@ -2849,15 +2881,7 @@ async fn attempt(
         }
         Credential::Target(target) => xai_generate(target, &routed, input).await.map(mp4),
     };
-    settle(
-        control,
-        usage,
-        (provider, provider),
-        &routed,
-        &input.body,
-        generated,
-    )
-    .await
+    outcome(usage, (provider, provider), &routed, generated)
 }
 
 #[cfg(test)]

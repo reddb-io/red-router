@@ -1198,7 +1198,7 @@ impl catalog_listing::CatalogEntry for ListedModel {
         self.r#type
     }
     fn catalog_subtype(&self) -> &str {
-        ""
+        self.subtype.unwrap_or_default()
     }
 }
 
@@ -1210,7 +1210,7 @@ impl catalog_capabilities::CatalogRoleEntry for ListedModel {
         None
     }
     fn catalog_supported_endpoints(&self) -> Option<Vec<String>> {
-        self.supported_endpoints.map(|endpoints| {
+        self.supported_endpoints.as_ref().map(|endpoints| {
             endpoints
                 .iter()
                 .map(|&endpoint| endpoint.to_owned())
@@ -1233,7 +1233,7 @@ fn apply_catalog_role(mut model: ListedModel) -> ListedModel {
     }
     model.r#type = "systemone";
     model.availability = Some(catalog_capabilities::DECISION_AVAILABILITY);
-    model.supported_endpoints = Some(&catalog_capabilities::DECISION_SUPPORTED_ENDPOINTS);
+    model.supported_endpoints = Some(catalog_capabilities::DECISION_SUPPORTED_ENDPOINTS.to_vec());
     let capabilities = model.capabilities.get_or_insert_with(BTreeMap::new);
     for (name, value) in catalog_capabilities::DECISION_CAPABILITY_FLAGS {
         capabilities.insert(name, value);
@@ -1253,6 +1253,10 @@ struct ListedModel {
     created: u64,
     owned_by: String,
     r#type: &'static str,
+    /// Custom models only: the audio direction their endpoints name (see
+    /// `apply_custom_endpoints`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subtype: Option<&'static str>,
     /// Display name from the model metadata, normalized for display
     /// (legacy `MODEL_CATALOG_INCLUDE_NAMES`, on by default).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1273,7 +1277,7 @@ struct ListedModel {
     #[serde(skip_serializing_if = "Option::is_none")]
     availability: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    supported_endpoints: Option<&'static [&'static str]>,
+    supported_endpoints: Option<Vec<&'static str>>,
     /// Combos only: the client-facing strategy name (see
     /// `catalog_combo_routing`), the native one and the routable member ids.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -5242,6 +5246,7 @@ fn listed_models(
             created,
             owned_by: if is_combo { "combo" } else { "alias" }.to_owned(),
             r#type: route_model_type(route.protocol),
+            subtype: None,
             name: None,
             context_length: context_lengths.into_iter().min(),
             max_input_tokens: max_input_tokens.into_iter().min(),
@@ -5257,6 +5262,40 @@ fn listed_models(
         });
     }
     Ok(models)
+}
+
+/// Legacy catalog projection of a custom model's `supportedEndpoints`
+/// (`classifyModelSupportedEndpoints`): the row's type and subtype follow
+/// the list, and the list is shown when it names more than chat. The model
+/// stays routable as chat, as in the legacy.
+fn apply_custom_endpoints(model: &mut ListedModel, endpoints: &[&'static str]) {
+    let has = |name: &str| endpoints.contains(&name);
+    let speech = has("audio-speech");
+    let transcription = has("audio-transcriptions") || has("audio");
+    let (kind, subtype) = if has("embeddings") {
+        (Some("embedding"), None)
+    } else if has("rerank") {
+        (Some("rerank"), None)
+    } else if has("images") {
+        (Some("image"), None)
+    } else if has("videos") || has("video") {
+        (Some("video"), None)
+    } else if speech && transcription {
+        (Some("audio"), None)
+    } else if speech {
+        (Some("audio"), Some("speech"))
+    } else if transcription {
+        (Some("audio"), Some("transcription"))
+    } else {
+        (None, None)
+    };
+    if let Some(kind) = kind {
+        model.r#type = kind;
+    }
+    model.subtype = subtype;
+    if endpoints.len() > 1 || !has("chat") {
+        model.supported_endpoints = Some(endpoints.to_vec());
+    }
 }
 
 fn listed_direct_model(id: String, metadata: catalog::ModelMetadata, created: u64) -> ListedModel {
@@ -5292,6 +5331,7 @@ fn listed_direct_model(id: String, metadata: catalog::ModelMetadata, created: u6
         created,
         owned_by: owner,
         r#type: "chat",
+        subtype: None,
         name: metadata.name.clone(),
         context_length,
         max_input_tokens: metadata
@@ -5604,7 +5644,16 @@ async fn listed_models_for(
             {
                 continue;
             }
-            models.push(listed_direct_model(id, metadata, created));
+            let mut listed = listed_direct_model(id, metadata, created);
+            // A custom model's declared endpoints type its row.
+            let endpoints = listed
+                .id
+                .split_once('/')
+                .and_then(|(provider, model)| overrides.custom_endpoints(tenant, provider, model));
+            if let Some(endpoints) = endpoints {
+                apply_custom_endpoints(&mut listed, &endpoints);
+            }
+            models.push(listed);
         }
         models.sort_unstable_by(|left, right| left.id.cmp(&right.id));
     }
@@ -15891,6 +15940,62 @@ async fn record_route_outcome(
 #[cfg(test)]
 mod address_tests {
     use super::*;
+
+    // Legacy classifyModelSupportedEndpoints and the catalog's
+    // supported_endpoints rule for a custom model row.
+    #[test]
+    fn custom_model_endpoints_type_the_catalog_row() {
+        let row = |endpoints: &[&'static str]| {
+            let metadata: catalog::ModelMetadata =
+                serde_json::from_value(serde_json::json!({"id":"example"})).unwrap();
+            let mut listed = listed_direct_model("node/example".to_owned(), metadata, 0);
+            apply_custom_endpoints(&mut listed, endpoints);
+            let row = serde_json::to_value(&listed).unwrap();
+            (
+                row["type"].clone(),
+                row.get("subtype").cloned(),
+                row.get("supported_endpoints").cloned(),
+            )
+        };
+        let text = |value: &str| serde_json::Value::from(value);
+        assert_eq!(row(&["chat"]), (text("chat"), None, None));
+        assert_eq!(
+            row(&["videos"]),
+            (text("video"), None, Some(serde_json::json!(["videos"])))
+        );
+        assert_eq!(
+            row(&["chat", "images"]),
+            (
+                text("image"),
+                None,
+                Some(serde_json::json!(["chat", "images"]))
+            )
+        );
+        assert_eq!(
+            row(&["rerank", "embeddings"]).0,
+            text("embedding"),
+            "embeddings rank first"
+        );
+        assert_eq!(
+            row(&["audio-speech"]),
+            (
+                text("audio"),
+                Some(text("speech")),
+                Some(serde_json::json!(["audio-speech"]))
+            )
+        );
+        assert_eq!(row(&["audio"]).1, Some(text("transcription")));
+        assert_eq!(row(&["audio-speech", "audio-transcriptions"]).1, None);
+        // An endpoint the classifier does not rank keeps the chat type.
+        assert_eq!(
+            row(&["images-generations"]),
+            (
+                text("chat"),
+                None,
+                Some(serde_json::json!(["images-generations"]))
+            )
+        );
+    }
 
     #[test]
     fn missing_input_modalities_do_not_claim_vision_is_unsupported() {
