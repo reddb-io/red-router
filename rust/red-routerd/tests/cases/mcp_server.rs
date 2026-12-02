@@ -348,6 +348,44 @@ async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
     assert_eq!(text_of(&found)["data"]["count"], 1);
     let cleared = call(23, "omniroute_memory_clear", serde_json::json!({})).await;
     assert_eq!(text_of(&cleared)["data"]["deletedCount"], 1);
+    // The catalog tools over native state.
+    let combos = call(
+        30,
+        "omniroute_list_combos",
+        serde_json::json!({"includeMetrics": true}),
+    )
+    .await;
+    assert!(combos["result"].get("isError").is_none(), "{combos}");
+    assert!(text_of(&combos)["combos"].is_array());
+    let guard = call(
+        31,
+        "omniroute_set_budget_guard",
+        serde_json::json!({"maxCost": 2, "action": "alert"}),
+    )
+    .await;
+    assert_eq!(text_of(&guard)["status"], "active");
+    assert_eq!(text_of(&guard)["budgetRemaining"], 2);
+    let snapshot = call(32, "omniroute_get_session_snapshot", serde_json::json!({})).await;
+    assert_eq!(text_of(&snapshot)["budgetGuard"]["active"], true);
+    assert_eq!(text_of(&snapshot)["requestCount"], 0);
+    let compression = call(
+        33,
+        "omniroute_list_compression_combos",
+        serde_json::json!({}),
+    )
+    .await;
+    assert_eq!(text_of(&compression)["combos"][0]["id"], "default-caveman");
+    let simulated = call(
+        34,
+        "omniroute_simulate_route",
+        serde_json::json!({"model": "m", "promptTokenEstimate": 1000, "combo": "missing"}),
+    )
+    .await;
+    assert_eq!(simulated["result"]["isError"], true);
+    assert_eq!(
+        simulated["result"]["content"][0]["text"],
+        r#"{"error":"No matching combo found"}"#
+    );
     // The upstream is unreachable: the chat call answers the legacy error.
     let routed = call(
         24,
@@ -366,9 +404,11 @@ async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
         .json()
         .await
         .unwrap();
-    // Two CCR calls, the cache stats and the failed chat call; the memory
-    // tools are not audited.
-    assert_eq!(audited["total"], 4, "{audited}");
+    // Two CCR calls, the cache stats, the combo list, the budget guard, the
+    // session snapshot and the failed chat call; the memory tools, the
+    // compression combo list and the early simulation refusal are not
+    // audited.
+    assert_eq!(audited["total"], 7, "{audited}");
 
     // With enforcement on, a tool needs its scopes.
     assert_eq!(

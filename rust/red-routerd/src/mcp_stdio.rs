@@ -14,9 +14,10 @@
 //! `RED_ROUTER_LISTEN` (`127.0.0.1:19091` by default); the credential is
 //! `RED_ROUTER_MCP_KEY`, else the legacy `OMNIROUTE_API_KEY` or
 //! `ROUTER_API_KEY`: a client key with the `mcp:connect` (or `manage`)
-//! scope, or the admin key. The daemon answers only while `mcp_enabled` is
-//! on with `mcp_transport` set to `stdio`. A message the daemon cannot
-//! answer gets a JSON-RPC error carrying the HTTP status and body.
+//! scope, or the admin key. The daemon answers whatever `mcp_enabled` and
+//! `mcp_transport` say, as the legacy stdio process does. A message the
+//! daemon cannot answer gets a JSON-RPC error carrying the HTTP status and
+//! body.
 
 use serde_json::{json, Value};
 use std::error::Error;
