@@ -78,6 +78,7 @@ const ORACLES = {
   "routing-events": { script: "routing-events-oracle", arg: "root-path", hooks: [], out: `${src}/routing_events_oracle.json` },
   "media-endpoints": { script: "media-endpoints-oracle", arg: "root-url", hooks: FULL, out: `${src}/media_endpoints_oracle.json` },
   "fish-audio": { script: "fish-audio-oracle", arg: "root-url", hooks: FULL, out: `${src}/fish_audio_oracle.json` },
+  "speech-providers": { script: "speech-providers-oracle", arg: "root-url", hooks: FULL, out: `${src}/speech_providers_oracle.json` },
   "video-generation": { script: "video-generation-oracle", arg: "root-url", hooks: FULL, out: `${src}/video_generation_oracle.json` },
   "text-completion": { script: "text-completion-oracle", arg: "root-url", hooks: FULL, out: `${src}/text_completion_oracle.json` },
   "codebuddy": { script: "codebuddy-oracle", arg: "source:open-sse", hooks: [], out: `${src}/codebuddy_oracle.json` },

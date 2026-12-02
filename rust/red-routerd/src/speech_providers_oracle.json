@@ -1,0 +1,955 @@
+{
+ "cases": [
+  {
+   "provider": "deepgram",
+   "model": "aura-asteria-en",
+   "key": "dg-key",
+   "body": {
+    "model": "deepgram/aura-asteria-en",
+    "input": "Hello there"
+   },
+   "request": {
+    "url": "https://api.deepgram.com/v1/speak?model=aura-asteria-en",
+    "headers": {
+     "content-type": "application/json",
+     "authorization": "Token dg-key"
+    },
+    "body": {
+     "text": "Hello there"
+    }
+   }
+  },
+  {
+   "provider": "deepgram",
+   "model": "aura-2-thalia-en",
+   "key": "dg-key",
+   "body": {
+    "model": "deepgram/aura-2-thalia-en",
+    "input": "Hello there",
+    "voice": "nova",
+    "response_format": "wav",
+    "speed": 2
+   },
+   "request": {
+    "url": "https://api.deepgram.com/v1/speak?model=aura-2-thalia-en",
+    "headers": {
+     "content-type": "application/json",
+     "authorization": "Token dg-key"
+    },
+    "body": {
+     "text": "Hello there"
+    }
+   }
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_multilingual_v2",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_multilingual_v2",
+    "input": "Hello there"
+   },
+   "request": {
+    "url": "https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM",
+    "headers": {
+     "content-type": "application/json",
+     "xi-api-key": "el-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model_id": "eleven_multilingual_v2"
+    }
+   }
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_multilingual_v2",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_multilingual_v2",
+    "input": "Hello there",
+    "voice": ""
+   },
+   "request": {
+    "url": "https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM",
+    "headers": {
+     "content-type": "application/json",
+     "xi-api-key": "el-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model_id": "eleven_multilingual_v2"
+    }
+   }
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_multilingual_v2",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_multilingual_v2",
+    "input": "Hello there",
+    "voice": "  "
+   },
+   "request": {
+    "url": "https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM",
+    "headers": {
+     "content-type": "application/json",
+     "xi-api-key": "el-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model_id": "eleven_multilingual_v2"
+    }
+   }
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_multilingual_v2",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_multilingual_v2",
+    "input": "Hello there",
+    "voice": null
+   },
+   "request": {
+    "url": "https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM",
+    "headers": {
+     "content-type": "application/json",
+     "xi-api-key": "el-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model_id": "eleven_multilingual_v2"
+    }
+   }
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_turbo_v2_5",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_turbo_v2_5",
+    "input": "Hello there",
+    "voice": "echo"
+   },
+   "request": {
+    "url": "https://api.elevenlabs.io/v1/text-to-speech/pNInz6obpgDQGcFmaJgB",
+    "headers": {
+     "content-type": "application/json",
+     "xi-api-key": "el-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model_id": "eleven_turbo_v2_5"
+    }
+   }
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_turbo_v2_5",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_turbo_v2_5",
+    "input": "Hello there",
+    "voice": "SHIMMER"
+   },
+   "request": {
+    "url": "https://api.elevenlabs.io/v1/text-to-speech/ThT5KcBeYPX3keUQqHPh",
+    "headers": {
+     "content-type": "application/json",
+     "xi-api-key": "el-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model_id": "eleven_turbo_v2_5"
+    }
+   }
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_turbo_v2_5",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_turbo_v2_5",
+    "input": "Hello there",
+    "voice": "Rachel"
+   },
+   "request": {
+    "url": "https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM",
+    "headers": {
+     "content-type": "application/json",
+     "xi-api-key": "el-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model_id": "eleven_turbo_v2_5"
+    }
+   }
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_turbo_v2_5",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_turbo_v2_5",
+    "input": "Hello there",
+    "voice": " Bella "
+   },
+   "request": {
+    "url": "https://api.elevenlabs.io/v1/text-to-speech/EXAVITQu4vr4xnSDxMaL",
+    "headers": {
+     "content-type": "application/json",
+     "xi-api-key": "el-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model_id": "eleven_turbo_v2_5"
+    }
+   }
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_turbo_v2_5",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_turbo_v2_5",
+    "input": "Hello there",
+    "voice": "pNInz6obpgDQGcFmaJgB"
+   },
+   "request": {
+    "url": "https://api.elevenlabs.io/v1/text-to-speech/pNInz6obpgDQGcFmaJgB",
+    "headers": {
+     "content-type": "application/json",
+     "xi-api-key": "el-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model_id": "eleven_turbo_v2_5"
+    }
+   }
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_turbo_v2_5",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_turbo_v2_5",
+    "input": "Hello there",
+    "voice": "short"
+   },
+   "status": 400,
+   "message": "Unknown ElevenLabs voice. Provide a real ElevenLabs voice_id, a supported OpenAI voice name (alloy, echo, fable, onyx, nova, shimmer), or a known ElevenLabs display name."
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_turbo_v2_5",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_turbo_v2_5",
+    "input": "Hello there",
+    "voice": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "status": 400,
+   "message": "Unknown ElevenLabs voice. Provide a real ElevenLabs voice_id, a supported OpenAI voice name (alloy, echo, fable, onyx, nova, shimmer), or a known ElevenLabs display name."
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_turbo_v2_5",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_turbo_v2_5",
+    "input": "Hello there",
+    "voice": "../../admin"
+   },
+   "status": 400,
+   "message": "Invalid voice ID"
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_turbo_v2_5",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_turbo_v2_5",
+    "input": "Hello there",
+    "voice": "a//b"
+   },
+   "status": 400,
+   "message": "Invalid voice ID"
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_turbo_v2_5",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_turbo_v2_5",
+    "input": "Hello there",
+    "voice": 7
+   },
+   "status": 400,
+   "message": "Unknown ElevenLabs voice. Provide a real ElevenLabs voice_id, a supported OpenAI voice name (alloy, echo, fable, onyx, nova, shimmer), or a known ElevenLabs display name."
+  },
+  {
+   "provider": "elevenlabs",
+   "model": "eleven_turbo_v2_5",
+   "key": "el-key",
+   "body": {
+    "model": "elevenlabs/eleven_turbo_v2_5",
+    "input": "Hello there",
+    "voice": {
+     "id": "x"
+    }
+   },
+   "status": 400,
+   "message": "Unknown ElevenLabs voice. Provide a real ElevenLabs voice_id, a supported OpenAI voice name (alloy, echo, fable, onyx, nova, shimmer), or a known ElevenLabs display name."
+  },
+  {
+   "provider": "cartesia",
+   "model": "sonic-3",
+   "key": "ca-key",
+   "body": {
+    "model": "cartesia/sonic-3",
+    "input": "Hello there"
+   },
+   "request": {
+    "url": "https://api.cartesia.ai/tts/bytes",
+    "headers": {
+     "content-type": "application/json",
+     "x-api-key": "ca-key",
+     "cartesia-version": "2024-06-10"
+    },
+    "body": {
+     "model_id": "sonic-3",
+     "transcript": "Hello there",
+     "output_format": {
+      "container": "mp3",
+      "bit_rate": 128000,
+      "sample_rate": 44100
+     }
+    }
+   }
+  },
+  {
+   "provider": "cartesia",
+   "model": "sonic-2",
+   "key": "ca-key",
+   "body": {
+    "model": "cartesia/sonic-2",
+    "input": "Hello there",
+    "voice": "voice-uuid",
+    "response_format": "wav"
+   },
+   "request": {
+    "url": "https://api.cartesia.ai/tts/bytes",
+    "headers": {
+     "content-type": "application/json",
+     "x-api-key": "ca-key",
+     "cartesia-version": "2024-06-10"
+    },
+    "body": {
+     "model_id": "sonic-2",
+     "transcript": "Hello there",
+     "voice": {
+      "mode": "id",
+      "id": "voice-uuid"
+     },
+     "output_format": {
+      "container": "wav",
+      "sample_rate": 44100
+     }
+    }
+   }
+  },
+  {
+   "provider": "cartesia",
+   "model": "sonic-2",
+   "key": "ca-key",
+   "body": {
+    "model": "cartesia/sonic-2",
+    "input": "Hello there",
+    "voice": "",
+    "response_format": "WAV"
+   },
+   "request": {
+    "url": "https://api.cartesia.ai/tts/bytes",
+    "headers": {
+     "content-type": "application/json",
+     "x-api-key": "ca-key",
+     "cartesia-version": "2024-06-10"
+    },
+    "body": {
+     "model_id": "sonic-2",
+     "transcript": "Hello there",
+     "output_format": {
+      "container": "mp3",
+      "bit_rate": 128000,
+      "sample_rate": 44100
+     }
+    }
+   }
+  },
+  {
+   "provider": "cartesia",
+   "model": "sonic-2",
+   "key": "ca-key",
+   "body": {
+    "model": "cartesia/sonic-2",
+    "input": "Hello there",
+    "voice": 5,
+    "response_format": "opus"
+   },
+   "request": {
+    "url": "https://api.cartesia.ai/tts/bytes",
+    "headers": {
+     "content-type": "application/json",
+     "x-api-key": "ca-key",
+     "cartesia-version": "2024-06-10"
+    },
+    "body": {
+     "model_id": "sonic-2",
+     "transcript": "Hello there",
+     "voice": {
+      "mode": "id",
+      "id": 5
+     },
+     "output_format": {
+      "container": "mp3",
+      "bit_rate": 128000,
+      "sample_rate": 44100
+     }
+    }
+   }
+  },
+  {
+   "provider": "soniox",
+   "model": "tts-rt-v1",
+   "key": "so-key",
+   "body": {
+    "model": "soniox/tts-rt-v1",
+    "input": "Hello there"
+   },
+   "request": {
+    "url": "https://tts-rt.soniox.com/tts",
+    "headers": {
+     "content-type": "application/json",
+     "authorization": "Bearer so-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model": "tts-rt-v1",
+     "language": "en",
+     "voice": "Adrian",
+     "audio_format": "mp3"
+    }
+   }
+  },
+  {
+   "provider": "soniox",
+   "model": "tts-rt-v1",
+   "key": "so-key",
+   "body": {
+    "model": "soniox/tts-rt-v1",
+    "input": "Hello there",
+    "voice": "alloy",
+    "response_format": "pcm"
+   },
+   "request": {
+    "url": "https://tts-rt.soniox.com/tts",
+    "headers": {
+     "content-type": "application/json",
+     "authorization": "Bearer so-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model": "tts-rt-v1",
+     "language": "en",
+     "voice": "Adrian",
+     "audio_format": "pcm_s16le"
+    }
+   }
+  },
+  {
+   "provider": "soniox",
+   "model": "tts-rt-v1",
+   "key": "so-key",
+   "body": {
+    "model": "soniox/tts-rt-v1",
+    "input": "Hello there",
+    "voice": " Maya ",
+    "language": " de ",
+    "response_format": "wav"
+   },
+   "request": {
+    "url": "https://tts-rt.soniox.com/tts",
+    "headers": {
+     "content-type": "application/json",
+     "authorization": "Bearer so-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model": "tts-rt-v1",
+     "language": "de",
+     "voice": "Maya",
+     "audio_format": "wav"
+    }
+   }
+  },
+  {
+   "provider": "soniox",
+   "model": "tts-rt-v1",
+   "key": "so-key",
+   "body": {
+    "model": "soniox/tts-rt-v1",
+    "input": "Hello there",
+    "voice": 3,
+    "language": "  ",
+    "response_format": "OGG"
+   },
+   "request": {
+    "url": "https://tts-rt.soniox.com/tts",
+    "headers": {
+     "content-type": "application/json",
+     "authorization": "Bearer so-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model": "tts-rt-v1",
+     "language": "en",
+     "voice": "Adrian",
+     "audio_format": "OGG"
+    }
+   }
+  },
+  {
+   "provider": "soniox",
+   "model": "tts-rt-v1",
+   "key": "so-key",
+   "body": {
+    "model": "soniox/tts-rt-v1",
+    "input": "Hello there",
+    "voice": "",
+    "language": 4,
+    "response_format": 5
+   },
+   "request": {
+    "url": "https://tts-rt.soniox.com/tts",
+    "headers": {
+     "content-type": "application/json",
+     "authorization": "Bearer so-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "model": "tts-rt-v1",
+     "language": "en",
+     "voice": "Adrian",
+     "audio_format": "mp3"
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "PlayDialog",
+   "key": "user-1:ph-key",
+   "body": {
+    "model": "playht/PlayDialog",
+    "input": "Hello there"
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "user-1",
+     "authorization": "Bearer ph-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice-cloning-zero-shot/d9ff78ba-d016-47f6-b0ef-dd630f59414e/female-cs/manifest.json",
+     "voice_engine": "PlayDialog",
+     "output_format": "mp3",
+     "speed": 1
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "PlayDialog",
+   "key": "only-key",
+   "body": {
+    "model": "playht/PlayDialog",
+    "input": "Hello there"
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "only-key",
+     "authorization": "Bearer only-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice-cloning-zero-shot/d9ff78ba-d016-47f6-b0ef-dd630f59414e/female-cs/manifest.json",
+     "voice_engine": "PlayDialog",
+     "output_format": "mp3",
+     "speed": 1
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "PlayDialog",
+   "key": "user-2:ph-key:extra",
+   "body": {
+    "model": "playht/PlayDialog",
+    "input": "Hello there"
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "user-2",
+     "authorization": "Bearer ph-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice-cloning-zero-shot/d9ff78ba-d016-47f6-b0ef-dd630f59414e/female-cs/manifest.json",
+     "voice_engine": "PlayDialog",
+     "output_format": "mp3",
+     "speed": 1
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "PlayDialog",
+   "key": ":ph-key",
+   "body": {
+    "model": "playht/PlayDialog",
+    "input": "Hello there"
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "",
+     "authorization": "Bearer ph-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice-cloning-zero-shot/d9ff78ba-d016-47f6-b0ef-dd630f59414e/female-cs/manifest.json",
+     "voice_engine": "PlayDialog",
+     "output_format": "mp3",
+     "speed": 1
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "PlayDialog",
+   "key": "user-3:",
+   "body": {
+    "model": "playht/PlayDialog",
+    "input": "Hello there"
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "user-3",
+     "authorization": "Bearer user-3:"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice-cloning-zero-shot/d9ff78ba-d016-47f6-b0ef-dd630f59414e/female-cs/manifest.json",
+     "voice_engine": "PlayDialog",
+     "output_format": "mp3",
+     "speed": 1
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "Play3.0-mini",
+   "key": "user-1:ph-key",
+   "body": {
+    "model": "playht/Play3.0-mini",
+    "input": "Hello there",
+    "voice": "s3://voice/manifest.json",
+    "response_format": "wav",
+    "speed": 1.5
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "user-1",
+     "authorization": "Bearer ph-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice/manifest.json",
+     "voice_engine": "Play3.0-mini",
+     "output_format": "wav",
+     "speed": 1.5
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "Play3.0-mini",
+   "key": "only-key",
+   "body": {
+    "model": "playht/Play3.0-mini",
+    "input": "Hello there",
+    "voice": "s3://voice/manifest.json",
+    "response_format": "wav",
+    "speed": 1.5
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "only-key",
+     "authorization": "Bearer only-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice/manifest.json",
+     "voice_engine": "Play3.0-mini",
+     "output_format": "wav",
+     "speed": 1.5
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "Play3.0-mini",
+   "key": "user-2:ph-key:extra",
+   "body": {
+    "model": "playht/Play3.0-mini",
+    "input": "Hello there",
+    "voice": "s3://voice/manifest.json",
+    "response_format": "wav",
+    "speed": 1.5
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "user-2",
+     "authorization": "Bearer ph-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice/manifest.json",
+     "voice_engine": "Play3.0-mini",
+     "output_format": "wav",
+     "speed": 1.5
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "Play3.0-mini",
+   "key": ":ph-key",
+   "body": {
+    "model": "playht/Play3.0-mini",
+    "input": "Hello there",
+    "voice": "s3://voice/manifest.json",
+    "response_format": "wav",
+    "speed": 1.5
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "",
+     "authorization": "Bearer ph-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice/manifest.json",
+     "voice_engine": "Play3.0-mini",
+     "output_format": "wav",
+     "speed": 1.5
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "Play3.0-mini",
+   "key": "user-3:",
+   "body": {
+    "model": "playht/Play3.0-mini",
+    "input": "Hello there",
+    "voice": "s3://voice/manifest.json",
+    "response_format": "wav",
+    "speed": 1.5
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "user-3",
+     "authorization": "Bearer user-3:"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice/manifest.json",
+     "voice_engine": "Play3.0-mini",
+     "output_format": "wav",
+     "speed": 1.5
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "Play3.0-mini",
+   "key": "user-1:ph-key",
+   "body": {
+    "model": "playht/Play3.0-mini",
+    "input": "Hello there",
+    "voice": "",
+    "response_format": "",
+    "speed": 0
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "user-1",
+     "authorization": "Bearer ph-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice-cloning-zero-shot/d9ff78ba-d016-47f6-b0ef-dd630f59414e/female-cs/manifest.json",
+     "voice_engine": "Play3.0-mini",
+     "output_format": "mp3",
+     "speed": 1
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "Play3.0-mini",
+   "key": "only-key",
+   "body": {
+    "model": "playht/Play3.0-mini",
+    "input": "Hello there",
+    "voice": "",
+    "response_format": "",
+    "speed": 0
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "only-key",
+     "authorization": "Bearer only-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice-cloning-zero-shot/d9ff78ba-d016-47f6-b0ef-dd630f59414e/female-cs/manifest.json",
+     "voice_engine": "Play3.0-mini",
+     "output_format": "mp3",
+     "speed": 1
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "Play3.0-mini",
+   "key": "user-2:ph-key:extra",
+   "body": {
+    "model": "playht/Play3.0-mini",
+    "input": "Hello there",
+    "voice": "",
+    "response_format": "",
+    "speed": 0
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "user-2",
+     "authorization": "Bearer ph-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice-cloning-zero-shot/d9ff78ba-d016-47f6-b0ef-dd630f59414e/female-cs/manifest.json",
+     "voice_engine": "Play3.0-mini",
+     "output_format": "mp3",
+     "speed": 1
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "Play3.0-mini",
+   "key": ":ph-key",
+   "body": {
+    "model": "playht/Play3.0-mini",
+    "input": "Hello there",
+    "voice": "",
+    "response_format": "",
+    "speed": 0
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "",
+     "authorization": "Bearer ph-key"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice-cloning-zero-shot/d9ff78ba-d016-47f6-b0ef-dd630f59414e/female-cs/manifest.json",
+     "voice_engine": "Play3.0-mini",
+     "output_format": "mp3",
+     "speed": 1
+    }
+   }
+  },
+  {
+   "provider": "playht",
+   "model": "Play3.0-mini",
+   "key": "user-3:",
+   "body": {
+    "model": "playht/Play3.0-mini",
+    "input": "Hello there",
+    "voice": "",
+    "response_format": "",
+    "speed": 0
+   },
+   "request": {
+    "url": "https://api.play.ht/api/v2/tts/stream",
+    "headers": {
+     "content-type": "application/json",
+     "accept": "audio/mpeg",
+     "x-user-id": "user-3",
+     "authorization": "Bearer user-3:"
+    },
+    "body": {
+     "text": "Hello there",
+     "voice": "s3://voice-cloning-zero-shot/d9ff78ba-d016-47f6-b0ef-dd630f59414e/female-cs/manifest.json",
+     "voice_engine": "Play3.0-mini",
+     "output_format": "mp3",
+     "speed": 1
+    }
+   }
+  }
+ ]
+}

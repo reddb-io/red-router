@@ -1446,11 +1446,11 @@ pub async fn import(
             fixed_url = Some(crate::product_provider::cloudflare_chat_url(account).ok_or("invalid legacy Cloudflare account ID")?);
             specific_data = Some(value.to_string());
         }
-        // A Fish Audio account keeps the legacy registry's TTS endpoint under
-        // the speech protocol, so only speech requests reach it.
-        let fish_audio = provider == crate::fish_audio::PROVIDER;
-        if fish_audio {
-            fixed_url = Some(crate::fish_audio::TTS_URL.to_owned());
+        // A speech-only account keeps the legacy registry's TTS endpoint
+        // under the speech protocol, so only speech requests reach it.
+        let speech_url = crate::speech_providers::tts_url(&provider);
+        if let Some(url) = speech_url {
+            fixed_url = Some(url.to_owned());
         }
         // A web fetch or search account keeps its provider's API base; a
         // self-hosted Firecrawl base (`providerSpecificData.baseUrl`) carries
@@ -1556,7 +1556,7 @@ pub async fn import(
                         .ok_or("legacy provider transport is unsupported")?
                         .to_owned(),
                 },
-                fish_audio.then(|| "openai-speech".to_owned()),
+                speech_url.map(|_| "openai-speech".to_owned()),
                 None,
             ),
         };

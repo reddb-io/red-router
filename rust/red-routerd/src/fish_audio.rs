@@ -354,15 +354,6 @@ pub(crate) fn speech_payload(body: &Value) -> Result<Value, String> {
     Ok(Value::Object(payload))
 }
 
-/// The body of a Fish Audio speech attempt, or the legacy
-/// `Fish Audio: <reason>` 400 message.
-pub(crate) fn attempt_body(payload: &[u8]) -> Result<Vec<u8>, String> {
-    let body = serde_json::from_slice::<Value>(payload)
-        .map_err(|_| crate::audio_speech::INVALID_REQUEST.to_owned())?;
-    let shaped = speech_payload(&body).map_err(|reason| format!("Fish Audio: {reason}"))?;
-    serde_json::to_vec(&shaped).map_err(|_| crate::audio_speech::INVALID_REQUEST.to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -382,11 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn attempts_carry_the_legacy_error_prefix_and_voice_base() {
-        assert_eq!(
-            attempt_body(br#"{"input":"hi","response_format":"flac"}"#),
-            Err("Fish Audio: response_format must be one of: wav, pcm, mp3, opus".to_owned())
-        );
+    fn voice_models_live_beside_the_tts_endpoint() {
         assert_eq!(api_base(TTS_URL), API_BASE);
         assert_eq!(api_base("http://127.0.0.1:9/v1/tts"), "http://127.0.0.1:9");
         assert_eq!(api_base("https://proxy.example/tts"), API_BASE);

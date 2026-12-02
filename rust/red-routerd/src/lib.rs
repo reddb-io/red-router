@@ -203,6 +203,7 @@ mod skill_builtins;
 mod skill_injection;
 mod skills;
 pub mod spa;
+mod speech_providers;
 mod spend_windows;
 pub mod storage;
 pub mod stream_error_format;
@@ -12275,27 +12276,35 @@ async fn proxy_attempts(
                     .and_then(|provider| provider.provider_id.as_deref())
             });
         // Legacy handleAudioSpeech: the validated request becomes the chosen
-        // provider's body, Fish Audio's with the model in a header, else the
-        // OpenAI-compatible default for the routed model.
-        let mut fish_audio_model = None;
+        // provider's request, a speech-only provider's own body, URL and
+        // authentication, else the OpenAI-compatible default for the routed
+        // model.
+        let mut speech_attempt = None;
+        let mut speech_headers = None;
         if attempt_protocol == ProviderProtocol::OpenAiSpeech {
             let routed = target.map_or(model.as_str(), |target| target.model.as_str());
-            if attempt_provider_name == Some(fish_audio::PROVIDER) {
-                payload = match fish_audio::attempt_body(&payload) {
-                    Ok(payload) => payload,
-                    Err(message) => {
-                        return legacy_error_response(StatusCode::BAD_REQUEST, &message)
-                    }
-                };
-                let Ok(header) = HeaderValue::from_str(routed) else {
-                    return error(StatusCode::BAD_REQUEST, audio_speech::INVALID_REQUEST);
-                };
-                fish_audio_model = Some(header);
-            } else {
-                payload = match audio_speech::attempt_body(&payload, routed) {
-                    Ok(payload) => payload,
-                    Err(message) => return error(StatusCode::BAD_REQUEST, message),
-                };
+            let key = provider_key.to_str().unwrap_or_default();
+            let key = key.strip_prefix("Bearer ").unwrap_or(key);
+            match attempt_provider_name
+                .and_then(|provider| speech_providers::attempt(provider, &payload, routed, key))
+            {
+                Some(Ok(mut shaped)) => {
+                    let Some(headers) = shaped.header_map() else {
+                        return error(StatusCode::BAD_REQUEST, audio_speech::INVALID_REQUEST);
+                    };
+                    payload = std::mem::take(&mut shaped.body);
+                    speech_headers = Some(headers);
+                    speech_attempt = Some(shaped);
+                }
+                Some(Err(message)) => {
+                    return legacy_error_response(StatusCode::BAD_REQUEST, &message)
+                }
+                None => {
+                    payload = match audio_speech::attempt_body(&payload, routed) {
+                        Ok(payload) => payload,
+                        Err(message) => return error(StatusCode::BAD_REQUEST, message),
+                    };
+                }
             }
         }
         // Legacy translator applyReasoningInputPolicy: the Responses body sent
@@ -12345,6 +12354,10 @@ async fn proxy_attempts(
             None
         };
         let mut target_url = url.clone();
+        // Legacy speech handlers: ElevenLabs' voice path, Deepgram's model query.
+        if let Some(shaped) = &speech_attempt {
+            shaped.apply_url(&mut target_url);
+        }
         // Legacy CHAT_URL: the CN agent chat answers on its fixed query.
         if qoder_cn_attempt {
             target_url.set_query(Some(qoder_cn::CHAT_QUERY));
@@ -12432,22 +12445,23 @@ async fn proxy_attempts(
                 .post(target_url.clone())
                 .header(header::CONTENT_TYPE, upstream_content_type.clone())
                 .body(request_payload.to_vec());
-            upstream = match auth_scheme {
-                ProviderAuthScheme::Bearer => {
-                    upstream.header(header::AUTHORIZATION, provider_key.clone())
-                }
-                ProviderAuthScheme::XApiKey => upstream.header("x-api-key", provider_key.clone()),
-                ProviderAuthScheme::XGoogApiKey => {
-                    upstream.header("x-goog-api-key", provider_key.clone())
-                }
-                ProviderAuthScheme::None => upstream,
-                ProviderAuthScheme::Auto => unreachable!("authentication was resolved"),
-            };
-            upstream = github_copilot_headers(upstream, attempt_provider_name, attempt_provider_id);
-            // Legacy handleFishAudioSpeech: the model travels as a header.
-            if let Some(model) = &fish_audio_model {
-                upstream = upstream.header("model", model.clone());
+            // A speech-only provider authenticates with its own headers.
+            if speech_headers.is_none() {
+                upstream = match auth_scheme {
+                    ProviderAuthScheme::Bearer => {
+                        upstream.header(header::AUTHORIZATION, provider_key.clone())
+                    }
+                    ProviderAuthScheme::XApiKey => {
+                        upstream.header("x-api-key", provider_key.clone())
+                    }
+                    ProviderAuthScheme::XGoogApiKey => {
+                        upstream.header("x-goog-api-key", provider_key.clone())
+                    }
+                    ProviderAuthScheme::None => upstream,
+                    ProviderAuthScheme::Auto => unreachable!("authentication was resolved"),
+                };
             }
+            upstream = github_copilot_headers(upstream, attempt_provider_name, attempt_provider_id);
             // Legacy applyClineAuthHeaders: the Cline client identification.
             if attempt_provider_name == Some("cline") {
                 for (name, value) in cline::protocol_headers(&original_headers) {
@@ -12547,6 +12561,11 @@ async fn proxy_attempts(
                     }
                 }
                 upstream = upstream.headers(assigned);
+            }
+            // Assigned: a speech-only provider's headers (PlayHT's Accept
+            // replaces the client's).
+            if let Some(headers) = speech_headers.as_ref() {
+                upstream = upstream.headers(headers.clone());
             }
             // Assigned, so the Kiro event-stream Accept replaces the client's.
             if let Some(headers) = kiro_headers.as_ref() {

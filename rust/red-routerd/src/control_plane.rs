@@ -7755,16 +7755,16 @@ impl ControlPlane {
                 configured => crate::search_providers::normalize_base_url(configured)?,
             };
         }
-        // A Fish Audio account keeps its TTS endpoint (legacy audioRegistry
-        // `fishaudio`) under the speech protocol; an empty one takes the
-        // public API.
-        let fish_audio = input.provider == crate::fish_audio::PROVIDER;
-        if fish_audio {
+        // A speech-only account keeps its TTS endpoint (the legacy
+        // audioRegistry speech entries) under the speech protocol; an empty
+        // one takes the provider's public API.
+        let speech_url = crate::speech_providers::tts_url(&input.provider);
+        if let Some(default_url) = speech_url {
             if node_id.is_some() || input.credential_type != "static" {
-                return Err("Fish Audio providers take a static API key");
+                return Err("speech providers take a static API key");
             }
             if input.upstream_url.trim().is_empty() {
-                input.upstream_url = crate::fish_audio::TTS_URL.to_owned();
+                input.upstream_url = default_url.to_owned();
             }
         }
         if input.upstream_url.len() > 2048 {
@@ -7812,12 +7812,12 @@ impl ControlPlane {
                 .map(|provider| provider.protocol.clone())
                 .unwrap_or_else(|| "auto".to_owned())
         });
-        let protocol = if !fish_audio {
+        let protocol = if speech_url.is_none() {
             protocol
         } else if matches!(protocol.as_str(), "auto" | "openai-speech") {
             "openai-speech".to_owned()
         } else {
-            return Err("Fish Audio providers serve speech only");
+            return Err("speech providers serve speech only");
         };
         if search_only {
             if protocol != "auto" {
