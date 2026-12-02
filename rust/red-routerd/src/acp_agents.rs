@@ -11,6 +11,7 @@
 //! legacy used a shell on Windows to find `.cmd` shims).
 use super::*;
 use crate::acp::{self, AgentDef};
+use axum::body::Bytes;
 use serde_json::{json, Value};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
