@@ -7,7 +7,8 @@
 //! category, the model, its provider entry, the source image, the model's
 //! prompt, the credentials) and the account is chosen among those the key's
 //! connection grants allow, like `getProviderCredentialsWithQuotaPreflight`
-//! with the key's `allowedConnections`. Adobe Firefly upscaling drives a
+//! with the key's `allowedConnections`: none is the legacy 400 and every
+//! one cooling down the rate-limited 429. Adobe Firefly upscaling drives a
 //! pasted `firefly.adobe.com` web session, so it finds no credentials.
 //!
 //! The handlers are written against a small [`Transport`], so the legacy
@@ -244,25 +245,33 @@ pub(crate) async fn upscale(state: ProxyState, request: Request) -> Response {
             &format!("Upscale model {provider}/{routed} requires a prompt describing the image."),
         );
     }
-    let account = if SERVED.contains(&provider) {
+    // Legacy getProviderCredentialsWithQuotaPreflight with the key's
+    // connections: none is the 400, every one cooling down the 429.
+    let lookup = if SERVED.contains(&provider) {
         let tenant = policy
             .identity()
             .map_or("red", |identity| identity.tenant_id.as_ref());
         match control
-            .media_account_where(tenant, provider, |id| policy.provider_allowed(Some(id)))
+            .media_account_lookup(tenant, provider, |id| policy.provider_allowed(Some(id)))
             .await
         {
-            Ok(account) => account,
+            Ok(lookup) => lookup,
             Err(reason) => return crate::error(StatusCode::SERVICE_UNAVAILABLE, reason),
         }
     } else {
-        None
+        MediaLookup::Missing
     };
-    let Some(account) = account else {
-        return fail(
-            400,
-            &format!("No credentials for upscale provider: {provider}"),
-        );
+    let account = match lookup {
+        MediaLookup::Ready(account) => account,
+        MediaLookup::RateLimited(until) => {
+            return crate::control_plane::web_fetch::rate_limited(provider, until)
+        }
+        MediaLookup::Missing => {
+            return fail(
+                400,
+                &format!("No credentials for upscale provider: {provider}"),
+            )
+        }
     };
     let usage = match begin_usage(
         &state,

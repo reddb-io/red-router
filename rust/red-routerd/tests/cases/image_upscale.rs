@@ -328,3 +328,109 @@ async fn media_accounts_upscale_images_within_the_key_grants() {
     provider_task.abort();
     database.close().await.unwrap();
 }
+
+// Legacy `getProviderCredentialsWithQuotaPreflight` on the upscale route:
+// with every account the key may use cooling down the route answers the
+// rate-limited 429 without calling the provider, and a key whose grants admit
+// no account still finds no credentials.
+#[tokio::test]
+async fn a_cooling_upscale_account_is_rate_limited() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("upscale-429.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for (id, provider) in [("topaz-cool", "topaz"), ("stab-free", "stability-ai")] {
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/providers/{id}"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&serde_json::json!({
+                    "provider":provider,
+                    "upstream_url":"http://127.0.0.1:9/unreachable",
+                    "api_key":"secret"
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK,
+            "{id}"
+        );
+    }
+    let open_key = "upscale-open-key-123456789012345678901234";
+    let narrow_key = "upscale-narrow-key-1234567890123456789012";
+    for (id, key, granted) in [
+        ("open", open_key, None),
+        ("narrow", narrow_key, Some("stab-free")),
+    ] {
+        let mut body = serde_json::json!({"label":id,"api_key":key});
+        if let Some(granted) = granted {
+            body["allowed_provider_ids"] = serde_json::json!([granted]);
+        }
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/client-keys/{id}"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+    }
+    gateway_task.abort();
+    let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
+    let until = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        + 3_600_000;
+    sqlx::query("INSERT INTO redrouter_provider_availability (provider_id,cooldown_until_unix_ms,backoff_level,last_status,model_lockouts_json,revision) VALUES ('topaz-cool',?,1,429,'[]',1) ON CONFLICT (provider_id) DO UPDATE SET cooldown_until_unix_ms=excluded.cooldown_until_unix_ms,backoff_level=1,last_status=429")
+        .bind(i64::try_from(until).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let upscale = |key: &'static str| {
+        let request = client
+            .post(format!("{base}/v1/images/upscale"))
+            .bearer_auth(key)
+            .json(&serde_json::json!({"model":"topaz/topaz-enhance","image":"QUJD"}));
+        async move {
+            let answer = request.send().await.unwrap();
+            let status = answer.status();
+            let retry_after = answer.headers().get("retry-after").is_some();
+            let body: serde_json::Value = answer.json().await.unwrap();
+            (status, retry_after, body)
+        }
+    };
+    let (status, retry_after, body) = upscale(open_key).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert!(retry_after);
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("[topaz] All accounts rate limited (reset after "),
+        "{body}"
+    );
+    let (status, _, body) = upscale(narrow_key).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        body["error"]["message"],
+        "No credentials for upscale provider: topaz"
+    );
+
+    gateway_task.abort();
+    database.close().await.unwrap();
+}
