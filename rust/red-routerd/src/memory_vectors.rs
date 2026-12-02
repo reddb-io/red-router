@@ -612,7 +612,7 @@ pub async fn retrieve_preview(
             }
             (Some(model), Some(key)) => {
                 if let Err(error) = index_key(&state, pool, key, model, 32).await {
-                    fallback = Some(error);
+                    eprintln!("Rust memory indexing skipped: {error}");
                 }
                 match embed(&state, key, model, &input.query).await {
                     Err(error) => fallback = Some(error),
@@ -752,8 +752,8 @@ mod tests {
         let pool = pool().await;
         let tea = remember(&pool, "tea", "likes green tea").await;
         let code = remember(&pool, "code", "writes rust").await;
-        let unindexed = unindexed(&pool, "k1", "m", 10).await.unwrap();
-        assert_eq!(unindexed.len(), 2);
+        let pending = unindexed(&pool, "k1", "m", 10).await.unwrap();
+        assert_eq!(pending.len(), 2);
         store(&pool, &tea.id, &tea.content, "m", &[1.0, 0.0])
             .await
             .unwrap();
