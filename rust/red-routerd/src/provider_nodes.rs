@@ -93,6 +93,18 @@ pub(crate) fn models_path(node: &StoredProviderNode) -> Result<String, &'static 
 }
 
 impl ControlPlane {
+    /// Legacy `getProviderNodeById(id).prefix` for a compatible connection id.
+    pub(crate) async fn provider_node_prefix(&self, id: &str) -> Option<String> {
+        self.0
+            .database
+            .provider_nodes()
+            .await
+            .ok()?
+            .into_iter()
+            .find(|node| node.id == id)
+            .map(|node| node.prefix)
+    }
+
     pub(super) async fn provider_node(
         &self,
         id: &str,

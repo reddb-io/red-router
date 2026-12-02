@@ -4144,6 +4144,14 @@ pub fn router(state: ProxyState) -> Router {
             "/v1/providers/{provider}/embeddings",
             post(provider_routes::provider_embeddings),
         )
+        .route(
+            "/v1/providers/{provider}/models",
+            get(provider_routes::provider_models).options(provider_routes::provider_models_options),
+        )
+        .route(
+            "/api/v1/providers/{provider}/models",
+            get(provider_routes::provider_models).options(provider_routes::provider_models_options),
+        )
         .route("/v1/api/chat", post(provider_routes::ollama_chat))
         .route(
             "/v1/messages/count_tokens",
