@@ -9,6 +9,21 @@
 //! with the broker token) has no native counterpart: the video bridge calls
 //! the runtime in-process.
 use super::*;
+use serde_json::json;
+
+/// Legacy `createErrorResponse` (without its random request id).
+fn error(status: StatusCode, message: &str) -> Response {
+    let kind = if status == StatusCode::NOT_FOUND {
+        "not_found"
+    } else {
+        "invalid_request"
+    };
+    (
+        status,
+        Json(json!({"error": {"message": message, "type": kind}})),
+    )
+        .into_response()
+}
 
 /// `GET /api/modality-bridge/video/runtime`.
 pub async fn video_runtime(State(state): State<ProxyState>, request: Request) -> Response {
