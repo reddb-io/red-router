@@ -59,6 +59,8 @@ pub mod legacy_usage_sink_adoption;
 pub mod log_export;
 #[path = "managed_model_aliases.rs"]
 pub mod managed_model_aliases;
+#[path = "mcp_key_server.rs"]
+pub mod mcp_key_server;
 #[path = "memories.rs"]
 pub mod memories;
 #[path = "proxy_health.rs"]
