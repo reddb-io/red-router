@@ -264,7 +264,7 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                 let limit = row.try_get::<Option<f64>, _>(field).map_err(|_| "invalid legacy key")?;
                 import_spend_limit(usage_limit_enabled, limit)
             };
-            let groups = if key_groups { import_key_groups(&mut *snapshot, &id).await? } else { Vec::new() };
+            let groups = if key_groups { import_key_groups(&mut snapshot, &id).await? } else { Vec::new() };
             let limits = crate::client_key_limits::KeyRuntimeLimits {
                 rate_windows,
                 daily_spend_limit_microusd: spend_limit("daily_usage_limit_usd")?,
