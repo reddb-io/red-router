@@ -1,7 +1,7 @@
 //! The two engines of the legacy default compression combo, ported from
 //! `open-sse/services/compression/lite.ts` and the exact pass of
-//! `engines/session-dedup/index.ts` (the fuzzy pass is opt-in and needs the
-//! CCR store, which is not ported).
+//! `engines/session-dedup/index.ts` (the fuzzy pass, which is opt-in and
+//! stores its matches in the CCR store, is not ported).
 //!
 //! Neither is strictly lossless: `lite` truncates long tool results of past
 //! turns and drops a later system prompt sharing the first 200 characters of

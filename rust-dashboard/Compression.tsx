@@ -4,6 +4,7 @@ import { rustAdminFetch } from "./api/browserClient";
 type DefaultMode = "off" | "lite" | "standard" | "rtk" | "aggressive" | "ultra" | "codex-responses" | "stacked";
 type EngineId =
   | "session-dedup"
+  | "ccr"
   | "lite"
   | "rtk"
   | "codex-responses"
@@ -76,6 +77,7 @@ type Draft = {
   defaultMode: DefaultMode;
   explicitEngines: boolean;
   sessionDedup: boolean;
+  ccr: boolean;
   lite: boolean;
   caveman: boolean;
   cavemanLevel: Intensity | "";
@@ -163,6 +165,7 @@ function draftOf(settings: Settings): Draft {
     defaultMode: settings.defaultMode,
     explicitEngines: settings.engines !== null,
     sessionDedup: settings.engines?.["session-dedup"]?.enabled ?? true,
+    ccr: settings.engines?.ccr?.enabled ?? false,
     lite: settings.engines?.lite?.enabled ?? true,
     caveman: settings.engines?.caveman?.enabled ?? false,
     cavemanLevel: (settings.engines?.caveman?.level as Intensity | undefined) ?? "",
@@ -220,6 +223,7 @@ function settingsOf(draft: Draft, base: Settings): Settings {
     engines: draft.explicitEngines
       ? {
           "session-dedup": { enabled: draft.sessionDedup },
+          ccr: { enabled: draft.ccr },
           lite: { enabled: draft.lite },
           rtk: draft.rtkLevel ? { enabled: draft.rtk, level: draft.rtkLevel } : { enabled: draft.rtk },
           headroom: { enabled: draft.headroom },
@@ -453,6 +457,15 @@ export default function Compression() {
                   onChange={(event) => update({ sessionDedup: event.target.checked })}
                 />{" "}
                 Session dedup: replaces repeated multi-line blocks of earlier turns with a reference
+              </label>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  checked={draft.ccr}
+                  disabled={!draft.explicitEngines}
+                  onChange={(event) => update({ ccr: event.target.checked })}
+                />{" "}
+                CCR: stores large blocks for the key and leaves a retrieve marker, for clients with the omniroute_ccr_retrieve MCP tool
               </label>
               <label className="block">
                 <input

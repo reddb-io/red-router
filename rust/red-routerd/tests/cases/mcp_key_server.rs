@@ -300,6 +300,10 @@ async fn the_key_scoped_mcp_server_answers_a_persisted_client_key() {
         .await
         .unwrap();
     assert_eq!(keys["result"]["structuredContent"]["total"], 2);
+    // Keys without tags list an empty tag set.
+    assert!(keys["result"]["structuredContent"]["api_keys"]
+        .as_array()
+        .is_some_and(|keys| keys.iter().all(|key| key["tags"] == serde_json::json!([]))));
     let tagged: serde_json::Value = call(
         MCP_ADMIN_KEY,
         "create_api_key",
@@ -310,10 +314,11 @@ async fn the_key_scoped_mcp_server_answers_a_persisted_client_key() {
     .json()
     .await
     .unwrap();
-    assert_eq!(
-        tagged["result"]["structuredContent"]["error"]["code"],
-        "unsupported_tags"
-    );
+    let tagged = &tagged["result"]["structuredContent"]["api_key"];
+    assert_eq!(tagged["tags"], serde_json::json!(["ci"]), "{tagged}");
+    assert!(tagged["created_at"]
+        .as_str()
+        .is_some_and(|created| created.ends_with('Z')));
     let created: serde_json::Value = call(
         MCP_ADMIN_KEY,
         "create_api_key",
@@ -344,6 +349,8 @@ async fn the_key_scoped_mcp_server_answers_a_persisted_client_key() {
         .unwrap();
     let fresh = &fresh["result"]["structuredContent"]["api_key"];
     assert_eq!(fresh["name"], "Build bot");
+    assert_eq!(fresh["created_at"], created["api_key"]["created_at"]);
+    assert_eq!(fresh["tags"], serde_json::json!([]));
     assert_eq!(fresh["id_format"], "flat");
     assert_eq!(fresh["limits"]["rpm"], 30);
     assert_eq!(fresh["limits"]["tokensPerDay"], 5000);

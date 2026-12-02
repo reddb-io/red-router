@@ -1,9 +1,9 @@
 //! The prompt compression plan of a request, ported from the legacy
 //! `planFromHeader`, `deriveDefaultPlanFromConfig`, `deriveDefaultPlan`,
 //! `isCompressionExcluded` and `resolveCompressionHeader`, for the engines
-//! ported so far (`lite`, `session-dedup`, `rtk`, `headroom`, `relevance`,
-//! `caveman`, `aggressive`, `llmlingua` (its fallback without a model) and
-//! `ultra`).
+//! ported so far (`lite`, `session-dedup`, `ccr`, `rtk`, `headroom`,
+//! `relevance`, `caveman`, `aggressive`, `llmlingua` (its fallback without a
+//! model) and `ultra`).
 //!
 //! Compression is the `compression` global setting, off unless enabled; on,
 //! a plan still has to come from a per-request header
@@ -23,11 +23,12 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The engines ported so far, in the legacy catalog order (which is also
-/// their stack order: session-dedup 3, lite 5, rtk 10, codex-responses 12,
-/// headroom 15, relevance 18, caveman 20, aggressive 30, llmlingua 35,
-/// ultra 40).
-const ENGINES: [&str; 10] = [
+/// their stack order: session-dedup 3, ccr 4, lite 5, rtk 10,
+/// codex-responses 12, headroom 15, relevance 18, caveman 20, aggressive 30,
+/// llmlingua 35, ultra 40).
+const ENGINES: [&str; 11] = [
     "session-dedup",
+    "ccr",
     "lite",
     "rtk",
     "codex-responses",
@@ -453,6 +454,35 @@ fn default_min_block_chars() -> u32 {
     80
 }
 
+/// Legacy `ccr` (`normalizeCcrConfig` over `DEFAULT_CCR_CONFIG`): the
+/// smallest block the CCR engine replaces and how steeply retrieved blocks
+/// resist compression (1 disables the ramp).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct CcrSettings {
+    #[serde(default = "default_ccr_min_chars")]
+    pub(crate) min_chars: u32,
+    #[serde(default = "default_ccr_ramp_factor")]
+    pub(crate) retrieval_ramp_factor: u32,
+}
+
+impl Default for CcrSettings {
+    fn default() -> Self {
+        Self {
+            min_chars: default_ccr_min_chars(),
+            retrieval_ramp_factor: default_ccr_ramp_factor(),
+        }
+    }
+}
+
+fn default_ccr_min_chars() -> u32 {
+    crate::compression_ccr::DEFAULT_MIN_CHARS
+}
+
+fn default_ccr_ramp_factor() -> u32 {
+    crate::compression_ccr::DEFAULT_RAMP_FACTOR
+}
+
 /// The `compression` setting (legacy `key_value` namespace `compression`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -471,6 +501,8 @@ pub(crate) struct CompressionSettings {
     pub(crate) lite: LiteSettings,
     #[serde(default)]
     pub(crate) session_dedup: SessionDedupSettings,
+    #[serde(default)]
+    pub(crate) ccr: CcrSettings,
     #[serde(default)]
     pub(crate) caveman: CavemanSettings,
     #[serde(default)]
@@ -501,6 +533,7 @@ impl Default for CompressionSettings {
             preserve_system_prompt: true,
             lite: LiteSettings::default(),
             session_dedup: SessionDedupSettings::default(),
+            ccr: CcrSettings::default(),
             caveman: CavemanSettings::default(),
             rtk: RtkSettings::default(),
             aggressive: AggressiveSettings::default(),
@@ -586,6 +619,8 @@ impl CompressionSettings {
             .max_tool_length
             .is_some_and(|length| !(256..=1_000_000).contains(&length))
             || !(1..=100_000).contains(&self.session_dedup.min_block_chars)
+            || !(100..=1_000_000).contains(&self.ccr.min_chars)
+            || !(1..=100).contains(&self.ccr.retrieval_ramp_factor)
             || self.caveman.min_message_length > 1_000_000
             || self
                 .caveman
@@ -640,7 +675,7 @@ impl CompressionSettings {
             }
             None if id == "ultra" => self.ultra.enabled || self.default_mode == DefaultMode::Ultra,
             // Structural: on when in the default combo, which never holds it.
-            None if id == "headroom" || id == "relevance" || id == "llmlingua" => false,
+            None if matches!(id, "headroom" | "relevance" | "llmlingua" | "ccr") => false,
             None if id == "codex-responses" => self.default_mode == DefaultMode::CodexResponses,
             None => ENGINES.contains(&id),
         }
@@ -746,6 +781,7 @@ impl CompressionSettings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Engine {
     SessionDedup,
+    Ccr,
     Lite,
     /// RTK with its step level.
     Rtk(Option<RtkIntensity>),
@@ -799,6 +835,7 @@ impl Plan {
 fn engine_of(settings: &CompressionSettings, id: &str) -> Option<Engine> {
     match id {
         "session-dedup" => Some(Engine::SessionDedup),
+        "ccr" => Some(Engine::Ccr),
         "lite" => Some(Engine::Lite),
         "rtk" => Some(Engine::Rtk(
             settings.level(id).and_then(RtkIntensity::parse),
@@ -1103,6 +1140,22 @@ fn run_relevance(body: &Value) -> Option<Value> {
     Some(next)
 }
 
+/// A CCR step (legacy `ccrEngine.apply` with the `ccr` detail settings):
+/// the body with its large blocks behind retrieve markers, stored for the
+/// client key, and the number of blocks replaced.
+fn run_ccr(
+    settings: &CompressionSettings,
+    body: &Value,
+    principal: Option<&str>,
+) -> Option<(Value, usize)> {
+    let options = crate::compression_ccr::EngineOptions {
+        min_chars: f64::from(settings.ccr.min_chars),
+        ramp_factor: f64::from(settings.ccr.retrieval_ramp_factor),
+    };
+    let now = crate::compression_ccr::now_ms();
+    crate::compression_ccr::with_store(|store| store.apply(body, &options, principal, now))
+}
+
 fn run_session_dedup(settings: &CompressionSettings, body: &Value) -> Option<(Value, usize)> {
     let (next, count) = crate::compression_lossless::apply_session_dedup(
         body,
@@ -1114,10 +1167,21 @@ fn run_session_dedup(settings: &CompressionSettings, body: &Value) -> Option<(Va
     (count > 0).then_some((next, count))
 }
 
-/// Run the plan on a client body: a `messages[]` body directly, a
-/// Responses `input` through the legacy body adaptation (the stats count
-/// the adapted body, and a compressed result goes back into the items).
+#[cfg(test)]
 pub(crate) fn apply_body(settings: &CompressionSettings, plan: &Plan, body: &mut Value) -> Outcome {
+    apply_body_for(settings, plan, body, None)
+}
+
+/// Run the plan on a client body for a client key (the CCR store's
+/// principal): a `messages[]` body directly, a Responses `input` through
+/// the legacy body adaptation (the stats count the adapted body, and a
+/// compressed result goes back into the items).
+pub(crate) fn apply_body_for(
+    settings: &CompressionSettings,
+    plan: &Plan,
+    body: &mut Value,
+    principal: Option<&str>,
+) -> Outcome {
     if plan.mode == "off" {
         return Outcome {
             compressed: false,
@@ -1127,13 +1191,13 @@ pub(crate) fn apply_body(settings: &CompressionSettings, plan: &Plan, body: &mut
     match crate::compression_body::adapt_with(body, &settings.codex_responses.preserve_tool_names) {
         Some(adapted) => {
             let mut messages = adapted.body.clone();
-            let outcome = apply(settings, plan, &mut messages);
+            let outcome = apply_for(settings, plan, &mut messages, principal);
             if outcome.compressed {
                 *body = adapted.restore(&messages);
             }
             outcome
         }
-        None => apply(settings, plan, body),
+        None => apply_for(settings, plan, body, principal),
     }
 }
 
@@ -1153,7 +1217,18 @@ fn rounded_millis(started: std::time::Instant) -> i64 {
 /// `applyCompressionAsync`): `lite` or caveman alone, or the stacked loop
 /// with its per-engine breakdown and the aggregate inflation guard, which
 /// keeps the original body when the pipeline made it larger.
+#[cfg(test)]
 pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Value) -> Outcome {
+    apply_for(settings, plan, body, None)
+}
+
+/// [`apply`] for a client key, the principal of the CCR store.
+pub(crate) fn apply_for(
+    settings: &CompressionSettings,
+    plan: &Plan,
+    body: &mut Value,
+    principal: Option<&str>,
+) -> Outcome {
     let estimate = crate::compression_stats::estimate_tokens;
     match plan.mode {
         "off" => Outcome {
@@ -1250,7 +1325,12 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
         "ultra"
             if settings.ultra.model_path.is_some() && settings.ultra.slm_fallback_to_aggressive =>
         {
-            apply(settings, &single("aggressive", plan.source), body)
+            apply_for(
+                settings,
+                &single("aggressive", plan.source),
+                body,
+                principal,
+            )
         }
         "ultra" => match run_ultra(settings, body) {
             Some((next, compressed)) => {
@@ -1336,6 +1416,16 @@ pub(crate) fn apply(settings: &CompressionSettings, plan: &Plan, body: &mut Valu
                         "session-dedup",
                         run_session_dedup(settings, &current).map(|(next, count)| {
                             let rule = format!("deduplicated-{count}-blocks");
+                            if !rules.contains(&rule) {
+                                rules.push(rule);
+                            }
+                            (next, Some(rounded_millis(step_started)))
+                        }),
+                    ),
+                    Engine::Ccr => (
+                        "ccr",
+                        run_ccr(settings, &current, principal).map(|(next, count)| {
+                            let rule = format!("ccr-replaced-{count}-blocks");
                             if !rules.contains(&rule) {
                                 rules.push(rule);
                             }
@@ -1647,11 +1737,56 @@ mod tests {
             "stacked; source=default"
         );
         assert!(serde_json::from_value::<CompressionSettings>(
-            serde_json::json!({"engines": {"ccr": {"enabled": true}}})
+            serde_json::json!({"engines": {"omniglyph": {"enabled": true}}})
         )
         .unwrap()
         .normalized()
         .is_err());
+    }
+
+    #[test]
+    fn ccr_stacks_after_session_dedup_and_stores_for_the_client_key() {
+        let ccr = settings(serde_json::json!({
+            "enabled": true,
+            "engines": {"session-dedup": {"enabled": true}, "ccr": {"enabled": true}}
+        }));
+        let plan = resolve(&ccr, None);
+        assert_eq!(plan.pipeline, vec![Engine::SessionDedup, Engine::Ccr]);
+        let text = (0..100)
+            .map(|index| format!("plan test line {index} of one long block"))
+            .collect::<Vec<_>>()
+            .join(
+                "
+",
+            );
+        let mut body = serde_json::json!({
+            "tools": [{"name": "omniroute_ccr_retrieve"}],
+            "messages": [{"role": "user", "content": text}]
+        });
+        let outcome = apply_body_for(&ccr, &plan, &mut body, Some("plan-test-key"));
+        assert!(outcome.compressed);
+        assert_eq!(
+            outcome.stats.unwrap().rules,
+            vec!["ccr-replaced-1-blocks".to_owned()]
+        );
+        assert_eq!(body["messages"][0]["role"], "system");
+        assert!(body["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("[CCR retrieve hash="));
+        let hash = crate::compression_ccr::hash_content(&text);
+        let now = crate::compression_ccr::now_ms();
+        let stored = crate::compression_ccr::with_store(|store| {
+            (
+                store.retrieve(&hash, Some("plan-test-key"), now),
+                store.retrieve(&hash, Some("another-key"), now),
+            )
+        });
+        assert_eq!(stored, (Some(text), None));
+        // Without the retrieve tool nothing is replaced.
+        let mut plain =
+            serde_json::json!({"messages": [{"role": "user", "content": "x".repeat(900)}]});
+        assert!(!apply_body_for(&ccr, &plan, &mut plain, Some("plan-test-key")).compressed);
     }
 
     #[test]
