@@ -31,6 +31,8 @@ const UsageSinks = lazy(() => import("./UsageSinks"));
 const Webhooks = lazy(() => import("./Webhooks"));
 const Guardrails = lazy(() => import("./Guardrails"));
 const Memory = lazy(() => import("./Memory"));
+const A2a = lazy(() => import("./A2a"));
+const AcpAgents = lazy(() => import("./AcpAgents"));
 const UsageReport = lazy(() => import("./UsageReport"));
 const RequestLog = lazy(() => import("./RequestLog"));
 const OidcSettings = lazy(() => import("./OidcSettings"));
@@ -67,6 +69,8 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   audit: AuditLog,
   guardrails: Guardrails,
   memory: Memory,
+  a2a: A2a,
+  "acp-agents": AcpAgents,
   oidc: OidcSettings,
   "access-tokens": AccessTokens,
   proxies: Proxies,
@@ -124,7 +128,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "System",
     description: "Settings, authentication and security",
     icon: "settings",
-    pages: ["settings", "guardrails", "memory", "oidc", "access-tokens", "proxies"],
+    pages: ["settings", "guardrails", "memory", "a2a", "acp-agents", "oidc", "access-tokens", "proxies"],
   },
 ] as const;
 
@@ -149,6 +153,8 @@ const pageIcons: Record<SpaPageId, string> = {
   audit: "policy",
   guardrails: "shield",
   memory: "psychology",
+  a2a: "hub",
+  "acp-agents": "smart_toy",
   oidc: "settings_account_box",
   "access-tokens": "terminal",
   proxies: "lan",

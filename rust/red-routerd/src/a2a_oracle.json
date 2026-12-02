@@ -1,0 +1,885 @@
+{
+  "messages": [
+    [
+      null,
+      null
+    ],
+    [
+      "hello",
+      null
+    ],
+    [
+      42,
+      null
+    ],
+    [
+      [],
+      null
+    ],
+    [
+      [
+        null,
+        1,
+        "x",
+        []
+      ],
+      null
+    ],
+    [
+      [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "content": "no role"
+        },
+        {
+          "role": "  ",
+          "content": "blank role"
+        },
+        {
+          "role": "system",
+          "content": ""
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "no role"
+        },
+        {
+          "role": "user",
+          "content": "blank role"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "role": "assistant",
+          "content": "a"
+        },
+        {
+          "role": "user",
+          "content": 5
+        },
+        {
+          "role": 7,
+          "content": "b"
+        }
+      ],
+      [
+        {
+          "role": "assistant",
+          "content": "a"
+        },
+        {
+          "role": "user",
+          "content": "b"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "role": " user ",
+          "content": "  spaced  "
+        }
+      ],
+      [
+        {
+          "role": " user ",
+          "content": "  spaced  "
+        }
+      ]
+    ],
+    [
+      {},
+      null
+    ],
+    [
+      {
+        "content": "plain"
+      },
+      [
+        {
+          "role": "user",
+          "content": "plain"
+        }
+      ]
+    ],
+    [
+      {
+        "role": "agent",
+        "content": "   "
+      },
+      null
+    ],
+    [
+      {
+        "role": "agent",
+        "content": "   ",
+        "parts": [
+          "one",
+          {
+            "text": "two"
+          },
+          {
+            "content": "three"
+          },
+          {
+            "kind": "x"
+          },
+          null,
+          [],
+          "  "
+        ]
+      },
+      [
+        {
+          "role": "agent",
+          "content": "one\ntwo\nthree"
+        }
+      ]
+    ],
+    [
+      {
+        "parts": [
+          {
+            "text": "a",
+            "content": "b"
+          },
+          {
+            "content": 1,
+            "text": "c"
+          }
+        ]
+      },
+      [
+        {
+          "role": "user",
+          "content": "b\nc"
+        }
+      ]
+    ],
+    [
+      {
+        "parts": [
+          "",
+          "   "
+        ]
+      },
+      null
+    ],
+    [
+      {
+        "parts": "not-an-array"
+      },
+      null
+    ],
+    [
+      {
+        "role": "",
+        "content": "x"
+      },
+      [
+        {
+          "role": "user",
+          "content": "x"
+        }
+      ]
+    ],
+    [
+      [
+        {
+          "role": "user",
+          "content": "café ✓"
+        }
+      ],
+      [
+        {
+          "role": "user",
+          "content": "café ✓"
+        }
+      ]
+    ]
+  ],
+  "v1_tasks": [
+    [
+      {
+        "id": "t1",
+        "state": "completed"
+      },
+      {
+        "artifacts": [
+          {
+            "type": "text",
+            "content": "hello"
+          }
+        ]
+      },
+      "ctx-1",
+      {
+        "id": "t1",
+        "status": {
+          "state": "TASK_STATE_COMPLETED",
+          "message": {
+            "role": "ROLE_AGENT",
+            "parts": [
+              {
+                "text": "hello",
+                "mediaType": "text/plain"
+              }
+            ]
+          }
+        },
+        "artifacts": [
+          {
+            "role": "ROLE_AGENT",
+            "parts": [
+              {
+                "text": "hello",
+                "mediaType": "text/plain"
+              }
+            ]
+          }
+        ],
+        "contextId": "ctx-1"
+      }
+    ],
+    [
+      {
+        "id": "t2",
+        "state": "failed"
+      },
+      {
+        "artifacts": [
+          {
+            "content": "a"
+          },
+          {
+            "content": ""
+          },
+          {
+            "content": 3
+          },
+          null,
+          {
+            "content": "b"
+          }
+        ]
+      },
+      null,
+      {
+        "id": "t2",
+        "status": {
+          "state": "TASK_STATE_FAILED",
+          "message": {
+            "role": "ROLE_AGENT",
+            "parts": [
+              {
+                "text": "a\nb",
+                "mediaType": "text/plain"
+              }
+            ]
+          }
+        },
+        "artifacts": [
+          {
+            "role": "ROLE_AGENT",
+            "parts": [
+              {
+                "text": "a\nb",
+                "mediaType": "text/plain"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    [
+      {
+        "id": "t3",
+        "state": "TASK_STATE_WORKING"
+      },
+      {
+        "artifacts": "nope"
+      },
+      "",
+      {
+        "id": "t3",
+        "status": {
+          "state": "TASK_STATE_WORKING",
+          "message": {
+            "role": "ROLE_AGENT",
+            "parts": [
+              {
+                "text": "",
+                "mediaType": "text/plain"
+              }
+            ]
+          }
+        },
+        "artifacts": [
+          {
+            "role": "ROLE_AGENT",
+            "parts": [
+              {
+                "text": "",
+                "mediaType": "text/plain"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    [
+      {
+        "id": "t4",
+        "state": "cancelled"
+      },
+      {},
+      12,
+      {
+        "id": "t4",
+        "status": {
+          "state": "TASK_STATE_CANCELLED",
+          "message": {
+            "role": "ROLE_AGENT",
+            "parts": [
+              {
+                "text": "",
+                "mediaType": "text/plain"
+              }
+            ]
+          }
+        },
+        "artifacts": [
+          {
+            "role": "ROLE_AGENT",
+            "parts": [
+              {
+                "text": "",
+                "mediaType": "text/plain"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    [
+      {
+        "id": "t5",
+        "state": "submitted"
+      },
+      {
+        "artifacts": []
+      },
+      "ctx",
+      {
+        "id": "t5",
+        "status": {
+          "state": "TASK_STATE_SUBMITTED",
+          "message": {
+            "role": "ROLE_AGENT",
+            "parts": [
+              {
+                "text": "",
+                "mediaType": "text/plain"
+              }
+            ]
+          }
+        },
+        "artifacts": [
+          {
+            "role": "ROLE_AGENT",
+            "parts": [
+              {
+                "text": "",
+                "mediaType": "text/plain"
+              }
+            ]
+          }
+        ],
+        "contextId": "ctx"
+      }
+    ]
+  ],
+  "v1_states": [
+    [
+      "submitted",
+      "TASK_STATE_SUBMITTED"
+    ],
+    [
+      "working",
+      "TASK_STATE_WORKING"
+    ],
+    [
+      "completed",
+      "TASK_STATE_COMPLETED"
+    ],
+    [
+      "failed",
+      "TASK_STATE_FAILED"
+    ],
+    [
+      "cancelled",
+      "TASK_STATE_CANCELLED"
+    ],
+    [
+      "TASK_STATE_COMPLETED",
+      "TASK_STATE_COMPLETED"
+    ],
+    [
+      "weird",
+      "TASK_STATE_WEIRD"
+    ]
+  ],
+  "v1_method_aliases": {
+    "SendMessage": "message/send",
+    "SendStreamingMessage": "message/stream"
+  },
+  "transitions": {
+    "submitted": [
+      "working",
+      "failed",
+      "cancelled"
+    ],
+    "working": [
+      "completed",
+      "failed",
+      "cancelled"
+    ],
+    "completed": [],
+    "failed": [],
+    "cancelled": []
+  },
+  "retention": [
+    [
+      null,
+      30
+    ],
+    [
+      "",
+      30
+    ],
+    [
+      "abc",
+      30
+    ],
+    [
+      "0",
+      30
+    ],
+    [
+      "-3",
+      30
+    ],
+    [
+      "7",
+      7
+    ],
+    [
+      "12.9",
+      12
+    ],
+    [
+      "45days",
+      45
+    ]
+  ],
+  "frames": {
+    "chunk": "data: {\"jsonrpc\":\"2.0\",\"method\":\"message/stream\",\"params\":{\"task\":{\"id\":\"task-1\",\"state\":\"working\"},\"chunk\":{\"type\":\"text\",\"content\":\"partial ✓ text\"}}}\n\n",
+    "completion": "data: {\"jsonrpc\":\"2.0\",\"method\":\"message/stream\",\"params\":{\"task\":{\"id\":\"task-1\",\"state\":\"completed\"},\"metadata\":{\"cost\":0.5,\"nested\":{\"a\":[1,2]}}}}\n\n",
+    "failure": "data: {\"jsonrpc\":\"2.0\",\"method\":\"message/stream\",\"params\":{\"task\":{\"id\":\"task-1\",\"state\":\"failed\"},\"metadata\":{\"error\":\"boom \\\"quoted\\\"\"}}}\n\n"
+  },
+  "heartbeat_prefix": ": heartbeat ",
+  "smart_routing": [
+    [
+      {
+        "model": "gpt-x",
+        "choices": [
+          {
+            "message": {
+              "content": "answer"
+            }
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 1234
+        }
+      },
+      null,
+      {
+        "sent": [
+          {
+            "url": "http://gateway.test/v1/chat/completions",
+            "body": {
+              "model": "auto",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "route me"
+                }
+              ],
+              "stream": false
+            }
+          }
+        ],
+        "result": {
+          "artifacts": [
+            {
+              "type": "text",
+              "content": "answer"
+            }
+          ],
+          "metadata": {
+            "routing_explanation": "Selected gpt-x via provider \"unknown\" (latency: 0ms, cost: $0.0000)",
+            "cost_envelope": {
+              "estimated": 0.0037,
+              "actual": 0,
+              "currency": "USD"
+            },
+            "resilience_trace": [
+              {
+                "event": "primary_selected",
+                "provider": "unknown",
+                "timestamp": "2026-03-04T05:06:07.890Z"
+              }
+            ],
+            "policy_verdict": {
+              "allowed": true,
+              "reason": "within budget and quota limits"
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "choices": [
+          {
+            "message": {
+              "content": ""
+            }
+          }
+        ],
+        "provider": "openai",
+        "cost": 0.123456,
+        "usage": {
+          "prompt_tokens": 0
+        }
+      },
+      {
+        "model": "m1"
+      },
+      {
+        "sent": [
+          {
+            "url": "http://gateway.test/v1/chat/completions",
+            "body": {
+              "model": "m1",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "route me"
+                }
+              ],
+              "stream": false
+            }
+          }
+        ],
+        "result": {
+          "artifacts": [
+            {
+              "type": "text",
+              "content": ""
+            }
+          ],
+          "metadata": {
+            "routing_explanation": "Selected m1 via provider \"openai\" (latency: 0ms, cost: $0.1235)",
+            "cost_envelope": {
+              "estimated": 0,
+              "actual": 0.1235,
+              "currency": "USD"
+            },
+            "resilience_trace": [
+              {
+                "event": "primary_selected",
+                "provider": "openai",
+                "timestamp": "2026-03-04T05:06:07.890Z"
+              }
+            ],
+            "policy_verdict": {
+              "allowed": true,
+              "reason": "within budget and quota limits"
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "choices": [],
+        "cost": 2,
+        "fallbacksTriggered": true
+      },
+      {
+        "model": "m2",
+        "budget": 1.5
+      },
+      {
+        "sent": [
+          {
+            "url": "http://gateway.test/v1/chat/completions",
+            "body": {
+              "model": "m2",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "route me"
+                }
+              ],
+              "stream": false
+            }
+          }
+        ],
+        "result": {
+          "artifacts": [
+            {
+              "type": "text",
+              "content": ""
+            }
+          ],
+          "metadata": {
+            "routing_explanation": "Selected m2 via provider \"unknown\" (latency: 0ms, cost: $2.0000)",
+            "cost_envelope": {
+              "estimated": 0,
+              "actual": 2,
+              "currency": "USD"
+            },
+            "resilience_trace": [
+              {
+                "event": "primary_selected",
+                "provider": "unknown",
+                "timestamp": "2026-03-04T05:06:07.890Z"
+              },
+              {
+                "event": "fallback_needed",
+                "provider": "secondary",
+                "timestamp": "2026-03-04T05:06:07.890Z"
+              }
+            ],
+            "policy_verdict": {
+              "allowed": false,
+              "reason": "cost $2 exceeds budget $1.5"
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "choices": [
+          {
+            "message": {
+              "content": "ok"
+            }
+          }
+        ],
+        "cost": 0.25
+      },
+      {
+        "budget": 0.5,
+        "combo": "c1"
+      },
+      {
+        "sent": [
+          {
+            "url": "http://gateway.test/v1/chat/completions",
+            "body": {
+              "model": "auto",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "route me"
+                }
+              ],
+              "stream": false,
+              "x-combo": "c1"
+            }
+          }
+        ],
+        "result": {
+          "artifacts": [
+            {
+              "type": "text",
+              "content": "ok"
+            }
+          ],
+          "metadata": {
+            "routing_explanation": "Selected auto via provider \"unknown\" (latency: 0ms, cost: $0.2500)",
+            "cost_envelope": {
+              "estimated": 0,
+              "actual": 0.25,
+              "currency": "USD"
+            },
+            "resilience_trace": [
+              {
+                "event": "primary_selected",
+                "provider": "unknown",
+                "timestamp": "2026-03-04T05:06:07.890Z"
+              }
+            ],
+            "policy_verdict": {
+              "allowed": true,
+              "reason": "within budget and quota limits"
+            }
+          }
+        }
+      }
+    ],
+    [
+      {},
+      {
+        "budget": 0
+      },
+      {
+        "sent": [
+          {
+            "url": "http://gateway.test/v1/chat/completions",
+            "body": {
+              "model": "auto",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "route me"
+                }
+              ],
+              "stream": false
+            }
+          }
+        ],
+        "result": {
+          "artifacts": [
+            {
+              "type": "text",
+              "content": ""
+            }
+          ],
+          "metadata": {
+            "routing_explanation": "Selected auto via provider \"unknown\" (latency: 0ms, cost: $0.0000)",
+            "cost_envelope": {
+              "estimated": 0,
+              "actual": 0,
+              "currency": "USD"
+            },
+            "resilience_trace": [
+              {
+                "event": "primary_selected",
+                "provider": "unknown",
+                "timestamp": "2026-03-04T05:06:07.890Z"
+              }
+            ],
+            "policy_verdict": {
+              "allowed": true,
+              "reason": "within budget and quota limits"
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "provider": "",
+        "model": "",
+        "cost": 0,
+        "usage": {
+          "prompt_tokens": 3333333
+        }
+      },
+      {
+        "model": "auto"
+      },
+      {
+        "sent": [
+          {
+            "url": "http://gateway.test/v1/chat/completions",
+            "body": {
+              "model": "auto",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "route me"
+                }
+              ],
+              "stream": false
+            }
+          }
+        ],
+        "result": {
+          "artifacts": [
+            {
+              "type": "text",
+              "content": ""
+            }
+          ],
+          "metadata": {
+            "routing_explanation": "Selected auto via provider \"unknown\" (latency: 0ms, cost: $0.0000)",
+            "cost_envelope": {
+              "estimated": 10,
+              "actual": 0,
+              "currency": "USD"
+            },
+            "resilience_trace": [
+              {
+                "event": "primary_selected",
+                "provider": "unknown",
+                "timestamp": "2026-03-04T05:06:07.890Z"
+              }
+            ],
+            "policy_verdict": {
+              "allowed": true,
+              "reason": "within budget and quota limits"
+            }
+          }
+        }
+      }
+    ],
+    [
+      "fail",
+      {
+        "model": "m3"
+      },
+      {
+        "sent": [
+          {
+            "url": "http://gateway.test/v1/chat/completions",
+            "body": {
+              "model": "m3",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "route me"
+                }
+              ],
+              "stream": false
+            }
+          }
+        ],
+        "error": "API [502]: upstream down"
+      }
+    ]
+  ]
+}

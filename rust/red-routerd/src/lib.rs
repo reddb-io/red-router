@@ -1,7 +1,10 @@
 //! RedRouter's Rust proxy and production-backend migration target.
+mod a2a;
+mod a2a_skills;
 mod account_health;
 pub mod account_rotation;
 pub mod accounting;
+mod acp;
 mod anthropic_stream;
 pub mod antigravity_headers;
 mod antigravity_translation;
@@ -74,6 +77,7 @@ mod kafka_export;
 mod kiro;
 mod kiro_eventstream;
 mod kiro_stream;
+pub mod legacy_a2a;
 pub mod legacy_aliases;
 pub mod legacy_archive;
 pub mod legacy_batches;
@@ -3761,6 +3765,56 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/admin/guardrails/events",
             get(control_plane::guardrail_events::get_guardrail_events),
+        )
+        // The A2A JSON-RPC endpoint, Agent Cards and task routes.
+        .route(
+            "/a2a",
+            post(control_plane::a2a_tasks::json_rpc)
+                .options(control_plane::a2a_tasks::json_rpc_options),
+        )
+        .route(
+            "/.well-known/agent.json",
+            get(control_plane::a2a_tasks::agent_card),
+        )
+        .route(
+            "/.well-known/agent-card.json",
+            get(control_plane::a2a_tasks::agent_card_v1),
+        )
+        .route("/api/a2a/status", get(control_plane::a2a_tasks::status))
+        .route(
+            "/api/a2a/tasks",
+            get(control_plane::a2a_tasks::list_tasks).post(control_plane::a2a_tasks::delegate_task),
+        )
+        .route(
+            "/api/a2a/tasks/history",
+            get(control_plane::a2a_tasks::task_history),
+        )
+        .route(
+            "/api/a2a/tasks/updates",
+            get(control_plane::a2a_tasks::task_updates),
+        )
+        .route(
+            "/api/a2a/tasks/{id}",
+            get(control_plane::a2a_tasks::get_task),
+        )
+        .route(
+            "/api/a2a/tasks/{id}/cancel",
+            post(control_plane::a2a_tasks::cancel),
+        )
+        .route(
+            "/api/settings/a2a",
+            get(control_plane::a2a_tasks::get_settings).put(control_plane::a2a_tasks::put_settings),
+        )
+        .route(
+            "/api/admin/settings/a2a",
+            get(control_plane::a2a_tasks::get_settings).put(control_plane::a2a_tasks::put_settings),
+        )
+        // The ACP CLI agent registry.
+        .route(
+            "/api/acp/agents",
+            get(control_plane::acp_agents::list)
+                .post(control_plane::acp_agents::add)
+                .delete(control_plane::acp_agents::remove),
         )
         .route(
             "/api/memory",

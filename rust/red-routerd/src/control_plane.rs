@@ -31,6 +31,12 @@ pub mod provider_headers;
 #[path = "webhooks.rs"]
 pub mod webhooks;
 
+#[path = "a2a_reports.rs"]
+mod a2a_reports;
+#[path = "a2a_tasks.rs"]
+pub mod a2a_tasks;
+#[path = "acp_agents.rs"]
+pub mod acp_agents;
 #[path = "batches_api.rs"]
 pub mod batches_api;
 #[path = "cli_tokens.rs"]
