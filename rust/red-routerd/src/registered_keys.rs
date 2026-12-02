@@ -142,6 +142,28 @@ fn failed(message: &'static str) -> Failure {
     Failure::Flat(StatusCode::INTERNAL_SERVER_ERROR, message)
 }
 
+/// A management credential, or a client key of the default tenant: the
+/// legacy `/api/v1/*` credentials over instance-wide state, which a tenant
+/// key must not read.
+pub(crate) async fn instance_caller(
+    control: &ControlPlane,
+    state: &ProxyState,
+    headers: &HeaderMap,
+) -> Result<bool, &'static str> {
+    if control.authorized_admin_actor(headers).await.is_some() {
+        return Ok(true);
+    }
+    let policies = control.client_policies().await?;
+    let clients = policies.as_deref().unwrap_or(state.clients.as_ref());
+    Ok(clients
+        .authenticate(headers, ProviderProtocol::OpenAi)
+        .is_some_and(|policy| {
+            policy
+                .identity()
+                .is_none_or(|identity| identity.tenant_id.as_ref() == "red")
+        }))
+}
+
 /// Legacy `isAuthenticated` over `/api/v1/*`: a management credential, or a
 /// client key of the default tenant.
 async fn authorize(state: &ProxyState, headers: &HeaderMap) -> Result<sqlx::AnyPool, Failure> {
@@ -151,22 +173,9 @@ async fn authorize(state: &ProxyState, headers: &HeaderMap) -> Result<sqlx::AnyP
             "Management API is disabled",
         ));
     };
-    let admitted = if control.authorized_admin_actor(headers).await.is_some() {
-        true
-    } else {
-        let policies = control
-            .client_policies()
-            .await
-            .map_err(|_| failed("Authentication unavailable"))?;
-        let clients = policies.as_deref().unwrap_or(state.clients.as_ref());
-        clients
-            .authenticate(headers, ProviderProtocol::OpenAi)
-            .is_some_and(|policy| {
-                policy
-                    .identity()
-                    .is_none_or(|identity| identity.tenant_id.as_ref() == "red")
-            })
-    };
+    let admitted = instance_caller(control, state, headers)
+        .await
+        .map_err(|_| failed("Authentication unavailable"))?;
     if !admitted {
         return Err(Failure::Unauthenticated);
     }

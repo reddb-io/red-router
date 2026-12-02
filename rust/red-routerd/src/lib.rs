@@ -171,6 +171,7 @@ pub mod responses_tool_identity;
 pub mod retained_size;
 mod role_normalizer;
 mod route_explain;
+mod routing_events;
 #[cfg_attr(not(test), allow(dead_code))]
 mod routing_policy;
 pub mod self_service;
@@ -462,6 +463,8 @@ struct RequestLogger {
     attempts: std::sync::atomic::AtomicI64,
     /// The last successful attempt, written when the response body ends.
     pending: std::sync::Arc<std::sync::Mutex<Option<request_log::Pending>>>,
+    /// The routing strategy of the request's routing events.
+    strategy: &'static str,
 }
 
 impl RequestLogger {
@@ -509,6 +512,7 @@ impl RequestLogger {
                     self.control.clone(),
                     attempt,
                     started,
+                    self.strategy,
                 ));
                 return;
             }
@@ -3931,6 +3935,11 @@ pub fn router(state: ProxyState) -> Router {
         // Registered key provisioning (legacy `/api/v1/registered-keys` and
         // its issuance limits), under both the `/v1` and `/api/v1` paths.
         .merge(registered_key_routes())
+        .route("/v1/explain/routing", get(routing_events::explain_routing))
+        .route(
+            "/api/v1/explain/routing",
+            get(routing_events::explain_routing),
+        )
         .route("/v1/antigravity", post(antigravity))
         .route("/v1beta/models/{model_action}", post(gemini))
         // CLI access tokens: verified and scope-checked per route before any
@@ -10320,6 +10329,11 @@ async fn proxy_attempts(
             stream: parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true),
             attempts: std::sync::atomic::AtomicI64::new(0),
             pending: pending_log.clone(),
+            // Legacy `isCombo ? comboStrategy : "direct"`.
+            strategy: match route {
+                Some(route) if combo_route => route.strategy.as_str(),
+                _ => "direct",
+            },
         })
     });
     // Legacy enforceOutputTokenBudget: a chat-like request is checked against

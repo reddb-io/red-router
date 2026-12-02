@@ -61,6 +61,7 @@ const ORACLES = {
   "proxy-refusal": { script: "proxy-refusal-oracle", arg: "root-path", hooks: FULL, out: `${src}/proxy_refusal_oracle.json` },
   "proxy-subscription": { script: "proxy-subscription-oracle", arg: "root-path", hooks: FULL, out: `${src}/proxy_subscription_oracle.json` },
   "registered-keys": { script: "registered-keys-oracle", arg: "root-path", hooks: [], out: `${src}/registered_keys_oracle.json` },
+  "routing-events": { script: "routing-events-oracle", arg: "root-path", hooks: [], out: `${src}/routing_events_oracle.json` },
   "media-endpoints": { script: "media-endpoints-oracle", arg: "root-url", hooks: FULL, out: `${src}/media_endpoints_oracle.json` },
   "fallback-cooldown": { script: "af-cooldown", arg: "root-url", hooks: FULL, out: `${src}/fallback_cooldown_oracle.json` },
   // The matrix is large; only a subset is committed (see provider-failure).
