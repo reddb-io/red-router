@@ -178,6 +178,7 @@ mod session_stickiness;
 pub mod shared_budget;
 pub mod shared_usage;
 mod shared_wallet_credits;
+mod skill_builtins;
 mod skill_injection;
 mod skills;
 pub mod spa;

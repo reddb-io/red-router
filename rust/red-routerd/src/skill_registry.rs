@@ -344,18 +344,6 @@ impl ControlPlane {
 /// `GLOBAL_SKILL_OWNER_IDS`).
 pub(crate) const GLOBAL_OWNERS: [&str; 3] = ["system", "skillsmp", "skillssh"];
 
-/// The legacy builtin handlers (`src/lib/skills/builtins.ts`); none is
-/// ported, so a skill naming one answers like any unknown handler.
-pub(crate) const LEGACY_BUILTIN_HANDLERS: [&str; 7] = [
-    "file_read",
-    "file_write",
-    "http_request",
-    "web_search",
-    "web_fetch",
-    "eval_code",
-    "execute_command",
-];
-
 /// Legacy `compareVersions`: major, minor, patch as numbers.
 fn compare_versions(left: &str, right: &str) -> std::cmp::Ordering {
     let parts = |version: &str| -> Vec<Option<f64>> {
@@ -401,20 +389,66 @@ pub(crate) fn find_skill<'a>(skills: &[&'a Skill], identifier: &str) -> Option<&
     versions.first().copied()
 }
 
-/// Legacy `toSafeSkillErrorMessage`.
-fn safe_error(message: &str) -> String {
-    let safe = crate::error_sanitization::sanitize_error_message(message);
-    if safe.is_empty() {
-        "Skill execution failed".to_owned()
-    } else {
-        safe
+use crate::skill_builtins::safe_error;
+
+/// The legacy executor timeout of one handler run.
+const HANDLER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// What a handler run left: the projected output, the error and the
+/// status (legacy `runHandler`).
+struct HandlerRun {
+    output: Option<Value>,
+    error: Option<String>,
+    status: &'static str,
+}
+
+/// Legacy `runHandler` for a builtin handler: `None` when the handler is
+/// not a ported builtin.
+async fn run_builtin(handler: &str, api_key_id: &str, input: &Value) -> Option<HandlerRun> {
+    if !crate::skill_builtins::is_ported(handler) {
+        return None;
     }
+    let context = crate::skill_builtins::Context::for_key(api_key_id);
+    let run = tokio::time::timeout(
+        HANDLER_TIMEOUT,
+        crate::skill_builtins::run(handler, input, &context),
+    )
+    .await;
+    Some(match run {
+        Err(_) => HandlerRun {
+            output: None,
+            error: Some(safe_error("Skill execution timed out")),
+            status: "error",
+        },
+        Ok(None) => return None,
+        Ok(Some(Err(error))) => HandlerRun {
+            output: None,
+            error: Some(safe_error(&error)),
+            status: "error",
+        },
+        Ok(Some(Ok(result))) => {
+            let failure = result
+                .as_object()
+                .filter(|fields| crate::skill_builtins::is_failure_output(fields));
+            HandlerRun {
+                output: Some(crate::skill_builtins::project_for_boundary(&result)),
+                error: failure.map(crate::skill_builtins::failure_message),
+                status: if failure.is_some() {
+                    "error"
+                } else {
+                    "success"
+                },
+            }
+        }
+    })
 }
 
 /// Legacy `skillExecutor.execute` of one call: a disabled skill refuses
 /// without history; otherwise the run is recorded in
-/// `redrouter_skill_executions`. No handler is ported, so the run fails
-/// with the legacy `Handler not found` error.
+/// `redrouter_skill_executions`. A builtin handler (`skill_builtins`) runs
+/// within the legacy 30 s; any other handler fails with the legacy
+/// `Handler not found` error. The answer is the run's projected output,
+/// else its error.
 async fn execute(
     pool: &AnyPool,
     skill: &Skill,
@@ -442,15 +476,36 @@ async fn execute(
     if recorded.is_err() {
         return serde_json::json!({"error": "Skill execution failed"});
     }
-    let error = safe_error(&format!("Handler not found: {}", skill.handler));
+    let Some(run) = run_builtin(&skill.handler, api_key_id, input).await else {
+        let error = safe_error(&format!("Handler not found: {}", skill.handler));
+        let duration = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        let _ = sqlx::query("UPDATE redrouter_skill_executions SET status = 'error', error_message = ?, duration_ms = ? WHERE id = ?")
+            .bind(&error)
+            .bind(duration)
+            .bind(&id)
+            .execute(pool)
+            .await;
+        return serde_json::json!({ "error": error });
+    };
     let duration = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
-    let _ = sqlx::query("UPDATE redrouter_skill_executions SET status = 'error', error_message = ?, duration_ms = ? WHERE id = ?")
-        .bind(&error)
+    let _ = sqlx::query("UPDATE redrouter_skill_executions SET output = ?, status = ?, error_message = ?, duration_ms = ? WHERE id = ?")
+        .bind(run.output.as_ref().map(Value::to_string))
+        .bind(run.status)
+        .bind(run.error.as_deref())
         .bind(duration)
         .bind(&id)
         .execute(pool)
         .await;
-    serde_json::json!({ "error": error })
+    // Legacy interception: the output, else the error, at the boundary.
+    let answer = run.output.unwrap_or_else(|| {
+        serde_json::json!({
+            "error": run.error.as_deref().map_or_else(
+                || "Skill execution returned no output".to_owned(),
+                safe_error,
+            )
+        })
+    });
+    crate::skill_builtins::project_for_boundary(&answer)
 }
 
 impl ControlPlane {

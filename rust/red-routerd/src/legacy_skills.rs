@@ -10,9 +10,9 @@
 //! refuses, as the legacy registry could not load it. Run history
 //! (`skill_executions`) and the tool-call fence (`server_tool_executions`)
 //! are archived by `legacy_archive`. An offered skill (enabled, not `off`)
-//! whose handler is a legacy builtin (`file_read`, `http_request`, the
-//! sandbox runners...) refuses, since no builtin handler is ported. The
-//! destination table must be empty.
+//! whose handler is a legacy builtin not ported yet (`web_search`,
+//! `web_fetch`) refuses; the file, HTTP and sandbox builtins run in
+//! `skill_builtins`. The destination table must be empty.
 use crate::control_plane::skill_registry;
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
 use std::collections::HashSet;
@@ -169,13 +169,14 @@ async fn copy(
         {
             return Err("invalid legacy skill");
         }
-        // The legacy builtin handlers run files, HTTP, search and sandboxed
-        // code; an offered skill naming one would lose its behavior.
+        // An offered skill naming a builtin that is not ported (the web
+        // search and fetch builtins) would lose its behavior.
         if enabled == 1
             && crate::skills::stored_mode(&mode) != "off"
-            && skill_registry::LEGACY_BUILTIN_HANDLERS.contains(&handler.as_str())
+            && crate::skill_builtins::HANDLERS.contains(&handler.as_str())
+            && !crate::skill_builtins::is_ported(&handler)
         {
-            return Err("legacy builtin skill handlers are not ported");
+            return Err("the legacy web_search and web_fetch skill handlers are not ported");
         }
         let skill = skill_registry::Skill {
             id,
