@@ -616,7 +616,6 @@ impl Store {
     }
 }
 
-/// `[CCR retrieve hash=<hash> chars=<N>]`.
 // ---------------------------------------------------------------------------
 // The durable tier (legacy `src/lib/db/ccrBlocks.ts`)
 // ---------------------------------------------------------------------------
@@ -882,6 +881,7 @@ pub(crate) async fn retrieve_durable(
     rehydrate(hash, principal, now).await
 }
 
+/// `[CCR retrieve hash=<hash> chars=<N>]`.
 pub(crate) fn marker(hash: &str, chars: usize) -> String {
     format!("[CCR retrieve hash={hash} chars={chars}]")
 }
