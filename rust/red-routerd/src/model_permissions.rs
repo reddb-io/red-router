@@ -138,6 +138,27 @@ pub(crate) fn legacy_provider_id(provider: &str) -> Option<&str> {
     ALIASES.get(provider).map(|aliases| aliases[0].as_str())
 }
 
+#[derive(Deserialize)]
+struct NodeClaims {
+    claimable: Vec<String>,
+}
+
+/// The aliases of the snapshot that a provider node can claim: their
+/// canonical provider differs and they are not reserved prefixes (legacy
+/// `isReservedProviderPrefix`), pinned in `alias_node_claims_oracle.json`.
+static NODE_CLAIMABLE: LazyLock<Vec<String>> = LazyLock::new(|| {
+    serde_json::from_str::<NodeClaims>(include_str!("alias_node_claims_oracle.json"))
+        .expect("built-in legacy node-claimable alias snapshot")
+        .claimable
+});
+
+/// Whether a provider node claiming this prefix (its prefix or id) takes it
+/// out of the canonical-provider alias rule (legacy
+/// `canonicalProviderForAlias` with `isPrefixClaimedByProviderNode`).
+pub(crate) fn node_claimable_alias(prefix: &str) -> bool {
+    NODE_CLAIMABLE.iter().any(|alias| alias == prefix)
+}
+
 /// The native provider type that a canonical legacy provider id adopts as:
 /// the legacy IDE-profile `antigravity` accounts adopt as the native `agy`
 /// provider (`legacy_providers::adopt_antigravity`), and a legacy `cursor-api`
@@ -316,5 +337,24 @@ mod tests {
         assert!(legacy.matches(&patterns, "gpt-4"));
         assert!(decode(&encoded.replace("permissions-v1", "permissions-v2")).is_err());
         assert!(decode(r#"["gpt-*"]"#).is_err());
+    }
+
+    #[test]
+    fn only_unreserved_aliases_can_be_claimed_by_a_node() {
+        // Every claimable prefix is an alias of the snapshot naming another
+        // canonical provider.
+        for alias in NODE_CLAIMABLE
+            .iter()
+            .filter(|alias| alias.as_str() != "undefined")
+        {
+            assert_ne!(legacy_provider_id(alias), Some(alias.as_str()), "{alias}");
+            assert!(legacy_provider_id(alias).is_some(), "{alias}");
+        }
+        assert!(node_claimable_alias("sx"));
+        assert!(node_claimable_alias("llamacpp"));
+        // A reserved alias and a canonical id are never claimed.
+        assert!(!node_claimable_alias("cx"));
+        assert!(!node_claimable_alias("soniox"));
+        assert!(!node_claimable_alias("team-gw"));
     }
 }

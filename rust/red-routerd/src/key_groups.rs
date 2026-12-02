@@ -188,9 +188,25 @@ impl Rule {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct GroupGate {
     rules: Vec<Rule>,
+    /// Aliases the key's tenant's provider nodes claim (legacy
+    /// `isPrefixClaimedByProviderNode`): chat routing hands such a prefix to
+    /// the node, so it is not judged under the canonical provider.
+    node_claims: Vec<String>,
 }
 
 impl GroupGate {
+    /// Record the prefixes and ids of the key's tenant's provider nodes;
+    /// only an alias a node can claim (not a reserved prefix) is kept.
+    pub(crate) fn claim_node_prefixes<'a>(&mut self, prefixes: impl IntoIterator<Item = &'a str>) {
+        for prefix in prefixes {
+            if crate::model_permissions::node_claimable_alias(prefix)
+                && !self.node_claims.iter().any(|claimed| claimed == prefix)
+            {
+                self.node_claims.push(prefix.to_owned());
+            }
+        }
+    }
+
     fn denies(&self, model: &str, provider: Option<&str>) -> bool {
         self.rules
             .iter()
@@ -211,7 +227,7 @@ impl GroupGate {
     /// addressed: both the model target and the full id must pass, and a
     /// deny rule written against the canonical provider also stops its
     /// alias (`isDeniedUnderCanonicalProvider`, `sx/...` for a rule on
-    /// `soniox`).
+    /// `soniox`) unless a provider node claims the alias.
     pub(crate) fn allows_model(&self, model_id: &str) -> bool {
         let (provider, target) = match model_id.split_once('/') {
             Some((provider, target)) => (Some(provider), target),
@@ -220,10 +236,12 @@ impl GroupGate {
         if !self.allows(target, provider) || !self.allows(model_id, provider) {
             return false;
         }
-        let canonical = provider.and_then(|alias| {
-            crate::model_permissions::legacy_provider_id(alias)
-                .filter(|canonical| *canonical != alias)
-        });
+        let canonical = provider
+            .filter(|alias| !self.node_claims.iter().any(|claimed| claimed == alias))
+            .and_then(|alias| {
+                crate::model_permissions::legacy_provider_id(alias)
+                    .filter(|canonical| *canonical != alias)
+            });
         canonical.is_none_or(|canonical| {
             !self.denies(target, Some(canonical))
                 && !self.denies(&format!("{canonical}/{target}"), Some(canonical))
@@ -1000,6 +1018,28 @@ mod tests {
         let groups = [group("a", true, &[(Allow, "*", Some("soniox"))])];
         let (_, gate) = resolve(&groups, &["a".into()]);
         assert!(!gate.unwrap().allows_model("sx/tts-rt-v2"));
+    }
+
+    #[test]
+    fn a_node_claimed_alias_leaves_the_canonical_provider_rule() {
+        let groups = [group(
+            "a",
+            true,
+            &[
+                (Allow, "*", None),
+                (Deny, "tts-*", Some("soniox")),
+                (Deny, "gpt-*", Some("codex")),
+            ],
+        )];
+        let (_, gate) = resolve(&groups, &["a".into()]);
+        let mut gate = gate.unwrap();
+        // `sx` is an alias a node can claim; `cx` is a reserved prefix that
+        // routing never hands to a node, so a node named `cx` changes nothing.
+        gate.claim_node_prefixes(["sx", "cx", "team-gw"]);
+        assert!(gate.allows_model("sx/tts-rt-v2"));
+        assert!(!gate.allows_model("soniox/tts-rt-v2"));
+        assert!(!gate.allows_model("cx/gpt-5"));
+        assert!(!gate.allows_model("codex/gpt-5"));
     }
 
     #[test]

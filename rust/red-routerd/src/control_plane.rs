@@ -11657,11 +11657,28 @@ impl ControlPlane {
                 .collect();
             // Legacy key groups gate the models of their active members.
             let groups = key_groups::decode(self.0.database.key_groups().await?.as_ref())?;
-            let policies = records
+            let mut policies = records
                 .iter()
                 .filter(|record| enabled_tenants.contains(&record.tenant_id))
                 .map(|record| stored_policy(record, &groups))
                 .collect::<Result<Vec<_>, _>>()?;
+            // A provider node claiming an alias prefix takes it out of the
+            // gate's canonical-provider rule (legacy
+            // `isPrefixClaimedByProviderNode`), per tenant.
+            if policies.iter().any(|policy| policy.group_gate.is_some()) {
+                let nodes = self.0.database.provider_nodes().await?;
+                for policy in &mut policies {
+                    let tenant = policy.tenant_id.as_str();
+                    if let Some(gate) = policy.group_gate.as_mut() {
+                        gate.claim_node_prefixes(
+                            nodes
+                                .iter()
+                                .filter(|node| node.tenant_id == tenant)
+                                .flat_map(|node| [node.prefix.as_str(), node.id.as_str()]),
+                        );
+                    }
+                }
+            }
             if policies.iter().any(|policy| policy.usage_quota.is_some())
                 && self.0.native_usage.read().await.is_none()
             {
