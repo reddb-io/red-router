@@ -1219,7 +1219,7 @@ fn decode_video_data_uri(reference: &str, max_bytes: usize) -> Result<Option<Vec
     let normalized: String = payload.chars().filter(|ch| !js_space(*ch)).collect();
     let body = normalized.trim_end_matches('=');
     if normalized.is_empty()
-        || normalized.len() % 4 != 0
+        || !normalized.len().is_multiple_of(4)
         || normalized.len() - body.len() > 2
         || body.contains('=')
     {

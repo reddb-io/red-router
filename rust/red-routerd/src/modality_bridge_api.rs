@@ -369,13 +369,16 @@ fn remote_access_enabled() -> bool {
 }
 
 /// The calling client key's id (legacy `resolvePrincipal`).
-async fn consumer_principal(state: &ProxyState, headers: &HeaderMap) -> Result<String, Response> {
+async fn consumer_principal(
+    state: &ProxyState,
+    headers: &HeaderMap,
+) -> Result<String, Box<Response>> {
     let required = || {
-        cors_error(
+        Box::new(cors_error(
             StatusCode::UNAUTHORIZED,
             "Authentication is required",
             "authentication_required",
-        )
+        ))
     };
     if crate::policy::extract_candidate(headers, ProviderProtocol::OpenAi).is_none() {
         return Err(required());
@@ -384,22 +387,22 @@ async fn consumer_principal(state: &ProxyState, headers: &HeaderMap) -> Result<S
         Some(control) => match control.client_policies().await {
             Ok(policies) => policies,
             Err(_) => {
-                return Err(cors_error(
+                return Err(Box::new(cors_error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "Client key policy unavailable",
                     "server_error",
-                ))
+                )))
             }
         },
         None => None,
     };
     let clients = control_clients.as_deref().unwrap_or(state.clients.as_ref());
     let Some(policy) = clients.authenticate(headers, ProviderProtocol::OpenAi) else {
-        return Err(cors_error(
+        return Err(Box::new(cors_error(
             StatusCode::UNAUTHORIZED,
             "The provided API key is invalid",
             "authentication_required",
-        ));
+        )));
     };
     policy
         .identity()
@@ -484,7 +487,7 @@ pub async fn video_drilldown_consumer(
     }
     let principal = match consumer_principal(&state, &parts.headers).await {
         Ok(principal) => principal,
-        Err(refusal) => return refusal,
+        Err(refusal) => return *refusal,
     };
     // Legacy `queryRecord`: the last value of a repeated name wins.
     let query: std::collections::HashMap<String, String> =

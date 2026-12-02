@@ -90,7 +90,7 @@ pub(crate) fn is_sha256_id(value: &str) -> bool {
 
 /// Legacy `isCanonicalBase64Alphabet`.
 pub(crate) fn is_canonical_base64_alphabet(value: &str) -> bool {
-    if value.len() < 4 || value.len() % 4 != 0 {
+    if value.len() < 4 || !value.len().is_multiple_of(4) {
         return false;
     }
     let padding = if value.ends_with("==") {
@@ -686,8 +686,7 @@ pub(crate) fn page_slice<T: Clone>(
 ) -> (Vec<T>, bool) {
     let size = frame_count
         .unwrap_or(variant.preset().1)
-        .min(MAX_PAGE_FRAMES)
-        .max(1);
+        .clamp(1, MAX_PAGE_FRAMES);
     let start = page.saturating_mul(size);
     let slice: Vec<T> = frames.iter().skip(start).take(size).cloned().collect();
     let has_more = start.saturating_add(slice.len()) < frames.len();
