@@ -267,7 +267,12 @@ const MULTIPART_FIELDS: [&str; 5] = [
 /// Legacy `AUDIO_TRANSCRIPTION_PROVIDERS` of the default OpenAI-compatible
 /// format whose endpoint sits beside their chat endpoint.
 pub(crate) fn serves_multipart(provider: &str) -> bool {
-    matches!(provider, "openai" | "groq" | "together" | "nanogpt")
+    // Pollinations transcribes at `gen.pollinations.ai/v1/audio/transcriptions`,
+    // beside its chat endpoint.
+    matches!(
+        provider,
+        "openai" | "groq" | "together" | "nanogpt" | "pollinations"
+    )
 }
 
 /// The providers whose accounts transcribe beside their chat endpoint.
@@ -397,6 +402,14 @@ mod tests {
         }
         body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
         body
+    }
+
+    #[test]
+    fn the_default_format_providers_transcribe_beside_chat() {
+        assert!(serves_transcriptions("pollinations"));
+        assert!(serves_transcriptions("openrouter"));
+        assert!(!serves_multipart("openrouter"));
+        assert!(!serves_transcriptions("cohere"));
     }
 
     #[test]

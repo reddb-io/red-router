@@ -776,7 +776,7 @@ async fn a_runway_media_account_generates_videos_synchronously() {
         let polls = poll_count.clone();
         async move {
             record(&seen, format!("/v1/tasks/{id}"), &headers, String::new());
-            if polls.fetch_add(1, Ordering::SeqCst) % 2 == 0 {
+            if polls.fetch_add(1, Ordering::SeqCst).is_multiple_of(2) {
                 Json(serde_json::json!({"id":id,"status":"RUNNING"}))
             } else {
                 Json(serde_json::json!({
