@@ -11,6 +11,7 @@ use red_routerd::{
 use std::{env, error::Error, net::SocketAddr, sync::Arc};
 
 fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
+    red_routerd::control_plane::mcp_server::mark_process_start();
     // RedDB initialization uses a deeper call stack than Windows' default
     // executable thread stack. Keep it off the network worker threads.
     std::thread::Builder::new()

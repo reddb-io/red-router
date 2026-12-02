@@ -633,8 +633,9 @@ fn import_rate_rules(
 
 /// The legacy key scopes as native scopes JSON: the self-service scopes
 /// (`self:usage`, `self:account-quota`), the management scopes
-/// (`manage`, `admin`) and the management MCP scopes (`mcp:connect` and the
-/// per-tool scopes) have native equivalents.
+/// (`manage`, `admin`) and the management MCP scopes (`mcp:connect`, the
+/// per-tool scopes and their `*` and `read:*` wildcards) have native
+/// equivalents.
 fn import_self_service_scopes(
     value: Option<&str>,
     usage_command: bool,

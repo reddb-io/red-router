@@ -23,8 +23,12 @@
 //! else `OMNIROUTE_API_KEY`, as the legacy `omniRouteFetch`) and shape the
 //! answer like the legacy handlers; the memory tools (`omniroute_memory_*`)
 //! read and write the caller key's memories (an admin names the owner with
-//! `apiKeyId`, else `mcp`). The other legacy tools are refused by name until
-//! their features are ported.
+//! `apiKeyId`, else `mcp`). The catalog tools (`mcp_catalog`: health, combos,
+//! quota, cost and session reports, route simulation and explanation, the
+//! budget guard, routing strategy, combo tests, provider metrics and the
+//! compression settings and statistics) read and write native state with
+//! the legacy result shapes. The other legacy tools (`UNPORTED_TOOLS`) are
+//! refused by name until their features are ported.
 //!
 //! Per-tool scopes (legacy `mcpScopes.ts` and the inline tool scopes) are
 //! enforced only when `mcp_enforce_scopes` is on (legacy opt-in feature flag
@@ -38,16 +42,15 @@
 //! `/api/mcp/status`.
 //!
 //! The stdio transport is the `red-routerd mcp-stdio` bridge (`mcp_stdio`),
-//! which relays its standard input to `POST /api/mcp/stdio` while
-//! `mcp_transport` is `stdio`; its heartbeat is the stdio liveness
-//! `/api/mcp/status` reports.
+//! which relays its standard input to `POST /api/mcp/stdio` whatever
+//! `mcp_enabled` and `mcp_transport` say, as the legacy stdio process
+//! ignores both; its heartbeat is the stdio liveness `/api/mcp/status`
+//! reports.
 //!
 //! Deliberate differences: no prompts or resources, argument validation
 //! answers one generic message instead of the zod issue list, result JSON
 //! and the hashed audit input have sorted keys, and the stdio transport
-//! answers only while `mcp_enabled` is on (the legacy stdio process ignores
-//! the switch) and reports its liveness in memory instead of
-//! `mcp-heartbeat.json`.
+//! reports its liveness in memory instead of `mcp-heartbeat.json`.
 
 use super::*;
 use axum::body::{Body, Bytes};
@@ -57,6 +60,20 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, Mutex};
 use tokio::sync::watch;
+
+#[path = "mcp_catalog.rs"]
+mod catalog;
+
+/// Start the clock the health tool's `uptime` reads (legacy
+/// `process.uptime()`); the daemon calls it once at startup.
+pub fn mark_process_start() {
+    LazyLock::force(&catalog::PROCESS_STARTED);
+}
+
+/// Every served tool: the proxied, CCR and memory tools, then the catalog.
+fn served_tools() -> impl Iterator<Item = &'static Tool> {
+    TOOLS.iter().chain(catalog::TOOLS.iter())
+}
 
 /// Legacy `MCP_SCOPE_LIST`: the per-tool scopes a client key can hold.
 pub(crate) const MCP_SCOPES: [&str; 17] = [
@@ -81,13 +98,17 @@ pub(crate) const MCP_SCOPES: [&str; 17] = [
 /// Legacy `MCP_CONNECT_SCOPE`: opens the MCP routes, and no other
 /// management route, to a client key.
 pub(crate) const MCP_CONNECT_SCOPE: &str = "mcp:connect";
+/// The wildcard tool scopes legacy keys hold (`*` grants every tool
+/// scope, `read:*` every read scope; neither grants management access).
+pub(crate) const MCP_WILDCARD_SCOPES: [&str; 2] = ["*", "read:*"];
 /// Whether a client key may hold this scope: the MCP connect scope, the
-/// legacy tool scopes and the inline scopes of the served tools
-/// (`read:memory`, `write:memory`).
+/// legacy tool scopes and their wildcards, and the inline scopes of the
+/// served tools (`read:memory`, `write:memory`).
 pub(crate) fn is_key_scope(scope: &str) -> bool {
     scope == MCP_CONNECT_SCOPE
         || MCP_SCOPES.contains(&scope)
-        || TOOLS.iter().any(|tool| tool.scopes.contains(&scope))
+        || MCP_WILDCARD_SCOPES.contains(&scope)
+        || served_tools().any(|tool| tool.scopes.contains(&scope))
 }
 
 /// The tool audit trail (legacy migration `002`, `mcp_tool_audit`).
@@ -125,31 +146,17 @@ pub(crate) const STDIO_PID_HEADER: &str = "x-mcp-stdio-pid";
 pub(crate) const STDIO_HEARTBEAT_MS: i64 = 5_000;
 const STDIO_STALE_MS: i64 = 3 * STDIO_HEARTBEAT_MS;
 
-/// The legacy tools not served yet, refused by name.
-const UNPORTED_TOOLS: [&str; 25] = [
-    "omniroute_get_health",
-    "omniroute_list_combos",
+/// The legacy tools not served yet, refused by name: the in-memory combo
+/// metrics (no native counterpart), the per-connection model catalog, the
+/// resilience profiles (no native profile settings), the database repair
+/// flow, the LiteLLM pricing sync (not ported) and the RTK raw-output
+/// sample mining (raw-output retention is not ported).
+const UNPORTED_TOOLS: [&str; 7] = [
     "omniroute_get_combo_metrics",
-    "omniroute_switch_combo",
-    "omniroute_check_quota",
-    "omniroute_cost_report",
     "omniroute_list_models_catalog",
-    "omniroute_simulate_route",
-    "omniroute_set_budget_guard",
-    "omniroute_set_routing_strategy",
     "omniroute_set_resilience_profile",
-    "omniroute_test_combo",
-    "omniroute_get_provider_metrics",
-    "omniroute_best_combo_for_task",
-    "omniroute_explain_route",
-    "omniroute_get_session_snapshot",
     "omniroute_db_health_check",
     "omniroute_sync_pricing",
-    "omniroute_compression_status",
-    "omniroute_compression_configure",
-    "omniroute_set_compression_engine",
-    "omniroute_list_compression_combos",
-    "omniroute_compression_combo_stats",
     "omniroute_rtk_discover",
     "omniroute_rtk_learn",
 ];
@@ -371,6 +378,10 @@ async fn admit(
         ));
     };
     let caller = authenticate(state, &control, headers).await?;
+    // The legacy stdio process serves whatever the HTTP transport switches say.
+    if route_transport == "stdio" {
+        return Ok(caller);
+    }
     let (enabled, transport) = {
         let settings = control.0.global_settings.read().await;
         (settings.mcp_enabled(), settings.mcp_transport().to_owned())
@@ -954,14 +965,14 @@ pub(crate) async fn handle_message(message: &Value, context: &ToolContext) -> Op
         "ping" => reply(id, json!({})),
         "tools/list" => reply(
             id,
-            json!({"tools": TOOLS.iter().map(Tool::listing).collect::<Vec<_>>()}),
+            json!({"tools": served_tools().map(Tool::listing).collect::<Vec<_>>()}),
         ),
         "tools/call" => {
             let name = params
                 .and_then(|params| params.get("name"))
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            let Some(tool) = TOOLS.iter().find(|tool| tool.name == name) else {
+            let Some(tool) = served_tools().find(|tool| tool.name == name) else {
                 let message = if UNPORTED_TOOLS.contains(&name) {
                     format!("MCP error -32602: Tool {name} is not available in this router yet")
                 } else {
@@ -994,7 +1005,7 @@ pub(crate) async fn handle_message(message: &Value, context: &ToolContext) -> Op
                 .audit_input
                 .clone()
                 .unwrap_or_else(|| Value::Object(arguments.clone()));
-            if !UNAUDITED_TOOLS.contains(&tool.name) {
+            if outcome.audited && !UNAUDITED_TOOLS.contains(&tool.name) {
                 record_call(
                     &context.state,
                     AuditRecord {
@@ -1016,6 +1027,7 @@ pub(crate) async fn handle_message(message: &Value, context: &ToolContext) -> Op
                         "type": "text",
                         "text": serde_json::to_string_pretty(&result).unwrap_or_default()
                     }]}),
+                    Err(message) if outcome.plain => error_content(&message),
                     Err(message) => error_content(&format!("Error: {message}")),
                 },
             )
@@ -1431,6 +1443,10 @@ struct Outcome {
     audit_output: Option<Value>,
     success: bool,
     error_code: Option<String>,
+    /// The error is the whole text (no `Error: ` prefix).
+    plain: bool,
+    /// Whether the call is audited (the legacy skips some early answers).
+    audited: bool,
 }
 
 impl Outcome {
@@ -1441,6 +1457,8 @@ impl Outcome {
             audit_input: None,
             success: true,
             error_code: None,
+            plain: false,
+            audited: true,
         }
     }
 
@@ -1487,7 +1505,7 @@ async fn execute(name: &str, context: &ToolContext, args: &Args) -> Outcome {
         "omniroute_memory_search" => memory_search(context, args).await,
         "omniroute_memory_add" => memory_add(context, args).await,
         "omniroute_memory_clear" => memory_clear(context, args).await,
-        _ => proxied(Err(format!("Tool {name} is not available"))),
+        _ => catalog::execute(name, context, args).await,
     }
 }
 
@@ -1780,6 +1798,8 @@ fn proxied(result: Result<Value, String>) -> Outcome {
             audit_output: None,
             success: false,
             error_code: Some(message),
+            plain: false,
+            audited: true,
         },
     }
 }
@@ -2604,8 +2624,7 @@ pub async fn tools(State(state): State<ProxyState>, headers: HeaderMap) -> Respo
     if let Err(response) = authenticate(&state, &control, &headers).await {
         return response;
     }
-    let listed: Vec<Value> = TOOLS
-        .iter()
+    let listed: Vec<Value> = served_tools()
         .map(|tool| {
             json!({
                 "name": tool.name,
@@ -2815,7 +2834,7 @@ pub async fn status(State(state): State<ProxyState>, headers: HeaderMap) -> Resp
                     "lastHeartbeatAt": proxy_registry::iso(peer.last_seen),
                     "version": env!("CARGO_PKG_VERSION"),
                     "transport": "stdio",
-                    "toolCount": TOOLS.len(),
+                    "toolCount": TOOLS.len() + catalog::TOOLS.len(),
                     "pidAlive": peer.fresh(now),
                     "heartbeatAgeMs": (now - peer.last_seen).max(0),
                     "uptimeMs": (now - peer.started_at).max(0),
@@ -3134,7 +3153,7 @@ mod tests {
         )
         .await;
         assert_eq!(invalid["result"]["isError"], true);
-        let unported = call("omniroute_get_health", json!({}), "mcp-test-key").await;
+        let unported = call("omniroute_sync_pricing", json!({}), "mcp-test-key").await;
         assert_eq!(unported["error"]["code"], -32602);
         let listed = handle_message(
             &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
@@ -3144,7 +3163,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             listed["result"]["tools"].as_array().unwrap().len(),
-            TOOLS.len()
+            TOOLS.len() + catalog::TOOLS.len()
         );
     }
 
@@ -3167,6 +3186,8 @@ mod tests {
         );
         assert!(is_key_scope("mcp:connect") && is_key_scope("pricing:write"));
         assert!(!is_key_scope("manage"));
+        assert!(is_key_scope("*") && is_key_scope("read:*") && !is_key_scope("write:*"));
+        assert!(is_key_scope("read:health") && is_key_scope("write:compression"));
     }
 
     #[test]
