@@ -7,8 +7,9 @@ use crate::{
     legacy_aliases, legacy_archive, legacy_batches, legacy_capability_overrides, legacy_cli_tokens,
     legacy_fallback_chains, legacy_keys, legacy_log_exports, legacy_memories, legacy_models,
     legacy_oidc, legacy_payload_rules, legacy_preflight, legacy_prometheus, legacy_provider_nodes,
-    legacy_providers, legacy_proxy_registry, legacy_quota_pools, legacy_routing, legacy_settings,
-    legacy_tables, legacy_tenant_users, legacy_usage_sinks, legacy_webhooks,
+    legacy_providers, legacy_proxy_registry, legacy_quota_pools, legacy_registered_keys,
+    legacy_routing, legacy_settings, legacy_tables, legacy_tenant_users, legacy_usage_sinks,
+    legacy_webhooks,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -34,6 +35,7 @@ pub struct CutoverReport {
     pub routing: legacy_routing::RoutingImport,
     pub tenant_users: legacy_tenant_users::TenantUserImport,
     pub cli_tokens: legacy_cli_tokens::CliTokenImport,
+    pub registered_keys: legacy_registered_keys::RegisteredKeyImport,
     pub proxy_registry: legacy_proxy_registry::ProxyRegistryImport,
     pub batches: legacy_batches::BatchImport,
     pub memories: legacy_memories::MemoryImport,
@@ -237,6 +239,10 @@ pub async fn migrate(
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "CLI access tokens", error)),
     };
+    let registered_keys = match legacy_registered_keys::import(&source, &destination).await {
+        Ok(report) => report,
+        Err(error) => return Err(restore(&destination, &rollback, "registered keys", error)),
+    };
     let proxy_registry =
         match legacy_proxy_registry::import(&source, &destination, storage_key).await {
             Ok(report) => report,
@@ -309,6 +315,7 @@ pub async fn migrate(
         routing,
         tenant_users,
         cli_tokens,
+        registered_keys,
         proxy_registry,
         batches,
         memories,

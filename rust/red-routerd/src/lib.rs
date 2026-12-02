@@ -96,6 +96,7 @@ pub mod legacy_providers;
 pub mod legacy_proxy_registry;
 pub mod legacy_quota;
 pub mod legacy_quota_pools;
+pub mod legacy_registered_keys;
 pub mod legacy_routing;
 pub mod legacy_settings;
 pub mod legacy_tables;
@@ -3927,6 +3928,9 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/rerank", post(rerank))
         .route("/v1/messages", post(messages))
         .route("/v1/me/status", get(self_service::me_status))
+        // Registered key provisioning (legacy `/api/v1/registered-keys` and
+        // its issuance limits), under both the `/v1` and `/api/v1` paths.
+        .merge(registered_key_routes())
         .route("/v1/antigravity", post(antigravity))
         .route("/v1beta/models/{model_action}", post(gemini))
         // CLI access tokens: verified and scope-checked per route before any
@@ -3936,6 +3940,37 @@ pub fn router(state: ProxyState) -> Router {
             control_plane::cli_tokens::gate,
         ))
         .with_state(state)
+}
+
+/// Legacy registered key provisioning routes.
+fn registered_key_routes() -> Router<ProxyState> {
+    use control_plane::registered_keys as keys;
+    let mut routes = Router::new();
+    for prefix in ["/v1", "/api/v1"] {
+        routes = routes
+            .route(
+                &format!("{prefix}/registered-keys"),
+                get(keys::list).post(keys::create),
+            )
+            .route(
+                &format!("{prefix}/registered-keys/{{id}}"),
+                get(keys::get).delete(keys::revoke_key),
+            )
+            .route(
+                &format!("{prefix}/registered-keys/{{id}}/revoke"),
+                post(keys::revoke_key),
+            )
+            .route(&format!("{prefix}/quotas/check"), get(keys::check))
+            .route(
+                &format!("{prefix}/providers/{{provider}}/limits"),
+                get(keys::get_provider_limits).put(keys::put_provider_limits),
+            )
+            .route(
+                &format!("{prefix}/accounts/{{id}}/limits"),
+                get(keys::get_account_limits).put(keys::put_account_limits),
+            );
+    }
+    routes
 }
 
 /// Attach a validated static dashboard build without putting Next.js on the
