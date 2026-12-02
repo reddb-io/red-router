@@ -1574,8 +1574,8 @@ async fn an_api_key_account_imports_with_its_group() {
 }
 
 /// A Meta AI web session (`muse-spark-web`, alias `ms-web`) adopts onto the
-/// meta.ai GraphQL endpoint, its WebSocket token joining the credential;
-/// extra rotated cookies are refused.
+/// meta.ai GraphQL endpoint, its WebSocket token and extra rotated cookies
+/// joining the credential.
 #[tokio::test]
 async fn imports_a_muse_spark_web_session_on_the_meta_ai_endpoint() {
     let dir = TempDir::new().unwrap();
@@ -1616,18 +1616,12 @@ async fn imports_a_muse_spark_web_session_on_the_meta_ai_endpoint() {
         .close()
         .await
         .unwrap();
-    for id in ["meta-1", "meta-2"] {
+    for id in ["meta-1", "meta-2", "meta-3"] {
         let report = legacy_providers::import(&source, &dest, id, STORAGE_KEY)
             .await
             .unwrap();
         assert_eq!(report.imported, 1, "{id}");
     }
-    assert_eq!(
-        legacy_providers::import(&source, &dest, "meta-3", STORAGE_KEY)
-            .await
-            .err(),
-        Some("legacy provider configuration requires migration")
-    );
     assert_eq!(
         legacy_providers::import(&source, &dest, "meta-4", STORAGE_KEY)
             .await
@@ -1637,7 +1631,7 @@ async fn imports_a_muse_spark_web_session_on_the_meta_ai_endpoint() {
     let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
     let mut providers = db.providers().await.unwrap();
     providers.sort_by(|a, b| a.id.cmp(&b.id));
-    assert_eq!(providers.len(), 2);
+    assert_eq!(providers.len(), 3);
     for provider in &providers {
         assert_eq!(provider.provider, "muse-spark-web");
         assert_eq!(provider.upstream_url, "https://www.meta.ai/api/graphql");

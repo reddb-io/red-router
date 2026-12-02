@@ -139,6 +139,7 @@ mod openai_content;
 mod opencode_geo_block;
 pub mod opencode_go;
 mod tenant_password;
+mod web_tools;
 // The preset helpers are only called by the tests; the dashboard fills presets.
 #[cfg_attr(not(test), allow(dead_code))]
 mod otlp_logs;

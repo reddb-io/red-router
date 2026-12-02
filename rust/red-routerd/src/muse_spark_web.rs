@@ -23,12 +23,17 @@
 //!
 //! The stored credential is the legacy cookie value, with the `ecto1:` token
 //! either inside it (the legacy fallback) or, for an account whose legacy
-//! connection kept the token apart, as `{"cookie":…,"authorization":…}`.
+//! connection kept the token or extra cookies apart, as
+//! `{"cookie":…,"authorization":…,"extraCookies":[…]}`; the normalized,
+//! deduplicated cookies rotate round robin per account (legacy
+//! `getRotatingApiKey`).
 //!
-//! Narrower than the legacy: a request declaring tools is refused (the legacy
-//! prompt-level tool emulation of `webTools.ts` is not ported), extra cookie
-//! values (`extraApiKeys` rotation) are refused at adoption, and the GraphQL
-//! and WebSocket calls do not go through an account proxy.
+//! Declared tools follow the legacy `webTools.ts` prompt protocol
+//! (`web_tools.rs`): the contract and reminder ride in the folded prompt, and
+//! a non-streamed answer's `<tool>` blocks become `tool_calls` (a streamed
+//! answer passes as text, as in the legacy). The GraphQL and WebSocket calls
+//! use the attempt's client, so an account assigned a registry proxy reaches
+//! meta.ai through it.
 
 use base64::Engine;
 use serde_json::{json, Value};
@@ -225,6 +230,8 @@ fn cookie_header(raw: &str) -> Result<String, String> {
 struct Credentials {
     cookie: String,
     authorization: String,
+    /// Legacy `extraApiKeys`: more cookies of the account, rotated.
+    extra: Vec<String>,
 }
 
 /// The legacy `/ecto1:[^\s;]+/i` token inside a pasted cookie value.
@@ -248,28 +255,81 @@ fn credentials(stored: &str) -> Credentials {
                 .map(str::trim)
                 .filter(|token| !token.is_empty())
                 .map_or_else(|| embedded_token(cookie), str::to_owned);
+            let extra = pair
+                .get("extraCookies")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_owned)
+                .collect();
             return Credentials {
                 cookie: cookie.to_owned(),
                 authorization,
+                extra,
             };
         }
     }
     Credentials {
         cookie: stored.to_owned(),
         authorization: embedded_token(stored),
+        extra: Vec::new(),
     }
 }
 
-/// The credential the adoption stores for a legacy connection: its cookie
-/// value, paired with the `authorization` its provider data kept apart.
-pub fn adopted_credential(cookie: &str, authorization: Option<&str>) -> String {
-    match authorization
-        .map(str::trim)
-        .filter(|token| !token.is_empty())
-    {
-        Some(token) => json!({"cookie": cookie, "authorization": token}).to_string(),
-        None => cookie.to_owned(),
+/// Legacy `selectMetaAiCookieHeader`: the account's normalized,
+/// deduplicated cookies, rotated round robin per account (legacy
+/// `getRotatingApiKey`).
+fn select_cookie(account: &Credentials, provider_id: &str) -> Result<String, String> {
+    let mut pool: Vec<String> = Vec::new();
+    for raw in std::iter::once(&account.cookie).chain(&account.extra) {
+        let header = cookie_header(raw)?;
+        if !header.is_empty() && !pool.contains(&header) {
+            pool.push(header);
+        }
     }
+    if pool.len() <= 1 || provider_id.is_empty() {
+        return Ok(pool.into_iter().next().unwrap_or_default());
+    }
+    static ROTATION: OnceLock<Mutex<HashMap<String, usize>>> = OnceLock::new();
+    let index = ROTATION
+        .get_or_init(Mutex::default)
+        .lock()
+        .map(|mut rotation| {
+            let next = rotation.entry(provider_id.to_owned()).or_insert(0);
+            let current = *next;
+            *next = next.wrapping_add(1);
+            current
+        })
+        .unwrap_or(0);
+    let length = pool.len();
+    Ok(pool.swap_remove(index % length))
+}
+
+/// The credential the adoption stores for a legacy connection: its cookie
+/// value, with the `authorization` and extra cookies its provider data kept
+/// apart.
+pub fn adopted_credential(cookie: &str, authorization: Option<&str>, extra: &[String]) -> String {
+    let token = authorization
+        .map(str::trim)
+        .filter(|token| !token.is_empty());
+    let extra = extra
+        .iter()
+        .filter(|value| !value.trim().is_empty())
+        .collect::<Vec<_>>();
+    if token.is_none() && extra.is_empty() {
+        return cookie.to_owned();
+    }
+    let mut pair = json!({"cookie": cookie});
+    if let Some(token) = token {
+        pair["authorization"] = json!(token);
+    }
+    if !extra.is_empty() {
+        pair["extraCookies"] = json!(extra);
+    }
+    pair.to_string()
 }
 
 // ─── Identifiers ────────────────────────────────────────────────────────────
@@ -855,7 +915,7 @@ fn stream_body(deltas: &[String], content: &str, model: &str, id: &str, created:
 }
 
 /// Legacy `buildNonStreamingResponse`.
-fn completion_body(content: &str, model: &str, id: &str, created: u64) -> String {
+fn completion_body(content: &str, model: &str, id: &str, created: u64) -> Value {
     json!({
         "id": id,
         "object": "chat.completion",
@@ -870,7 +930,6 @@ fn completion_body(content: &str, model: &str, id: &str, created: u64) -> String
         }],
         "usage": usage(content)
     })
-    .to_string()
 }
 
 // ─── Turn ───────────────────────────────────────────────────────────────────
@@ -880,6 +939,9 @@ pub(crate) struct Turn {
     history: History,
     model: String,
     stream: bool,
+    /// The declared tools and their nonce (legacy `webTools.ts`).
+    tools: Value,
+    nonce: String,
 }
 
 /// The turn of an OpenAI chat request (legacy `execute` request checks).
@@ -890,14 +952,14 @@ pub(crate) fn prepare(payload: &[u8], model: &str) -> Result<Turn, &'static str>
         .and_then(Value::as_array)
         .filter(|messages| !messages.is_empty())
         .ok_or("Missing or empty messages array")?;
-    if body
-        .get("tools")
-        .and_then(Value::as_array)
-        .is_some_and(|tools| !tools.is_empty())
-    {
-        return Err("Muse Spark (Meta AI web) does not support tool calling natively yet");
-    }
-    let history = parse_history(messages);
+    let tools = body.get("tools").cloned().unwrap_or(Value::Null);
+    let nonce = if tools.as_array().is_some_and(|tools| !tools.is_empty()) {
+        crate::web_tools::nonce().ok_or("Random source unavailable")?
+    } else {
+        String::new()
+    };
+    let (_, effective) = crate::web_tools::prepare_messages(&tools, messages, &nonce);
+    let history = parse_history(&effective);
     if history.folded.is_empty() {
         return Err("Empty query after processing messages");
     }
@@ -905,6 +967,8 @@ pub(crate) fn prepare(payload: &[u8], model: &str) -> Result<Turn, &'static str>
         history,
         model: model.to_owned(),
         stream: body.get("stream").and_then(Value::as_bool) == Some(true),
+        tools,
+        nonce,
     })
 }
 
@@ -1055,7 +1119,7 @@ pub(crate) async fn execute(
             "missing_authorization",
         ));
     }
-    let cookie = match cookie_header(&account.cookie) {
+    let cookie = match select_cookie(&account, provider_id) {
         Ok(cookie) => cookie,
         Err(message) => return Ok(failure(400, &message, "invalid_request")),
     };
@@ -1063,6 +1127,8 @@ pub(crate) async fn execute(
         history,
         model,
         stream,
+        tools,
+        nonce,
     } = turn;
     let key = continuation_key(&history, provider_id, &model);
     let cached = key.as_deref().and_then(|key| {
@@ -1192,10 +1258,20 @@ pub(crate) async fn execute(
     let id = format!("chatcmpl-meta-{}", &id[..12]);
     let created = now_ms() / 1000;
     if !stream {
-        return Ok(json_response(
-            200,
-            completion_body(&answer.text, &model, &id, created),
-        ));
+        let mut body = completion_body(&answer.text, &model, &id, created);
+        // Legacy buildToolAwareResult on the collected answer.
+        if tools.as_array().is_some_and(|tools| !tools.is_empty()) {
+            let seed = format!("muse-{}", now_ms());
+            match crate::web_tools::parse_tool_calls(&answer.text, &seed, &tools, &nonce) {
+                (_, Some(calls)) => {
+                    body["choices"][0]["message"] =
+                        json!({"role":"assistant","content":null,"tool_calls":calls});
+                    body["choices"][0]["finish_reason"] = json!("tool_calls");
+                }
+                (content, None) => body["choices"][0]["message"]["content"] = json!(content),
+            }
+        }
+        return Ok(json_response(200, body.to_string()));
     }
     let deltas = if answer.deltas.is_empty() {
         vec![answer.text.clone()]
@@ -1404,18 +1480,44 @@ mod tests {
             credentials("ecto_1_sess=abc; ecto1:tok123; other=1"),
             Credentials {
                 cookie: "ecto_1_sess=abc; ecto1:tok123; other=1".to_owned(),
-                authorization: "ecto1:tok123".to_owned()
+                authorization: "ecto1:tok123".to_owned(),
+                extra: Vec::new(),
             }
         );
-        let adopted = adopted_credential("abc", Some(" ECTO1:apart "));
+        let extra = vec![
+            "two".to_owned(),
+            " ".to_owned(),
+            "ecto_1_sess=one".to_owned(),
+        ];
+        let adopted = adopted_credential("one", Some(" ECTO1:apart "), &extra);
+        let account = credentials(&adopted);
         assert_eq!(
-            credentials(&adopted),
+            account,
             Credentials {
-                cookie: "abc".to_owned(),
-                authorization: "ECTO1:apart".to_owned()
+                cookie: "one".to_owned(),
+                authorization: "ECTO1:apart".to_owned(),
+                extra: vec!["two".to_owned(), "ecto_1_sess=one".to_owned()],
             }
         );
-        assert_eq!(adopted_credential("abc", Some("  ")), "abc");
+        // The normalized pool is deduplicated and rotates per account.
+        let rotated = (0..3)
+            .map(|_| select_cookie(&account, "rotation-account").unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            rotated,
+            ["ecto_1_sess=one", "ecto_1_sess=two", "ecto_1_sess=one"]
+        );
+        assert_eq!(select_cookie(&account, "").unwrap(), "ecto_1_sess=one");
+        assert_eq!(adopted_credential("abc", Some("  "), &[]), "abc");
+        assert_eq!(
+            credentials(&adopted_credential(
+                "abc ecto1:inside",
+                None,
+                &["x".to_owned()]
+            ))
+            .authorization,
+            "ecto1:inside"
+        );
         assert_eq!(credentials("abc").authorization, "");
         assert_eq!(model_mode("muse-spark-contemplating"), "think_hard");
         assert_eq!(model_mode("other"), "think_fast");
@@ -1458,19 +1560,29 @@ mod tests {
             .err(),
             Some("Empty query after processing messages")
         );
-        assert!(prepare(
-            br#"{"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"f"}}]}"#,
-            "muse-spark"
+        // Declared tools ride in the folded prompt with their nonce.
+        let turn = prepare(
+            br#"{"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"lookup"}}]}"#,
+            "muse-spark",
         )
-        .is_err());
+        .unwrap();
+        assert_eq!(turn.nonce.len(), 8);
+        assert!(turn.history.folded.contains("- lookup"));
+        assert!(turn
+            .history
+            .folded
+            .contains(&format!("\"_nonce\": \"{}\"", turn.nonce)));
+        assert!(turn
+            .history
+            .latest_user
+            .starts_with("hi\n\n[Client protocol reminder"));
         let turn = prepare(
             br#"{"stream":true,"messages":[{"role":"user","content":"hi"}],"tools":[]}"#,
             "muse-spark",
         )
         .unwrap();
         assert!(turn.stream);
-        let body: Value =
-            serde_json::from_str(&completion_body("abcde", "muse-spark", "id", 1)).unwrap();
+        let body = completion_body("abcde", "muse-spark", "id", 1);
         assert_eq!(
             body["usage"],
             json!({"prompt_tokens":2,"completion_tokens":2,"total_tokens":4})
