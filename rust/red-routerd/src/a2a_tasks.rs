@@ -494,9 +494,8 @@ impl ControlPlane {
     ) -> Result<(Vec<Task>, i64), &'static str> {
         let pool = self.a2a_pool().await?;
         let (clause, params) = filter.sql();
-        let mut count = sqlx::query_scalar::<_, i64>(&format!(
-            "SELECT COUNT(*) FROM redrouter_a2a_tasks{clause}"
-        ));
+        let count_sql = format!("SELECT COUNT(*) FROM redrouter_a2a_tasks{clause}");
+        let mut count = sqlx::query_scalar::<_, i64>(&count_sql);
         for param in &params {
             count = count.bind(param);
         }
