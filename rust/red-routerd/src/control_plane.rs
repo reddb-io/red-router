@@ -5531,7 +5531,10 @@ impl ControlPlane {
             UsageKind::Rerank => ["search_unit_cost", "input_cost_per_query"],
             UsageKind::Image => ["output_cost_per_image", "input_cost_per_image"],
             UsageKind::Speech => ["input_cost_per_character", "output_cost_per_character"],
-            UsageKind::Transcription => ["input_cost_per_second", "output_cost_per_second"],
+            // Legacy computeAudioCost: music is priced like other audio seconds.
+            UsageKind::Transcription | UsageKind::Music => {
+                ["input_cost_per_second", "output_cost_per_second"]
+            }
             UsageKind::Video => [
                 "output_cost_per_video_per_second",
                 "input_cost_per_video_per_second",
@@ -15727,6 +15730,7 @@ fn validate_scope_list(values: &[String]) -> Result<(), &'static str> {
                         | "inference:moderations"
                         | "inference:rerank"
                         | "inference:video"
+                        | "inference:music"
                         | crate::self_service::SELF_USAGE_SCOPE
                         | crate::self_service::SELF_ACCOUNT_QUOTA_SCOPE
                         | crate::self_service::MANAGE_SCOPE
@@ -15753,6 +15757,7 @@ fn validate_endpoint_list(values: &[String]) -> Result<(), &'static str> {
                     | "moderations"
                     | "rerank"
                     | "video"
+                    | "music"
                     | "files"
                     | "batches"
                     | "web-fetch"

@@ -160,10 +160,13 @@ pub(crate) enum UsageKind {
     Video,
     /// Web searches (`/v1/search`); the query count is kept in `search_units`.
     Search,
+    /// Generated music (`/v1/music/generations`); the requested audio
+    /// seconds, rounded up, are kept in `search_units`.
+    Music,
 }
 
 /// The ledger kinds; a token row carries no units.
-pub(crate) const USAGE_KINDS: [&str; 7] = [
+pub(crate) const USAGE_KINDS: [&str; 8] = [
     "tokens",
     "rerank",
     "image",
@@ -171,6 +174,7 @@ pub(crate) const USAGE_KINDS: [&str; 7] = [
     "transcription",
     "video",
     "search",
+    "music",
 ];
 
 impl UsageKind {
@@ -183,6 +187,7 @@ impl UsageKind {
             Self::Transcription => "transcription",
             Self::Video => "video",
             Self::Search => "search",
+            Self::Music => "music",
         }
     }
 
@@ -196,6 +201,7 @@ impl UsageKind {
             Self::Transcription => "second",
             Self::Video => "video-second",
             Self::Search => "query",
+            Self::Music => "audio-second",
         }
     }
 }
@@ -988,7 +994,8 @@ impl NativeUsage {
             | UsageKind::Speech
             | UsageKind::Transcription
             | UsageKind::Video
-            | UsageKind::Search => {
+            | UsageKind::Search
+            | UsageKind::Music => {
                 if event.usage.billable_tokens()? != 0 || event.prices.is_some() {
                     return Err("invalid unit usage event");
                 }
@@ -2880,6 +2887,7 @@ mod tests {
             ("image-one", UsageKind::Image, 2, Some(&image)),
             ("speech-one", UsageKind::Speech, 15, None),
             ("seconds-one", UsageKind::Transcription, 9, Some(&free)),
+            ("song-one", UsageKind::Music, 30, None),
         ] {
             assert!(usage
                 .settle(&UsageEvent {
@@ -2913,6 +2921,7 @@ mod tests {
             vec![
                 ("image-one", "image", 2, 80_000, 1),
                 ("seconds-one", "transcription", 9, 0, 1),
+                ("song-one", "music", 30, 0, 0),
                 ("speech-one", "speech", 15, 0, 0),
             ]
         );
@@ -2925,6 +2934,7 @@ mod tests {
         assert_eq!(snapshot["unit"], "second");
         assert_eq!(snapshot["source"], "legacy-free");
         assert!(rows[2].5.is_none());
+        assert!(rows[3].5.is_none());
         // A token row never carries units, and a unit row never token prices.
         assert!(usage
             .settle(&UsageEvent {

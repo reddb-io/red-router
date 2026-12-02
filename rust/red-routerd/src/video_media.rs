@@ -14,6 +14,9 @@
 //! a video download never reaches a private host.
 use super::*;
 
+#[path = "music_media.rs"]
+pub(super) mod music;
+
 /// The legacy `getConfiguredTimeout()` default of the fal queue.
 const FAL_TIMEOUT_MS: f64 = 120_000.0;
 /// Haiper and Leonardo poll every five seconds for five minutes.
@@ -997,6 +1000,18 @@ async fn comfyui<T: Transport>(
     input: &SyncInput,
 ) -> Outcome {
     let workflow = comfy_workflow(model, input, transport.seed())?;
+    comfy_run(transport, base, workflow, "webp").await
+}
+
+/// The shared ComfyUI client (`submitComfyWorkflow`, `pollComfyResult`,
+/// `extractComfyOutputFiles` and `fetchComfyOutput`): queue the workflow,
+/// poll its history and answer each output file as base64 of the format.
+async fn comfy_run<T: Transport>(
+    transport: &mut T,
+    base: &str,
+    workflow: Ordered,
+    format: &str,
+) -> Outcome {
     let network = |_| thrown(502, "TypeError: fetch failed");
     let payload = object(vec![("prompt", workflow)]).stringify();
     let submitted = transport
@@ -1069,7 +1084,7 @@ async fn comfyui<T: Transport>(
                 &format!("Error: ComfyUI fetch output failed ({})", file.status),
             ));
         }
-        videos.push(json!({ "b64_json": file.base64(), "format": "webp" }));
+        videos.push(json!({ "b64_json": file.base64(), "format": format }));
     }
     Ok(Generated::now(videos))
 }
@@ -2431,8 +2446,24 @@ fn file_extension(candidate: &str) -> Option<String> {
     })
 }
 
-/// Legacy `extensionFromMedia` for video.
-fn fal_format(item: &Value) -> String {
+/// What a fal queue generates (the legacy `MediaKind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FalKind {
+    Video,
+    Music,
+}
+
+impl FalKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Video => "video",
+            Self::Music => "music",
+        }
+    }
+}
+
+/// Legacy `extensionFromMedia`.
+fn fal_format(item: &Value, kind: FalKind) -> String {
     let content_type = string_value(item.get("content_type"));
     if let Some((_, subtype)) = content_type.and_then(|content_type| content_type.split_once('/')) {
         return subtype.split('/').next().unwrap_or_default().to_owned();
@@ -2440,17 +2471,30 @@ fn fal_format(item: &Value) -> String {
     let candidate = string_value(item.get("file_name"))
         .or_else(|| string_value(item.get("url")))
         .unwrap_or_default();
-    file_extension(candidate).unwrap_or_else(|| "mp4".to_owned())
+    file_extension(candidate).unwrap_or_else(|| {
+        match kind {
+            FalKind::Video => "mp4",
+            FalKind::Music => "wav",
+        }
+        .to_owned()
+    })
 }
 
-/// Legacy `normalizeFalMediaResult` for video.
-fn fal_result(payload: &Value) -> Outcome {
-    let item = payload.get("video").filter(|item| !item.is_null());
+/// Legacy `normalizeFalMediaResult`.
+fn fal_result(payload: &Value, kind: FalKind) -> Outcome {
+    let field = match kind {
+        FalKind::Video => "video",
+        FalKind::Music => "audio",
+    };
+    let item = payload.get(field).filter(|item| !item.is_null());
     let Some(url) = string_value(item.and_then(|item| item.get("url"))) else {
-        return Err((502, "Fal video generation returned no media URL".to_owned()));
+        return Err((
+            502,
+            format!("Fal {} generation returned no media URL", kind.as_str()),
+        ));
     };
     let created = number_value(payload.get("created")).unwrap_or(0.0);
-    let format = item.map(fal_format).unwrap_or_default();
+    let format = item.map(|item| fal_format(item, kind)).unwrap_or_default();
     Ok(Generated {
         created: Some(created),
         data: vec![json!({ "url": url, "format": format })],
@@ -2470,16 +2514,17 @@ fn absolute_fal_url(value: Option<&Value>, base: &str) -> Option<String> {
 }
 
 /// A fal request that got no answer.
-fn fal_failure(failure: Failure, url: &str, timeout_ms: f64) -> (u16, String) {
+fn fal_failure(failure: Failure, url: &str, timeout_ms: f64, kind: FalKind) -> (u16, String) {
+    let kind = kind.as_str();
     match failure {
         Failure::Network => (
             502,
-            format!("Fal video provider error: {}", sanitized(FETCH_FAILED)),
+            format!("Fal {kind} provider error: {}", sanitized(FETCH_FAILED)),
         ),
         Failure::TimedOut => (
             504,
             format!(
-                "Fal video provider error: {}",
+                "Fal {kind} provider error: {}",
                 sanitized(&format!(
                     "Request to {url} timed out after {}ms",
                     js_number_json(timeout_ms)
@@ -2489,8 +2534,8 @@ fn fal_failure(failure: Failure, url: &str, timeout_ms: f64) -> (u16, String) {
     }
 }
 
-/// Legacy `handleFalVideoGeneration` (`runFalQueue`): submit to the model's
-/// queue, poll the request status, then read the finished video's URL.
+/// Legacy `handleFalVideoGeneration`: the video body and model, then the
+/// queue.
 async fn fal<T: Transport>(
     transport: &mut T,
     base: &str,
@@ -2498,13 +2543,34 @@ async fn fal<T: Transport>(
     model: &str,
     input: &SyncInput,
 ) -> Outcome {
+    let request = fal_body(model, input.prompt.as_deref(), &input.body);
+    let resolved = fal_model(model, &request);
+    fal_queue(
+        transport,
+        base,
+        key,
+        resolved,
+        fal_stringify(&request),
+        FalKind::Video,
+    )
+    .await
+}
+
+/// Legacy `runFalQueue`: submit to the model's queue, poll the request
+/// status, then read the finished media's URL.
+async fn fal_queue<T: Transport>(
+    transport: &mut T,
+    base: &str,
+    key: &str,
+    resolved: String,
+    request: String,
+    kind: FalKind,
+) -> Outcome {
     if key.is_empty() {
         return Err((401, "Fal API key is required".to_owned()));
     }
     let started = Instant::now();
     let authorization = format!("Key {key}");
-    let request = fal_body(model, input.prompt.as_deref(), &input.body);
-    let resolved = fal_model(model, &request);
     let queue_model = if ["fal-ai/", "xai/", "google/"]
         .iter()
         .any(|prefix| resolved.starts_with(prefix))
@@ -2522,18 +2588,18 @@ async fn fal<T: Transport>(
                     ("authorization", authorization.clone()),
                     ("content-type", JSON_TYPE.to_owned()),
                 ],
-                fal_stringify(&request),
+                request,
             )
             .timeout(duration_ms(FAL_TIMEOUT_MS)),
         )
         .await
-        .map_err(|failure| fal_failure(failure, &queue_url, FAL_TIMEOUT_MS))?;
+        .map_err(|failure| fal_failure(failure, &queue_url, FAL_TIMEOUT_MS, kind))?;
     if !created.ok() {
         return Err((created.status, utf16_prefix(&created.restringified(), 500)));
     }
     let payload = created.json().unwrap_or_else(|| json!({}));
     let Some(request_id) = string_value(payload.get("request_id")) else {
-        return fal_result(&payload);
+        return fal_result(&payload, kind);
     };
     let status_url = absolute_fal_url(payload.get("status_url"), base)
         .unwrap_or_else(|| format!("{queue_url}/requests/{request_id}/status"));
@@ -2551,7 +2617,7 @@ async fn fal<T: Transport>(
                 .timeout(duration_ms(timeout_ms)),
             )
             .await
-            .map_err(|failure| fal_failure(failure, &status_url, timeout_ms))?;
+            .map_err(|failure| fal_failure(failure, &status_url, timeout_ms, kind))?;
         if !polled.ok() {
             return Err((polled.status, utf16_prefix(&polled.restringified(), 500)));
         }
@@ -2568,16 +2634,16 @@ async fn fal<T: Transport>(
                         .timeout(duration_ms(timeout_ms)),
                     )
                     .await
-                    .map_err(|failure| fal_failure(failure, &response_url, timeout_ms))?;
+                    .map_err(|failure| fal_failure(failure, &response_url, timeout_ms, kind))?;
                 if !result.ok() {
                     return Err((result.status, utf16_prefix(&result.restringified(), 500)));
                 }
-                return fal_result(&result.json().unwrap_or_else(|| json!({})));
+                return fal_result(&result.json().unwrap_or_else(|| json!({})), kind);
             }
             Some(state) if !matches!(state, "IN_QUEUE" | "IN_PROGRESS") => {
                 return Err((
                     502,
-                    format!("Fal video generation ended with status {state}"),
+                    format!("Fal {} generation ended with status {state}", kind.as_str()),
                 ));
             }
             _ => {}
@@ -2588,7 +2654,8 @@ async fn fal<T: Transport>(
     Err((
         504,
         format!(
-            "Fal video generation timed out after {}ms",
+            "Fal {} generation timed out after {}ms",
+            kind.as_str(),
             js_number_json(FAL_TIMEOUT_MS)
         ),
     ))

@@ -4358,6 +4358,10 @@ pub fn router(state: ProxyState) -> Router {
             post(control_plane::video_jobs::extensions),
         )
         .route("/v1/videos/{id}", get(control_plane::video_jobs::poll))
+        .route(
+            "/v1/music/generations",
+            post(control_plane::video_jobs::music_generations),
+        )
         // Legacy serverless relay proxy and its Bifrost sidecar route.
         .route(
             "/v1/relay/chat/completions",

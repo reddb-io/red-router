@@ -92,6 +92,7 @@ const ORACLES = {
   "video-novita": { script: "video-novita-oracle", arg: "root-url", hooks: FULL, out: `${src}/video_novita_oracle.json` },
   "video-runway": { script: "video-runway-oracle", arg: "root-url", hooks: FULL, out: `${src}/video_runway_oracle.json` },
   "video-media": { script: "video-media-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/video_media_oracle.json` },
+  "music-media": { script: "music-media-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/music_media_oracle.json` },
   "transcription-providers": { script: "transcription-providers-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/transcription_providers_oracle.json` },
   "speech-flows": { script: "speech-flows-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/speech_flows_oracle.json` },
   "text-completion": { script: "text-completion-oracle", arg: "root-url", hooks: FULL, out: `${src}/text_completion_oracle.json` },

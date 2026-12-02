@@ -1,0 +1,1877 @@
+{
+  "handlers": [
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"code\":200,\"data\":{\"taskId\":\"t1\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":\"PENDING\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":\"SUCCESS\",\"response\":{\"sunoData\":[{\"audioUrl\":\"https://cdn.example/a.mp3\"},{\"audio_url\":\"https://cdn.example/b.mp3\"},{\"url\":5},\"https://cdn.example/c.mp3\",7]}}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/generate/record-info?taskId=t1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/generate/record-info?taskId=t1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/a.mp3",
+              "format": "mp3"
+            },
+            {
+              "url": "https://cdn.example/b.mp3",
+              "format": "mp3"
+            },
+            {
+              "url": "https://cdn.example/c.mp3",
+              "format": "mp3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "kie/suno-v3.5",
+      "body": {
+        "prompt": "a song",
+        "callBackUrl": "https://hooks.example/kie",
+        "timeout_ms": 50,
+        "poll_interval_ms": 1
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"taskId\":9}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":\"FIRST_SUCCESS\",\"response\":{\"audioUrl\":\"https://cdn.example/d.mp3\"}}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V3_5\",\"callBackUrl\":\"https://hooks.example/kie\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/generate/record-info?taskId=9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/d.mp3",
+              "format": "mp3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song",
+        "callBackUrl": "  ",
+        "callback_url": "https://hooks.example/b"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t3\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":\"SUCCESS\",\"response\":{\"sunoData\":[]},\"data\":[{\"audioUrl\":\"\",\"audio_url\":\"https://cdn.example/x.mp3\"}]}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/generate/record-info?taskId=t3",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": []
+        }
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song",
+        "callBackUrl": null,
+        "callbackUrl": "https://hooks.example/c"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t4\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":\"SUCCESS\",\"resultJson\":\"{\\\"result\\\":[\\\"https://cdn.example/r.mp3\\\"]}\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://hooks.example/c\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/generate/record-info?taskId=t4",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/r.mp3",
+              "format": "mp3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t5\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":\"SUCCESS\",\"resultUrl\":\"https://cdn.example/s.mp3\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/generate/record-info?taskId=t5",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/s.mp3",
+              "format": "mp3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t6\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":\"SUCCESS\",\"resultJson\":{\"audio_url\":\"https://cdn.example/j.mp3\"}}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/generate/record-info?taskId=t6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/j.mp3",
+              "format": "mp3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t7\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":\"SUCCESS\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/generate/record-info?taskId=t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": []
+        }
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t8\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":\"GENERATE_AUDIO_FAILED\",\"failMsg\":\"f\",\"errorMessage\":\"e\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/generate/record-info?taskId=t8",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "e"
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t9\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"msg\":\"error\",\"data\":{}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/generate/record-info?taskId=t9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "error"
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t10\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"fail\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/generate/record-info?taskId=t10",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "KIE music task failed"
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"msg\":\"no credits\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "no credits"
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"\"},\"message\":\"m\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "m"
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "KIE music generation did not return taskId"
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 401,
+          "body": "unauthorized"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 401,
+        "error": "Error: unauthorized"
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 500,
+          "body": ""
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 500,
+        "error": "Error: Kie createTask failed with status 500"
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t11\"}}"
+        },
+        {
+          "status": 503,
+          "body": "busy"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/generate/record-info?taskId=t11",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 503,
+        "error": "Error: busy"
+      }
+    },
+    {
+      "model": "kie/suno-v4.0",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"a song\",\"customMode\":false,\"instrumental\":true,\"model\":\"V4\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "TypeError: fetch failed"
+      }
+    },
+    {
+      "model": "kie/mureka/song",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"m1\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"success\",\"resultJson\":\"{\\\"data\\\":[{\\\"audioUrl\\\":\\\"https://cdn.example/m.mp3\\\"}]}\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"mureka/song\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\",\"input\":{\"prompt\":\"a song\",\"instrumental\":true}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=m1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/m.mp3",
+              "format": "mp3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "suno-v3.5",
+      "body": {
+        "prompt": "bare"
+      },
+      "base": "https://api.kie.ai",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"b1\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"successFlag\":1,\"response\":{\"data\":[\"https://cdn.example/bare.mp3\"]}}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/generate",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":\"bare\",\"customMode\":false,\"instrumental\":true,\"model\":\"V3_5\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/generate/record-info?taskId=b1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/bare.mp3",
+              "format": "mp3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "fal-ai/ace-step",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r1\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"IN_PROGRESS\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"COMPLETED\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"audio\":{\"url\":\"https://cdn.example/f.wav\",\"content_type\":\"audio/wav\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/ace-step",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"tags\":\"a song\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/ace-step/requests/r1/status",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/ace-step/requests/r1/status",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/ace-step/requests/r1",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": 0,
+          "data": [
+            {
+              "url": "https://cdn.example/f.wav",
+              "format": "wav"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "fal-ai/ace-step",
+      "body": {
+        "prompt": " a song ",
+        "tags": " rock ",
+        "lyrics": " la la ",
+        "duration": 300,
+        "seed": 3,
+        "number_of_steps": 27,
+        "granularity_scale": "x",
+        "guidance_interval": 0.5,
+        "guidance_interval_decay": 0,
+        "tag_guidance_scale": 1.5,
+        "lyric_guidance_scale": 2,
+        "minimum_guidance_scale": 3,
+        "guidance_scale": 15,
+        "scheduler": "heun",
+        "guidance_type": "apg"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r2\",\"status_url\":\"https://queue.example/s\",\"response_url\":\"/rel/r\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"COMPLETED\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"created\":17,\"audio\":{\"url\":\"https://cdn.example/f.mp3?x=1\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/ace-step",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"tags\":\"rock\",\"lyrics\":\"la la\",\"duration\":240,\"seed\":3,\"number_of_steps\":27,\"guidance_interval\":0.5,\"guidance_interval_decay\":0,\"tag_guidance_scale\":1.5,\"lyric_guidance_scale\":2,\"minimum_guidance_scale\":3,\"guidance_scale\":15,\"scheduler\":\"heun\",\"guidance_type\":\"apg\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.example/s",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/rel/r",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": 17,
+          "data": [
+            {
+              "url": "https://cdn.example/f.mp3?x=1",
+              "format": "mp3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "fal-ai/ace-step",
+      "body": {
+        "prompt": "a song",
+        "duration": 2,
+        "scheduler": "dpm",
+        "guidance_type": "x",
+        "lyrics": "  "
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"audio\":{\"url\":\"https://cdn.example/x.y/clip\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/ace-step",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"tags\":\"a song\",\"duration\":5}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": 0,
+          "data": [
+            {
+              "url": "https://cdn.example/x.y/clip",
+              "format": "wav"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "fal-ai/ace-step",
+      "body": {
+        "prompt": "a song",
+        "duration": "30"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"audio\":{\"url\":\"u\",\"file_name\":\"song.FLAC\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/ace-step",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"tags\":\"a song\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": 0,
+          "data": [
+            {
+              "url": "u",
+              "format": "flac"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "fal-ai/ace-step",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 422,
+          "body": "{\"detail\":[{\"msg\":\"bad\"}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/ace-step",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"tags\":\"a song\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 422,
+        "error": "{\"detail\":[{\"msg\":\"bad\"}]}"
+      }
+    },
+    {
+      "model": "fal-ai/ace-step",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r5\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"FAILED\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/ace-step",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"tags\":\"a song\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/ace-step/requests/r5/status",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Fal music generation ended with status FAILED"
+      }
+    },
+    {
+      "model": "fal-ai/ace-step",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r6\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"COMPLETED\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"audio\":{\"url\":\"\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/ace-step",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"tags\":\"a song\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/ace-step/requests/r6/status",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/ace-step/requests/r6",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Fal music generation returned no media URL"
+      }
+    },
+    {
+      "model": "fal-ai/ace-step",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r7\"}"
+        },
+        {
+          "status": 500,
+          "body": "{\"error\":\"x\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/ace-step",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"tags\":\"a song\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://queue.fal.run/fal-ai/ace-step/requests/r7/status",
+          "headers": {
+            "authorization": "Key secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 500,
+        "error": "{\"error\":\"x\"}"
+      }
+    },
+    {
+      "model": "fal-ai/ace-step",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/ace-step",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"tags\":\"a song\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Fal music provider error: fetch failed"
+      }
+    },
+    {
+      "model": "ace-step",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://queue.fal.run",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"audio\":{\"url\":\"https://cdn.example/bare.wav\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://queue.fal.run/fal-ai/ace-step",
+          "headers": {
+            "authorization": "Key secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"tags\":\"a song\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": 0,
+          "data": [
+            {
+              "url": "https://cdn.example/bare.wav",
+              "format": "wav"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "minimax/music-2.6",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.minimax.io/v1/music_generation",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":2,\"audio\":\"https://cdn.example/m.mp3\"},\"base_resp\":{\"status_code\":0}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/music_generation",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"music-2.6\",\"stream\":false,\"output_format\":\"url\",\"prompt\":\"a song\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/m.mp3",
+              "format": "mp3"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "minimax/music-3.0",
+      "body": {
+        "prompt": " a song ",
+        "lyrics": " [verse] ",
+        "audio_url": "",
+        "output_format": "HEX",
+        "audio_setting": {
+          "sample_rate": 44100,
+          "bitrate": "x",
+          "format": "WAV"
+        },
+        "lyrics_optimizer": true,
+        "instrumental": false,
+        "aigc_watermark": true
+      },
+      "base": "https://api.minimax.io/v1/music_generation",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":2,\"audio\":\"48656c6c6f\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/music_generation",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"music-3.0\",\"stream\":false,\"output_format\":\"hex\",\"prompt\":\"a song\",\"lyrics\":\"[verse]\",\"audio_setting\":{\"sample_rate\":44100,\"format\":\"wav\"},\"lyrics_optimizer\":true,\"is_instrumental\":false}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "b64_json": "SGVsbG8=",
+              "format": "wav"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "minimax/music-3.0",
+      "body": {
+        "prompt": "a song",
+        "output_format": "hex",
+        "is_instrumental": true,
+        "instrumental": false,
+        "aigc_watermark": false,
+        "audio_setting": {
+          "format": "flac",
+          "bitrate": 128000
+        }
+      },
+      "base": "https://api.minimaxi.com/v1/music_generation",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":2,\"audio\":\"abc\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimaxi.com/v1/music_generation",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"music-3.0\",\"stream\":false,\"output_format\":\"hex\",\"prompt\":\"a song\",\"audio_setting\":{\"bitrate\":128000},\"is_instrumental\":true,\"aigc_watermark\":false}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Error: MiniMax music generation returned invalid hex audio"
+      }
+    },
+    {
+      "model": "minimax/music-cover",
+      "body": {
+        "prompt": "a song",
+        "audio_base64": "QQ==",
+        "cover_feature_id": " f1 ",
+        "output_format": "mp3",
+        "aigc_watermark": true
+      },
+      "base": "https://proxy.example/music",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":1}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://proxy.example/music",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"music-cover\",\"stream\":false,\"output_format\":\"url\",\"prompt\":\"a song\",\"audio_base64\":\"QQ==\",\"cover_feature_id\":\"f1\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "MiniMax music generation is still in progress; retry the request"
+      }
+    },
+    {
+      "model": "minimax/music-2.6",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.minimax.io/v1/music_generation",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"base_resp\":{\"status_code\":1004,\"status_msg\":\"auth failed\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/music_generation",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"music-2.6\",\"stream\":false,\"output_format\":\"url\",\"prompt\":\"a song\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "auth failed"
+      }
+    },
+    {
+      "model": "minimax/music-2.6",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.minimax.io/v1/music_generation",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"base_resp\":{\"status_code\":2013}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/music_generation",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"music-2.6\",\"stream\":false,\"output_format\":\"url\",\"prompt\":\"a song\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "upstream status code 2013"
+      }
+    },
+    {
+      "model": "minimax/music-2.6",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.minimax.io/v1/music_generation",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"status\":2,\"audio\":\"  \"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/music_generation",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"music-2.6\",\"stream\":false,\"output_format\":\"url\",\"prompt\":\"a song\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "MiniMax music generation returned no audio"
+      }
+    },
+    {
+      "model": "minimax/music-2.6",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.minimax.io/v1/music_generation",
+      "responses": [
+        {
+          "status": 429,
+          "body": "{\"base_resp\":{\"status_code\":1002,\"status_msg\":\"rate limited\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/music_generation",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"music-2.6\",\"stream\":false,\"output_format\":\"url\",\"prompt\":\"a song\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 429,
+        "error": "rate limited"
+      }
+    },
+    {
+      "model": "minimax/music-2.6",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.minimax.io/v1/music_generation",
+      "responses": [
+        {
+          "status": 500,
+          "body": "not json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/music_generation",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"music-2.6\",\"stream\":false,\"output_format\":\"url\",\"prompt\":\"a song\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 500,
+        "error": "MiniMax music generation failed (500)"
+      }
+    },
+    {
+      "model": "minimax/music-2.6",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.minimax.io/v1/music_generation",
+      "responses": [
+        {
+          "status": 200,
+          "body": ""
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/music_generation",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"music-2.6\",\"stream\":false,\"output_format\":\"url\",\"prompt\":\"a song\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "MiniMax music generation returned no audio"
+      }
+    },
+    {
+      "model": "minimax/music-2.6",
+      "body": {
+        "prompt": "a song",
+        "output_format": "hex"
+      },
+      "base": "https://api.minimax.io/v1/music_generation",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"audio\":\"zz\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/music_generation",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"music-2.6\",\"stream\":false,\"output_format\":\"hex\",\"prompt\":\"a song\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Error: MiniMax music generation returned invalid hex audio"
+      }
+    },
+    {
+      "model": "minimax/music-2.6",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "https://api.minimax.io/v1/music_generation",
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/music_generation",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"music-2.6\",\"stream\":false,\"output_format\":\"url\",\"prompt\":\"a song\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "TypeError: fetch failed"
+      }
+    },
+    {
+      "model": "comfyui/stable-audio-open",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "http://localhost:8188",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"prompt_id\":\"p1\"}"
+        },
+        {
+          "status": 500,
+          "body": "busy"
+        },
+        {
+          "status": 200,
+          "body": "{\"p1\":{\"outputs\":{}}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"p1\":{\"outputs\":{\"2\":{\"images\":[{\"filename\":\"b.png\"}]},\"7\":{\"audio\":[{\"filename\":\"a.flac\",\"subfolder\":\"audio\",\"type\":\"output\"}]}}}}"
+        },
+        {
+          "status": 200,
+          "body": "A"
+        },
+        {
+          "status": 200,
+          "body": "B"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://localhost:8188/prompt",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":{\"1\":{\"class_type\":\"CheckpointLoaderSimple\",\"inputs\":{\"ckpt_name\":\"stable-audio-open\"}},\"2\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"a song\",\"clip\":[\"1\",1]}},\"3\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"\",\"clip\":[\"1\",1]}},\"4\":{\"class_type\":\"EmptyLatentAudio\",\"inputs\":{\"seconds\":10}},\"5\":{\"class_type\":\"KSampler\",\"inputs\":{\"seed\":0,\"steps\":100,\"cfg\":7,\"sampler_name\":\"euler\",\"scheduler\":\"normal\",\"denoise\":1,\"model\":[\"1\",0],\"positive\":[\"2\",0],\"negative\":[\"3\",0],\"latent_image\":[\"4\",0]}},\"6\":{\"class_type\":\"VAEDecodeAudio\",\"inputs\":{\"samples\":[\"5\",0],\"vae\":[\"1\",2]}},\"7\":{\"class_type\":\"SaveAudio\",\"inputs\":{\"filename_prefix\":\"omniroute_music\",\"audio\":[\"6\",0]}}}}"
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:8188/history/p1",
+          "headers": {},
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:8188/history/p1",
+          "headers": {},
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:8188/history/p1",
+          "headers": {},
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:8188/view?filename=b.png&subfolder=&type=output",
+          "headers": {},
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:8188/view?filename=a.flac&subfolder=audio&type=output",
+          "headers": {},
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "b64_json": "QQ==",
+              "format": "wav"
+            },
+            {
+              "b64_json": "Qg==",
+              "format": "wav"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "comfyui/musicgen-medium",
+      "body": {
+        "prompt": "a song",
+        "duration": "30",
+        "steps": 0,
+        "cfg_scale": 4.5,
+        "negative_prompt": "noise"
+      },
+      "base": "http://localhost:8188",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"prompt_id\":\"p2\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"p2\":{\"outputs\":{\"7\":{\"audio\":[{\"filename\":\"c d.flac\"}]}}}}"
+        },
+        {
+          "status": 200,
+          "body": "C"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://localhost:8188/prompt",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":{\"1\":{\"class_type\":\"CheckpointLoaderSimple\",\"inputs\":{\"ckpt_name\":\"musicgen-medium\"}},\"2\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"a song\",\"clip\":[\"1\",1]}},\"3\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"noise\",\"clip\":[\"1\",1]}},\"4\":{\"class_type\":\"EmptyLatentAudio\",\"inputs\":{\"seconds\":\"30\"}},\"5\":{\"class_type\":\"KSampler\",\"inputs\":{\"seed\":0,\"steps\":100,\"cfg\":4.5,\"sampler_name\":\"euler\",\"scheduler\":\"normal\",\"denoise\":1,\"model\":[\"1\",0],\"positive\":[\"2\",0],\"negative\":[\"3\",0],\"latent_image\":[\"4\",0]}},\"6\":{\"class_type\":\"VAEDecodeAudio\",\"inputs\":{\"samples\":[\"5\",0],\"vae\":[\"1\",2]}},\"7\":{\"class_type\":\"SaveAudio\",\"inputs\":{\"filename_prefix\":\"omniroute_music\",\"audio\":[\"6\",0]}}}}"
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:8188/history/p2",
+          "headers": {},
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:8188/view?filename=c+d.flac&subfolder=&type=output",
+          "headers": {},
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "b64_json": "Qw==",
+              "format": "wav"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "comfyui/stable-audio-open",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "http://localhost:8188",
+      "responses": [
+        {
+          "status": 400,
+          "body": "bad workflow"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://localhost:8188/prompt",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":{\"1\":{\"class_type\":\"CheckpointLoaderSimple\",\"inputs\":{\"ckpt_name\":\"stable-audio-open\"}},\"2\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"a song\",\"clip\":[\"1\",1]}},\"3\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"\",\"clip\":[\"1\",1]}},\"4\":{\"class_type\":\"EmptyLatentAudio\",\"inputs\":{\"seconds\":10}},\"5\":{\"class_type\":\"KSampler\",\"inputs\":{\"seed\":0,\"steps\":100,\"cfg\":7,\"sampler_name\":\"euler\",\"scheduler\":\"normal\",\"denoise\":1,\"model\":[\"1\",0],\"positive\":[\"2\",0],\"negative\":[\"3\",0],\"latent_image\":[\"4\",0]}},\"6\":{\"class_type\":\"VAEDecodeAudio\",\"inputs\":{\"samples\":[\"5\",0],\"vae\":[\"1\",2]}},\"7\":{\"class_type\":\"SaveAudio\",\"inputs\":{\"filename_prefix\":\"omniroute_music\",\"audio\":[\"6\",0]}}}}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Error: ComfyUI submit failed (400): bad workflow"
+      }
+    },
+    {
+      "model": "comfyui/stable-audio-open",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "http://localhost:8188",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"prompt_id\":\"p4\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"p4\":{\"outputs\":{\"7\":{\"audio\":[{\"filename\":\"a.flac\"}]}}}}"
+        },
+        {
+          "status": 404,
+          "body": "gone"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://localhost:8188/prompt",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":{\"1\":{\"class_type\":\"CheckpointLoaderSimple\",\"inputs\":{\"ckpt_name\":\"stable-audio-open\"}},\"2\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"a song\",\"clip\":[\"1\",1]}},\"3\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"\",\"clip\":[\"1\",1]}},\"4\":{\"class_type\":\"EmptyLatentAudio\",\"inputs\":{\"seconds\":10}},\"5\":{\"class_type\":\"KSampler\",\"inputs\":{\"seed\":0,\"steps\":100,\"cfg\":7,\"sampler_name\":\"euler\",\"scheduler\":\"normal\",\"denoise\":1,\"model\":[\"1\",0],\"positive\":[\"2\",0],\"negative\":[\"3\",0],\"latent_image\":[\"4\",0]}},\"6\":{\"class_type\":\"VAEDecodeAudio\",\"inputs\":{\"samples\":[\"5\",0],\"vae\":[\"1\",2]}},\"7\":{\"class_type\":\"SaveAudio\",\"inputs\":{\"filename_prefix\":\"omniroute_music\",\"audio\":[\"6\",0]}}}}"
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:8188/history/p4",
+          "headers": {},
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "http://localhost:8188/view?filename=a.flac&subfolder=&type=output",
+          "headers": {},
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Error: ComfyUI fetch output failed (404)"
+      }
+    },
+    {
+      "model": "comfyui/stable-audio-open",
+      "body": {
+        "prompt": "a song"
+      },
+      "base": "http://localhost:8188",
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://localhost:8188/prompt",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": "{\"prompt\":{\"1\":{\"class_type\":\"CheckpointLoaderSimple\",\"inputs\":{\"ckpt_name\":\"stable-audio-open\"}},\"2\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"a song\",\"clip\":[\"1\",1]}},\"3\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"\",\"clip\":[\"1\",1]}},\"4\":{\"class_type\":\"EmptyLatentAudio\",\"inputs\":{\"seconds\":10}},\"5\":{\"class_type\":\"KSampler\",\"inputs\":{\"seed\":0,\"steps\":100,\"cfg\":7,\"sampler_name\":\"euler\",\"scheduler\":\"normal\",\"denoise\":1,\"model\":[\"1\",0],\"positive\":[\"2\",0],\"negative\":[\"3\",0],\"latent_image\":[\"4\",0]}},\"6\":{\"class_type\":\"VAEDecodeAudio\",\"inputs\":{\"samples\":[\"5\",0],\"vae\":[\"1\",2]}},\"7\":{\"class_type\":\"SaveAudio\",\"inputs\":{\"filename_prefix\":\"omniroute_music\",\"audio\":[\"6\",0]}}}}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "TypeError: fetch failed"
+      }
+    }
+  ]
+}

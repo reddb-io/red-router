@@ -821,10 +821,20 @@ async fn admit(
     policy: &ClientPolicy,
     model: Option<&str>,
 ) -> Option<Response> {
-    if !policy.endpoint_allowed(VIDEO_CATEGORY) {
+    admit_category(control, policy, model, VIDEO_CATEGORY).await
+}
+
+/// Legacy `enforceApiKeyPolicy` on a media generation route of the category.
+async fn admit_category(
+    control: &ControlPlane,
+    policy: &ClientPolicy,
+    model: Option<&str>,
+    category: &str,
+) -> Option<Response> {
+    if !policy.endpoint_allowed(category) {
         return Some(fail(
             403,
-            "Endpoint category \"video\" is not allowed for this API key",
+            &format!("Endpoint category \"{category}\" is not allowed for this API key"),
         ));
     }
     if let Some(model) = model {
@@ -908,6 +918,11 @@ pub async fn generations(State(state): State<ProxyState>, request: Request) -> R
         return create_job(state, request, Action::Generations).await;
     }
     generate(state, request).await
+}
+
+/// `POST /v1/music/generations` (see `music_media.rs`).
+pub async fn music_generations(State(state): State<ProxyState>, request: Request) -> Response {
+    media::music::generate(state, request).await
 }
 
 /// `POST /v1/videos/edits`.
@@ -2145,16 +2160,17 @@ struct UnitAttempt {
     price: Option<crate::native_usage::UnitPrice>,
 }
 
-/// Reserve a native video attempt for keys that record usage; product
-/// accounting has no video price and refuses like the other media.
+/// Reserve a native video or music attempt for keys that record usage;
+/// product accounting has no media price and refuses like the other media.
 async fn begin_usage(
     state: &ProxyState,
     control: &ControlPlane,
     policy: &ClientPolicy,
-    headers: &HeaderMap,
-    body: &Value,
+    request: (&HeaderMap, &Value),
     route: (&str, &str),
+    kind: crate::native_usage::UsageKind,
 ) -> Result<Option<UnitAttempt>, Box<Response>> {
+    let (headers, body) = request;
     if state
         .product_connection
         .as_ref()
@@ -2183,13 +2199,7 @@ async fn begin_usage(
         ))
     })?;
     match control
-        .begin_native_unit_usage(
-            &identity,
-            route,
-            crate::native_usage::UsageKind::Video,
-            false,
-            &attribution,
-        )
+        .begin_native_unit_usage(&identity, route, kind, false, &attribution)
         .await
     {
         Ok((event_id, price)) => Ok(Some(UnitAttempt {
@@ -2328,9 +2338,9 @@ async fn generate(state: ProxyState, request: Request) -> Response {
         &state,
         &control,
         policy,
-        &headers,
-        &parsed,
+        (&headers, &parsed),
         (provider, &routed),
+        crate::native_usage::UsageKind::Video,
     )
     .await
     {
