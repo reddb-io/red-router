@@ -37,6 +37,7 @@ type Draft = {
   allowedModels: string;
   blockedModels: string;
   allowedProviderIds: string;
+  groups: string;
   maxConcurrent: string;
   maxRpm: string;
   maxRpd: string;
@@ -82,6 +83,7 @@ const EMPTY_DRAFT: Draft = {
   allowedModels: "",
   blockedModels: "",
   allowedProviderIds: "",
+  groups: "",
   maxConcurrent: "",
   maxRpm: "",
   maxRpd: "",
@@ -170,6 +172,7 @@ function draftInput(draft: Draft, tenantId?: string): RustClientKeyInput {
     allowed_models: draft.modelAccessMode === "restricted" ? list(draft.allowedModels) : [],
     blocked_models: list(draft.blockedModels),
     allowed_provider_ids: list(draft.allowedProviderIds),
+    groups: list(draft.groups),
     max_concurrent_requests: optionalInteger(draft.maxConcurrent),
     max_requests_per_minute: optionalInteger(draft.maxRpm),
     max_requests_per_day: optionalInteger(draft.maxRpd),
@@ -220,6 +223,7 @@ function keyDraft(key: RustClientKey): Draft {
     allowedModels: key.allowed_models.join("\n"),
     blockedModels: key.blocked_models.join("\n"),
     allowedProviderIds: key.allowed_provider_ids.join("\n"),
+    groups: (key.groups ?? []).join("\n"),
     maxConcurrent: number(key.max_concurrent_requests),
     maxRpm: number(key.max_requests_per_minute),
     maxRpd: number(key.max_requests_per_day),
@@ -352,6 +356,15 @@ function PolicyFields({ draft, onChange }: { draft: Draft; onChange: (next: Draf
           rows={3}
           value={draft.allowedProviderIds}
           onChange={(e) => set("allowedProviderIds", e.target.value)}
+        />
+      </label>
+      <label className={labelClass}>
+        Key groups (guardrail assignments, in order)
+        <textarea
+          className={inputClass}
+          rows={2}
+          value={draft.groups}
+          onChange={(e) => set("groups", e.target.value)}
         />
       </label>
       <label className={labelClass}>

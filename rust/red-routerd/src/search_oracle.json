@@ -1,0 +1,3778 @@
+{
+ "providers": {
+  "serper-search": {
+   "id": "serper-search",
+   "name": "Serper Search",
+   "baseUrl": "https://google.serper.dev",
+   "method": "POST",
+   "authType": "apikey",
+   "authHeader": "x-api-key",
+   "costPerQuery": 0.001,
+   "freeMonthlyQuota": 2500,
+   "searchTypes": [
+    "web",
+    "news"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 100,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000
+  },
+  "brave-search": {
+   "id": "brave-search",
+   "name": "Brave Search",
+   "baseUrl": "https://api.search.brave.com/res/v1",
+   "method": "GET",
+   "authType": "apikey",
+   "authHeader": "x-subscription-token",
+   "costPerQuery": 0.005,
+   "freeMonthlyQuota": 1000,
+   "searchTypes": [
+    "web",
+    "news"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 20,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000
+  },
+  "perplexity-search": {
+   "id": "perplexity-search",
+   "name": "Perplexity Search",
+   "baseUrl": "https://api.perplexity.ai/search",
+   "method": "POST",
+   "authType": "apikey",
+   "authHeader": "bearer",
+   "costPerQuery": 0.005,
+   "freeMonthlyQuota": 0,
+   "searchTypes": [
+    "web"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 20,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000
+  },
+  "exa-search": {
+   "id": "exa-search",
+   "name": "Exa Search",
+   "baseUrl": "https://api.exa.ai/search",
+   "method": "POST",
+   "authType": "apikey",
+   "authHeader": "x-api-key",
+   "costPerQuery": 0.007,
+   "freeMonthlyQuota": 1000,
+   "searchTypes": [
+    "web",
+    "news"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 100,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000
+  },
+  "tavily-search": {
+   "id": "tavily-search",
+   "name": "Tavily Search",
+   "baseUrl": "https://api.tavily.com/search",
+   "method": "POST",
+   "authType": "apikey",
+   "authHeader": "bearer",
+   "costPerQuery": 0.008,
+   "freeMonthlyQuota": 1000,
+   "searchTypes": [
+    "web",
+    "news"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 20,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000
+  },
+  "nimble-search": {
+   "id": "nimble-search",
+   "name": "Nimble Search",
+   "baseUrl": "https://sdk.nimbleway.com/v1/search",
+   "method": "POST",
+   "authType": "apikey",
+   "authHeader": "bearer",
+   "costPerQuery": 0.005,
+   "freeMonthlyQuota": 0,
+   "searchTypes": [
+    "web",
+    "news"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 100,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000
+  },
+  "firecrawl": {
+   "id": "firecrawl",
+   "name": "Firecrawl",
+   "baseUrl": "https://api.firecrawl.dev/v2/search",
+   "method": "POST",
+   "authType": "apikey",
+   "authHeader": "bearer",
+   "costPerQuery": 0.002,
+   "freeMonthlyQuota": 1000,
+   "searchTypes": [
+    "web",
+    "news"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 100,
+   "timeoutMs": 30000,
+   "cacheTTLMs": 300000
+  },
+  "google-pse-search": {
+   "id": "google-pse-search",
+   "name": "Google Programmable Search",
+   "baseUrl": "https://www.googleapis.com/customsearch/v1",
+   "method": "GET",
+   "authType": "apikey",
+   "authHeader": "key",
+   "costPerQuery": 0.005,
+   "freeMonthlyQuota": 3000,
+   "searchTypes": [
+    "web",
+    "news"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 10,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000
+  },
+  "linkup-search": {
+   "id": "linkup-search",
+   "name": "Linkup Search",
+   "baseUrl": "https://api.linkup.so/v1/search",
+   "method": "POST",
+   "authType": "apikey",
+   "authHeader": "bearer",
+   "costPerQuery": 0.005,
+   "freeMonthlyQuota": 1000,
+   "searchTypes": [
+    "web"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 50,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000
+  },
+  "searchapi-search": {
+   "id": "searchapi-search",
+   "name": "SearchAPI",
+   "baseUrl": "https://www.searchapi.io/api/v1/search",
+   "method": "GET",
+   "authType": "apikey",
+   "authHeader": "api_key",
+   "costPerQuery": 0.004,
+   "freeMonthlyQuota": 100,
+   "searchTypes": [
+    "web",
+    "news"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 100,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000
+  },
+  "youcom-search": {
+   "id": "youcom-search",
+   "name": "You.com Search",
+   "baseUrl": "https://ydc-index.io/v1/search",
+   "method": "GET",
+   "authType": "apikey",
+   "authHeader": "x-api-key",
+   "costPerQuery": 0.005,
+   "freeMonthlyQuota": 0,
+   "searchTypes": [
+    "web",
+    "news"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 100,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000
+  },
+  "searxng-search": {
+   "id": "searxng-search",
+   "name": "SearXNG Search",
+   "baseUrl": "http://localhost:8888/search",
+   "method": "GET",
+   "authType": "none",
+   "authHeader": "none",
+   "costPerQuery": 0,
+   "freeMonthlyQuota": 999999,
+   "searchTypes": [
+    "web",
+    "news"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 50,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 180000,
+   "fallbackOnly": true,
+   "allowClientBaseUrlOverride": true
+  },
+  "ollama-search": {
+   "id": "ollama-search",
+   "name": "Ollama Search",
+   "baseUrl": "https://ollama.com/api/web_search",
+   "method": "POST",
+   "authType": "apikey",
+   "authHeader": "bearer",
+   "costPerQuery": 0,
+   "freeMonthlyQuota": 1000,
+   "searchTypes": [
+    "web"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 10,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000
+  },
+  "zai-search": {
+   "id": "zai-search",
+   "name": "Z.AI Coding Plan Search",
+   "baseUrl": "https://api.z.ai/api/mcp/web_search_prime/mcp",
+   "method": "POST",
+   "authType": "apikey",
+   "authHeader": "bearer",
+   "costPerQuery": 0,
+   "freeMonthlyQuota": 0,
+   "searchTypes": [
+    "web"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 50,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000
+  },
+  "glm-search": {
+   "id": "glm-search",
+   "name": "GLM Coding Plan Search",
+   "publicModelId": "glm/search",
+   "baseUrl": "https://api.z.ai/api/mcp/web_search_prime/mcp",
+   "method": "POST",
+   "authType": "apikey",
+   "authHeader": "bearer",
+   "costPerQuery": 0,
+   "freeMonthlyQuota": 0,
+   "searchTypes": [
+    "web"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 50,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000,
+   "fallbackOnly": true
+  },
+  "jina-search": {
+   "id": "jina-search",
+   "name": "Jina Search (s.jina.ai)",
+   "baseUrl": "https://s.jina.ai",
+   "method": "POST",
+   "authType": "apikey",
+   "authHeader": "bearer",
+   "costPerQuery": 0.002,
+   "freeMonthlyQuota": 1000,
+   "searchTypes": [
+    "web"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 50,
+   "timeoutMs": 15000,
+   "cacheTTLMs": 300000
+  },
+  "context7": {
+   "id": "context7",
+   "name": "Context7 (library docs)",
+   "baseUrl": "https://context7.com/api/v1",
+   "method": "GET",
+   "authType": "none",
+   "authHeader": "none",
+   "costPerQuery": 0,
+   "freeMonthlyQuota": 999999,
+   "searchTypes": [
+    "web"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 20,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000,
+   "fallbackOnly": true
+  },
+  "duckduckgo-free": {
+   "id": "duckduckgo-free",
+   "name": "DuckDuckGo (free)",
+   "baseUrl": "https://lite.duckduckgo.com/lite/",
+   "method": "POST",
+   "authType": "none",
+   "authHeader": "none",
+   "costPerQuery": 0,
+   "freeMonthlyQuota": 999999,
+   "searchTypes": [
+    "web"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 25,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000,
+   "fallbackOnly": true
+  },
+  "x-search": {
+   "id": "x-search",
+   "name": "X Search (Grok)",
+   "baseUrl": "https://api.x.ai/v1/responses",
+   "method": "POST",
+   "authType": "apikey",
+   "authHeader": "bearer",
+   "costPerQuery": 0,
+   "freeMonthlyQuota": 0,
+   "searchTypes": [
+    "x"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 20,
+   "timeoutMs": 60000,
+   "cacheTTLMs": 300000
+  },
+  "xquik-search": {
+   "id": "xquik-search",
+   "name": "Xquik X Search",
+   "baseUrl": "https://xquik.com/api/v1/x/tweets/search",
+   "method": "GET",
+   "authType": "apikey",
+   "authHeader": "x-api-key",
+   "costPerQuery": 0,
+   "freeMonthlyQuota": 0,
+   "searchTypes": [
+    "x"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 100,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 60000,
+   "fallbackOnly": true
+  },
+  "anysearch-search": {
+   "id": "anysearch-search",
+   "name": "AnySearch",
+   "baseUrl": "https://api.anysearch.com/v1/search",
+   "method": "POST",
+   "authType": "apikey",
+   "authHeader": "bearer",
+   "costPerQuery": 0,
+   "freeMonthlyQuota": 0,
+   "searchTypes": [
+    "web"
+   ],
+   "defaultMaxResults": 5,
+   "maxMaxResults": 10,
+   "timeoutMs": 10000,
+   "cacheTTLMs": 300000,
+   "fallbackOnly": true
+  }
+ },
+ "aliases": {
+  "jina-ai": "jina-search",
+  "jina": "jina-search",
+  "brave": "brave-search",
+  "serper": "serper-search",
+  "perplexity": "perplexity-search",
+  "exa": "exa-search",
+  "tavily": "tavily-search",
+  "google-pse": "google-pse-search",
+  "gpse": "google-pse-search",
+  "linkup": "linkup-search",
+  "ollama": "ollama-search",
+  "searchapi": "searchapi-search",
+  "youcom": "youcom-search",
+  "searxng": "searxng-search",
+  "zai": "zai-search",
+  "glm": "glm-search",
+  "duckduckgo": "duckduckgo-free",
+  "ctx7": "context7",
+  "c7": "context7",
+  "x_search": "x-search",
+  "x": "x-search",
+  "xquik": "xquik-search",
+  "xquik_search": "xquik-search",
+  "anysearch": "anysearch-search",
+  "anysearch_search": "anysearch-search"
+ },
+ "credential_fallbacks": {
+  "perplexity-search": "perplexity",
+  "ollama-search": "ollama-cloud",
+  "zai-search": "zai",
+  "glm-search": "glm",
+  "jina-search": "jina-ai",
+  "x-search": [
+   "xai-oauth",
+   "xao",
+   "xai"
+  ]
+ },
+ "schema": [
+  {
+   "body": {
+    "query": "hello"
+   },
+   "ok": true,
+   "data": {
+    "query": "hello",
+    "max_results": 5,
+    "search_type": "web",
+    "offset": 0,
+    "strict_filters": false
+   }
+  },
+  {
+   "body": {
+    "query": "  spaced  ",
+    "max_results": "7",
+    "offset": "3"
+   },
+   "ok": true,
+   "data": {
+    "query": "spaced",
+    "max_results": 7,
+    "search_type": "web",
+    "offset": 3,
+    "strict_filters": false
+   }
+  },
+  {
+   "body": {
+    "query": "x",
+    "provider": "x_search"
+   },
+   "ok": true,
+   "data": {
+    "query": "x",
+    "provider": "x-search",
+    "max_results": 5,
+    "search_type": "x",
+    "offset": 0,
+    "strict_filters": false
+   }
+  },
+  {
+   "body": {
+    "query": "x",
+    "provider": "xquik"
+   },
+   "ok": true,
+   "data": {
+    "query": "x",
+    "provider": "xquik-search",
+    "max_results": 5,
+    "search_type": "x",
+    "offset": 0,
+    "strict_filters": false
+   }
+  },
+  {
+   "body": {
+    "query": "x",
+    "provider": "anysearch_search",
+    "search_type": "news"
+   },
+   "ok": true,
+   "data": {
+    "query": "x",
+    "provider": "anysearch-search",
+    "max_results": 5,
+    "search_type": "news",
+    "offset": 0,
+    "strict_filters": false
+   }
+  },
+  {
+   "body": {
+    "query": "x",
+    "country": "br",
+    "language": "pt-BR",
+    "time_range": "week"
+   },
+   "ok": true,
+   "data": {
+    "query": "x",
+    "max_results": 5,
+    "search_type": "web",
+    "offset": 0,
+    "country": "BR",
+    "language": "pt-BR",
+    "time_range": "week",
+    "strict_filters": false
+   }
+  },
+  {
+   "body": {
+    "query": "x",
+    "content": {
+     "full_page": true,
+     "max_characters": "500"
+    }
+   },
+   "ok": true,
+   "data": {
+    "query": "x",
+    "max_results": 5,
+    "search_type": "web",
+    "offset": 0,
+    "content": {
+     "snippet": true,
+     "full_page": true,
+     "format": "text",
+     "max_characters": 500
+    },
+    "strict_filters": false
+   }
+  },
+  {
+   "body": {
+    "query": "x",
+    "filters": {
+     "include_domains": [
+      "a.com"
+     ],
+     "exclude_domains": [
+      "b.com"
+     ],
+     "safe_search": "strict"
+    }
+   },
+   "ok": true,
+   "data": {
+    "query": "x",
+    "max_results": 5,
+    "search_type": "web",
+    "offset": 0,
+    "filters": {
+     "include_domains": [
+      "a.com"
+     ],
+     "exclude_domains": [
+      "b.com"
+     ],
+     "safe_search": "strict"
+    },
+    "strict_filters": false
+   }
+  },
+  {
+   "body": {
+    "query": "x",
+    "synthesis": {
+     "strategy": "auto",
+     "max_tokens": 10
+    }
+   },
+   "ok": true,
+   "data": {
+    "query": "x",
+    "max_results": 5,
+    "search_type": "web",
+    "offset": 0,
+    "synthesis": {
+     "strategy": "auto",
+     "max_tokens": 10
+    },
+    "strict_filters": false
+   }
+  },
+  {
+   "body": {
+    "query": "x",
+    "provider_options": {
+     "baseUrl": "https://x"
+    },
+    "strict_filters": true,
+    "extra": 1
+   },
+   "ok": true,
+   "data": {
+    "query": "x",
+    "max_results": 5,
+    "search_type": "web",
+    "offset": 0,
+    "provider_options": {
+     "baseUrl": "https://x"
+    },
+    "strict_filters": true,
+    "extra": 1
+   }
+  },
+  {
+   "body": {
+    "query": "x",
+    "model": "brave/search"
+   },
+   "ok": true,
+   "data": {
+    "query": "x",
+    "model": "brave/search",
+    "max_results": 5,
+    "search_type": "web",
+    "offset": 0,
+    "strict_filters": false
+   }
+  },
+  {
+   "body": {},
+   "ok": false,
+   "message": "query: Invalid input: expected string, received undefined"
+  },
+  {
+   "body": {
+    "query": ""
+   },
+   "ok": false,
+   "message": "query: Query is required"
+  },
+  {
+   "body": {
+    "query": "   "
+   },
+   "ok": false,
+   "message": "query: Query is required"
+  },
+  {
+   "body": {
+    "query": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+   },
+   "ok": false,
+   "message": "query: Query must be 500 characters or fewer"
+  },
+  {
+   "body": {
+    "query": 5
+   },
+   "ok": false,
+   "message": "query: Invalid input: expected string, received number"
+  },
+  {
+   "body": {
+    "query": "x",
+    "provider": ""
+   },
+   "ok": false,
+   "message": "provider: Too small: expected string to have >=1 characters"
+  },
+  {
+   "body": {
+    "query": "x",
+    "model": ""
+   },
+   "ok": false,
+   "message": "model: Too small: expected string to have >=1 characters"
+  },
+  {
+   "body": {
+    "query": "x",
+    "max_results": 0
+   },
+   "ok": false,
+   "message": "max_results: Too small: expected number to be >=1"
+  },
+  {
+   "body": {
+    "query": "x",
+    "max_results": 101
+   },
+   "ok": false,
+   "message": "max_results: Too big: expected number to be <=100"
+  },
+  {
+   "body": {
+    "query": "x",
+    "max_results": 2.5
+   },
+   "ok": false,
+   "message": "max_results: Invalid input: expected int, received number"
+  },
+  {
+   "body": {
+    "query": "x",
+    "max_results": "abc"
+   },
+   "ok": false,
+   "message": "max_results: Invalid input: expected number, received NaN"
+  },
+  {
+   "body": {
+    "query": "x",
+    "search_type": "images"
+   },
+   "ok": false,
+   "message": "search_type: Invalid option: expected one of \"web\"|\"news\"|\"x\""
+  },
+  {
+   "body": {
+    "query": "x",
+    "offset": -1
+   },
+   "ok": false,
+   "message": "offset: Too small: expected number to be >=0"
+  },
+  {
+   "body": {
+    "query": "x",
+    "country": "BRA"
+   },
+   "ok": false,
+   "message": "country: Too big: expected string to have <=2 characters"
+  },
+  {
+   "body": {
+    "query": "x",
+    "language": "p"
+   },
+   "ok": false,
+   "message": "language: Too small: expected string to have >=2 characters"
+  },
+  {
+   "body": {
+    "query": "x",
+    "time_range": "decade"
+   },
+   "ok": false,
+   "message": "time_range: Invalid option: expected one of \"any\"|\"hour\"|\"day\"|\"week\"|\"month\"|\"year\""
+  },
+  {
+   "body": {
+    "query": "x",
+    "content": {
+     "max_characters": 50
+    }
+   },
+   "ok": false,
+   "message": "content.max_characters: Too small: expected number to be >=100"
+  },
+  {
+   "body": {
+    "query": "x",
+    "content": {
+     "format": "html"
+    }
+   },
+   "ok": false,
+   "message": "content.format: Invalid option: expected one of \"text\"|\"markdown\""
+  },
+  {
+   "body": {
+    "query": "x",
+    "filters": {
+     "include_domains": "a.com"
+    }
+   },
+   "ok": false,
+   "message": "filters.include_domains: Invalid input: expected array, received string"
+  },
+  {
+   "body": {
+    "query": "x",
+    "filters": {
+     "safe_search": "on"
+    }
+   },
+   "ok": false,
+   "message": "filters.safe_search: Invalid option: expected one of \"off\"|\"moderate\"|\"strict\""
+  },
+  {
+   "body": {
+    "query": "x",
+    "synthesis": {
+     "strategy": "magic"
+    }
+   },
+   "ok": false,
+   "message": "synthesis.strategy: Invalid option: expected one of \"none\"|\"auto\"|\"provider\"|\"internal\""
+  },
+  {
+   "body": {
+    "query": "x",
+    "provider_options": []
+   },
+   "ok": false,
+   "message": "provider_options: Invalid input: expected record, received array"
+  },
+  {
+   "body": {
+    "query": "x",
+    "strict_filters": "yes"
+   },
+   "ok": false,
+   "message": "strict_filters: Invalid input: expected boolean, received string"
+  },
+  {
+   "body": {
+    "query": "x",
+    "max_results": null
+   },
+   "ok": false,
+   "message": "max_results: Too small: expected number to be >=1"
+  },
+  {
+   "body": [],
+   "ok": false,
+   "message": "Invalid input: expected object, received array"
+  },
+  {
+   "body": null,
+   "ok": false,
+   "message": "Invalid input: expected object, received null"
+  }
+ ],
+ "resolution": [
+  {
+   "model": null,
+   "provider": null,
+   "out": {
+    "ok": true
+   }
+  },
+  {
+   "model": null,
+   "provider": "brave",
+   "out": {
+    "ok": true,
+    "provider": "brave"
+   }
+  },
+  {
+   "model": null,
+   "provider": "brave-search",
+   "out": {
+    "ok": true,
+    "provider": "brave-search"
+   }
+  },
+  {
+   "model": null,
+   "provider": "serper",
+   "out": {
+    "ok": true,
+    "provider": "serper"
+   }
+  },
+  {
+   "model": null,
+   "provider": "exa-search",
+   "out": {
+    "ok": true,
+    "provider": "exa-search"
+   }
+  },
+  {
+   "model": "search-combo",
+   "provider": null,
+   "out": {
+    "ok": false,
+    "reason": "Configured search-combo routing is not available"
+   }
+  },
+  {
+   "model": "search-combo",
+   "provider": "brave",
+   "out": {
+    "ok": false,
+    "reason": "Configured search-combo routing is not available"
+   }
+  },
+  {
+   "model": "search-combo",
+   "provider": "brave-search",
+   "out": {
+    "ok": false,
+    "reason": "Configured search-combo routing is not available"
+   }
+  },
+  {
+   "model": "search-combo",
+   "provider": "serper",
+   "out": {
+    "ok": false,
+    "reason": "Configured search-combo routing is not available"
+   }
+  },
+  {
+   "model": "search-combo",
+   "provider": "exa-search",
+   "out": {
+    "ok": false,
+    "reason": "Configured search-combo routing is not available"
+   }
+  },
+  {
+   "model": "brave",
+   "provider": null,
+   "out": {
+    "ok": true,
+    "provider": "brave-search"
+   }
+  },
+  {
+   "model": "brave",
+   "provider": "brave",
+   "out": {
+    "ok": true,
+    "provider": "brave-search"
+   }
+  },
+  {
+   "model": "brave",
+   "provider": "brave-search",
+   "out": {
+    "ok": true,
+    "provider": "brave-search"
+   }
+  },
+  {
+   "model": "brave",
+   "provider": "serper",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "brave",
+   "provider": "exa-search",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "brave/search",
+   "provider": null,
+   "out": {
+    "ok": true,
+    "provider": "brave-search"
+   }
+  },
+  {
+   "model": "brave/search",
+   "provider": "brave",
+   "out": {
+    "ok": true,
+    "provider": "brave-search"
+   }
+  },
+  {
+   "model": "brave/search",
+   "provider": "brave-search",
+   "out": {
+    "ok": true,
+    "provider": "brave-search"
+   }
+  },
+  {
+   "model": "brave/search",
+   "provider": "serper",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "brave/search",
+   "provider": "exa-search",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "brave-search",
+   "provider": null,
+   "out": {
+    "ok": true,
+    "provider": "brave-search"
+   }
+  },
+  {
+   "model": "brave-search",
+   "provider": "brave",
+   "out": {
+    "ok": true,
+    "provider": "brave-search"
+   }
+  },
+  {
+   "model": "brave-search",
+   "provider": "brave-search",
+   "out": {
+    "ok": true,
+    "provider": "brave-search"
+   }
+  },
+  {
+   "model": "brave-search",
+   "provider": "serper",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "brave-search",
+   "provider": "exa-search",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "jina/search",
+   "provider": null,
+   "out": {
+    "ok": true,
+    "provider": "jina-search"
+   }
+  },
+  {
+   "model": "jina/search",
+   "provider": "brave",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "jina/search",
+   "provider": "brave-search",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "jina/search",
+   "provider": "serper",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "jina/search",
+   "provider": "exa-search",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "nope",
+   "provider": null,
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "nope",
+   "provider": "brave",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "nope",
+   "provider": "brave-search",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "nope",
+   "provider": "serper",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "nope",
+   "provider": "exa-search",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "nope/search",
+   "provider": null,
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "nope/search",
+   "provider": "brave",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "nope/search",
+   "provider": "brave-search",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "nope/search",
+   "provider": "serper",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "nope/search",
+   "provider": "exa-search",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "x/search",
+   "provider": null,
+   "out": {
+    "ok": true,
+    "provider": "x-search"
+   }
+  },
+  {
+   "model": "x/search",
+   "provider": "brave",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "x/search",
+   "provider": "brave-search",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "x/search",
+   "provider": "serper",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  },
+  {
+   "model": "x/search",
+   "provider": "exa-search",
+   "out": {
+    "ok": false,
+    "reason": "Unknown or conflicting search model"
+   }
+  }
+ ],
+ "selection": [
+  {
+   "search_type": "web",
+   "out": "ollama-search"
+  },
+  {
+   "search_type": "news",
+   "out": "serper-search"
+  },
+  {
+   "search_type": "x",
+   "out": "x-search"
+  },
+  {
+   "search_type": null,
+   "out": "ollama-search"
+  }
+ ],
+ "cache_keys": [
+  {
+   "args": [
+    "Hello   World",
+    "serper-search",
+    "web",
+    5,
+    null,
+    null,
+    null
+   ],
+   "out": "162fc911302f94326d492ba026963b1cce95841c962fde3cb1e6f43695ebabe9"
+  },
+  {
+   "args": [
+    "ＨＥＬＬＯ world",
+    "serper-search",
+    "web",
+    5,
+    "BR",
+    "pt",
+    {
+     "filters": {
+      "include_domains": [
+       "a.com"
+      ]
+     },
+     "offset": 0
+    }
+   ],
+   "out": "5ab8e0db83a44f834f8ec5ba5e42f560b50c7ca304410eb97f262165e0ace3e4"
+  },
+  {
+   "args": [
+    "q",
+    "brave-search",
+    "news",
+    20,
+    null,
+    null,
+    {
+     "offset": 10,
+     "time_range": "week",
+     "content": {
+      "snippet": true,
+      "full_page": false,
+      "format": "text"
+     },
+     "provider_options": {
+      "a": 1
+     }
+    }
+   ],
+   "out": "ddfdb180a4dfac75efec6f5670582c0df0f0f371015c51358f25190c5335dea9"
+  }
+ ],
+ "queries": [
+  {
+   "query": "  hello   world  ",
+   "out": {
+    "clean": "hello world"
+   }
+  },
+  {
+   "query": "ｆｕｌｌ　width",
+   "out": {
+    "clean": "full width"
+   }
+  },
+  {
+   "query": "tab\there",
+   "out": {
+    "clean": "tab here"
+   }
+  },
+  {
+   "query": "bad\u0001char",
+   "out": {
+    "clean": "",
+    "error": "Query contains invalid control characters"
+   }
+  },
+  {
+   "query": "   ",
+   "out": {
+    "clean": "",
+    "error": "Query is empty after normalization"
+   }
+  },
+  {
+   "query": "  ",
+   "out": {
+    "clean": "",
+    "error": "Query is empty after normalization"
+   }
+  }
+ ],
+ "builders": [
+  {
+   "provider": "serper-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key"
+   },
+   "url": "https://google.serper.dev/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": {
+    "q": "q",
+    "num": 5
+   }
+  },
+  {
+   "provider": "serper-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 3,
+    "token": "key",
+    "country": "BR",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ]
+   },
+   "url": "https://google.serper.dev/news",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": {
+    "q": "q",
+    "num": 3,
+    "gl": "br",
+    "hl": "pt"
+   }
+  },
+  {
+   "provider": "serper-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 10,
+    "country": "US"
+   },
+   "url": "https://google.serper.dev/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": {
+    "q": "q",
+    "num": 10,
+    "gl": "us"
+   }
+  },
+  {
+   "provider": "serper-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 10,
+    "token": "key",
+    "offset": 25,
+    "timeRange": "week",
+    "country": "br",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ],
+    "contentOptions": {
+     "full_page": true,
+     "format": "markdown"
+    },
+    "providerOptions": {
+     "depth": "deep"
+    }
+   },
+   "url": "https://google.serper.dev/news",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": {
+    "q": "q",
+    "num": 10,
+    "gl": "br",
+    "hl": "pt"
+   }
+  },
+  {
+   "provider": "serper-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 4,
+    "token": "key",
+    "offset": 3,
+    "timeRange": "month",
+    "contentOptions": {
+     "full_page": true,
+     "format": "text"
+    },
+    "providerOptions": {
+     "depth": "nope"
+    }
+   },
+   "url": "https://google.serper.dev/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": {
+    "q": "q",
+    "num": 4
+   }
+  },
+  {
+   "provider": "serper-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 200,
+    "token": "key",
+    "timeRange": "any"
+   },
+   "url": "https://google.serper.dev/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": {
+    "q": "q",
+    "num": 200
+   }
+  },
+  {
+   "provider": "serper-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "year"
+   },
+   "url": "https://google.serper.dev/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": {
+    "q": "q",
+    "num": 5
+   }
+  },
+  {
+   "provider": "serper-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "day"
+   },
+   "url": "https://google.serper.dev/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": {
+    "q": "q",
+    "num": 5
+   }
+  },
+  {
+   "provider": "brave-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key"
+   },
+   "url": "https://api.search.brave.com/res/v1/web/search?q=q&count=5",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-Subscription-Token": "key"
+   },
+   "body": null
+  },
+  {
+   "provider": "brave-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 3,
+    "token": "key",
+    "country": "BR",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ]
+   },
+   "url": "https://api.search.brave.com/res/v1/news/search?q=q&count=3&country=BR&search_lang=pt",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-Subscription-Token": "key"
+   },
+   "body": null
+  },
+  {
+   "provider": "brave-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 10,
+    "country": "US"
+   },
+   "url": "https://api.search.brave.com/res/v1/web/search?q=q&count=10&country=US",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json"
+   },
+   "body": null
+  },
+  {
+   "provider": "brave-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 10,
+    "token": "key",
+    "offset": 25,
+    "timeRange": "week",
+    "country": "br",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ],
+    "contentOptions": {
+     "full_page": true,
+     "format": "markdown"
+    },
+    "providerOptions": {
+     "depth": "deep"
+    }
+   },
+   "url": "https://api.search.brave.com/res/v1/news/search?q=q&count=10&country=br&search_lang=pt",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-Subscription-Token": "key"
+   },
+   "body": null
+  },
+  {
+   "provider": "brave-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 4,
+    "token": "key",
+    "offset": 3,
+    "timeRange": "month",
+    "contentOptions": {
+     "full_page": true,
+     "format": "text"
+    },
+    "providerOptions": {
+     "depth": "nope"
+    }
+   },
+   "url": "https://api.search.brave.com/res/v1/web/search?q=q&count=4",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-Subscription-Token": "key"
+   },
+   "body": null
+  },
+  {
+   "provider": "brave-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 200,
+    "token": "key",
+    "timeRange": "any"
+   },
+   "url": "https://api.search.brave.com/res/v1/web/search?q=q&count=200",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-Subscription-Token": "key"
+   },
+   "body": null
+  },
+  {
+   "provider": "brave-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "year"
+   },
+   "url": "https://api.search.brave.com/res/v1/web/search?q=q&count=5",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-Subscription-Token": "key"
+   },
+   "body": null
+  },
+  {
+   "provider": "brave-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "day"
+   },
+   "url": "https://api.search.brave.com/res/v1/web/search?q=q&count=5",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-Subscription-Token": "key"
+   },
+   "body": null
+  },
+  {
+   "provider": "exa-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key"
+   },
+   "url": "https://api.exa.ai/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "x-api-key": "key"
+   },
+   "body": {
+    "query": "q",
+    "numResults": 5,
+    "type": "auto",
+    "contents": {
+     "text": true,
+     "highlights": true
+    }
+   }
+  },
+  {
+   "provider": "exa-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 3,
+    "token": "key",
+    "country": "BR",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ]
+   },
+   "url": "https://api.exa.ai/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "x-api-key": "key"
+   },
+   "body": {
+    "query": "q",
+    "numResults": 3,
+    "type": "auto",
+    "contents": {
+     "text": true,
+     "highlights": true
+    },
+    "includeDomains": [
+     "a.com"
+    ],
+    "excludeDomains": [
+     "b.com"
+    ],
+    "category": "news"
+   }
+  },
+  {
+   "provider": "exa-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 10,
+    "country": "US"
+   },
+   "url": "https://api.exa.ai/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": {
+    "query": "q",
+    "numResults": 10,
+    "type": "auto",
+    "contents": {
+     "text": true,
+     "highlights": true
+    }
+   }
+  },
+  {
+   "provider": "exa-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 10,
+    "token": "key",
+    "offset": 25,
+    "timeRange": "week",
+    "country": "br",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ],
+    "contentOptions": {
+     "full_page": true,
+     "format": "markdown"
+    },
+    "providerOptions": {
+     "depth": "deep"
+    }
+   },
+   "url": "https://api.exa.ai/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "x-api-key": "key"
+   },
+   "body": {
+    "query": "q",
+    "numResults": 10,
+    "type": "auto",
+    "contents": {
+     "text": true,
+     "highlights": true
+    },
+    "includeDomains": [
+     "a.com"
+    ],
+    "excludeDomains": [
+     "b.com"
+    ],
+    "category": "news"
+   }
+  },
+  {
+   "provider": "exa-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 4,
+    "token": "key",
+    "offset": 3,
+    "timeRange": "month",
+    "contentOptions": {
+     "full_page": true,
+     "format": "text"
+    },
+    "providerOptions": {
+     "depth": "nope"
+    }
+   },
+   "url": "https://api.exa.ai/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "x-api-key": "key"
+   },
+   "body": {
+    "query": "q",
+    "numResults": 4,
+    "type": "auto",
+    "contents": {
+     "text": true,
+     "highlights": true
+    }
+   }
+  },
+  {
+   "provider": "exa-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 200,
+    "token": "key",
+    "timeRange": "any"
+   },
+   "url": "https://api.exa.ai/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "x-api-key": "key"
+   },
+   "body": {
+    "query": "q",
+    "numResults": 200,
+    "type": "auto",
+    "contents": {
+     "text": true,
+     "highlights": true
+    }
+   }
+  },
+  {
+   "provider": "exa-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "year"
+   },
+   "url": "https://api.exa.ai/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "x-api-key": "key"
+   },
+   "body": {
+    "query": "q",
+    "numResults": 5,
+    "type": "auto",
+    "contents": {
+     "text": true,
+     "highlights": true
+    }
+   }
+  },
+  {
+   "provider": "exa-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "day"
+   },
+   "url": "https://api.exa.ai/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "x-api-key": "key"
+   },
+   "body": {
+    "query": "q",
+    "numResults": 5,
+    "type": "auto",
+    "contents": {
+     "text": true,
+     "highlights": true
+    }
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key"
+   },
+   "url": "https://api.tavily.com/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 5,
+    "topic": "general"
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 3,
+    "token": "key",
+    "country": "BR",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ]
+   },
+   "url": "https://api.tavily.com/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 3,
+    "topic": "news",
+    "include_domains": [
+     "a.com"
+    ],
+    "exclude_domains": [
+     "b.com"
+    ],
+    "country": "BR"
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 10,
+    "country": "US"
+   },
+   "url": "https://api.tavily.com/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer undefined"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 10,
+    "topic": "general",
+    "country": "US"
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 10,
+    "token": "key",
+    "offset": 25,
+    "timeRange": "week",
+    "country": "br",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ],
+    "contentOptions": {
+     "full_page": true,
+     "format": "markdown"
+    },
+    "providerOptions": {
+     "depth": "deep"
+    }
+   },
+   "url": "https://api.tavily.com/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 10,
+    "topic": "news",
+    "include_domains": [
+     "a.com"
+    ],
+    "exclude_domains": [
+     "b.com"
+    ],
+    "country": "br"
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 4,
+    "token": "key",
+    "offset": 3,
+    "timeRange": "month",
+    "contentOptions": {
+     "full_page": true,
+     "format": "text"
+    },
+    "providerOptions": {
+     "depth": "nope"
+    }
+   },
+   "url": "https://api.tavily.com/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 4,
+    "topic": "general"
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 200,
+    "token": "key",
+    "timeRange": "any"
+   },
+   "url": "https://api.tavily.com/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 200,
+    "topic": "general"
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "year"
+   },
+   "url": "https://api.tavily.com/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 5,
+    "topic": "general"
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "day"
+   },
+   "url": "https://api.tavily.com/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 5,
+    "topic": "general"
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key"
+   },
+   "url": "https://sdk.nimbleway.com/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key",
+    "X-Client-Source": "omniroute"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 5,
+    "search_depth": "lite",
+    "output_format": "plain_text",
+    "focus": "general"
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 3,
+    "token": "key",
+    "country": "BR",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ]
+   },
+   "url": "https://sdk.nimbleway.com/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key",
+    "X-Client-Source": "omniroute"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 3,
+    "search_depth": "lite",
+    "output_format": "plain_text",
+    "focus": "news",
+    "country": "BR",
+    "locale": "pt",
+    "include_domains": [
+     "a.com"
+    ],
+    "exclude_domains": [
+     "b.com"
+    ]
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 10,
+    "token": "key",
+    "offset": 25,
+    "timeRange": "week",
+    "country": "br",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ],
+    "contentOptions": {
+     "full_page": true,
+     "format": "markdown"
+    },
+    "providerOptions": {
+     "depth": "deep"
+    }
+   },
+   "url": "https://sdk.nimbleway.com/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key",
+    "X-Client-Source": "omniroute"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 10,
+    "search_depth": "lite",
+    "output_format": "plain_text",
+    "focus": "news",
+    "country": "BR",
+    "locale": "pt",
+    "time_range": "week",
+    "include_domains": [
+     "a.com"
+    ],
+    "exclude_domains": [
+     "b.com"
+    ]
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 4,
+    "token": "key",
+    "offset": 3,
+    "timeRange": "month",
+    "contentOptions": {
+     "full_page": true,
+     "format": "text"
+    },
+    "providerOptions": {
+     "depth": "nope"
+    }
+   },
+   "url": "https://sdk.nimbleway.com/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key",
+    "X-Client-Source": "omniroute"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 4,
+    "search_depth": "lite",
+    "output_format": "plain_text",
+    "focus": "general",
+    "time_range": "month"
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 200,
+    "token": "key",
+    "timeRange": "any"
+   },
+   "url": "https://sdk.nimbleway.com/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key",
+    "X-Client-Source": "omniroute"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 100,
+    "search_depth": "lite",
+    "output_format": "plain_text",
+    "focus": "general"
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "year"
+   },
+   "url": "https://sdk.nimbleway.com/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key",
+    "X-Client-Source": "omniroute"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 5,
+    "search_depth": "lite",
+    "output_format": "plain_text",
+    "focus": "general",
+    "time_range": "year"
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "day"
+   },
+   "url": "https://sdk.nimbleway.com/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key",
+    "X-Client-Source": "omniroute"
+   },
+   "body": {
+    "query": "q",
+    "max_results": 5,
+    "search_depth": "lite",
+    "output_format": "plain_text",
+    "focus": "general",
+    "time_range": "day"
+   }
+  },
+  {
+   "provider": "linkup-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key"
+   },
+   "url": "https://api.linkup.so/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "q": "q",
+    "depth": "standard",
+    "outputType": "searchResults",
+    "maxResults": 5
+   }
+  },
+  {
+   "provider": "linkup-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 3,
+    "token": "key",
+    "country": "BR",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ]
+   },
+   "url": "https://api.linkup.so/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "q": "q",
+    "depth": "standard",
+    "outputType": "searchResults",
+    "maxResults": 3,
+    "includeDomains": [
+     "a.com"
+    ],
+    "excludeDomains": [
+     "b.com"
+    ]
+   }
+  },
+  {
+   "provider": "linkup-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 10,
+    "token": "key",
+    "offset": 25,
+    "timeRange": "week",
+    "country": "br",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ],
+    "contentOptions": {
+     "full_page": true,
+     "format": "markdown"
+    },
+    "providerOptions": {
+     "depth": "deep"
+    }
+   },
+   "url": "https://api.linkup.so/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "q": "q",
+    "depth": "deep",
+    "outputType": "searchResults",
+    "maxResults": 10,
+    "includeDomains": [
+     "a.com"
+    ],
+    "excludeDomains": [
+     "b.com"
+    ],
+    "fromDate": "2026-11-24",
+    "toDate": "2026-12-01"
+   }
+  },
+  {
+   "provider": "linkup-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 4,
+    "token": "key",
+    "offset": 3,
+    "timeRange": "month",
+    "contentOptions": {
+     "full_page": true,
+     "format": "text"
+    },
+    "providerOptions": {
+     "depth": "nope"
+    }
+   },
+   "url": "https://api.linkup.so/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "q": "q",
+    "depth": "standard",
+    "outputType": "searchResults",
+    "maxResults": 4,
+    "fromDate": "2026-11-01",
+    "toDate": "2026-12-01"
+   }
+  },
+  {
+   "provider": "linkup-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 200,
+    "token": "key",
+    "timeRange": "any"
+   },
+   "url": "https://api.linkup.so/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "q": "q",
+    "depth": "standard",
+    "outputType": "searchResults",
+    "maxResults": 200
+   }
+  },
+  {
+   "provider": "linkup-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "year"
+   },
+   "url": "https://api.linkup.so/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "q": "q",
+    "depth": "standard",
+    "outputType": "searchResults",
+    "maxResults": 5,
+    "fromDate": "2025-12-01",
+    "toDate": "2026-12-01"
+   }
+  },
+  {
+   "provider": "linkup-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "day"
+   },
+   "url": "https://api.linkup.so/v1/search",
+   "method": "POST",
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer key"
+   },
+   "body": {
+    "q": "q",
+    "depth": "standard",
+    "outputType": "searchResults",
+    "maxResults": 5,
+    "fromDate": "2026-11-30",
+    "toDate": "2026-12-01"
+   }
+  },
+  {
+   "provider": "searchapi-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key"
+   },
+   "url": "https://www.searchapi.io/api/v1/search?engine=google&q=q&api_key=key",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json"
+   },
+   "body": null
+  },
+  {
+   "provider": "searchapi-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 3,
+    "token": "key",
+    "country": "BR",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ]
+   },
+   "url": "https://www.searchapi.io/api/v1/search?engine=google_news&q=q&api_key=key&gl=br&hl=pt",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json"
+   },
+   "body": null
+  },
+  {
+   "provider": "searchapi-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 10,
+    "token": "key",
+    "offset": 25,
+    "timeRange": "week",
+    "country": "br",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ],
+    "contentOptions": {
+     "full_page": true,
+     "format": "markdown"
+    },
+    "providerOptions": {
+     "depth": "deep"
+    }
+   },
+   "url": "https://www.searchapi.io/api/v1/search?engine=google_news&q=q&api_key=key&gl=br&hl=pt&page=3",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json"
+   },
+   "body": null
+  },
+  {
+   "provider": "searchapi-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 4,
+    "token": "key",
+    "offset": 3,
+    "timeRange": "month",
+    "contentOptions": {
+     "full_page": true,
+     "format": "text"
+    },
+    "providerOptions": {
+     "depth": "nope"
+    }
+   },
+   "url": "https://www.searchapi.io/api/v1/search?engine=google&q=q&api_key=key&page=1",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json"
+   },
+   "body": null
+  },
+  {
+   "provider": "searchapi-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 200,
+    "token": "key",
+    "timeRange": "any"
+   },
+   "url": "https://www.searchapi.io/api/v1/search?engine=google&q=q&api_key=key",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json"
+   },
+   "body": null
+  },
+  {
+   "provider": "searchapi-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "year"
+   },
+   "url": "https://www.searchapi.io/api/v1/search?engine=google&q=q&api_key=key",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json"
+   },
+   "body": null
+  },
+  {
+   "provider": "searchapi-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "day"
+   },
+   "url": "https://www.searchapi.io/api/v1/search?engine=google&q=q&api_key=key",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json"
+   },
+   "body": null
+  },
+  {
+   "provider": "youcom-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key"
+   },
+   "url": "https://ydc-index.io/v1/search?query=q&count=5",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": null
+  },
+  {
+   "provider": "youcom-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 3,
+    "token": "key",
+    "country": "BR",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ]
+   },
+   "url": "https://ydc-index.io/v1/search?query=q&count=3&country=BR&language=pt&include_domains=a.com&exclude_domains=b.com",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": null
+  },
+  {
+   "provider": "youcom-search",
+   "params": {
+    "query": "q",
+    "searchType": "news",
+    "maxResults": 10,
+    "token": "key",
+    "offset": 25,
+    "timeRange": "week",
+    "country": "br",
+    "language": "pt",
+    "domainFilter": [
+     "a.com",
+     "-b.com"
+    ],
+    "contentOptions": {
+     "full_page": true,
+     "format": "markdown"
+    },
+    "providerOptions": {
+     "depth": "deep"
+    }
+   },
+   "url": "https://ydc-index.io/v1/search?query=q&count=10&freshness=week&offset=2&country=br&language=pt&include_domains=a.com&exclude_domains=b.com&livecrawl=news&livecrawl_formats=markdown",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": null
+  },
+  {
+   "provider": "youcom-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 4,
+    "token": "key",
+    "offset": 3,
+    "timeRange": "month",
+    "contentOptions": {
+     "full_page": true,
+     "format": "text"
+    },
+    "providerOptions": {
+     "depth": "nope"
+    }
+   },
+   "url": "https://ydc-index.io/v1/search?query=q&count=4&freshness=month&offset=0&livecrawl=web&livecrawl_formats=html",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": null
+  },
+  {
+   "provider": "youcom-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 200,
+    "token": "key",
+    "timeRange": "any"
+   },
+   "url": "https://ydc-index.io/v1/search?query=q&count=100",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": null
+  },
+  {
+   "provider": "youcom-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "year"
+   },
+   "url": "https://ydc-index.io/v1/search?query=q&count=5&freshness=year",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": null
+  },
+  {
+   "provider": "youcom-search",
+   "params": {
+    "query": "q",
+    "searchType": "web",
+    "maxResults": 5,
+    "token": "key",
+    "timeRange": "day"
+   },
+   "url": "https://ydc-index.io/v1/search?query=q&count=5&freshness=day",
+   "method": "GET",
+   "headers": {
+    "Accept": "application/json",
+    "X-API-Key": "key"
+   },
+   "body": null
+  }
+ ],
+ "normalized": [
+  {
+   "provider": "nimble-search",
+   "search_type": "web",
+   "data": {
+    "results": [
+     {
+      "title": "N",
+      "url": "https://www.nimble.com/a",
+      "description": "desc",
+      "content": "full content"
+     },
+     {
+      "url": "u",
+      "content": "cccccccccc"
+     }
+    ],
+    "total_results": 77
+   },
+   "out": {
+    "results": [
+     {
+      "title": "N",
+      "url": "https://www.nimble.com/a",
+      "display_url": "nimble.com/a",
+      "snippet": "desc",
+      "position": 1,
+      "score": null,
+      "published_at": null,
+      "favicon_url": null,
+      "content": {
+       "format": "text",
+       "text": "full content",
+       "length": 12
+      },
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "nimble-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     },
+     {
+      "title": "",
+      "url": "u",
+      "display_url": "u",
+      "snippet": "cccccccccc",
+      "position": 2,
+      "score": null,
+      "published_at": null,
+      "favicon_url": null,
+      "content": {
+       "format": "text",
+       "text": "cccccccccc",
+       "length": 10
+      },
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "nimble-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 2
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": 77
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "search_type": "news",
+   "data": {
+    "results": []
+   },
+   "out": {
+    "results": [],
+    "totalResults": 0
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "search_type": "web",
+   "data": null,
+   "out": {
+    "results": [],
+    "totalResults": null
+   }
+  },
+  {
+   "provider": "linkup-search",
+   "search_type": "web",
+   "data": {
+    "results": [
+     {
+      "name": "L",
+      "url": "https://linkup.so/x",
+      "content": "lc",
+      "type": "text",
+      "imageUrl": "img"
+     },
+     {
+      "title": "T2",
+      "url": "u",
+      "snippet": "sn"
+     }
+    ]
+   },
+   "out": {
+    "results": [
+     {
+      "title": "L",
+      "url": "https://linkup.so/x",
+      "display_url": "linkup.so/x",
+      "snippet": "lc",
+      "position": 1,
+      "score": null,
+      "published_at": null,
+      "favicon_url": null,
+      "content": {
+       "format": "text",
+       "text": "lc",
+       "length": 2
+      },
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": "text",
+       "image_url": "img"
+      },
+      "citation": {
+       "provider": "linkup-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     },
+     {
+      "title": "T2",
+      "url": "u",
+      "display_url": "u",
+      "snippet": "sn",
+      "position": 2,
+      "score": null,
+      "published_at": null,
+      "favicon_url": null,
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": "web",
+       "image_url": null
+      },
+      "citation": {
+       "provider": "linkup-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 2
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": 2
+   }
+  },
+  {
+   "provider": "linkup-search",
+   "search_type": "web",
+   "data": {
+    "results": "nope"
+   },
+   "out": {
+    "results": [],
+    "totalResults": 0
+   }
+  },
+  {
+   "provider": "searchapi-search",
+   "search_type": "web",
+   "data": {
+    "organic_results": [
+     {
+      "title": "S",
+      "link": "https://www.searchapi.io/s?q",
+      "snippet": "ss",
+      "date": "d",
+      "favicon": "f",
+      "source": "src",
+      "thumbnail": "th"
+     }
+    ],
+    "search_information": {
+     "total_results": "1,000"
+    }
+   },
+   "out": {
+    "results": [
+     {
+      "title": "S",
+      "url": "https://www.searchapi.io/s?q",
+      "display_url": "searchapi.io/s",
+      "snippet": "ss",
+      "position": 1,
+      "score": null,
+      "published_at": "d",
+      "favicon_url": "f",
+      "content": null,
+      "metadata": {
+       "author": "src",
+       "language": null,
+       "source_type": null,
+       "image_url": "th"
+      },
+      "citation": {
+       "provider": "searchapi-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": 1
+   }
+  },
+  {
+   "provider": "searchapi-search",
+   "search_type": "news",
+   "data": {
+    "top_stories": [
+     {
+      "title": "TS",
+      "link": "l",
+      "description": "dd",
+      "published_at": "p"
+     }
+    ],
+    "search_information": {
+     "total_results": 12
+    }
+   },
+   "out": {
+    "results": [
+     {
+      "title": "TS",
+      "url": "l",
+      "display_url": "l",
+      "snippet": "dd",
+      "position": 1,
+      "score": null,
+      "published_at": "p",
+      "favicon_url": null,
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "searchapi-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": 12
+   }
+  },
+  {
+   "provider": "searchapi-search",
+   "search_type": "web",
+   "data": {
+    "search_information": {
+     "total_results": "34"
+    }
+   },
+   "out": {
+    "results": [],
+    "totalResults": 34
+   }
+  },
+  {
+   "provider": "youcom-search",
+   "search_type": "web",
+   "data": {
+    "results": {
+     "web": [
+      {
+       "title": "Y",
+       "url": "https://you.com/y",
+       "snippets": [
+        3,
+        "first"
+       ],
+       "description": "d",
+       "page_age": "pa",
+       "favicon_url": "fu",
+       "thumbnail_url": "tu",
+       "markdown": "md"
+      },
+      {
+       "url": "u",
+       "description": "only",
+       "html": "<p>h</p>"
+      }
+     ]
+    }
+   },
+   "out": {
+    "results": [
+     {
+      "title": "Y",
+      "url": "https://you.com/y",
+      "display_url": "you.com/y",
+      "snippet": "first",
+      "position": 1,
+      "score": null,
+      "published_at": "pa",
+      "favicon_url": "fu",
+      "content": {
+       "format": "markdown",
+       "text": "md",
+       "length": 2
+      },
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": "web",
+       "image_url": "tu"
+      },
+      "citation": {
+       "provider": "youcom-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     },
+     {
+      "title": "",
+      "url": "u",
+      "display_url": "u",
+      "snippet": "only",
+      "position": 2,
+      "score": null,
+      "published_at": null,
+      "favicon_url": null,
+      "content": {
+       "format": "html",
+       "text": "<p>h</p>",
+       "length": 8
+      },
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": "web",
+       "image_url": null
+      },
+      "citation": {
+       "provider": "youcom-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 2
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": 2
+   }
+  },
+  {
+   "provider": "youcom-search",
+   "search_type": "news",
+   "data": {
+    "results": {
+     "news": [
+      {
+       "title": "YN",
+       "url": "n"
+      }
+     ]
+    }
+   },
+   "out": {
+    "results": [
+     {
+      "title": "YN",
+      "url": "n",
+      "display_url": "n",
+      "snippet": "",
+      "position": 1,
+      "score": null,
+      "published_at": null,
+      "favicon_url": null,
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": "news",
+       "image_url": null
+      },
+      "citation": {
+       "provider": "youcom-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": 1
+   }
+  },
+  {
+   "provider": "youcom-search",
+   "search_type": "web",
+   "data": {
+    "results": []
+   },
+   "out": {
+    "results": [],
+    "totalResults": 0
+   }
+  },
+  {
+   "provider": "serper-search",
+   "search_type": "web",
+   "data": {
+    "organic": [
+     {
+      "title": "T",
+      "link": "https://www.example.com/a?b=1",
+      "snippet": "S",
+      "date": "2d ago"
+     },
+     {
+      "link": "http://x.org",
+      "description": "D"
+     },
+     {}
+    ],
+    "searchParameters": {
+     "totalResults": 42
+    }
+   },
+   "out": {
+    "results": [
+     {
+      "title": "T",
+      "url": "https://www.example.com/a?b=1",
+      "display_url": "example.com/a",
+      "snippet": "S",
+      "position": 1,
+      "score": null,
+      "published_at": "2d ago",
+      "favicon_url": null,
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "serper-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     },
+     {
+      "title": "",
+      "url": "http://x.org",
+      "display_url": "x.org",
+      "snippet": "D",
+      "position": 2,
+      "score": null,
+      "published_at": null,
+      "favicon_url": null,
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "serper-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 2
+      },
+      "provider_raw": null
+     },
+     {
+      "title": "",
+      "url": "",
+      "snippet": "",
+      "position": 3,
+      "score": null,
+      "published_at": null,
+      "favicon_url": null,
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "serper-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 3
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": 42
+   }
+  },
+  {
+   "provider": "serper-search",
+   "search_type": "news",
+   "data": {
+    "news": [
+     {
+      "title": "N",
+      "link": "https://news.example/n",
+      "snippet": "NS",
+      "date": "1h"
+     }
+    ]
+   },
+   "out": {
+    "results": [
+     {
+      "title": "N",
+      "url": "https://news.example/n",
+      "display_url": "news.example/n",
+      "snippet": "NS",
+      "position": 1,
+      "score": null,
+      "published_at": "1h",
+      "favicon_url": null,
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "serper-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": null
+   }
+  },
+  {
+   "provider": "serper-search",
+   "search_type": "web",
+   "data": {
+    "organic": "nope"
+   },
+   "out": {
+    "results": [],
+    "totalResults": null
+   }
+  },
+  {
+   "provider": "brave-search",
+   "search_type": "web",
+   "data": {
+    "web": {
+     "results": [
+      {
+       "title": "B",
+       "url": "https://www.brave.com/x",
+       "description": "BD",
+       "page_age": "2026-01-01",
+       "meta_url": {
+        "favicon": "https://f/i.png"
+       }
+      },
+      {
+       "age": "3d",
+       "favicon": "f2"
+      }
+     ],
+     "totalCount": 9
+    }
+   },
+   "out": {
+    "results": [
+     {
+      "title": "B",
+      "url": "https://www.brave.com/x",
+      "display_url": "brave.com/x",
+      "snippet": "BD",
+      "position": 1,
+      "score": null,
+      "published_at": "2026-01-01",
+      "favicon_url": "https://f/i.png",
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "brave-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     },
+     {
+      "title": "",
+      "url": "",
+      "snippet": "",
+      "position": 2,
+      "score": null,
+      "published_at": "3d",
+      "favicon_url": "f2",
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "brave-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 2
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": 9
+   }
+  },
+  {
+   "provider": "brave-search",
+   "search_type": "news",
+   "data": {
+    "results": [
+     {
+      "title": "BN",
+      "url": "https://n.brave/x",
+      "description": "d"
+     }
+    ]
+   },
+   "out": {
+    "results": [
+     {
+      "title": "BN",
+      "url": "https://n.brave/x",
+      "display_url": "n.brave/x",
+      "snippet": "d",
+      "position": 1,
+      "score": null,
+      "published_at": null,
+      "favicon_url": null,
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "brave-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": null
+   }
+  },
+  {
+   "provider": "brave-search",
+   "search_type": "news",
+   "data": {
+    "news": {
+     "results": [
+      {
+       "title": "BN2",
+       "url": "u"
+      }
+     ]
+    }
+   },
+   "out": {
+    "results": [
+     {
+      "title": "BN2",
+      "url": "u",
+      "display_url": "u",
+      "snippet": "",
+      "position": 1,
+      "score": null,
+      "published_at": null,
+      "favicon_url": null,
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "brave-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": null
+   }
+  },
+  {
+   "provider": "brave-search",
+   "search_type": "web",
+   "data": {},
+   "out": {
+    "results": [],
+    "totalResults": null
+   }
+  },
+  {
+   "provider": "exa-search",
+   "search_type": "web",
+   "data": {
+    "results": [
+     {
+      "title": "E",
+      "url": "https://exa.ai/r",
+      "text": "full text body",
+      "highlights": [
+       "hl one",
+       "hl two"
+      ],
+      "score": 1.7,
+      "publishedDate": "2026-01-02",
+      "author": "Ann",
+      "favicon": "fav",
+      "image": "img"
+     },
+     {
+      "url": "u2",
+      "score": -1,
+      "summary": "sum"
+     }
+    ]
+   },
+   "out": {
+    "results": [
+     {
+      "title": "E",
+      "url": "https://exa.ai/r",
+      "display_url": "exa.ai/r",
+      "snippet": "hl one",
+      "position": 1,
+      "score": 1,
+      "published_at": "2026-01-02",
+      "favicon_url": "fav",
+      "content": {
+       "format": "text",
+       "text": "full text body",
+       "length": 14
+      },
+      "metadata": {
+       "author": "Ann",
+       "language": null,
+       "source_type": null,
+       "image_url": "img"
+      },
+      "citation": {
+       "provider": "exa-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     },
+     {
+      "title": "",
+      "url": "u2",
+      "display_url": "u2",
+      "snippet": "",
+      "position": 2,
+      "score": 0,
+      "published_at": null,
+      "favicon_url": null,
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "exa-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 2
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": 2
+   }
+  },
+  {
+   "provider": "exa-search",
+   "search_type": "news",
+   "data": {
+    "results": []
+   },
+   "out": {
+    "results": [],
+    "totalResults": 0
+   }
+  },
+  {
+   "provider": "exa-search",
+   "search_type": "web",
+   "data": {
+    "other": 1
+   },
+   "out": {
+    "results": [],
+    "totalResults": null
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "search_type": "web",
+   "data": {
+    "results": [
+     {
+      "title": "Tv",
+      "url": "https://www.tavily.com/p?q",
+      "content": "c",
+      "score": 0.4,
+      "published_date": "2026-02-02",
+      "raw_content": "raw"
+     },
+     {
+      "url": "u"
+     }
+    ],
+    "answer": "ans"
+   },
+   "out": {
+    "results": [
+     {
+      "title": "Tv",
+      "url": "https://www.tavily.com/p?q",
+      "display_url": "tavily.com/p",
+      "snippet": "c",
+      "position": 1,
+      "score": 0.4,
+      "published_at": "2026-02-02",
+      "favicon_url": null,
+      "content": {
+       "format": "text",
+       "text": "raw",
+       "length": 3
+      },
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "tavily-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     },
+     {
+      "title": "",
+      "url": "u",
+      "display_url": "u",
+      "snippet": "",
+      "position": 2,
+      "score": null,
+      "published_at": null,
+      "favicon_url": null,
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "tavily-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 2
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": 2
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "search_type": "news",
+   "data": {
+    "results": [
+     {
+      "title": "TN",
+      "url": "n",
+      "content": "nc",
+      "published_date": "d"
+     }
+    ]
+   },
+   "out": {
+    "results": [
+     {
+      "title": "TN",
+      "url": "n",
+      "display_url": "n",
+      "snippet": "nc",
+      "position": 1,
+      "score": null,
+      "published_at": "d",
+      "favicon_url": null,
+      "content": null,
+      "metadata": {
+       "author": null,
+       "language": null,
+       "source_type": null,
+       "image_url": null
+      },
+      "citation": {
+       "provider": "tavily-search",
+       "retrieved_at": "2026-12-01T00:00:00.000Z",
+       "rank": 1
+      },
+      "provider_raw": null
+     }
+    ],
+    "totalResults": 1
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "search_type": "web",
+   "data": {
+    "results": null
+   },
+   "out": {
+    "results": [],
+    "totalResults": null
+   }
+  }
+ ]
+}

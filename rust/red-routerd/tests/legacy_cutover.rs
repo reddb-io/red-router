@@ -165,6 +165,10 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         INSERT INTO tenant_routing_policy VALUES ('red', NULL, '["alpha-api"]', 0, NULL, '2026-01-02T03:04:05.678Z');
         CREATE TABLE tenant_users (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, email TEXT NOT NULL UNIQUE, display_name TEXT, role TEXT NOT NULL, password_hash TEXT, disabled INTEGER NOT NULL DEFAULT 0, last_login_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, session_version INTEGER NOT NULL DEFAULT 0);
         INSERT INTO tenant_users VALUES ('invited-user', 'red', 'bruno@red.example', NULL, 'user', NULL, 0, NULL, '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 0);
+        CREATE TABLE skills (id TEXT PRIMARY KEY, api_key_id TEXT NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL DEFAULT '1.0.0', description TEXT, schema TEXT NOT NULL, handler TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), mode TEXT NOT NULL DEFAULT 'auto', source_provider TEXT, tags TEXT, install_count INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO skills VALUES ('skill-1', 'key-a', 'lint', '1.2.0', 'Lints code', '{"input":{"path":"string"},"output":{}}', 'lint-handler', 1, '2026-01-02T03:04:05.678Z', '2026-01-02 03:04:05', 'on', NULL, '["dev",3]', 0);
+        INSERT INTO skills VALUES ('skill-2', 'system', 'docs', '1.0.0', NULL, '{"input":{"content":"string"},"output":{"result":"string"}}', '// SKILL.md', 1, '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 'weird', 'github', NULL, 4);
+        INSERT INTO skills VALUES ('skill-3', 'key-a', 'read', '1.0.0', 'Reads a workspace file', '{"input":{"path":"string"}}', 'file_read', 1, '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', 'on', NULL, NULL, 0);
         CREATE TABLE files (id TEXT PRIMARY KEY, bytes INTEGER NOT NULL, created_at INTEGER NOT NULL, filename TEXT NOT NULL, purpose TEXT NOT NULL, content BLOB, mime_type TEXT, api_key_id TEXT, deleted_at INTEGER, status TEXT DEFAULT 'validating', expires_at INTEGER);
         INSERT INTO files (id, bytes, created_at, filename, purpose, content, mime_type, api_key_id, expires_at) VALUES ('file-in', 3, 1767323045, 'in.jsonl', 'batch', X'7B7D0A', 'application/jsonl', NULL, 1769915045);
         INSERT INTO files (id, bytes, created_at, filename, purpose, content, mime_type, api_key_id) VALUES ('file-out', 2, 1767323100, 'batch_b1_output.jsonl', 'batch_output', X'7B7D', NULL, NULL);
@@ -259,6 +263,7 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         ),
         (2, 1, 1, 1)
     );
+    assert_eq!(report.skills.skills, 3);
     assert_eq!(report.routing.bindings, 1);
     assert_eq!(report.memories.memories, 2);
     assert_eq!(
@@ -331,6 +336,20 @@ async fn cutover_imports_models_after_their_provider_definitions() {
     .await
     .unwrap();
     assert_eq!(members, ["conn-b", "conn-a"]);
+    let skills: Vec<String> = sqlx::query_scalar(
+        "SELECT id || '|' || api_key_id || '|' || mode || '|' || COALESCE(source_provider, '-') || '|' || tags || '|' || install_count || '|' || updated_at FROM redrouter_skills ORDER BY seq",
+    )
+    .fetch_all(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(
+        skills,
+        [
+            "skill-1|key-a|on|-|[\"dev\"]|0|2026-01-02T03:04:05.000Z",
+            "skill-2|system|on|local|[]|4|2026-01-02T03:04:05.678Z",
+            "skill-3|key-a|on|-|[]|0|2026-01-02T03:04:05.678Z",
+        ]
+    );
     let job: (String, String, Option<String>, String, String) = sqlx::query_as(
         "SELECT owner_hash, connection_id, upstream_request_id, state, created_at FROM redrouter_video_jobs WHERE id = 'job-legacy-1'",
     )
@@ -1038,5 +1057,131 @@ async fn legacy_compression_settings_import_onto_the_native_setting() {
         })
     );
     assert_eq!(compression["exclusions"], serde_json::json!(["claude-*"]));
+    saved.close().await.unwrap();
+}
+
+/// Legacy A2A task history (`a2a_tasks`, `a2a_task_events`) and the
+/// `a2aEnabled` switch import onto the native task store and setting; events
+/// of a purged task are dropped and counted.
+#[tokio::test]
+async fn legacy_a2a_tasks_import_with_their_events() {
+    let directory = tempdir().unwrap();
+    let source = directory.path().join("legacy.sqlite");
+    let mut legacy = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "fixtures/legacy_reference/legacy_reference.sql"
+    ))
+    .execute(&mut legacy)
+    .await
+    .unwrap();
+    sqlx::raw_sql(
+        r#"PRAGMA foreign_keys = OFF;
+        INSERT INTO key_value VALUES ('settings', 'a2aEnabled', 'true');
+        INSERT INTO key_value VALUES ('settings', 'customAgents', '[{"id":"mine","name":"Mine","binary":"mine","versionCommand":"mine --version","providerAlias":"mine","spawnArgs":[],"protocol":"stdio"}]');
+        INSERT INTO a2a_tasks (id, state, skill_id, input_json, output_json, api_key_id, created_at, updated_at, completed_at, expires_at)
+          VALUES ('task-done', 'completed', 'smart-routing', '{"skill":"smart-routing","messages":[{"role":"user","content":"hi"}]}', '[{"type":"text","content":"hello"}]', 'abc123', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:02.000Z', '2026-01-01T00:00:02.000Z', '2026-01-01T00:05:00.000Z');
+        INSERT INTO a2a_tasks (id, state, skill_id, input_json, created_at, updated_at)
+          VALUES ('task-open', 'working', 'smart-routing', 'not json', '2026-01-02 03:04:05', '2026-01-02 03:04:06');
+        INSERT INTO a2a_task_events (task_id, event_type, data_json, created_at) VALUES
+          ('task-done', 'state:submitted', NULL, '2026-01-01 00:00:00'),
+          ('task-done', 'memory_hits', '[{"id":"m1","key":"k","type":"factual","snippet":"s"}]', '2026-01-01 00:00:01'),
+          ('task-done', 'state:completed', NULL, '2026-01-01 00:00:02'),
+          ('purged-task', 'state:submitted', NULL, '2026-01-01 00:00:00');"#,
+    )
+    .execute(&mut legacy)
+    .await
+    .unwrap();
+    legacy.close().await.unwrap();
+    assert_eq!(
+        red_routerd::legacy_tables::refusal(&source).await.unwrap(),
+        None
+    );
+    let destination = directory.path().join("rust.sqlite");
+    let file = Url::from_file_path(&destination).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    let rollback = directory.path().join("rollback.sqlite");
+    let report = legacy_cutover::migrate(&source, &destination, &rollback, STORAGE_KEY)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            report.a2a_tasks.tasks,
+            report.a2a_tasks.events,
+            report.a2a_tasks.orphan_events_dropped
+        ),
+        (2, 3, 1)
+    );
+    let mut saved =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
+            .await
+            .unwrap();
+    let rows = sqlx::query(
+        "SELECT id, state, input_json, output_json, api_key_id, created_at, expires_at FROM redrouter_a2a_tasks ORDER BY id",
+    )
+    .fetch_all(&mut saved)
+    .await
+    .unwrap();
+    let done = &rows[0];
+    assert_eq!(done.get::<String, _>("id"), "task-done");
+    assert_eq!(done.get::<String, _>("api_key_id"), "abc123");
+    assert_eq!(
+        done.get::<String, _>("output_json"),
+        r#"[{"type":"text","content":"hello"}]"#
+    );
+    let open = &rows[1];
+    assert_eq!(open.get::<String, _>("state"), "working");
+    assert_eq!(
+        open.get::<String, _>("created_at"),
+        "2026-01-02T03:04:05.000Z"
+    );
+    // A missing expiry is the last update; unparsable input is replaced.
+    assert_eq!(
+        open.get::<String, _>("expires_at"),
+        "2026-01-02T03:04:06.000Z"
+    );
+    assert_eq!(
+        open.get::<String, _>("input_json"),
+        r#"{"messages":[],"skill":"smart-routing"}"#
+    );
+    let event_times: Vec<String> = sqlx::query_scalar(
+        "SELECT created_at FROM redrouter_a2a_task_events WHERE task_id = 'task-done' ORDER BY seq",
+    )
+    .fetch_all(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(
+        event_times,
+        [
+            "2026-01-01T00:00:00.000Z",
+            "2026-01-01T00:00:01.000Z",
+            "2026-01-01T00:00:02.000Z"
+        ]
+    );
+    let enabled: String = sqlx::query_scalar(
+        "SELECT value_json FROM redrouter_control_global_settings WHERE setting_key = 'a2a_enabled'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(enabled, "true");
+    let agents: String = sqlx::query_scalar(
+        "SELECT value_json FROM redrouter_control_global_settings WHERE setting_key = 'acp_custom_agents'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert!(agents.contains("\"versionCommand\":\"mine --version\""));
     saved.close().await.unwrap();
 }

@@ -50,6 +50,8 @@
 //!   `antigravitySignatureCacheMode` (enabled, bypass, bypass-strict).
 //! - `claude_classifier_compat`: the legacy `claudeClassifierCompat` (off,
 //!   auto, always).
+//! - `skills`: the legacy `skillsEnabled` and `skillsProvider` (`skills`);
+//!   skills on and skills.sh by default.
 //! - `credential_redaction`: the legacy `credentialRedactionEnabled`, the
 //!   credential masker guardrail (`credential_masker`).
 //! - `guardrails`: the legacy `guardrailAssignments` and
@@ -91,6 +93,10 @@
 //!   subjects) and has no identity binding gets an `admin` binding for the
 //!   default tenant at once, as the legacy router admits every such identity
 //!   as the instance admin.
+//! - `a2a_enabled`: the legacy `a2aEnabled` (off by default), which opens the
+//!   A2A JSON-RPC endpoint (`a2a`).
+//! - `acp_custom_agents`: the legacy `customAgents`, the operator's ACP CLI
+//!   agents (`acp`).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -118,6 +124,7 @@ pub(crate) const MODEL_LOCKOUT_POLICY: &str = "model_lockout_policy";
 pub(crate) const COMBO_AUTO_PROMOTE: &str = "combo_auto_promote";
 pub(crate) const STRIP_MODEL_PREFIX: &str = "strip_model_prefix";
 pub(crate) const COMBO_CONNECTION_AWARE_EXPANSION: &str = "combo_connection_aware_expansion";
+pub(crate) const SKILLS: &str = "skills";
 pub(crate) const CREDENTIAL_REDACTION: &str = "credential_redaction";
 pub(crate) const GUARDRAILS: &str = "guardrails";
 pub(crate) const MEMORY: &str = "memory";
@@ -136,6 +143,8 @@ pub(crate) const COMPRESSION: &str = "compression";
 pub(crate) const CONTEXT_WINDOW_CHECKS_DISABLED: &str = "context_window_checks_disabled";
 pub(crate) const REQUIRE_LOGIN: &str = "require_login";
 pub(crate) const OIDC_JIT_ADMIN: &str = "oidc_jit_admin";
+pub(crate) const A2A_ENABLED: &str = "a2a_enabled";
+pub(crate) const ACP_CUSTOM_AGENTS: &str = "acp_custom_agents";
 
 /// The `response_cache` setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -280,6 +289,7 @@ pub(crate) struct Snapshot {
     combo_auto_promote: bool,
     strip_model_prefix: bool,
     combo_connection_aware_expansion: bool,
+    skills: crate::skills::SkillsSettings,
     credential_redaction: bool,
     guardrails: crate::guardrails::GuardrailSettings,
     memory: crate::memory::MemorySettings,
@@ -304,6 +314,8 @@ pub(crate) struct Snapshot {
     context_window_checks_disabled: Option<bool>,
     login_not_required: bool,
     oidc_jit_admin: bool,
+    a2a_enabled: bool,
+    acp_custom_agents: Vec<crate::acp::AgentDef>,
 }
 
 impl Snapshot {
@@ -452,6 +464,21 @@ impl Snapshot {
     /// as an instance admin at its first sign-in.
     pub(crate) fn oidc_jit_admin(&self) -> bool {
         self.oidc_jit_admin
+    }
+
+    /// Whether the A2A endpoints run tasks (legacy `a2aEnabled`).
+    pub(crate) fn a2a_enabled(&self) -> bool {
+        self.a2a_enabled
+    }
+
+    /// The operator's ACP CLI agents (legacy `customAgents`).
+    pub(crate) fn acp_custom_agents(&self) -> &[crate::acp::AgentDef] {
+        &self.acp_custom_agents
+    }
+
+    /// The skills settings.
+    pub(crate) fn skills(&self) -> &crate::skills::SkillsSettings {
+        &self.skills
     }
 
     /// Whether the credential masker guardrail is on.
@@ -633,6 +660,11 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_boolean()
             .then_some(value)
             .ok_or("invalid OIDC just-in-time admin switch"),
+        A2A_ENABLED => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid A2A switch"),
+        ACP_CUSTOM_AGENTS => crate::acp::validate_setting(value),
         STRIP_MODEL_PREFIX => value
             .is_boolean()
             .then_some(value)
@@ -648,6 +680,7 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
         .and_then(|mode| {
             serde_json::to_value(mode).map_err(|_| "invalid Claude classifier compat mode")
         }),
+        SKILLS => crate::skills::validate_setting(value),
         CREDENTIAL_REDACTION => value
             .is_boolean()
             .then_some(value)
@@ -812,6 +845,10 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
                 snapshot.claude_classifier_compat = serde_json::from_value(value)
                     .map_err(|_| "invalid Claude classifier compat mode")?;
             }
+            SKILLS => {
+                snapshot.skills =
+                    serde_json::from_value(value).map_err(|_| "invalid skills settings")?;
+            }
             CREDENTIAL_REDACTION => {
                 snapshot.credential_redaction = value == Value::Bool(true);
             }
@@ -841,6 +878,13 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             OIDC_JIT_ADMIN => {
                 snapshot.oidc_jit_admin = value == Value::Bool(true);
+            }
+            A2A_ENABLED => {
+                snapshot.a2a_enabled = value == Value::Bool(true);
+            }
+            ACP_CUSTOM_AGENTS => {
+                snapshot.acp_custom_agents =
+                    serde_json::from_value(value).map_err(|_| "invalid custom agents")?;
             }
             STRIP_MODEL_PREFIX => {
                 snapshot.strip_model_prefix = value == Value::Bool(true);
@@ -1070,6 +1114,10 @@ mod tests {
         ]);
         let login = super::snapshot(&stored).unwrap();
         assert!(!login.require_login() && login.oidc_jit_admin());
+        assert!(validate(A2A_ENABLED, json!("on")).is_err());
+        assert!(!Snapshot::default().a2a_enabled());
+        let stored = BTreeMap::from([(A2A_ENABLED.to_owned(), json!(true))]);
+        assert!(super::snapshot(&stored).unwrap().a2a_enabled());
         assert_eq!(Snapshot::default().context_window_checks_disabled(), None);
         let stored = BTreeMap::from([(CONTEXT_WINDOW_CHECKS_DISABLED.to_owned(), json!(false))]);
         assert_eq!(

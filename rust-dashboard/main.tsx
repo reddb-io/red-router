@@ -25,11 +25,14 @@ const Combos = lazy(() => import("./pages/RustCombosPageClient"));
 const Compression = lazy(() => import("./Compression"));
 const Keys = lazy(() => import("./pages/RustApiManagerPageClient"));
 const SharedBudgets = lazy(() => import("./SharedBudgets"));
+const Pricing = lazy(() => import("./Pricing"));
 const QuotaShare = lazy(() => import("./QuotaShare"));
 const UsageSinks = lazy(() => import("./UsageSinks"));
 const Webhooks = lazy(() => import("./Webhooks"));
 const Guardrails = lazy(() => import("./Guardrails"));
 const Memory = lazy(() => import("./Memory"));
+const A2a = lazy(() => import("./A2a"));
+const AcpAgents = lazy(() => import("./AcpAgents"));
 const UsageReport = lazy(() => import("./UsageReport"));
 const RequestLog = lazy(() => import("./RequestLog"));
 const OidcSettings = lazy(() => import("./OidcSettings"));
@@ -39,6 +42,7 @@ const Organizations = lazy(() => import("./Organizations"));
 const AuditLog = lazy(() => import("./AuditLog"));
 const ProviderResilience = lazy(() => import("./ProviderResilience"));
 const AccessTokens = lazy(() => import("./AccessTokens"));
+const Skills = lazy(() => import("./Skills"));
 const Proxies = lazy(() => import("./Proxies"));
 const Settings = lazy(() => import("./Settings"));
 const Setup = lazy(() => import("./Setup"));
@@ -55,6 +59,7 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   compression: Compression,
   keys: Keys,
   budgets: SharedBudgets,
+  pricing: Pricing,
   "quota-share": QuotaShare,
   "usage-sinks": UsageSinks,
   webhooks: Webhooks,
@@ -65,12 +70,15 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   audit: AuditLog,
   guardrails: Guardrails,
   memory: Memory,
+  a2a: A2a,
+  "acp-agents": AcpAgents,
   oidc: OidcSettings,
   "access-tokens": AccessTokens,
   proxies: Proxies,
   settings: Settings,
   setup: Setup,
   translator: Translator,
+  skills: Skills,
 };
 
 interface NavigationArea {
@@ -108,21 +116,21 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Observe",
     description: "Usage, exports, alerts and audit",
     icon: "monitoring",
-    pages: ["usage", "legacy-usage", "usage-sinks", "webhooks", "audit"],
+    pages: ["usage", "pricing", "legacy-usage", "usage-sinks", "webhooks", "audit"],
   },
   {
     id: "tools",
     label: "Tools",
     description: "Test your gateway",
     icon: "build",
-    pages: ["playground", "translator"],
+    pages: ["playground", "translator", "skills"],
   },
   {
     id: "system",
     label: "System",
     description: "Settings, authentication and security",
     icon: "settings",
-    pages: ["settings", "guardrails", "memory", "oidc", "access-tokens", "proxies"],
+    pages: ["settings", "guardrails", "memory", "a2a", "acp-agents", "oidc", "access-tokens", "proxies"],
   },
 ] as const;
 
@@ -137,6 +145,7 @@ const pageIcons: Record<SpaPageId, string> = {
   compression: "compress",
   keys: "vpn_key",
   budgets: "payments",
+  pricing: "sell",
   "quota-share": "pie_chart",
   "usage-sinks": "output",
   webhooks: "webhook",
@@ -146,12 +155,15 @@ const pageIcons: Record<SpaPageId, string> = {
   audit: "policy",
   guardrails: "shield",
   memory: "psychology",
+  a2a: "hub",
+  "acp-agents": "smart_toy",
   oidc: "settings_account_box",
   "access-tokens": "terminal",
   proxies: "lan",
   settings: "tune",
   setup: "checklist",
   translator: "translate",
+  skills: "extension",
 };
 
 function NavIcon({ name, className = "" }: { name: string; className?: string }) {

@@ -50,7 +50,6 @@ pub const ARCHIVED: &[&str] = &[
     "api_key_token_limit_reset_logs",
     "config_audit_log",
     "mcp_tool_audit",
-    "a2a_task_events",
     "server_tool_executions",
     "skill_executions",
     "guardrail_events",
@@ -137,11 +136,12 @@ const INVENTORY: &[(&str, TableClass)] = &[
     ("video_jobs", Handled),
     ("webhooks", Handled),
     ("memories", Handled),
-    ("skills", Refused("skills")),
-    ("a2a_tasks", Refused("A2A tasks")),
-    ("registered_keys", Refused("registered key provisioning")),
-    ("provider_key_limits", Refused("registered key provisioning")),
-    ("account_key_limits", Refused("registered key provisioning")),
+    ("skills", Handled),
+    ("a2a_tasks", Handled),
+    ("a2a_task_events", Handled),
+    ("registered_keys", Handled),
+    ("provider_key_limits", Handled),
+    ("account_key_limits", Handled),
     ("upstream_proxy_config", Refused("the CLIProxyAPI upstream proxy")),
     ("proxy_registry", Handled),
     ("proxy_assignments", Handled),
@@ -277,13 +277,15 @@ pub enum NamespaceClass {
 }
 
 /// The feature flag overrides with a native setting: the guardrail flags
-/// (`guardrails::LEGACY_FLAGS`) and `PROXY_SKIP_RECENTLY_FAILED`.
+/// (`guardrails::LEGACY_FLAGS`), `PROXY_SKIP_RECENTLY_FAILED` and the
+/// server tool loop flag (`skills::TOOL_LOOP_FLAG`).
 const FEATURE_FLAG_KEYS: &[&str] = &[
     "PII_REDACTION_ENABLED",
     "PII_RESPONSE_SANITIZATION",
     "PII_RESPONSE_SANITIZATION_MODE",
     "INJECTION_GUARD_MODE",
     "PROXY_SKIP_RECENTLY_FAILED",
+    "SERVER_OWNED_TOOL_LOOP_ENABLED",
 ];
 
 const DATABASESETTINGS_SEED: &[(&str, &str)] = &[
@@ -585,6 +587,7 @@ mod tests {
         for flag in crate::guardrails::LEGACY_FLAGS {
             assert!(FEATURE_FLAG_KEYS.contains(flag), "{flag}");
         }
+        assert!(FEATURE_FLAG_KEYS.contains(&crate::skills::TOOL_LOOP_FLAG));
     }
 
     #[test]

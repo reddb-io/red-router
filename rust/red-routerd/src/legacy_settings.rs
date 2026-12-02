@@ -623,6 +623,18 @@ fn legacy_body_size_mb(raw: &str) -> Option<u64> {
     (1.0..=500.0).contains(&floored).then_some(floored as u64)
 }
 
+/// A legacy `customAgents` row as the `acp_custom_agents` setting: `None`
+/// for an empty list; refused unless every agent passes the native checks.
+fn legacy_custom_agents(raw: &str) -> Result<Option<Value>, &'static str> {
+    match parse_value(raw) {
+        Value::Array(agents) if agents.is_empty() => Ok(None),
+        Value::Null => Ok(None),
+        agents => crate::acp::validate_setting(agents)
+            .map(Some)
+            .map_err(|_| "legacy custom ACP agents do not pass the native checks"),
+    }
+}
+
 /// Legacy `resolveIdempotencyWindowMs`: a positive finite number, rounded up.
 fn legacy_idempotency_window_ms(raw: &str) -> Option<u64> {
     let value = parse_value(raw).as_f64()?;
@@ -992,6 +1004,15 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
     if let Some((_, importer)) = CONSUMED.iter().find(|(name, _)| *name == key) {
         return SettingClass::Consumed { importer };
     }
+    // The `skills` global setting; the marketplace search key refuses while
+    // configured.
+    if let Some(class) = crate::skills::classify_legacy_setting(key, &parse_value(raw)) {
+        return match class {
+            crate::skills::LegacySetting::AtDefault => SettingClass::AtDefault,
+            crate::skills::LegacySetting::Imported => SettingClass::Imported,
+            crate::skills::LegacySetting::Refused(reason) => SettingClass::Refused { reason },
+        };
+    }
     if DASHBOARD.contains(&key) {
         return SettingClass::Dashboard;
     }
@@ -1099,6 +1120,22 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
             };
         }
         "credentialRedactionEnabled" => {
+            return if parse_value(raw) == Value::Bool(true) {
+                SettingClass::Imported
+            } else {
+                SettingClass::AtDefault
+            };
+        }
+        // The ACP custom agents (the `acp_custom_agents` global setting).
+        "customAgents" => {
+            return match legacy_custom_agents(raw) {
+                Ok(None) => SettingClass::AtDefault,
+                Ok(Some(_)) => SettingClass::Imported,
+                Err(reason) => SettingClass::Refused { reason },
+            };
+        }
+        // The A2A endpoints (the `a2a_enabled` global setting).
+        "a2aEnabled" => {
             return if parse_value(raw) == Value::Bool(true) {
                 SettingClass::Imported
             } else {
@@ -1542,6 +1579,19 @@ pub async fn import(
             Value::Bool(true),
         ));
     }
+    let skills_rows: serde_json::Map<String, Value> = rows
+        .iter()
+        .filter(|(key, _)| crate::skills::LEGACY_KEYS.contains(&key.as_str()))
+        .map(|(key, raw)| (key.clone(), parse_value(raw)))
+        .collect();
+    let flags = feature_flag_rows(source).await?;
+    let skills = crate::skills::legacy_settings(&skills_rows, &flags);
+    if skills != crate::skills::SkillsSettings::default() {
+        global.push((
+            crate::global_settings::SKILLS,
+            serde_json::to_value(skills).map_err(|_| "invalid legacy skills settings")?,
+        ));
+    }
     if rows.iter().any(|(key, raw)| {
         key == "credentialRedactionEnabled" && parse_value(raw) == Value::Bool(true)
     }) {
@@ -1549,6 +1599,21 @@ pub async fn import(
             crate::global_settings::CREDENTIAL_REDACTION,
             Value::Bool(true),
         ));
+    }
+    if rows
+        .iter()
+        .any(|(key, raw)| key == "a2aEnabled" && parse_value(raw) == Value::Bool(true))
+    {
+        global.push((crate::global_settings::A2A_ENABLED, Value::Bool(true)));
+    }
+    if let Some(agents) = rows
+        .iter()
+        .find(|(key, _)| key == "customAgents")
+        .map(|(_, raw)| legacy_custom_agents(raw))
+        .transpose()?
+        .flatten()
+    {
+        global.push((crate::global_settings::ACP_CUSTOM_AGENTS, agents));
     }
     let setting = |name: &str| {
         rows.iter()
@@ -1558,7 +1623,7 @@ pub async fn import(
     let guardrails = crate::guardrails::legacy_settings(
         setting("guardrailAssignments").as_ref(),
         setting("guardrailContentFilter").as_ref(),
-        &feature_flag_rows(source).await?,
+        &flags,
     );
     if guardrails != crate::guardrails::GuardrailSettings::default() {
         guardrails.validate()?;
@@ -1900,8 +1965,9 @@ async fn settings_rows(path: &Path) -> Result<Vec<(String, String)>, &'static st
     Ok(settings)
 }
 
-/// The legacy guardrail feature flag overrides (`key_value` namespace
-/// `feature_flags`); the cutover refuses every other flag.
+/// The legacy guardrail and server tool loop feature flag overrides
+/// (`key_value` namespace `feature_flags`); the cutover refuses every other
+/// flag.
 async fn feature_flag_rows(path: &Path) -> Result<Vec<(String, String)>, &'static str> {
     let mut connection = SqliteConnectOptions::new()
         .filename(path)
@@ -1928,9 +1994,10 @@ async fn feature_flag_rows(path: &Path) -> Result<Vec<(String, String)>, &'stati
             let value: Option<String> = row
                 .try_get("value")
                 .map_err(|_| "invalid legacy feature flag")?;
-            if let Some(value) =
-                value.filter(|_| crate::guardrails::LEGACY_FLAGS.contains(&key.as_str()))
-            {
+            if let Some(value) = value.filter(|_| {
+                crate::guardrails::LEGACY_FLAGS.contains(&key.as_str())
+                    || key == crate::skills::TOOL_LOOP_FLAG
+            }) {
                 flags.push((key, value));
             }
         }
@@ -2047,10 +2114,23 @@ mod tests {
             classify("connectionAwareExpansion", "false"),
             SettingClass::AtDefault
         );
+        assert_eq!(classify("a2aEnabled", "true"), SettingClass::Imported);
+        assert_eq!(classify("customAgents", "[]"), SettingClass::AtDefault);
+        assert_eq!(
+            classify(
+                "customAgents",
+                r#"[{"id":"mine","name":"Mine","binary":"mine","versionCommand":"mine --version","providerAlias":"mine","spawnArgs":[],"protocol":"stdio"}]"#
+            ),
+            SettingClass::Imported
+        );
         assert!(matches!(
-            classify("a2aEnabled", "true"),
+            classify(
+                "customAgents",
+                r#"[{"id":"mine","name":"Mine","binary":"node","versionCommand":"node -e x","providerAlias":"mine","spawnArgs":[],"protocol":"stdio"}]"#
+            ),
             SettingClass::Refused { .. }
         ));
+        assert_eq!(classify("a2aEnabled", "false"), SettingClass::AtDefault);
         assert_eq!(classify("theme", "\"dark\""), SettingClass::Dashboard);
         assert_eq!(classify("debugMode", "true"), SettingClass::Dashboard);
         assert_eq!(

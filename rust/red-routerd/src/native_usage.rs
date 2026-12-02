@@ -158,16 +158,19 @@ pub(crate) enum UsageKind {
     /// Generated videos; the requested video seconds, rounded up, are kept
     /// in `search_units`.
     Video,
+    /// Web searches (`/v1/search`); the query count is kept in `search_units`.
+    Search,
 }
 
 /// The ledger kinds; a token row carries no units.
-pub(crate) const USAGE_KINDS: [&str; 6] = [
+pub(crate) const USAGE_KINDS: [&str; 7] = [
     "tokens",
     "rerank",
     "image",
     "speech",
     "transcription",
     "video",
+    "search",
 ];
 
 impl UsageKind {
@@ -179,6 +182,7 @@ impl UsageKind {
             Self::Speech => "speech",
             Self::Transcription => "transcription",
             Self::Video => "video",
+            Self::Search => "search",
         }
     }
 
@@ -191,6 +195,7 @@ impl UsageKind {
             Self::Speech => "character",
             Self::Transcription => "second",
             Self::Video => "video-second",
+            Self::Search => "query",
         }
     }
 }
@@ -982,7 +987,8 @@ impl NativeUsage {
             | UsageKind::Image
             | UsageKind::Speech
             | UsageKind::Transcription
-            | UsageKind::Video => {
+            | UsageKind::Video
+            | UsageKind::Search => {
                 if event.usage.billable_tokens()? != 0 || event.prices.is_some() {
                     return Err("invalid unit usage event");
                 }
