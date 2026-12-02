@@ -18,6 +18,11 @@ pub(crate) fn default_base_url(provider: &str) -> Option<&'static str> {
         "leonardo" => Some("https://cloud.leonardo.ai/api/rest/v1"),
         "haiper" => Some("https://api.haiper.ai/v1"),
         "segmind" => Some("https://api.segmind.com/v1"),
+        // The local engines (`authType: "none"`): an operator configures the
+        // base, reached only when private targets are allowed (a literal
+        // loopback address always is).
+        "comfyui" => Some("http://localhost:8188"),
+        "sdwebui" => Some("http://localhost:7860"),
         _ => None,
     }
 }

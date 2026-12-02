@@ -18,6 +18,9 @@ pub fn chat_url(provider: &str) -> Option<&'static str> {
         "moonshot" | "kimi" => Some("https://api.moonshot.ai/v1/chat/completions"),
         "siliconflow" => Some("https://api.siliconflow.com/v1/chat/completions"),
         "novita" => Some("https://api.novita.ai/openai/v1/chat/completions"),
+        // Cohere's OpenAI compatibility layer (the legacy registry routes chat
+        // through it rather than the native /v2/chat shape).
+        "cohere" => Some("https://api.cohere.com/compatibility/v1/chat/completions"),
         // OpenCode Go serves chat completions at its own base; the models that
         // need Anthropic Messages or Responses are refused in `supports_model`.
         "opencode-go" => Some("https://opencode.ai/zen/go/v1/chat/completions"),

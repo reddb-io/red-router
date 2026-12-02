@@ -265,15 +265,20 @@ const MULTIPART_FIELDS: [&str; 5] = [
 ];
 
 /// Legacy `AUDIO_TRANSCRIPTION_PROVIDERS` of the default OpenAI-compatible
-/// format whose endpoint sits beside their chat endpoint.
+/// format whose endpoint sits beside their chat endpoint (Cohere's at its v2
+/// API, see [`COHERE_TRANSCRIPTIONS_PATH`]).
 pub(crate) fn serves_multipart(provider: &str) -> bool {
     // Pollinations transcribes at `gen.pollinations.ai/v1/audio/transcriptions`,
     // beside its chat endpoint.
     matches!(
         provider,
-        "openai" | "groq" | "together" | "nanogpt" | "pollinations"
+        "openai" | "groq" | "together" | "nanogpt" | "pollinations" | "cohere"
     )
 }
+
+/// Legacy `audioRegistry` `cohere`: `https://api.cohere.com/v2/audio/transcriptions`
+/// on the host of the account's compatibility chat endpoint.
+pub(crate) const COHERE_TRANSCRIPTIONS_PATH: &str = "/v2/audio/transcriptions";
 
 /// The providers whose accounts transcribe beside their chat endpoint.
 pub(crate) fn serves_transcriptions(provider: &str) -> bool {
@@ -409,7 +414,8 @@ mod tests {
         assert!(serves_transcriptions("pollinations"));
         assert!(serves_transcriptions("openrouter"));
         assert!(!serves_multipart("openrouter"));
-        assert!(!serves_transcriptions("cohere"));
+        assert!(serves_transcriptions("cohere"));
+        assert!(!serves_transcriptions("mistral"));
     }
 
     #[test]
