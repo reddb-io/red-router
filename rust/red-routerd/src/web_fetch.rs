@@ -1091,29 +1091,13 @@ pub(crate) enum Lookup {
     Missing,
 }
 
-/// The authenticated caller of the route.
-struct Caller {
-    tenant_id: String,
-    allowed_provider_ids: Vec<String>,
-}
-
-impl Caller {
-    fn may_use(&self, provider_id: &str) -> bool {
-        self.allowed_provider_ids.is_empty()
-            || self
-                .allowed_provider_ids
-                .iter()
-                .any(|allowed| allowed == provider_id)
-    }
-}
-
 impl ControlPlane {
     /// The first usable account of a web fetch provider in the caller's
     /// tenant, in pool order. An account with a terminal status is skipped;
     /// one cooling down makes the provider rate limited when no other is free.
     async fn web_fetch_account(
         &self,
-        caller: &Caller,
+        tenant_id: &str,
         provider: &str,
     ) -> Result<Lookup, &'static str> {
         if !crate::search_providers::is_search_only(provider) {
@@ -1126,16 +1110,13 @@ impl ControlPlane {
                 RouteSnapshot::Unavailable => return Err("provider route snapshot unavailable"),
             };
             pools
-                .get(&(caller.tenant_id.clone(), provider.to_owned()))
+                .get(&(tenant_id.to_owned(), provider.to_owned()))
                 .cloned()
                 .unwrap_or_default()
         };
         let now = u64::try_from(unix_time_ms()?).unwrap_or_default();
         let mut earliest: Option<u64> = None;
-        for account in accounts
-            .iter()
-            .filter(|account| account.record.enabled && caller.may_use(&account.record.id))
-        {
+        for account in accounts.iter().filter(|account| account.record.enabled) {
             let status = self
                 .availability_for(&account.record.id)
                 .await
@@ -1350,56 +1331,6 @@ fn pool_exhausted() -> Response {
     response
 }
 
-/// Why a caller was refused.
-enum CallerRefusal {
-    PolicyUnavailable,
-    InvalidKey,
-    CategoryDenied,
-}
-
-impl CallerRefusal {
-    fn response(&self) -> Response {
-        match self {
-            Self::PolicyUnavailable => crate::error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Client key policy unavailable",
-            ),
-            Self::InvalidKey => crate::error(StatusCode::UNAUTHORIZED, "Invalid API key"),
-            Self::CategoryDenied => crate::legacy_error_response(
-                StatusCode::FORBIDDEN,
-                "Endpoint category \"web-fetch\" is not allowed for this API key",
-            ),
-        }
-    }
-}
-
-/// The client key of a request, with the legacy `web-fetch` endpoint
-/// allowlist (no schedule, budget or rate limit, like the files routes).
-async fn caller(
-    control: &ControlPlane,
-    state: &ProxyState,
-    headers: &HeaderMap,
-) -> Result<Caller, CallerRefusal> {
-    let policies = control
-        .client_policies()
-        .await
-        .map_err(|_| CallerRefusal::PolicyUnavailable)?;
-    let clients = policies.as_deref().unwrap_or(state.clients.as_ref());
-    let policy = clients
-        .authenticate(headers, ProviderProtocol::OpenAi)
-        .ok_or(CallerRefusal::InvalidKey)?;
-    if !policy.endpoint_category_allowed("web-fetch") {
-        return Err(CallerRefusal::CategoryDenied);
-    }
-    Ok(Caller {
-        tenant_id: policy.identity().map_or_else(
-            || "red".to_owned(),
-            |identity| identity.tenant_id.to_string(),
-        ),
-        allowed_provider_ids: policy.allowed_provider_ids().to_vec(),
-    })
-}
-
 /// Legacy `OPTIONS /v1/web/fetch`.
 pub async fn web_fetch_options() -> Response {
     with_cors(StatusCode::OK.into_response())
@@ -1410,9 +1341,18 @@ pub async fn web_fetch(State(state): State<ProxyState>, request: Request) -> Res
     let Some(control) = state.control_plane.clone() else {
         return crate::error(StatusCode::NOT_FOUND, "Management API is disabled");
     };
-    let caller = match caller(&control, &state, request.headers()).await {
+    // Legacy enforceApiKeyPolicy(request, "web-fetch").
+    let caller = match super::route_key_policy::enforce(
+        &control,
+        &state,
+        request.headers(),
+        "web-fetch",
+        "web-fetch",
+    )
+    .await
+    {
         Ok(caller) => caller,
-        Err(refusal) => return refusal.response(),
+        Err(refusal) => return *refusal,
     };
     let legacy_header = request
         .headers()
@@ -1440,8 +1380,8 @@ pub async fn web_fetch(State(state): State<ProxyState>, request: Request) -> Res
     };
     let lookup = |provider: &'static str| {
         let control = control.clone();
-        let caller = &caller;
-        async move { control.web_fetch_account(caller, provider).await }
+        let tenant_id = caller.tenant_id.as_str();
+        async move { control.web_fetch_account(tenant_id, provider).await }
     };
     // Resolve the provider and its account (explicit never falls back).
     let mut tried: Vec<&'static str> = Vec::new();

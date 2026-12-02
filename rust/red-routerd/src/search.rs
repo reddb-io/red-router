@@ -1479,30 +1479,13 @@ pub(crate) enum Lookup {
     Missing,
 }
 
-/// The authenticated caller of the route.
-struct Caller {
-    tenant_id: String,
-    allowed_provider_ids: Vec<String>,
-    identity: Option<crate::policy::ClientIdentity>,
-}
-
-impl Caller {
-    fn may_use(&self, provider_id: &str) -> bool {
-        self.allowed_provider_ids.is_empty()
-            || self
-                .allowed_provider_ids
-                .iter()
-                .any(|allowed| allowed == provider_id)
-    }
-}
-
 impl ControlPlane {
     /// The first usable account of a served search provider in the caller's
     /// tenant, in pool order (a terminal status skips the account, a
     /// cooldown rate limits it).
     async fn search_account(
         &self,
-        caller: &Caller,
+        tenant_id: &str,
         provider: &str,
     ) -> Result<Lookup, &'static str> {
         if !resolve_provider(provider).is_some_and(|provider| provider.served)
@@ -1517,16 +1500,13 @@ impl ControlPlane {
                 RouteSnapshot::Unavailable => return Err("provider route snapshot unavailable"),
             };
             pools
-                .get(&(caller.tenant_id.clone(), provider.to_owned()))
+                .get(&(tenant_id.to_owned(), provider.to_owned()))
                 .cloned()
                 .unwrap_or_default()
         };
         let now = u64::try_from(unix_time_ms()?).unwrap_or_default();
         let mut earliest: Option<u64> = None;
-        for account in accounts
-            .iter()
-            .filter(|account| account.record.enabled && caller.may_use(&account.record.id))
-        {
+        for account in accounts.iter().filter(|account| account.record.enabled) {
             let status = self
                 .availability_for(&account.record.id)
                 .await
@@ -2074,56 +2054,6 @@ fn rate_limited(provider: &str, until_ms: u64) -> Response {
     response
 }
 
-/// Why a caller was refused.
-enum CallerRefusal {
-    PolicyUnavailable,
-    InvalidKey,
-    CategoryDenied,
-}
-
-impl CallerRefusal {
-    fn response(&self) -> Response {
-        match self {
-            Self::PolicyUnavailable => crate::error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Client key policy unavailable",
-            ),
-            Self::InvalidKey => crate::error(StatusCode::UNAUTHORIZED, "Invalid API key"),
-            Self::CategoryDenied => crate::legacy_error_response(
-                StatusCode::FORBIDDEN,
-                "Endpoint category \"search\" is not allowed for this API key",
-            ),
-        }
-    }
-}
-
-/// The client key of a request, with the legacy `search` endpoint allowlist.
-async fn caller(
-    control: &ControlPlane,
-    state: &ProxyState,
-    headers: &HeaderMap,
-) -> Result<Caller, CallerRefusal> {
-    let policies = control
-        .client_policies()
-        .await
-        .map_err(|_| CallerRefusal::PolicyUnavailable)?;
-    let clients = policies.as_deref().unwrap_or(state.clients.as_ref());
-    let policy = clients
-        .authenticate(headers, ProviderProtocol::OpenAi)
-        .ok_or(CallerRefusal::InvalidKey)?;
-    if !policy.endpoint_category_allowed("search") {
-        return Err(CallerRefusal::CategoryDenied);
-    }
-    Ok(Caller {
-        tenant_id: policy.identity().map_or_else(
-            || "red".to_owned(),
-            |identity| identity.tenant_id.to_string(),
-        ),
-        allowed_provider_ids: policy.allowed_provider_ids().to_vec(),
-        identity: policy.identity().cloned(),
-    })
-}
-
 /// Legacy `OPTIONS /v1/search`.
 pub async fn search_options() -> Response {
     with_cors(StatusCode::OK.into_response())
@@ -2152,9 +2082,18 @@ pub async fn search(State(state): State<ProxyState>, request: Request) -> Respon
     let Some(control) = state.control_plane.clone() else {
         return crate::error(StatusCode::NOT_FOUND, "Management API is disabled");
     };
-    let caller = match caller(&control, &state, request.headers()).await {
+    // Legacy enforceApiKeyPolicy(request, "search").
+    let caller = match super::route_key_policy::enforce(
+        &control,
+        &state,
+        request.headers(),
+        "search",
+        "search",
+    )
+    .await
+    {
         Ok(caller) => caller,
-        Err(refusal) => return refusal.response(),
+        Err(refusal) => return *refusal,
     };
     let Some((_, bytes)) = crate::read_route_body(&state, request).await else {
         return crate::error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
@@ -2188,8 +2127,8 @@ pub async fn search(State(state): State<ProxyState>, request: Request) -> Respon
     }
     let lookup = |provider: &'static str| {
         let control = control.clone();
-        let caller = &caller;
-        async move { control.search_account(caller, provider).await }
+        let tenant_id = caller.tenant_id.as_str();
+        async move { control.search_account(tenant_id, provider).await }
     };
     let mut alternate: Option<(&'static SearchProvider, Account)> = None;
     let (provider, account) = if let Some(requested) = request.provider.clone() {

@@ -289,6 +289,62 @@ async fn web_fetch_accounts_serve_the_legacy_route_and_never_chat() {
         );
     }
 
+    // Legacy enforceApiKeyPolicy(request, "web-fetch"): the key's model
+    // allowlist applies to the route's model id, while its pinned provider
+    // accounts do not narrow the route's credentials.
+    for (id, secret, models, pinned) in [
+        (
+            "web-fetch-model",
+            "web-fetch-model-key-12345678901234",
+            serde_json::json!(["web-fetch"]),
+            serde_json::json!(["fc"]),
+        ),
+        (
+            "web-fetch-other",
+            "web-fetch-other-key-12345678901234",
+            serde_json::json!(["openai/*"]),
+            serde_json::json!([]),
+        ),
+    ] {
+        let response = client
+            .put(format!("{base}/api/admin/client-keys/{id}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":id,"api_key":secret,"scopes":["inference:chat"],
+                "allowed_endpoints":["web-fetch"],"allowed_models":models,
+                "allowed_provider_ids":pinned
+            }))
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        assert_eq!(status, StatusCode::OK, "{}", response.text().await.unwrap());
+    }
+    let allowed = client
+        .post(format!("{base}/v1/web/fetch"))
+        .bearer_auth("web-fetch-model-key-12345678901234")
+        .json(&serde_json::json!({"url":"https://example.com/policy","provider":"jina-reader"}))
+        .send()
+        .await
+        .unwrap();
+    let status = allowed.status();
+    let answer: serde_json::Value = allowed.json().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["provider"], "jina-reader");
+    let refused = client
+        .post(format!("{base}/v1/web/fetch"))
+        .bearer_auth("web-fetch-other-key-12345678901234")
+        .json(&serde_json::json!({"url":"https://example.com/policy","provider":"jina-reader"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let answer: serde_json::Value = refused.json().await.unwrap();
+    assert_eq!(
+        answer["error"]["message"],
+        "Model \"web-fetch\" is not allowed for this API key"
+    );
+
     gateway_task.abort();
     provider_task.abort();
 }

@@ -224,6 +224,62 @@ async fn search_accounts_fail_over_and_cache_like_the_legacy_route() {
         serde_json::json!(["web", "news"])
     );
 
+    // Legacy enforceApiKeyPolicy(request, "search"): the key's model
+    // allowlist applies to the route's model id, while its pinned provider
+    // accounts do not narrow the route's credentials.
+    for (id, secret, models, pinned) in [
+        (
+            "search-model",
+            "search-model-key-12345678901234",
+            serde_json::json!(["search"]),
+            serde_json::json!(["serper"]),
+        ),
+        (
+            "search-other",
+            "search-other-key-12345678901234",
+            serde_json::json!(["openai/*"]),
+            serde_json::json!([]),
+        ),
+    ] {
+        let response = client
+            .put(format!("{base}/api/admin/client-keys/{id}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":id,"api_key":secret,"scopes":["inference:chat"],
+                "allowed_endpoints":["search"],"allowed_models":models,
+                "allowed_provider_ids":pinned
+            }))
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        assert_eq!(status, StatusCode::OK, "{}", response.text().await.unwrap());
+    }
+    let allowed = client
+        .post(format!("{base}/v1/search"))
+        .bearer_auth("search-model-key-12345678901234")
+        .json(&serde_json::json!({"query":"policy check","provider":"brave"}))
+        .send()
+        .await
+        .unwrap();
+    let status = allowed.status();
+    let answer: serde_json::Value = allowed.json().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["provider"], "brave-search");
+    let refused = client
+        .post(format!("{base}/v1/search"))
+        .bearer_auth("search-other-key-12345678901234")
+        .json(&serde_json::json!({"query":"policy check","provider":"brave"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let answer: serde_json::Value = refused.json().await.unwrap();
+    assert_eq!(
+        answer["error"]["message"],
+        "Model \"search\" is not allowed for this API key"
+    );
+
     gateway_task.abort();
     provider_task.abort();
 }
