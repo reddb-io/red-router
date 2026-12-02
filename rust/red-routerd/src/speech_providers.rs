@@ -20,6 +20,17 @@
 //! The exchanges replay the oracle `speech-flows` exactly; serde keeps JSON
 //! object keys sorted, so a provider answer naming several audio URLs in
 //! unnamed fields may find another one first than the legacy scan.
+//!
+//! The local and keyless engines are speech-only accounts too: a self-hosted
+//! OpenAI-compatible TTS server (`selfhosted-tts`, the default body at the
+//! server's full speech URL), Coqui and Tortoise servers at their configured
+//! URL, gTTS (Google Translate's `batchexecute` RPC, one call per 100 UTF-16
+//! units of text and the MP3 parts joined), Edge TTS (the Bing translator
+//! token page, then SSML posted to `tfettts`, retried once with a fresh token
+//! on a 429 or 403; the legacy token cache is not kept) and the operator's
+//! own device ([`crate::local_device_tts`]). A plain HTTP engine URL is
+//! reached only at a private address, which needs the daemon's private-target
+//! setting unless it is a literal loopback address.
 
 use crate::audio_speech::{js_string, js_trim, truthy, INVALID_REQUEST};
 use axum::http::{HeaderMap, HeaderValue};
@@ -48,9 +59,56 @@ pub(crate) fn tts_url(provider: &str) -> Option<&'static str> {
         "playht" => Some("https://api.play.ht/api/v2/tts/stream"),
         "inworld" => flow_url("inworld"),
         AWS_POLLY => flow_url(AWS_POLLY),
+        SELF_HOSTED_TTS | GTTS | EDGE_TTS | LOCAL_DEVICE => flow_url(provider),
+        // The legacy registry's `localhost`, as a literal loopback address so
+        // an account works without the private-target setting.
+        COQUI => Some("http://127.0.0.1:5002/api/tts"),
+        TORTOISE => Some("http://127.0.0.1:5000/api/tts"),
         _ => None,
     }
 }
+
+/// The legacy self-hosted OpenAI-compatible TTS provider.
+pub(crate) const SELF_HOSTED_TTS: &str = "selfhosted-tts";
+/// The legacy Coqui TTS server provider.
+pub(crate) const COQUI: &str = "coqui";
+/// The legacy Tortoise TTS server provider.
+pub(crate) const TORTOISE: &str = "tortoise";
+/// The legacy Google Translate TTS provider.
+pub(crate) const GTTS: &str = "gtts";
+/// The legacy Edge TTS (Bing translator) provider.
+pub(crate) const EDGE_TTS: &str = "edge-tts";
+/// The legacy local device TTS provider.
+pub(crate) const LOCAL_DEVICE: &str = "local-device";
+/// The keyless engines: their accounts carry no credential.
+pub(crate) fn keyless(provider: &str) -> bool {
+    matches!(provider, COQUI | TORTOISE | GTTS | EDGE_TTS | LOCAL_DEVICE)
+}
+
+/// Legacy `resolveSelfhostedSpeechUrl`: a self-hosted TTS connection's
+/// `baseUrl` (the server root) with `/v1/audio/speech` appended unless it
+/// already names it; `None` when it is blank.
+pub(crate) fn self_hosted_speech_url(base: &str) -> Option<String> {
+    let base = js_trim(base).trim_end_matches('/');
+    if base.is_empty() {
+        return None;
+    }
+    Some(if base.ends_with("/v1/audio/speech") {
+        base.to_owned()
+    } else {
+        format!("{base}/v1/audio/speech")
+    })
+}
+
+/// Legacy gTTS executor constants.
+const GTTS_MAX_UNITS: usize = 100;
+const GTTS_RPC_ID: &str = "jQ1olc";
+const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+/// Legacy Edge TTS executor constants.
+const EDGE_DEFAULT_VOICE: &str = "vi-VN-HoaiMyNeural";
+const EDGE_TOKEN_URL: &str = "https://www.bing.com/translator";
+const EDGE_QUERY: &str = "isVertical=1&&IG=1&IID=translator.5023&SFX=1";
+const EDGE_MIN_AUDIO: usize = 1024;
 
 /// The most audio bytes a shaped speech answer may carry.
 const MAX_SPEECH_ANSWER: usize = 64 * 1024 * 1024;
@@ -100,6 +158,13 @@ fn flow_url(provider: &str) -> Option<&'static str> {
         "xiaomi-mimo-token-plan" => "https://token-plan-sgp.xiaomimimo.com/v1/chat/completions",
         "kie" => "https://api.kie.ai",
         AWS_POLLY => "https://polly.us-east-1.amazonaws.com",
+        SELF_HOSTED_TTS => "http://127.0.0.1:8880/v1/audio/speech",
+        COQUI => "http://localhost:5002/api/tts",
+        TORTOISE => "http://localhost:5000/api/tts",
+        GTTS => "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+        EDGE_TTS => "https://www.bing.com/tfettts",
+        // A marker the account keeps; nothing is fetched.
+        LOCAL_DEVICE => "http://127.0.0.1/local-device",
         _ => return None,
     })
 }
@@ -146,6 +211,12 @@ enum Shape {
         status_url: String,
         authorization: String,
     },
+    /// gTTS: one `batchexecute` call per body, the MP3 parts joined.
+    Gtts(Vec<String>),
+    /// Edge TTS: the Bing token page, then the SSML synthesis.
+    Edge { text: String, voice: String },
+    /// The operator's device, with the voice when one is named.
+    LocalDevice(Option<String>),
 }
 
 /// A shaped request: its URL, headers, body and answer shape.
@@ -406,6 +477,124 @@ fn build_flow(
             )
         }
         AWS_POLLY => polly(&body, model, key, upstream, now)?,
+        // Legacy default branch for selfhosted-tts: the OpenAI-compatible
+        // body at the server's speech URL, the key as a bearer token.
+        SELF_HOSTED_TTS => {
+            let shaped = crate::audio_speech::attempt_body(payload, model)
+                .map_err(invalid)
+                .map(|shaped| String::from_utf8_lossy(&shaped).into_owned())?;
+            let mut headers = vec![("content-type", JSON_TYPE.to_owned())];
+            if !key.is_empty() {
+                headers.push(("authorization", format!("Bearer {key}")));
+            }
+            (
+                upstream.as_str().to_owned(),
+                headers,
+                shaped,
+                Shape::Stream("audio/mpeg"),
+            )
+        }
+        // Legacy handleCoquiSpeech: `{text, speaker_id}`, no authentication.
+        COQUI => {
+            let mut shaped = json!({"text": input_value});
+            if let Some(voice) = voice {
+                shaped["speaker_id"] = voice.clone();
+            }
+            (
+                upstream.as_str().to_owned(),
+                vec![("content-type", JSON_TYPE.to_owned())],
+                shaped.to_string(),
+                Shape::Stream("audio/wav"),
+            )
+        }
+        // Legacy handleTortoiseSpeech: `{text, voice}`, the voice `random`
+        // unless named.
+        TORTOISE => (
+            upstream.as_str().to_owned(),
+            vec![("content-type", JSON_TYPE.to_owned())],
+            json!({"text": input_value, "voice": voice.cloned().unwrap_or_else(|| json!("random"))})
+                .to_string(),
+            Shape::Stream("audio/wav"),
+        ),
+        // Legacy handleGttsSpeech: the voice (else the model unless
+        // `default`) is the language.
+        GTTS => {
+            let model_value = json!(model);
+            let lang = gtts_lang(voice.or_else(|| (model != "default").then_some(&model_value)));
+            let chunks = gtts_chunks(body.get("input").and_then(Value::as_str).unwrap_or_default());
+            if chunks.is_empty() {
+                return Err(invalid("gTTS requires non-empty input text"));
+            }
+            (
+                upstream.as_str().to_owned(),
+                vec![
+                    (
+                        "content-type",
+                        "application/x-www-form-urlencoded;charset=utf-8".to_owned(),
+                    ),
+                    ("user-agent", BROWSER_USER_AGENT.to_owned()),
+                    ("referer", "http://translate.google.com/".to_owned()),
+                ],
+                String::new(),
+                Shape::Gtts(
+                    chunks
+                        .iter()
+                        .map(|chunk| gtts_rpc_body(chunk, &lang))
+                        .collect(),
+                ),
+            )
+        }
+        // Legacy handleEdgeTtsSpeech: the trimmed voice, else the legacy
+        // fork's default.
+        EDGE_TTS => {
+            let mut base = upstream.clone();
+            base.set_query(None);
+            let voice = body
+                .get("voice")
+                .and_then(Value::as_str)
+                .map(js_trim)
+                .filter(|voice| !voice.is_empty())
+                .unwrap_or(EDGE_DEFAULT_VOICE);
+            (
+                format!("{base}?{EDGE_QUERY}"),
+                Vec::new(),
+                String::new(),
+                Shape::Edge {
+                    text: body
+                        .get("input")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    voice: voice.to_owned(),
+                },
+            )
+        }
+        // Legacy handleLocalDeviceSpeech, behind the operator's setting.
+        LOCAL_DEVICE => {
+            let text = body
+                .get("input")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if let Some(refused) = crate::local_device_tts::refusal(
+                crate::local_device_tts::enabled(),
+                crate::local_device_tts::SUPPORTED_PLATFORM,
+                text,
+            ) {
+                return Err(refused);
+            }
+            let voice = body
+                .get("voice")
+                .and_then(Value::as_str)
+                .map(js_trim)
+                .filter(|voice| !voice.is_empty())
+                .map(str::to_owned);
+            (
+                String::new(),
+                Vec::new(),
+                text.to_owned(),
+                Shape::LocalDevice(voice),
+            )
+        }
         _ => return Err(invalid(INVALID_REQUEST)),
     };
     Ok(Flow {
@@ -414,6 +603,164 @@ fn build_flow(
         body: shaped.into_bytes(),
         shape,
     })
+}
+
+/// A UTF-16 unit JavaScript's `\s` and `trim` treat as white space.
+fn js_space_unit(unit: u16) -> bool {
+    matches!(
+        unit,
+        0x09..=0x0d
+            | 0x20
+            | 0xa0
+            | 0x1680
+            | 0x2000..=0x200a
+            | 0x2028
+            | 0x2029
+            | 0x202f
+            | 0x205f
+            | 0x3000
+            | 0xfeff
+    )
+}
+
+/// A character JavaScript's `\s` treats as white space.
+fn js_space(c: char) -> bool {
+    u16::try_from(u32::from(c)).is_ok_and(js_space_unit)
+}
+
+/// `String.prototype.trim` over UTF-16 units.
+fn trim_units(units: &[u16]) -> &[u16] {
+    let start = units
+        .iter()
+        .position(|unit| !js_space_unit(*unit))
+        .unwrap_or(units.len());
+    let end = units
+        .iter()
+        .rposition(|unit| !js_space_unit(*unit))
+        .map_or(start, |last| last + 1);
+    &units[start..end.max(start)]
+}
+
+/// Legacy `normalizeGttsLang`: a simple language code, else English.
+fn gtts_lang(value: Option<&Value>) -> String {
+    let lang = value
+        .and_then(Value::as_str)
+        .map(js_trim)
+        .unwrap_or_default();
+    let (primary, region) = match lang.split_once('-') {
+        Some((primary, region)) => (primary, Some(region)),
+        None => (lang, None),
+    };
+    let valid = (2..=3).contains(&primary.len())
+        && primary.bytes().all(|byte| byte.is_ascii_lowercase())
+        && region.is_none_or(|region| {
+            (2..=8).contains(&region.len())
+                && region.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        });
+    let lang = if valid { lang } else { "en" };
+    lang.to_owned()
+}
+
+/// Legacy `chunkGttsText`: at most 100 UTF-16 units a chunk, split at the
+/// last white space within the limit, else hard.
+fn gtts_chunks(text: &str) -> Vec<String> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut remaining = trim_units(&units);
+    let mut chunks = Vec::new();
+    while remaining.len() > GTTS_MAX_UNITS {
+        let split = (1..=GTTS_MAX_UNITS)
+            .rev()
+            .find(|index| js_space_unit(remaining[*index]))
+            .unwrap_or(GTTS_MAX_UNITS);
+        chunks.push(trim_units(&remaining[..split]));
+        remaining = trim_units(&remaining[split..]);
+    }
+    chunks.push(remaining);
+    chunks
+        .into_iter()
+        .filter(|chunk| !chunk.is_empty())
+        .map(String::from_utf16_lossy)
+        .collect()
+}
+
+/// Legacy `buildGttsRpcBody`.
+fn gtts_rpc_body(text: &str, lang: &str) -> String {
+    let inner = json!([text, lang, true, "null"]).to_string();
+    let envelope = json!([[[GTTS_RPC_ID, inner, null, "generic"]]]).to_string();
+    format!(
+        "f.req={}&",
+        percent_encoding::utf8_percent_encode(
+            &envelope,
+            crate::control_plane::files_api::URI_COMPONENT
+        )
+    )
+}
+
+/// Legacy `parseBatchExecuteResponse`: the base64 audio of the first
+/// `["wrb.fr", "jQ1olc", ...]` entry.
+fn gtts_audio(raw: &str) -> Option<String> {
+    let cleaned = raw
+        .strip_prefix(")]}'")
+        .map_or(raw, |rest| rest.strip_prefix('\n').unwrap_or(rest));
+    cleaned
+        .split('\n')
+        .filter(|line| {
+            let line = js_trim(line);
+            !line.is_empty() && !line.bytes().all(|byte| byte.is_ascii_digit())
+        })
+        .find_map(|line| {
+            let outer = serde_json::from_str::<Value>(line).ok()?;
+            outer.as_array()?.iter().find_map(|entry| {
+                let entry = entry.as_array()?;
+                if entry.first()?.as_str()? != "wrb.fr" || entry.get(1)?.as_str()? != GTTS_RPC_ID {
+                    return None;
+                }
+                let inner = serde_json::from_str::<Value>(entry.get(2)?.as_str()?).ok()?;
+                let audio = inner.as_array()?.first()?.as_str()?;
+                (!audio.is_empty()).then(|| audio.to_owned())
+            })
+        })
+}
+
+/// Legacy `getBingTtsToken`: the key and token of
+/// `params_AbusePreventionHelper = [key, "token", ...`.
+fn bing_token(html: &str) -> Option<(String, String)> {
+    const MARK: &str = "params_AbusePreventionHelper";
+    let mut from = 0;
+    while let Some(found) = html[from..].find(MARK) {
+        from += found + MARK.len();
+        let fields = html[from..]
+            .trim_start_matches(js_space)
+            .strip_prefix('=')
+            .map(|rest| rest.trim_start_matches(js_space))
+            .and_then(|rest| rest.strip_prefix('['))
+            .and_then(|rest| rest.split_once(','))
+            .and_then(|(key, rest)| Some((key, rest.split_once(',')?.0)))
+            .filter(|(key, token)| !key.is_empty() && !token.is_empty());
+        if let Some((key, token)) = fields {
+            return Some((key.to_owned(), token.replace('"', "")));
+        }
+    }
+    None
+}
+
+/// Legacy `bingTtsRequest`: the SSML (the text as is) with the token, as a
+/// form body.
+fn edge_body(text: &str, voice: &str, key: &str, token: &str) -> String {
+    let lang = voice.split('-').take(2).collect::<Vec<_>>().join("-");
+    let gender = if voice.to_lowercase().contains("male") {
+        "Male"
+    } else {
+        "Female"
+    };
+    let ssml = format!(
+        "<speak version='1.0' xml:lang='{lang}'><voice xml:lang='{lang}' xml:gender='{gender}' name='{voice}'><prosody rate='0.00%'>{text}</prosody></voice></speak>"
+    );
+    ::url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("ssml", &ssml)
+        .append_pair("token", token)
+        .append_pair("key", key)
+        .finish()
 }
 
 /// Legacy `normalizeXiaomiMimoMimeType`.
@@ -836,6 +1183,8 @@ struct Answer {
     status: u16,
     content_type: Option<String>,
     body: Vec<u8>,
+    /// The `Set-Cookie` values (`headers.getSetCookie()`).
+    cookies: Vec<String>,
 }
 
 impl Answer {
@@ -899,9 +1248,13 @@ impl Transport for Http {
     async fn send(&mut self, exchange: Exchange) -> Result<Answer, Thrown> {
         let url = reqwest::Url::parse(&exchange.url).map_err(|_| Thrown(false))?;
         let allow_private = self.allow_private && !exchange.download;
-        let client = crate::control_plane::search::direct_client(&url, allow_private)
-            .await
-            .ok_or(Thrown(false))?;
+        // A plain HTTP engine URL is reached only at a private address.
+        let client = if url.scheme() == "http" && !exchange.download {
+            private_http_client(&url, allow_private).await
+        } else {
+            crate::control_plane::search::direct_client(&url, allow_private).await
+        }
+        .ok_or(Thrown(false))?;
         let mut request = client.request(exchange.method, url).timeout(SPEECH_TIMEOUT);
         for (name, value) in exchange.headers {
             request = request.header(name, value);
@@ -917,6 +1270,13 @@ impl Transport for Http {
             .get(axum::http::header::CONTENT_TYPE)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
+        let cookies = response
+            .headers()
+            .get_all(axum::http::header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .map(str::to_owned)
+            .collect();
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(failure)? {
             if body.len().saturating_add(chunk.len()) > MAX_SPEECH_ANSWER {
@@ -928,6 +1288,7 @@ impl Transport for Http {
             status,
             content_type,
             body,
+            cookies,
         })
     }
 
@@ -946,6 +1307,14 @@ impl Transport for Http {
 /// error marked as such, and `Err` (a transport failure, `true` for a
 /// timeout) where the legacy handler would throw.
 pub(crate) async fn execute(flow: Flow, allow_private: bool) -> Result<reqwest::Response, bool> {
+    if let Shape::LocalDevice(voice) = &flow.shape {
+        let text = String::from_utf8_lossy(&flow.body);
+        let outcome = match crate::local_device_tts::synthesize(&text, voice.as_deref()).await {
+            Ok(audio) => Outcome::Audio("audio/mpeg".to_owned(), audio),
+            Err((status, message)) => Outcome::Local(status, message),
+        };
+        return Ok(response(outcome));
+    }
     let mut transport = Http {
         allow_private,
         started: std::time::Instant::now(),
@@ -1000,6 +1369,11 @@ async fn run<T: Transport>(transport: &mut T, flow: Flow) -> Ran {
         body,
         shape,
     } = flow;
+    let shape = match shape {
+        Shape::Gtts(bodies) => return Ok(gtts(transport, &url, &headers, bodies).await),
+        Shape::Edge { text, voice } => return Ok(edge(transport, &url, &text, &voice).await),
+        shape => shape,
+    };
     let sent = transport.send(Exchange::post(url, headers, body)).await;
     if let Shape::Kie {
         status_url,
@@ -1155,8 +1529,175 @@ fn shaped(shape: &Shape, answer: Answer) -> Ran {
                 decode_base64(encoded).ok_or_else(thrown)?,
             )
         }
-        Shape::Kie { .. } => return Err(thrown()),
+        Shape::Kie { .. } | Shape::Gtts(_) | Shape::Edge { .. } | Shape::LocalDevice(_) => {
+            return Err(thrown())
+        }
     })
+}
+
+/// The answer of a thrown legacy fetch the gTTS and Edge TTS handlers catch.
+fn fetch_failed_locally() -> Outcome {
+    Outcome::Local(502, "fetch failed".to_owned())
+}
+
+/// Legacy `synthesizeGtts`: each chunk's RPC in turn, the decoded MP3 parts
+/// joined; a failed call answers its status and text.
+async fn gtts<T: Transport>(
+    transport: &mut T,
+    url: &str,
+    headers: &[(&'static str, String)],
+    bodies: Vec<String>,
+) -> Outcome {
+    let mut audio = Vec::new();
+    for body in bodies {
+        let sent = Exchange::post(url.to_owned(), headers.to_vec(), body.into_bytes());
+        let Ok(answer) = transport.send(sent).await else {
+            return fetch_failed_locally();
+        };
+        let text = answer.text();
+        if !answer.ok() {
+            let message = if text.is_empty() {
+                format!("gTTS upstream error ({})", answer.status)
+            } else {
+                text
+            };
+            return Outcome::Local(answer.status, message);
+        }
+        let Some(encoded) = gtts_audio(&text) else {
+            return Outcome::Local(502, "gTTS response did not contain audio data".to_owned());
+        };
+        match decode_base64(&encoded) {
+            Some(part) => audio.extend_from_slice(&part),
+            None => return Outcome::Local(502, "gTTS synthesis failed".to_owned()),
+        }
+    }
+    Outcome::Audio("audio/mpeg".to_owned(), audio)
+}
+
+/// Legacy `getBingTtsToken` without its cache: the key, token and cookies
+/// of the translator page, or the handler's error.
+async fn edge_token<T: Transport>(transport: &mut T) -> Result<(String, String, String), Outcome> {
+    let page = Exchange::get(
+        EDGE_TOKEN_URL.to_owned(),
+        vec![
+            ("user-agent", BROWSER_USER_AGENT.to_owned()),
+            ("accept-language", "vi,en-US;q=0.9,en;q=0.8".to_owned()),
+        ],
+    );
+    let answer = transport
+        .send(page)
+        .await
+        .map_err(|_| fetch_failed_locally())?;
+    if !answer.ok() {
+        return Err(Outcome::Local(
+            answer.status,
+            format!("Bing translator fetch failed: {}", answer.status),
+        ));
+    }
+    let cookie = answer
+        .cookies
+        .iter()
+        .map(|cookie| cookie.split(';').next().unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("; ");
+    let (key, token) = bing_token(&answer.text())
+        .ok_or_else(|| Outcome::Local(502, "Failed to parse Bing token".to_owned()))?;
+    Ok((key, token, cookie))
+}
+
+/// Legacy `synthesizeEdgeTts`: a 429 or 403 retries once with a fresh
+/// token; an answer under 1 KiB is empty audio.
+async fn edge<T: Transport>(transport: &mut T, url: &str, text: &str, voice: &str) -> Outcome {
+    let mut retried = false;
+    loop {
+        let (key, token, cookie) = match edge_token(transport).await {
+            Ok(token) => token,
+            Err(outcome) => return outcome,
+        };
+        let mut headers = vec![
+            (
+                "content-type",
+                "application/x-www-form-urlencoded".to_owned(),
+            ),
+            ("accept", "*/*".to_owned()),
+            ("origin", "https://www.bing.com".to_owned()),
+            ("referer", "https://www.bing.com/translator".to_owned()),
+            ("user-agent", BROWSER_USER_AGENT.to_owned()),
+        ];
+        if !cookie.is_empty() {
+            headers.push(("cookie", cookie));
+        }
+        let body = edge_body(text, voice, &key, &token).into_bytes();
+        let Ok(answer) = transport
+            .send(Exchange::post(url.to_owned(), headers, body))
+            .await
+        else {
+            return fetch_failed_locally();
+        };
+        if matches!(answer.status, 403 | 429) && !retried {
+            retried = true;
+            continue;
+        }
+        if !answer.ok() {
+            let text = answer.text();
+            let units: Vec<u16> = text.encode_utf16().take(200).collect();
+            let detail = String::from_utf16_lossy(&units);
+            let suffix = if detail.is_empty() {
+                String::new()
+            } else {
+                format!(" - {detail}")
+            };
+            return Outcome::Local(
+                answer.status,
+                format!("Bing TTS failed: {}{suffix}", answer.status),
+            );
+        }
+        if answer.body.len() < EDGE_MIN_AUDIO {
+            return Outcome::Local(502, "Bing TTS returned empty audio".to_owned());
+        }
+        return Outcome::Audio("audio/mpeg".to_owned(), answer.body);
+    }
+}
+
+/// A client for a plain HTTP engine URL: every address it resolves to must
+/// be private, which needs the daemon's private-target setting unless the
+/// host is a literal loopback address. The client is pinned to the checked
+/// addresses and follows no redirect.
+async fn private_http_client(url: &reqwest::Url, allow_private: bool) -> Option<reqwest::Client> {
+    let host = url.host()?;
+    let port = url.port_or_known_default()?;
+    let (addresses, literal): (Vec<std::net::SocketAddr>, bool) = match host {
+        ::url::Host::Ipv4(ip) => (vec![std::net::SocketAddr::new(ip.into(), port)], true),
+        ::url::Host::Ipv6(ip) => (vec![std::net::SocketAddr::new(ip.into(), port)], true),
+        ::url::Host::Domain(domain) => (
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                tokio::net::lookup_host((domain, port)),
+            )
+            .await
+            .ok()?
+            .ok()?
+            .collect(),
+            false,
+        ),
+    };
+    let loopback = literal && addresses.iter().all(|address| address.ip().is_loopback());
+    if addresses.is_empty()
+        || !(allow_private || loopback)
+        || !addresses
+            .iter()
+            .all(|address| crate::private_http_address(address.ip()))
+    {
+        return None;
+    }
+    let mut builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(10));
+    if let ::url::Host::Domain(domain) = host {
+        builder = builder.resolve_to_addrs(domain, &addresses);
+    }
+    builder.build().ok()
 }
 
 /// Legacy `findAudioUrlDeep`: an `http(s)` link that is not an image.
@@ -1666,6 +2207,12 @@ mod tests {
                         status: answer["status"].as_u64().unwrap() as u16,
                         content_type: answer["type"].as_str().map(str::to_owned),
                         body: answer["body"].as_str().unwrap().as_bytes().to_vec(),
+                        cookies: answer["cookies"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|cookie| cookie.as_str().unwrap().to_owned())
+                            .collect(),
                     })
                 })
                 .collect();
@@ -1693,8 +2240,9 @@ mod tests {
                     .as_deref()
                     .map(|body| String::from_utf8(body.to_vec()).unwrap());
                 match request["body"].as_str() {
-                    // The SigV4 signature covers the exact bytes.
-                    Some(text) if provider == AWS_POLLY => {
+                    // The SigV4 signature covers the exact bytes; the gTTS
+                    // and Edge TTS bodies are forms.
+                    Some(text) if matches!(provider, AWS_POLLY | GTTS | EDGE_TTS) => {
                         assert_eq!(sent_body.as_deref(), Some(text), "{case}")
                     }
                     Some(text) => assert_eq!(
@@ -1816,6 +2364,83 @@ mod tests {
                 &json!({"data": {"url": "https://cdn.example/cover.PNG?x=1", "z": ["https://cdn.example/a.mp3"]}})
             ),
             Some("https://cdn.example/a.mp3".to_owned())
+        );
+    }
+
+    #[test]
+    fn local_engines_follow_the_legacy_executors() {
+        assert!(keyless(COQUI) && keyless(LOCAL_DEVICE) && !keyless(SELF_HOSTED_TTS));
+        assert!(shapes(GTTS) && shapes(EDGE_TTS) && shapes(TORTOISE));
+        assert_eq!(tts_url(COQUI), Some("http://127.0.0.1:5002/api/tts"));
+        assert_eq!(
+            self_hosted_speech_url(" http://kokoro.lan:8880// ").as_deref(),
+            Some("http://kokoro.lan:8880/v1/audio/speech")
+        );
+        assert_eq!(
+            self_hosted_speech_url("http://h/v1/audio/speech/").as_deref(),
+            Some("http://h/v1/audio/speech")
+        );
+        assert_eq!(self_hosted_speech_url("  "), None);
+        assert_eq!(gtts_lang(Some(&json!(" pt-BR "))), "pt-BR");
+        assert_eq!(gtts_lang(Some(&json!("yue"))), "yue");
+        assert_eq!(gtts_lang(Some(&json!("EN"))), "en");
+        assert_eq!(gtts_lang(Some(&json!("en-a"))), "en");
+        assert_eq!(gtts_lang(Some(&json!(7))), "en");
+        assert_eq!(gtts_lang(None), "en");
+        assert!(gtts_chunks(" \u{3000} ").is_empty());
+        // An astral character is two UTF-16 units of the limit.
+        let chunks = gtts_chunks(&"\u{1f600}".repeat(60));
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0], "\u{1f600}".repeat(50));
+        assert_eq!(
+            bing_token("a params_AbusePreventionHelper: 1; params_AbusePreventionHelper = [12,\"t\"\"k\",3]"),
+            Some(("12".to_owned(), "tk".to_owned()))
+        );
+        assert_eq!(
+            bing_token("params_AbusePreventionHelper = [,\"t\",1]"),
+            None
+        );
+        assert_eq!(
+            gtts_audio(")]}'\n[[\"wrb.fr\",\"other\",\"[\\\"x\\\"]\"],[\"wrb.fr\",\"jQ1olc\",\"[\\\"QUJD\\\"]\"]]")
+                .as_deref(),
+            Some("QUJD")
+        );
+        assert_eq!(
+            gtts_audio("12\n[[\"wrb.fr\",\"jQ1olc\",\"[\\\"\\\"]\"]]"),
+            None
+        );
+        let ip = |text: &str| text.parse::<std::net::IpAddr>().unwrap();
+        assert!(crate::private_http_address(ip("127.0.0.1")));
+        assert!(crate::private_http_address(ip("192.168.1.20")));
+        assert!(!crate::private_http_address(ip("8.8.8.8")));
+        assert!(!crate::private_http_address(ip("169.254.169.254")));
+    }
+
+    #[tokio::test]
+    async fn plain_http_engines_are_reached_only_at_private_addresses() {
+        let url = |text: &str| reqwest::Url::parse(text).unwrap();
+        assert!(
+            private_http_client(&url("http://127.0.0.1:5002/api/tts"), false)
+                .await
+                .is_some()
+        );
+        assert!(
+            private_http_client(&url("http://10.0.0.7:5002/api/tts"), false)
+                .await
+                .is_none()
+        );
+        assert!(
+            private_http_client(&url("http://10.0.0.7:5002/api/tts"), true)
+                .await
+                .is_some()
+        );
+        assert!(private_http_client(&url("http://8.8.8.8/api/tts"), true)
+            .await
+            .is_none());
+        assert!(
+            private_http_client(&url("http://169.254.169.254/latest"), true)
+                .await
+                .is_none()
         );
     }
 
