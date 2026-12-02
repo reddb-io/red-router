@@ -6153,9 +6153,12 @@ impl ControlPlane {
                     {
                         ProviderProtocol::OpenAiImageEdits
                     }
-                    // Legacy audioRegistry: OpenRouter transcribes at its own endpoint.
+                    // Legacy audioRegistry: OpenRouter and the OpenAI-compatible
+                    // providers transcribe beside their chat endpoint.
                     (ProviderProtocol::OpenAiTranscriptions, ProviderProtocol::OpenAi)
-                        if account.record.provider == "openrouter" =>
+                        if crate::audio_transcription::serves_transcriptions(
+                            &account.record.provider,
+                        ) =>
                     {
                         ProviderProtocol::OpenAiTranscriptions
                     }
