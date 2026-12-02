@@ -2729,12 +2729,22 @@ mod tests {
             Some(&json!("x"))
         );
         assert_eq!(read_path(&json!({"a":["x"]}), "a.1"), None);
+        // The scan skips an image, but the documented value is the last resort.
         assert_eq!(
             result_url(
                 &json!({"metadata":{"url":"https://cdn.example/v.JPG#t"}}),
                 "metadata.url"
-            ),
-            None
+            )
+            .as_deref(),
+            Some("https://cdn.example/v.JPG#t")
+        );
+        assert_eq!(
+            result_url(
+                &json!({"metadata":{"url":"https://cdn.example/v.JPG#t"},"video":"/v.mp4"}),
+                "metadata.url"
+            )
+            .as_deref(),
+            Some("/v.mp4")
         );
         assert_eq!(
             result_url(&json!({"outputs":"[\"/files/v.mp4\"]"}), "outputs").as_deref(),
