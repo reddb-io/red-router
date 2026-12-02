@@ -8,8 +8,8 @@ use crate::{
     legacy_cli_tokens, legacy_fallback_chains, legacy_keys, legacy_log_exports, legacy_memories,
     legacy_models, legacy_oidc, legacy_payload_rules, legacy_preflight, legacy_prometheus,
     legacy_provider_nodes, legacy_providers, legacy_proxy_registry, legacy_quota_pools,
-    legacy_registered_keys, legacy_routing, legacy_settings, legacy_tables, legacy_tenant_users,
-    legacy_usage_sinks, legacy_video_jobs, legacy_webhooks,
+    legacy_registered_keys, legacy_routing, legacy_settings, legacy_skills, legacy_tables,
+    legacy_tenant_users, legacy_usage_sinks, legacy_video_jobs, legacy_webhooks,
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -37,6 +37,7 @@ pub struct CutoverReport {
     pub cli_tokens: legacy_cli_tokens::CliTokenImport,
     pub registered_keys: legacy_registered_keys::RegisteredKeyImport,
     pub proxy_registry: legacy_proxy_registry::ProxyRegistryImport,
+    pub skills: legacy_skills::SkillImport,
     pub batches: legacy_batches::BatchImport,
     pub video_jobs: legacy_video_jobs::VideoJobImport,
     pub memories: legacy_memories::MemoryImport,
@@ -250,6 +251,10 @@ pub async fn migrate(
             Ok(report) => report,
             Err(error) => return Err(restore(&destination, &rollback, "proxy registry", error)),
         };
+    let skills = match legacy_skills::import(&source, &destination).await {
+        Ok(report) => report,
+        Err(error) => return Err(restore(&destination, &rollback, "skills", error)),
+    };
     let batches = match legacy_batches::import(&source, &destination).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "batches", error)),
@@ -327,6 +332,7 @@ pub async fn migrate(
         cli_tokens,
         registered_keys,
         proxy_registry,
+        skills,
         batches,
         video_jobs,
         memories,

@@ -61,6 +61,7 @@ const ORACLES = {
   "a2a-skills": { script: "a2a-skills-oracle", arg: "root-url", hooks: FULL, out: `${src}/a2a_skills_oracle.json` },
   "a2a": { script: "a2a-oracle", arg: "root-path", hooks: [], out: `${src}/a2a_oracle.json` },
   "memory": { script: "memory-oracle", arg: "root-path", hooks: [], out: `${src}/memory_oracle.json` },
+  "skills": { script: "skills-oracle", arg: "root-path", hooks: [], out: `${src}/skills_oracle.json` },
   "stream-recovery": { script: "stream-recovery-oracle", arg: "source:open-sse/services", hooks: [], out: `${src}/stream_recovery_oracle.json` },
   "upstream-error-payload": { script: "upstream-error-oracle", arg: "module-url:src/shared/utils/upstreamError.ts", hooks: [], out: `${src}/upstream_error_payload_oracle.json` },
   "proxy-refusal": { script: "proxy-refusal-oracle", arg: "root-path", hooks: FULL, out: `${src}/proxy_refusal_oracle.json` },

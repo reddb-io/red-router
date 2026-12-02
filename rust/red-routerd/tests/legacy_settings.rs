@@ -69,6 +69,8 @@ async fn resilience_settings_import_onto_native_runtime_settings_once() {
          INSERT INTO key_value VALUES
            ('settings','theme','\"dark\"'),
            ('settings','maxBodySizeMb','\"25.7\"'),
+           ('settings','skillsProvider','\"skillsmp\"'),
+           ('settings','skillsmpApiKey','\"\"'),
            ('settings','idempotencyWindowMs','1500.2'),
            ('settings','customSystemPromptEnabled','true'),
            ('settings','customSystemPrompt','\"Be terse.\"'),
@@ -111,6 +113,10 @@ async fn resilience_settings_import_onto_native_runtime_settings_once() {
     assert_eq!(
         destination.custom_banned_signals().await.unwrap(),
         ["Account Frozen", "tos strike"]
+    );
+    assert_eq!(
+        global["skills"],
+        serde_json::json!({"enabled":true,"provider":"skillsmp"})
     );
     let stored = destination.runtime_settings().await.unwrap().unwrap();
     assert!(stored.quota_preflight_enabled);

@@ -93,6 +93,8 @@ pub mod registered_keys;
 pub mod response_cache_store;
 #[path = "routing_api.rs"]
 pub mod routing_api;
+#[path = "skill_registry.rs"]
+pub mod skill_registry;
 #[path = "tenant_portal.rs"]
 pub mod tenant_portal;
 #[path = "tenant_profiles.rs"]

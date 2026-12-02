@@ -136,7 +136,7 @@ const INVENTORY: &[(&str, TableClass)] = &[
     ("video_jobs", Handled),
     ("webhooks", Handled),
     ("memories", Handled),
-    ("skills", Refused("skills")),
+    ("skills", Handled),
     ("a2a_tasks", Handled),
     ("a2a_task_events", Handled),
     ("registered_keys", Handled),

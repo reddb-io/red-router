@@ -1004,6 +1004,15 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
     if let Some((_, importer)) = CONSUMED.iter().find(|(name, _)| *name == key) {
         return SettingClass::Consumed { importer };
     }
+    // The `skills` global setting; the marketplace search key refuses while
+    // configured.
+    if let Some(class) = crate::skills::classify_legacy_setting(key, &parse_value(raw)) {
+        return match class {
+            crate::skills::LegacySetting::AtDefault => SettingClass::AtDefault,
+            crate::skills::LegacySetting::Imported => SettingClass::Imported,
+            crate::skills::LegacySetting::Refused(reason) => SettingClass::Refused { reason },
+        };
+    }
     if DASHBOARD.contains(&key) {
         return SettingClass::Dashboard;
     }
@@ -1568,6 +1577,18 @@ pub async fn import(
         global.push((
             crate::global_settings::COMBO_CONNECTION_AWARE_EXPANSION,
             Value::Bool(true),
+        ));
+    }
+    let skills_rows: serde_json::Map<String, Value> = rows
+        .iter()
+        .filter(|(key, _)| crate::skills::LEGACY_KEYS.contains(&key.as_str()))
+        .map(|(key, raw)| (key.clone(), parse_value(raw)))
+        .collect();
+    let skills = crate::skills::legacy_settings(&skills_rows);
+    if skills != crate::skills::SkillsSettings::default() {
+        global.push((
+            crate::global_settings::SKILLS,
+            serde_json::to_value(skills).map_err(|_| "invalid legacy skills settings")?,
         ));
     }
     if rows.iter().any(|(key, raw)| {
