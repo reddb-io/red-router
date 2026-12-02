@@ -46,7 +46,7 @@ pub(crate) fn json_body(form: &Form) -> Result<Vec<u8>, &'static str> {
 /// Legacy `getUploadedFileName` with the header escaping of
 /// `buildMultipartBody`: `.opus` uploads are named `.ogg`, an unnamed upload is
 /// `audio.wav`, and quotes and line breaks become underscores.
-fn upload_name(name: &str) -> String {
+pub(crate) fn upload_name(name: &str) -> String {
     let name = if name.is_empty() {
         "audio.wav".to_owned()
     } else if name.len() >= 5 && name.as_bytes()[name.len() - 5..].eq_ignore_ascii_case(b".opus") {

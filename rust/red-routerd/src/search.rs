@@ -1947,7 +1947,7 @@ async fn send_to_provider(
 
 /// A direct client pinned to the provider host's checked addresses (a
 /// literal loopback base is allowed like a literal loopback chat upstream).
-pub(super) async fn direct_client(
+pub(crate) async fn direct_client(
     url: &reqwest::Url,
     allow_private: bool,
 ) -> Option<reqwest::Client> {

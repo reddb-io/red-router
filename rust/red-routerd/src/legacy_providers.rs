@@ -1452,6 +1452,12 @@ pub async fn import(
         if let Some(url) = speech_url {
             fixed_url = Some(url.to_owned());
         }
+        // A transcription-only account keeps the legacy registry's API base
+        // under the transcription protocol.
+        let transcription_url = crate::transcription_providers::transcription_only_url(&provider);
+        if let Some(url) = transcription_url {
+            fixed_url = Some(url.to_owned());
+        }
         // A web fetch or search account keeps its provider's API base; a
         // self-hosted Firecrawl base (`providerSpecificData.baseUrl`) carries
         // over, as the legacy firecrawl executor reads it.
@@ -1560,7 +1566,9 @@ pub async fn import(
                         .ok_or("legacy provider transport is unsupported")?
                         .to_owned(),
                 },
-                speech_url.map(|_| "openai-speech".to_owned()),
+                speech_url
+                    .map(|_| "openai-speech".to_owned())
+                    .or_else(|| transcription_url.map(|_| "openai-transcriptions".to_owned())),
                 None,
             ),
         };

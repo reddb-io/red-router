@@ -12484,6 +12484,7 @@ include!("cases/audio_transcription.rs");
 include!("cases/media_endpoints.rs");
 include!("cases/fish_audio.rs");
 include!("cases/speech_providers.rs");
+include!("cases/transcription_providers.rs");
 include!("cases/media_usage.rs");
 include!("cases/media_check_order.rs");
 include!("cases/video_generation.rs");

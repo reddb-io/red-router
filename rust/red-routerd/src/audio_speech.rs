@@ -112,7 +112,7 @@ pub(crate) fn attempt_body(payload: &[u8], model: &str) -> Result<Vec<u8>, &'sta
 }
 
 /// JavaScript `String(value)` for the values an error body carries.
-fn js_string(value: &Value) -> String {
+pub(crate) fn js_string(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
         Value::Array(items) => items
