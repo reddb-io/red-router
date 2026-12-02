@@ -70,7 +70,7 @@ macro_rules! provider {
 pub(crate) static PROVIDERS: [SearchProvider; 21] = [
     provider!(
         "serper-search",
-        "Serper",
+        "Serper Search",
         0.001,
         WEB_NEWS,
         100,
@@ -106,7 +106,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
     ),
     provider!(
         "exa-search",
-        "Exa",
+        "Exa Search",
         0.007,
         WEB_NEWS,
         100,
@@ -118,7 +118,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
     ),
     provider!(
         "tavily-search",
-        "Tavily",
+        "Tavily Search",
         0.008,
         WEB_NEWS,
         20,
@@ -130,7 +130,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
     ),
     provider!(
         "nimble-search",
-        "Nimble",
+        "Nimble Search",
         0.005,
         WEB_NEWS,
         100,
@@ -166,7 +166,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
     ),
     provider!(
         "linkup-search",
-        "Linkup",
+        "Linkup Search",
         0.005,
         WEB,
         50,
@@ -190,7 +190,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
     ),
     provider!(
         "youcom-search",
-        "You.com",
+        "You.com Search",
         0.005,
         WEB_NEWS,
         100,
@@ -202,7 +202,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
     ),
     provider!(
         "searxng-search",
-        "SearXNG",
+        "SearXNG Search",
         0.0,
         WEB_NEWS,
         50,
@@ -214,7 +214,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
     ),
     provider!(
         "ollama-search",
-        "Ollama Web Search",
+        "Ollama Search",
         0.0,
         WEB,
         10,
@@ -226,7 +226,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
     ),
     provider!(
         "zai-search",
-        "Z.AI Web Search",
+        "Z.AI Coding Plan Search",
         0.0,
         WEB,
         50,
@@ -238,7 +238,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
     ),
     provider!(
         "glm-search",
-        "GLM Web Search",
+        "GLM Coding Plan Search",
         0.0,
         WEB,
         50,
@@ -250,7 +250,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
     ),
     provider!(
         "jina-search",
-        "Jina Search",
+        "Jina Search (s.jina.ai)",
         0.002,
         WEB,
         50,
@@ -260,7 +260,18 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
         false,
         false
     ),
-    provider!("context7", "Context7", 0.0, WEB, 20, 10_000, 300_000, true, true, false),
+    provider!(
+        "context7",
+        "Context7 (library docs)",
+        0.0,
+        WEB,
+        20,
+        10_000,
+        300_000,
+        true,
+        true,
+        false
+    ),
     provider!(
         "duckduckgo-free",
         "DuckDuckGo (free)",
@@ -275,7 +286,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
     ),
     provider!(
         "x-search",
-        "X Search (xAI)",
+        "X Search (Grok)",
         0.0,
         X,
         20,
@@ -287,7 +298,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
     ),
     provider!(
         "xquik-search",
-        "Xquik",
+        "Xquik X Search",
         0.0,
         X,
         100,
