@@ -1187,6 +1187,21 @@ pub async fn import(
             cloudflare_url = Some(crate::product_provider::cloudflare_chat_url(account).ok_or("invalid legacy Cloudflare account ID")?);
             specific_data = Some(value.to_string());
         }
+        // Legacy MuseSparkWebExecutor: a Meta AI web session may keep its
+        // WebSocket token apart in the provider data; it joins the credential.
+        let muse_spark = matches!(provider.as_str(), "muse-spark-web" | "ms-web");
+        let mut muse_authorization = None;
+        if muse_spark {
+            let mut value: serde_json::Value = serde_json::from_str(specific_data.as_deref().filter(|value| !value.trim().is_empty()).unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
+            if let Some(object) = value.as_object_mut() {
+                match object.remove("authorization") {
+                    None | Some(serde_json::Value::Null) => {}
+                    Some(serde_json::Value::String(token)) => muse_authorization = Some(Zeroizing::new(token)),
+                    Some(_) => return Err("invalid legacy Muse Spark authorization"),
+                }
+            }
+            specific_data = Some(value.to_string());
+        }
         let model_rules = crate::control_plane::provider_rules::parse_legacy(specific_data.as_deref())?;
         let auto_sync = crate::control_plane::provider_rules::legacy_auto_sync(specific_data.as_deref())?;
         if text("quota_window_thresholds_json")?.is_some_and(|value| !matches!(value.trim(), "" | "null" | "{}" | "[]")) { return Err("legacy provider configuration requires migration"); }
@@ -1242,7 +1257,7 @@ pub async fn import(
         let tenant = text("tenant_id")?.ok_or("legacy provider tenant is missing")?;
         let tenant_exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_control_tenants WHERE id=? AND enabled=1").bind(&tenant).fetch_one(&mut *target).await.map_err(|_| "destination tenant schema unavailable")?;
         if tenant_exists != 1 { return Err("legacy provider tenant is unavailable"); }
-        let node = if crate::product_provider::chat_url(&provider).is_some() || cloudflare_url.is_some() {
+        let node = if crate::product_provider::chat_url(&provider).is_some() || cloudflare_url.is_some() || muse_spark {
             None
         } else {
             Some(compatible_node(&mut target, &provider, &tenant).await?)
@@ -1254,6 +1269,7 @@ pub async fn import(
                 Some(node.protocol),
                 Some(node.id),
             ),
+            None if muse_spark => ("muse-spark-web".to_owned(), crate::muse_spark_web::GRAPHQL_URL.to_owned(), None, None),
             None => (
                 provider.clone(),
                 match cloudflare_url {
@@ -1278,6 +1294,7 @@ pub async fn import(
         }
         let stored = Zeroizing::new(text("api_key")?.ok_or("legacy provider credential is missing")?);
         let credential = crate::product::decrypt(&stored, Some(storage_key))?;
+        let credential = if muse_spark { Zeroizing::new(crate::muse_spark_web::adopted_credential(&credential, muse_authorization.as_deref().map(String::as_str))) } else { credential };
         if credential.is_empty() || credential.len() > 8192 { return Err("invalid legacy provider credential"); }
         let encrypted = crate::control_plane::encrypt(&credential, id, storage_key)?;
         sqlx::query("CREATE TABLE IF NOT EXISTS redrouter_legacy_provider_migration (provider_id TEXT PRIMARY KEY,source_enabled BIGINT NOT NULL)").execute(&mut *target).await.map_err(|_| "cannot initialize provider migration state")?;
