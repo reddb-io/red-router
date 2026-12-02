@@ -1,0 +1,2145 @@
+{
+ "triage": [
+  {
+   "input": {
+    "issueUrl": "https://github.com/acme/demo/issues/12"
+   },
+   "output": {
+    "value": {
+     "accepted": true,
+     "mode": "recorded-triage",
+     "runner": "deterministic-recorded-triage",
+     "runId": "issue-agent-recorded-triage-702c7917108bbf74",
+     "issueUrl": "https://github.com/acme/demo/issues/12",
+     "repository": "acme/demo",
+     "issueNumber": 12,
+     "dryRun": true,
+     "context": {
+      "issueTitle": null,
+      "commentCount": 0,
+      "humanCommentCount": 0,
+      "botCommentCount": 0,
+      "intent": "unknown",
+      "redactedDigestSource": ""
+     },
+     "steps": [
+      "load-recorded-github-context",
+      "classify-mention-intent",
+      "draft-safe-response-plan",
+      "emit-audit-record"
+     ]
+    }
+   }
+  },
+  {
+   "input": {
+    "issueUrl": " https://github.com/acme/demo/pull/7/files?x=1#y ",
+    "dryRun": false
+   },
+   "output": {
+    "value": {
+     "accepted": true,
+     "mode": "recorded-triage",
+     "runner": "deterministic-recorded-triage",
+     "runId": "issue-agent-recorded-triage-b72ef8b1fdb8111b",
+     "issueUrl": "https://github.com/acme/demo/pull/7/files?x=1#y",
+     "repository": "acme/demo",
+     "issueNumber": 7,
+     "dryRun": false,
+     "context": {
+      "issueTitle": null,
+      "commentCount": 0,
+      "humanCommentCount": 0,
+      "botCommentCount": 0,
+      "intent": "unknown",
+      "redactedDigestSource": ""
+     },
+     "steps": [
+      "load-recorded-github-context",
+      "classify-mention-intent",
+      "draft-safe-response-plan",
+      "emit-audit-record"
+     ]
+    }
+   }
+  },
+  {
+   "input": {
+    "issueUrl": "https://user:token@github.com/Acme/Demo/issues/3",
+    "dryRun": true
+   },
+   "output": {
+    "value": {
+     "accepted": true,
+     "mode": "recorded-triage",
+     "runner": "deterministic-recorded-triage",
+     "runId": "issue-agent-recorded-triage-b32b59ca3833bfab",
+     "issueUrl": "https://[REDACTED]@github.com/Acme/Demo/issues/3",
+     "repository": "Acme/Demo",
+     "issueNumber": 3,
+     "dryRun": true,
+     "context": {
+      "issueTitle": null,
+      "commentCount": 0,
+      "humanCommentCount": 0,
+      "botCommentCount": 0,
+      "intent": "unknown",
+      "redactedDigestSource": ""
+     },
+     "steps": [
+      "load-recorded-github-context",
+      "classify-mention-intent",
+      "draft-safe-response-plan",
+      "emit-audit-record"
+     ]
+    }
+   }
+  },
+  {
+   "input": {
+    "issueUrl": "https://GITHUB.com/a/b/issues/1"
+   },
+   "output": {
+    "value": {
+     "accepted": true,
+     "mode": "recorded-triage",
+     "runner": "deterministic-recorded-triage",
+     "runId": "issue-agent-recorded-triage-9b18ccba3eba96ed",
+     "issueUrl": "https://GITHUB.com/a/b/issues/1",
+     "repository": "a/b",
+     "issueNumber": 1,
+     "dryRun": true,
+     "context": {
+      "issueTitle": null,
+      "commentCount": 0,
+      "humanCommentCount": 0,
+      "botCommentCount": 0,
+      "intent": "unknown",
+      "redactedDigestSource": ""
+     },
+     "steps": [
+      "load-recorded-github-context",
+      "classify-mention-intent",
+      "draft-safe-response-plan",
+      "emit-audit-record"
+     ]
+    }
+   }
+  },
+  {
+   "input": {
+    "issueUrl": "http://github.com/a/b/issues/1"
+   },
+   "output": {
+    "error": "Expected a GitHub issue or pull request URL"
+   }
+  },
+  {
+   "input": {
+    "issueUrl": "https://github.com/a/b/discussions/1"
+   },
+   "output": {
+    "error": "Expected a GitHub issue or pull request URL"
+   }
+  },
+  {
+   "input": {
+    "issueUrl": "https://github.com/a/b/issues/x"
+   },
+   "output": {
+    "error": "Expected a GitHub issue or pull request URL"
+   }
+  },
+  {
+   "input": {
+    "issueUrl": ""
+   },
+   "output": {
+    "error": "Expected a GitHub issue or pull request URL"
+   }
+  },
+  {
+   "input": {},
+   "output": {
+    "error": "Expected a GitHub issue or pull request URL"
+   }
+  },
+  {
+   "input": {
+    "issueUrl": 5
+   },
+   "output": {
+    "error": "Expected a GitHub issue or pull request URL"
+   }
+  },
+  {
+   "input": {
+    "issueUrl": "https://github.com/acme/demo/issues/12",
+    "recordedContext": {
+     "title": "  Login is   broken after upgrade ",
+     "body": "Steps:\n\n1. sign in\n2. see error word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end",
+     "comments": [
+      {
+       "author": "alice",
+       "body": "Same here, regression since 3.1",
+       "isBot": false
+      },
+      {
+       "author": "ci[bot]",
+       "body": "Build failed",
+       "isBot": true
+      },
+      {
+       "body": "  "
+      },
+      {
+       "author": "bob",
+       "body": "api_key=fixture0123456789 leaked"
+      }
+     ]
+    }
+   },
+   "output": {
+    "value": {
+     "accepted": true,
+     "mode": "recorded-triage",
+     "runner": "deterministic-recorded-triage",
+     "runId": "issue-agent-recorded-triage-702c7917108bbf74",
+     "issueUrl": "https://github.com/acme/demo/issues/12",
+     "repository": "acme/demo",
+     "issueNumber": 12,
+     "dryRun": true,
+     "context": {
+      "issueTitle": "Login is broken after upgrade",
+      "commentCount": 4,
+      "humanCommentCount": 3,
+      "botCommentCount": 1,
+      "intent": "bugfix",
+      "redactedDigestSource": "Login is broken after upgrade\nSteps: 1. sign in 2. see error word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\nSame here, regression since 3.1\nBuild failed\napi_key=[REDACTED] leaked"
+     },
+     "steps": [
+      "load-recorded-github-context",
+      "classify-mention-intent",
+      "draft-safe-response-plan",
+      "emit-audit-record"
+     ]
+    }
+   }
+  },
+  {
+   "input": {
+    "issueUrl": "https://github.com/acme/demo/issues/1",
+    "recordedContext": {
+     "title": "Please review my PR"
+    }
+   },
+   "output": {
+    "value": {
+     "accepted": true,
+     "mode": "recorded-triage",
+     "runner": "deterministic-recorded-triage",
+     "runId": "issue-agent-recorded-triage-0dc61a635cfdd9d6",
+     "issueUrl": "https://github.com/acme/demo/issues/1",
+     "repository": "acme/demo",
+     "issueNumber": 1,
+     "dryRun": true,
+     "context": {
+      "issueTitle": "Please review my PR",
+      "commentCount": 0,
+      "humanCommentCount": 0,
+      "botCommentCount": 0,
+      "intent": "review",
+      "redactedDigestSource": "Please review my PR"
+     },
+     "steps": [
+      "load-recorded-github-context",
+      "classify-mention-intent",
+      "draft-safe-response-plan",
+      "emit-audit-record"
+     ]
+    }
+   }
+  },
+  {
+   "input": {
+    "issueUrl": "https://github.com/acme/demo/issues/2",
+    "recordedContext": {
+     "body": "How do I configure this?"
+    }
+   },
+   "output": {
+    "value": {
+     "accepted": true,
+     "mode": "recorded-triage",
+     "runner": "deterministic-recorded-triage",
+     "runId": "issue-agent-recorded-triage-36a09cd11672db41",
+     "issueUrl": "https://github.com/acme/demo/issues/2",
+     "repository": "acme/demo",
+     "issueNumber": 2,
+     "dryRun": true,
+     "context": {
+      "issueTitle": null,
+      "commentCount": 0,
+      "humanCommentCount": 0,
+      "botCommentCount": 0,
+      "intent": "question",
+      "redactedDigestSource": "How do I configure this?"
+     },
+     "steps": [
+      "load-recorded-github-context",
+      "classify-mention-intent",
+      "draft-safe-response-plan",
+      "emit-audit-record"
+     ]
+    }
+   }
+  },
+  {
+   "input": {
+    "issueUrl": "https://github.com/acme/demo/issues/3",
+    "recordedContext": {
+     "title": "Roadmap",
+     "comments": "x"
+    }
+   },
+   "output": {
+    "value": {
+     "accepted": true,
+     "mode": "recorded-triage",
+     "runner": "deterministic-recorded-triage",
+     "runId": "issue-agent-recorded-triage-90d618bc05b373b5",
+     "issueUrl": "https://github.com/acme/demo/issues/3",
+     "repository": "acme/demo",
+     "issueNumber": 3,
+     "dryRun": true,
+     "context": {
+      "issueTitle": "Roadmap",
+      "commentCount": 0,
+      "humanCommentCount": 0,
+      "botCommentCount": 0,
+      "intent": "unknown",
+      "redactedDigestSource": "Roadmap"
+     },
+     "steps": [
+      "load-recorded-github-context",
+      "classify-mention-intent",
+      "draft-safe-response-plan",
+      "emit-audit-record"
+     ]
+    }
+   }
+  },
+  {
+   "input": {
+    "issueUrl": "https://github.com/acme/demo/issues/4",
+    "recordedContext": {
+     "title": 5,
+     "body": null
+    }
+   },
+   "output": {
+    "value": {
+     "accepted": true,
+     "mode": "recorded-triage",
+     "runner": "deterministic-recorded-triage",
+     "runId": "issue-agent-recorded-triage-d3a345408fa05393",
+     "issueUrl": "https://github.com/acme/demo/issues/4",
+     "repository": "acme/demo",
+     "issueNumber": 4,
+     "dryRun": true,
+     "context": {
+      "issueTitle": null,
+      "commentCount": 0,
+      "humanCommentCount": 0,
+      "botCommentCount": 0,
+      "intent": "unknown",
+      "redactedDigestSource": ""
+     },
+     "steps": [
+      "load-recorded-github-context",
+      "classify-mention-intent",
+      "draft-safe-response-plan",
+      "emit-audit-record"
+     ]
+    }
+   }
+  },
+  {
+   "input": {
+    "issueUrl": "https://github.com/acme/demo/issues/5",
+    "recordedContext": {
+     "comments": [
+      {
+       "body": "c0",
+       "isBot": true
+      },
+      {
+       "body": "c1",
+       "isBot": false
+      },
+      {
+       "body": "c2",
+       "isBot": false
+      },
+      {
+       "body": "c3",
+       "isBot": true
+      },
+      {
+       "body": "c4",
+       "isBot": false
+      },
+      {
+       "body": "c5",
+       "isBot": false
+      },
+      {
+       "body": "c6",
+       "isBot": true
+      },
+      {
+       "body": "c7",
+       "isBot": false
+      },
+      {
+       "body": "c8",
+       "isBot": false
+      },
+      {
+       "body": "c9",
+       "isBot": true
+      },
+      {
+       "body": "c10",
+       "isBot": false
+      },
+      {
+       "body": "c11",
+       "isBot": false
+      },
+      {
+       "body": "c12",
+       "isBot": true
+      },
+      {
+       "body": "c13",
+       "isBot": false
+      },
+      {
+       "body": "c14",
+       "isBot": false
+      },
+      {
+       "body": "c15",
+       "isBot": true
+      },
+      {
+       "body": "c16",
+       "isBot": false
+      },
+      {
+       "body": "c17",
+       "isBot": false
+      },
+      {
+       "body": "c18",
+       "isBot": true
+      },
+      {
+       "body": "c19",
+       "isBot": false
+      },
+      {
+       "body": "c20",
+       "isBot": false
+      },
+      {
+       "body": "c21",
+       "isBot": true
+      },
+      {
+       "body": "c22",
+       "isBot": false
+      },
+      {
+       "body": "c23",
+       "isBot": false
+      },
+      {
+       "body": "c24",
+       "isBot": true
+      },
+      {
+       "body": "c25",
+       "isBot": false
+      },
+      {
+       "body": "c26",
+       "isBot": false
+      },
+      {
+       "body": "c27",
+       "isBot": true
+      },
+      {
+       "body": "c28",
+       "isBot": false
+      },
+      {
+       "body": "c29",
+       "isBot": false
+      },
+      {
+       "body": "c30",
+       "isBot": true
+      },
+      {
+       "body": "c31",
+       "isBot": false
+      },
+      {
+       "body": "c32",
+       "isBot": false
+      },
+      {
+       "body": "c33",
+       "isBot": true
+      },
+      {
+       "body": "c34",
+       "isBot": false
+      },
+      {
+       "body": "c35",
+       "isBot": false
+      },
+      {
+       "body": "c36",
+       "isBot": true
+      },
+      {
+       "body": "c37",
+       "isBot": false
+      },
+      {
+       "body": "c38",
+       "isBot": false
+      },
+      {
+       "body": "c39",
+       "isBot": true
+      },
+      {
+       "body": "c40",
+       "isBot": false
+      },
+      {
+       "body": "c41",
+       "isBot": false
+      },
+      {
+       "body": "c42",
+       "isBot": true
+      },
+      {
+       "body": "c43",
+       "isBot": false
+      },
+      {
+       "body": "c44",
+       "isBot": false
+      },
+      {
+       "body": "c45",
+       "isBot": true
+      },
+      {
+       "body": "c46",
+       "isBot": false
+      },
+      {
+       "body": "c47",
+       "isBot": false
+      },
+      {
+       "body": "c48",
+       "isBot": true
+      },
+      {
+       "body": "c49",
+       "isBot": false
+      },
+      {
+       "body": "c50",
+       "isBot": false
+      },
+      {
+       "body": "c51",
+       "isBot": true
+      },
+      {
+       "body": "c52",
+       "isBot": false
+      },
+      {
+       "body": "c53",
+       "isBot": false
+      },
+      {
+       "body": "c54",
+       "isBot": true
+      },
+      {
+       "body": "c55",
+       "isBot": false
+      },
+      {
+       "body": "c56",
+       "isBot": false
+      },
+      {
+       "body": "c57",
+       "isBot": true
+      },
+      {
+       "body": "c58",
+       "isBot": false
+      },
+      {
+       "body": "c59",
+       "isBot": false
+      }
+     ]
+    }
+   },
+   "output": {
+    "value": {
+     "accepted": true,
+     "mode": "recorded-triage",
+     "runner": "deterministic-recorded-triage",
+     "runId": "issue-agent-recorded-triage-799398ea25b23ee6",
+     "issueUrl": "https://github.com/acme/demo/issues/5",
+     "repository": "acme/demo",
+     "issueNumber": 5,
+     "dryRun": true,
+     "context": {
+      "issueTitle": null,
+      "commentCount": 50,
+      "humanCommentCount": 33,
+      "botCommentCount": 17,
+      "intent": "unknown",
+      "redactedDigestSource": "c0\nc1\nc2\nc3\nc4\nc5\nc6\nc7\nc8\nc9\nc10\nc11\nc12\nc13\nc14\nc15\nc16\nc17\nc18\nc19\nc20\nc21\nc22\nc23\nc24\nc25\nc26\nc27\nc28\nc29\nc30\nc31\nc32\nc33\nc34\nc35\nc36\nc37\nc38\nc39\nc40\nc41\nc42\nc43\nc44\nc45\nc46\nc47\nc48\nc49"
+     },
+     "steps": [
+      "load-recorded-github-context",
+      "classify-mention-intent",
+      "draft-safe-response-plan",
+      "emit-audit-record"
+     ]
+    }
+   }
+  },
+  {
+   "input": {
+    "issueUrl": "https://github.com/acme/demo/issues/6",
+    "recordedContext": {
+     "title": "Fixing prefix bugs",
+     "body": "prefixed"
+    }
+   },
+   "output": {
+    "value": {
+     "accepted": true,
+     "mode": "recorded-triage",
+     "runner": "deterministic-recorded-triage",
+     "runId": "issue-agent-recorded-triage-cd3dfc363cb7acc6",
+     "issueUrl": "https://github.com/acme/demo/issues/6",
+     "repository": "acme/demo",
+     "issueNumber": 6,
+     "dryRun": true,
+     "context": {
+      "issueTitle": "Fixing prefix bugs",
+      "commentCount": 0,
+      "humanCommentCount": 0,
+      "botCommentCount": 0,
+      "intent": "unknown",
+      "redactedDigestSource": "Fixing prefix bugs\nprefixed"
+     },
+     "steps": [
+      "load-recorded-github-context",
+      "classify-mention-intent",
+      "draft-safe-response-plan",
+      "emit-audit-record"
+     ]
+    }
+   }
+  },
+  {
+   "input": {
+    "issueUrl": "https://github.com/acme/demo/issues/7",
+    "recordedContext": {
+     "body": "Authorization: Bearer fixture-bearer-0123456789"
+    }
+   },
+   "output": {
+    "value": {
+     "accepted": true,
+     "mode": "recorded-triage",
+     "runner": "deterministic-recorded-triage",
+     "runId": "issue-agent-recorded-triage-b72ef8b1fdb8111b",
+     "issueUrl": "https://github.com/acme/demo/issues/7",
+     "repository": "acme/demo",
+     "issueNumber": 7,
+     "dryRun": true,
+     "context": {
+      "issueTitle": null,
+      "commentCount": 0,
+      "humanCommentCount": 0,
+      "botCommentCount": 0,
+      "intent": "unknown",
+      "redactedDigestSource": "Authorization: Bearer [REDACTED]"
+     },
+     "steps": [
+      "load-recorded-github-context",
+      "classify-mention-intent",
+      "draft-safe-response-plan",
+      "emit-audit-record"
+     ]
+    }
+   }
+  }
+ ],
+ "exports": [
+  {
+   "input": {
+    "html_url": "https://github.com/a/b/issues/1",
+    "title": "T",
+    "body": "B",
+    "comments": [
+     {
+      "user": {
+       "login": "u",
+       "type": "User"
+      },
+      "body": "hi"
+     }
+    ]
+   },
+   "output": {
+    "value": {
+     "issueUrl": "https://github.com/a/b/issues/1",
+     "recordedContext": {
+      "title": "T",
+      "body": "B",
+      "comments": [
+       {
+        "author": "u",
+        "body": "hi",
+        "isBot": false
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "issue": {
+     "url": "https://api.github.com/repos/a/b/issues/2",
+     "title": " ",
+     "body": ""
+    },
+    "comments": [
+     {
+      "user_login": "dependabot[bot]",
+      "body": "bump"
+     }
+    ]
+   },
+   "output": {
+    "value": {
+     "issueUrl": "https://api.github.com/repos/a/b/issues/2",
+     "recordedContext": {
+      "comments": [
+       {
+        "author": "dependabot[bot]",
+        "body": "bump",
+        "isBot": true
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "pull_request": {
+     "html_url": "https://github.com/a/b/pull/3",
+     "comments": [
+      {
+       "author": "x",
+       "isBot": true
+      }
+     ]
+    }
+   },
+   "output": {
+    "value": {
+     "issueUrl": "https://github.com/a/b/pull/3",
+     "recordedContext": {
+      "comments": [
+       {
+        "author": "x",
+        "body": "",
+        "isBot": true
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "pr": {
+     "html_url": "https://github.com/a/b/pull/4"
+    },
+    "html_url": "https://ignored"
+   },
+   "output": {
+    "value": {
+     "issueUrl": "https://github.com/a/b/pull/4",
+     "recordedContext": {
+      "comments": []
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "url": "https://github.com/a/b/issues/5",
+    "comments": [
+     {
+      "user": {
+       "login": "bot",
+       "type": "Bot"
+      },
+      "body": 5
+     },
+     null,
+     "text"
+    ]
+   },
+   "output": {
+    "value": {
+     "issueUrl": "https://github.com/a/b/issues/5",
+     "recordedContext": {
+      "comments": [
+       {
+        "author": "bot",
+        "body": "",
+        "isBot": true
+       },
+       {
+        "body": "",
+        "isBot": false
+       },
+       {
+        "body": "",
+        "isBot": false
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "comments": [
+     {
+      "body": "0"
+     },
+     {
+      "body": "1"
+     },
+     {
+      "body": "2"
+     },
+     {
+      "body": "3"
+     },
+     {
+      "body": "4"
+     },
+     {
+      "body": "5"
+     },
+     {
+      "body": "6"
+     },
+     {
+      "body": "7"
+     },
+     {
+      "body": "8"
+     },
+     {
+      "body": "9"
+     },
+     {
+      "body": "10"
+     },
+     {
+      "body": "11"
+     },
+     {
+      "body": "12"
+     },
+     {
+      "body": "13"
+     },
+     {
+      "body": "14"
+     },
+     {
+      "body": "15"
+     },
+     {
+      "body": "16"
+     },
+     {
+      "body": "17"
+     },
+     {
+      "body": "18"
+     },
+     {
+      "body": "19"
+     },
+     {
+      "body": "20"
+     },
+     {
+      "body": "21"
+     },
+     {
+      "body": "22"
+     },
+     {
+      "body": "23"
+     },
+     {
+      "body": "24"
+     },
+     {
+      "body": "25"
+     },
+     {
+      "body": "26"
+     },
+     {
+      "body": "27"
+     },
+     {
+      "body": "28"
+     },
+     {
+      "body": "29"
+     },
+     {
+      "body": "30"
+     },
+     {
+      "body": "31"
+     },
+     {
+      "body": "32"
+     },
+     {
+      "body": "33"
+     },
+     {
+      "body": "34"
+     },
+     {
+      "body": "35"
+     },
+     {
+      "body": "36"
+     },
+     {
+      "body": "37"
+     },
+     {
+      "body": "38"
+     },
+     {
+      "body": "39"
+     },
+     {
+      "body": "40"
+     },
+     {
+      "body": "41"
+     },
+     {
+      "body": "42"
+     },
+     {
+      "body": "43"
+     },
+     {
+      "body": "44"
+     },
+     {
+      "body": "45"
+     },
+     {
+      "body": "46"
+     },
+     {
+      "body": "47"
+     },
+     {
+      "body": "48"
+     },
+     {
+      "body": "49"
+     },
+     {
+      "body": "50"
+     },
+     {
+      "body": "51"
+     },
+     {
+      "body": "52"
+     },
+     {
+      "body": "53"
+     },
+     {
+      "body": "54"
+     },
+     {
+      "body": "55"
+     },
+     {
+      "body": "56"
+     },
+     {
+      "body": "57"
+     },
+     {
+      "body": "58"
+     },
+     {
+      "body": "59"
+     },
+     {
+      "body": "60"
+     },
+     {
+      "body": "61"
+     },
+     {
+      "body": "62"
+     },
+     {
+      "body": "63"
+     },
+     {
+      "body": "64"
+     },
+     {
+      "body": "65"
+     },
+     {
+      "body": "66"
+     },
+     {
+      "body": "67"
+     },
+     {
+      "body": "68"
+     },
+     {
+      "body": "69"
+     },
+     {
+      "body": "70"
+     },
+     {
+      "body": "71"
+     },
+     {
+      "body": "72"
+     },
+     {
+      "body": "73"
+     },
+     {
+      "body": "74"
+     },
+     {
+      "body": "75"
+     },
+     {
+      "body": "76"
+     },
+     {
+      "body": "77"
+     },
+     {
+      "body": "78"
+     },
+     {
+      "body": "79"
+     },
+     {
+      "body": "80"
+     },
+     {
+      "body": "81"
+     },
+     {
+      "body": "82"
+     },
+     {
+      "body": "83"
+     },
+     {
+      "body": "84"
+     },
+     {
+      "body": "85"
+     },
+     {
+      "body": "86"
+     },
+     {
+      "body": "87"
+     },
+     {
+      "body": "88"
+     },
+     {
+      "body": "89"
+     },
+     {
+      "body": "90"
+     },
+     {
+      "body": "91"
+     },
+     {
+      "body": "92"
+     },
+     {
+      "body": "93"
+     },
+     {
+      "body": "94"
+     },
+     {
+      "body": "95"
+     },
+     {
+      "body": "96"
+     },
+     {
+      "body": "97"
+     },
+     {
+      "body": "98"
+     },
+     {
+      "body": "99"
+     },
+     {
+      "body": "100"
+     },
+     {
+      "body": "101"
+     },
+     {
+      "body": "102"
+     },
+     {
+      "body": "103"
+     },
+     {
+      "body": "104"
+     }
+    ],
+    "html_url": "https://github.com/a/b/issues/6"
+   },
+   "output": {
+    "value": {
+     "issueUrl": "https://github.com/a/b/issues/6",
+     "recordedContext": {
+      "comments": [
+       {
+        "body": "0",
+        "isBot": false
+       },
+       {
+        "body": "1",
+        "isBot": false
+       },
+       {
+        "body": "2",
+        "isBot": false
+       },
+       {
+        "body": "3",
+        "isBot": false
+       },
+       {
+        "body": "4",
+        "isBot": false
+       },
+       {
+        "body": "5",
+        "isBot": false
+       },
+       {
+        "body": "6",
+        "isBot": false
+       },
+       {
+        "body": "7",
+        "isBot": false
+       },
+       {
+        "body": "8",
+        "isBot": false
+       },
+       {
+        "body": "9",
+        "isBot": false
+       },
+       {
+        "body": "10",
+        "isBot": false
+       },
+       {
+        "body": "11",
+        "isBot": false
+       },
+       {
+        "body": "12",
+        "isBot": false
+       },
+       {
+        "body": "13",
+        "isBot": false
+       },
+       {
+        "body": "14",
+        "isBot": false
+       },
+       {
+        "body": "15",
+        "isBot": false
+       },
+       {
+        "body": "16",
+        "isBot": false
+       },
+       {
+        "body": "17",
+        "isBot": false
+       },
+       {
+        "body": "18",
+        "isBot": false
+       },
+       {
+        "body": "19",
+        "isBot": false
+       },
+       {
+        "body": "20",
+        "isBot": false
+       },
+       {
+        "body": "21",
+        "isBot": false
+       },
+       {
+        "body": "22",
+        "isBot": false
+       },
+       {
+        "body": "23",
+        "isBot": false
+       },
+       {
+        "body": "24",
+        "isBot": false
+       },
+       {
+        "body": "25",
+        "isBot": false
+       },
+       {
+        "body": "26",
+        "isBot": false
+       },
+       {
+        "body": "27",
+        "isBot": false
+       },
+       {
+        "body": "28",
+        "isBot": false
+       },
+       {
+        "body": "29",
+        "isBot": false
+       },
+       {
+        "body": "30",
+        "isBot": false
+       },
+       {
+        "body": "31",
+        "isBot": false
+       },
+       {
+        "body": "32",
+        "isBot": false
+       },
+       {
+        "body": "33",
+        "isBot": false
+       },
+       {
+        "body": "34",
+        "isBot": false
+       },
+       {
+        "body": "35",
+        "isBot": false
+       },
+       {
+        "body": "36",
+        "isBot": false
+       },
+       {
+        "body": "37",
+        "isBot": false
+       },
+       {
+        "body": "38",
+        "isBot": false
+       },
+       {
+        "body": "39",
+        "isBot": false
+       },
+       {
+        "body": "40",
+        "isBot": false
+       },
+       {
+        "body": "41",
+        "isBot": false
+       },
+       {
+        "body": "42",
+        "isBot": false
+       },
+       {
+        "body": "43",
+        "isBot": false
+       },
+       {
+        "body": "44",
+        "isBot": false
+       },
+       {
+        "body": "45",
+        "isBot": false
+       },
+       {
+        "body": "46",
+        "isBot": false
+       },
+       {
+        "body": "47",
+        "isBot": false
+       },
+       {
+        "body": "48",
+        "isBot": false
+       },
+       {
+        "body": "49",
+        "isBot": false
+       },
+       {
+        "body": "50",
+        "isBot": false
+       },
+       {
+        "body": "51",
+        "isBot": false
+       },
+       {
+        "body": "52",
+        "isBot": false
+       },
+       {
+        "body": "53",
+        "isBot": false
+       },
+       {
+        "body": "54",
+        "isBot": false
+       },
+       {
+        "body": "55",
+        "isBot": false
+       },
+       {
+        "body": "56",
+        "isBot": false
+       },
+       {
+        "body": "57",
+        "isBot": false
+       },
+       {
+        "body": "58",
+        "isBot": false
+       },
+       {
+        "body": "59",
+        "isBot": false
+       },
+       {
+        "body": "60",
+        "isBot": false
+       },
+       {
+        "body": "61",
+        "isBot": false
+       },
+       {
+        "body": "62",
+        "isBot": false
+       },
+       {
+        "body": "63",
+        "isBot": false
+       },
+       {
+        "body": "64",
+        "isBot": false
+       },
+       {
+        "body": "65",
+        "isBot": false
+       },
+       {
+        "body": "66",
+        "isBot": false
+       },
+       {
+        "body": "67",
+        "isBot": false
+       },
+       {
+        "body": "68",
+        "isBot": false
+       },
+       {
+        "body": "69",
+        "isBot": false
+       },
+       {
+        "body": "70",
+        "isBot": false
+       },
+       {
+        "body": "71",
+        "isBot": false
+       },
+       {
+        "body": "72",
+        "isBot": false
+       },
+       {
+        "body": "73",
+        "isBot": false
+       },
+       {
+        "body": "74",
+        "isBot": false
+       },
+       {
+        "body": "75",
+        "isBot": false
+       },
+       {
+        "body": "76",
+        "isBot": false
+       },
+       {
+        "body": "77",
+        "isBot": false
+       },
+       {
+        "body": "78",
+        "isBot": false
+       },
+       {
+        "body": "79",
+        "isBot": false
+       },
+       {
+        "body": "80",
+        "isBot": false
+       },
+       {
+        "body": "81",
+        "isBot": false
+       },
+       {
+        "body": "82",
+        "isBot": false
+       },
+       {
+        "body": "83",
+        "isBot": false
+       },
+       {
+        "body": "84",
+        "isBot": false
+       },
+       {
+        "body": "85",
+        "isBot": false
+       },
+       {
+        "body": "86",
+        "isBot": false
+       },
+       {
+        "body": "87",
+        "isBot": false
+       },
+       {
+        "body": "88",
+        "isBot": false
+       },
+       {
+        "body": "89",
+        "isBot": false
+       },
+       {
+        "body": "90",
+        "isBot": false
+       },
+       {
+        "body": "91",
+        "isBot": false
+       },
+       {
+        "body": "92",
+        "isBot": false
+       },
+       {
+        "body": "93",
+        "isBot": false
+       },
+       {
+        "body": "94",
+        "isBot": false
+       },
+       {
+        "body": "95",
+        "isBot": false
+       },
+       {
+        "body": "96",
+        "isBot": false
+       },
+       {
+        "body": "97",
+        "isBot": false
+       },
+       {
+        "body": "98",
+        "isBot": false
+       },
+       {
+        "body": "99",
+        "isBot": false
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "input": {},
+   "output": {
+    "error": "Recorded GitHub export must include html_url or url"
+   }
+  },
+  {
+   "input": null,
+   "output": {
+    "error": "Recorded GitHub export must include html_url or url"
+   }
+  },
+  {
+   "input": {
+    "issue": "x",
+    "html_url": "https://github.com/a/b/issues/7"
+   },
+   "output": {
+    "value": {
+     "issueUrl": "https://github.com/a/b/issues/7",
+     "recordedContext": {
+      "comments": []
+     }
+    }
+   }
+  }
+ ],
+ "execution": [
+  {
+   "env": {},
+   "input": {},
+   "timeoutMs": 60000,
+   "request": {
+    "url": "http://localhost/api/v1/chat/completions",
+    "headers": {
+     "content-type": "application/json"
+    },
+    "body": {
+     "model": "auto/quality",
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are the RedRouter Issue Agent. Analyze only the recorded GitHub context and produce a concise, actionable triage response. Do not claim to have accessed external state."
+      },
+      {
+       "role": "user",
+       "content": "Issue: acme/demo#12\nURL: https://github.com/acme/demo/issues/12\nIntent: bugfix\nTitle: Login is broken after upgrade\nRecorded context:\nLogin is broken after upgrade\nSteps: 1. sign in 2. see error word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\nSame here, regression since 3.1\nBuild failed\napi_key=[REDACTED] leaked"
+      }
+     ],
+     "max_tokens": 1200,
+     "temperature": 0,
+     "stream": false
+    }
+   }
+  },
+  {
+   "env": {
+    "OMNIROUTE_ISSUE_AGENT_MODEL": " gpt-4o ",
+    "OMNIROUTE_ISSUE_AGENT_PROVIDER": "openai",
+    "OMNIROUTE_ISSUE_AGENT_ROUTING_POLICY": "fast",
+    "OMNIROUTE_ISSUE_AGENT_TIMEOUT_MS": "500000"
+   },
+   "input": {},
+   "timeoutMs": 120000,
+   "request": {
+    "url": "http://localhost/api/v1/chat/completions",
+    "headers": {
+     "content-type": "application/json",
+     "x-omniroute-mode": "fast"
+    },
+    "body": {
+     "model": "openai/gpt-4o",
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are the RedRouter Issue Agent. Analyze only the recorded GitHub context and produce a concise, actionable triage response. Do not claim to have accessed external state."
+      },
+      {
+       "role": "user",
+       "content": "Issue: acme/demo#12\nURL: https://github.com/acme/demo/issues/12\nIntent: bugfix\nTitle: Login is broken after upgrade\nRecorded context:\nLogin is broken after upgrade\nSteps: 1. sign in 2. see error word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\nSame here, regression since 3.1\nBuild failed\napi_key=[REDACTED] leaked"
+      }
+     ],
+     "max_tokens": 1200,
+     "temperature": 0,
+     "stream": false
+    }
+   }
+  },
+  {
+   "env": {
+    "OMNIROUTE_ISSUE_AGENT_PROVIDER": "openai"
+   },
+   "input": {
+    "model": "anthropic/claude"
+   },
+   "timeoutMs": 60000,
+   "request": {
+    "url": "http://localhost/api/v1/chat/completions",
+    "headers": {
+     "content-type": "application/json"
+    },
+    "body": {
+     "model": "anthropic/claude",
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are the RedRouter Issue Agent. Analyze only the recorded GitHub context and produce a concise, actionable triage response. Do not claim to have accessed external state."
+      },
+      {
+       "role": "user",
+       "content": "Issue: acme/demo#12\nURL: https://github.com/acme/demo/issues/12\nIntent: bugfix\nTitle: Login is broken after upgrade\nRecorded context:\nLogin is broken after upgrade\nSteps: 1. sign in 2. see error word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\nSame here, regression since 3.1\nBuild failed\napi_key=[REDACTED] leaked"
+      }
+     ],
+     "max_tokens": 1200,
+     "temperature": 0,
+     "stream": false
+    }
+   }
+  },
+  {
+   "env": {
+    "OMNIROUTE_ISSUE_AGENT_MODEL": "x"
+   },
+   "input": {
+    "model": " ",
+    "provider": "p",
+    "routingPolicy": " ",
+    "timeoutMs": 1500.7
+   },
+   "timeoutMs": 1500,
+   "request": {
+    "url": "http://localhost/api/v1/chat/completions",
+    "headers": {
+     "content-type": "application/json"
+    },
+    "body": {
+     "model": "auto/quality",
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are the RedRouter Issue Agent. Analyze only the recorded GitHub context and produce a concise, actionable triage response. Do not claim to have accessed external state."
+      },
+      {
+       "role": "user",
+       "content": "Issue: acme/demo#12\nURL: https://github.com/acme/demo/issues/12\nIntent: bugfix\nTitle: Login is broken after upgrade\nRecorded context:\nLogin is broken after upgrade\nSteps: 1. sign in 2. see error word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\nSame here, regression since 3.1\nBuild failed\napi_key=[REDACTED] leaked"
+      }
+     ],
+     "max_tokens": 1200,
+     "temperature": 0,
+     "stream": false
+    }
+   }
+  },
+  {
+   "env": {
+    "OMNIROUTE_ISSUE_AGENT_TIMEOUT_MS": "-1"
+   },
+   "input": {},
+   "timeoutMs": 60000,
+   "request": {
+    "url": "http://localhost/api/v1/chat/completions",
+    "headers": {
+     "content-type": "application/json"
+    },
+    "body": {
+     "model": "auto/quality",
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are the RedRouter Issue Agent. Analyze only the recorded GitHub context and produce a concise, actionable triage response. Do not claim to have accessed external state."
+      },
+      {
+       "role": "user",
+       "content": "Issue: acme/demo#12\nURL: https://github.com/acme/demo/issues/12\nIntent: bugfix\nTitle: Login is broken after upgrade\nRecorded context:\nLogin is broken after upgrade\nSteps: 1. sign in 2. see error word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\nSame here, regression since 3.1\nBuild failed\napi_key=[REDACTED] leaked"
+      }
+     ],
+     "max_tokens": 1200,
+     "temperature": 0,
+     "stream": false
+    }
+   }
+  },
+  {
+   "env": {
+    "OMNIROUTE_ISSUE_AGENT_TIMEOUT_MS": "abc"
+   },
+   "input": {
+    "timeoutMs": 0
+   },
+   "timeoutMs": 60000,
+   "request": {
+    "url": "http://localhost/api/v1/chat/completions",
+    "headers": {
+     "content-type": "application/json"
+    },
+    "body": {
+     "model": "auto/quality",
+     "messages": [
+      {
+       "role": "system",
+       "content": "You are the RedRouter Issue Agent. Analyze only the recorded GitHub context and produce a concise, actionable triage response. Do not claim to have accessed external state."
+      },
+      {
+       "role": "user",
+       "content": "Issue: acme/demo#12\nURL: https://github.com/acme/demo/issues/12\nIntent: bugfix\nTitle: Login is broken after upgrade\nRecorded context:\nLogin is broken after upgrade\nSteps: 1. sign in 2. see error word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\nSame here, regression since 3.1\nBuild failed\napi_key=[REDACTED] leaked"
+      }
+     ],
+     "max_tokens": 1200,
+     "temperature": 0,
+     "stream": false
+    }
+   }
+  }
+ ],
+ "validation": {
+  "runs": [
+   {
+    "input": {
+     "mode": "recorded-triage"
+    },
+    "output": {
+     "success": true,
+     "data": {
+      "mode": "recorded-triage"
+     }
+    }
+   },
+   {
+    "input": {
+     "mode": 5,
+     "issueUrl": 1,
+     "dryRun": "no"
+    },
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "mode",
+        "message": "Invalid input: expected string, received number"
+       },
+       {
+        "field": "issueUrl",
+        "message": "Invalid input: expected string, received number"
+       },
+       {
+        "field": "dryRun",
+        "message": "Invalid input: expected boolean, received string"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "model": "",
+     "provider": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+     "routingPolicy": ""
+    },
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "model",
+        "message": "Too small: expected string to have >=1 characters"
+       },
+       {
+        "field": "provider",
+        "message": "Too big: expected string to have <=128 characters"
+       },
+       {
+        "field": "routingPolicy",
+        "message": "Too small: expected string to have >=1 characters"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "model": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+     "timeoutMs": 1.5
+    },
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "model",
+        "message": "Too big: expected string to have <=256 characters"
+       },
+       {
+        "field": "timeoutMs",
+        "message": "Invalid input: expected int, received number"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "timeoutMs": 0
+    },
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "timeoutMs",
+        "message": "Too small: expected number to be >=1"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "timeoutMs": 120001
+    },
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "timeoutMs",
+        "message": "Too big: expected number to be <=120000"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "timeoutMs": "5"
+    },
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "timeoutMs",
+        "message": "Invalid input: expected number, received string"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": [],
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "",
+        "message": "Invalid input: expected object, received array"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": null,
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "",
+        "message": "Invalid input: expected object, received null"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "recordedContext": 5,
+     "githubExport": "x",
+     "extra": true
+    },
+    "output": {
+     "success": true,
+     "data": {
+      "recordedContext": 5,
+      "githubExport": "x"
+     }
+    }
+   }
+  ],
+  "reports": [
+   {
+    "input": {
+     "title": "Quota exceeded"
+    },
+    "output": {
+     "success": true,
+     "data": {
+      "title": "Quota exceeded"
+     }
+    }
+   },
+   {
+    "input": {},
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "title",
+        "message": "Invalid input: expected string, received undefined"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "title": ""
+    },
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "title",
+        "message": "Too small: expected string to have >=1 characters"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "title": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+     "provider": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+    },
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "title",
+        "message": "Too big: expected string to have <=300 characters"
+       },
+       {
+        "field": "provider",
+        "message": "Too big: expected string to have <=80 characters"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "title": "t",
+     "accountId": 5,
+     "requestId": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "errorCode": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "accountId",
+        "message": "Invalid input: expected string, received number"
+       },
+       {
+        "field": "requestId",
+        "message": "Too big: expected string to have <=200 characters"
+       },
+       {
+        "field": "errorCode",
+        "message": "Too big: expected string to have <=100 characters"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "title": "t",
+     "details": [],
+     "labels": [
+      "ok",
+      "lllllllllllllllllllllllllllllllllllllllllllllllllll",
+      3
+     ]
+    },
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "details",
+        "message": "Invalid input: expected record, received array"
+       },
+       {
+        "field": "labels.1",
+        "message": "Too big: expected string to have <=50 characters"
+       },
+       {
+        "field": "labels.2",
+        "message": "Invalid input: expected string, received number"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": {
+     "title": "t",
+     "labels": "x"
+    },
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "labels",
+        "message": "Invalid input: expected array, received string"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "input": "text",
+    "output": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "",
+        "message": "Invalid input: expected object, received string"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ }
+}

@@ -150,7 +150,7 @@ const INVENTORY: &[(&str, TableClass)] = &[
     ("proxy_subscriptions", Refused("proxy subscriptions")),
     ("free_proxies", Refused("free proxies")),
     ("middleware_hooks", Refused("middleware hooks")),
-    ("plugins", Refused("plugins")),
+    ("plugins", Handled),
     ("eval_suites", Refused("evals")),
     ("eval_cases", Refused("evals")),
     ("eval_runs", Refused("evals")),

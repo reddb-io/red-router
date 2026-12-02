@@ -1110,6 +1110,7 @@ async fn legacy_a2a_tasks_import_with_their_events() {
         INSERT INTO cloud_agent_credentials (provider_id, api_key_encrypted, base_url, updated_at) VALUES ('jules', 'jules-plain-key', NULL, '2026-01-01 00:00:00');
         CREATE TABLE cloud_agent_tasks (id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, external_id TEXT, status TEXT NOT NULL DEFAULT 'queued', prompt TEXT NOT NULL, source TEXT NOT NULL, options TEXT DEFAULT '{}', result TEXT, activities TEXT DEFAULT '[]', error TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), completed_at TEXT);
         INSERT INTO cloud_agent_tasks (id, provider_id, external_id, status, prompt, source, created_at, updated_at) VALUES ('task_1_abc', 'jules', 's-1', 'running', 'fix it', '{"repoName":"r","repoUrl":"https://github.com/a/r"}', '2026-01-01T00:00:00.000Z', '2026-01-01 00:00:05');
+        INSERT INTO plugins (id, name, version, status, enabled, manifest, config, hooks, plugin_dir, installed_at, updated_at) VALUES ('p-1', 'audit-log', '1.2.0', 'inactive', 0, '{"name":"audit-log","version":"1.2.0","license":"MIT","main":"index.js","source":"local","tags":[],"requires":{"permissions":[]},"hooks":{"onRequest":true,"onResponse":false,"onError":false,"onInstall":false,"onActivate":false,"onDeactivate":false,"onUninstall":false,"onStreamComplete":false},"skills":[],"enabledByDefault":false,"configSchema":{}}', '{"level":"debug"}', '["onRequest"]', '/srv/plugins/audit-log', '2026-01-01 00:00:00', '2026-01-01 00:00:00');
         INSERT INTO key_value VALUES ('settings', 'customAgents', '[{"id":"mine","name":"Mine","binary":"mine","versionCommand":"mine --version","providerAlias":"mine","spawnArgs":[],"protocol":"stdio"}]');
         INSERT INTO a2a_tasks (id, state, skill_id, input_json, output_json, api_key_id, created_at, updated_at, completed_at, expires_at)
           VALUES ('task-done', 'completed', 'smart-routing', '{"skill":"smart-routing","messages":[{"role":"user","content":"hi"}]}', '[{"type":"text","content":"hello"}]', 'abc123', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:02.000Z', '2026-01-01T00:00:02.000Z', '2026-01-01T00:05:00.000Z');
@@ -1236,5 +1237,19 @@ async fn legacy_a2a_tasks_import_with_their_events() {
     .await
     .unwrap();
     assert!(agents.contains("\"versionCommand\":\"mine --version\""));
+    // Legacy plugins keep their row, configuration and directory.
+    assert_eq!(report.plugins.plugins, 1);
+    let (status, config, dir, manifest, installed): (String, String, String, String, String) =
+        sqlx::query_as(
+            "SELECT status, config, plugin_dir, manifest, installed_at FROM redrouter_plugins WHERE name = 'audit-log'",
+        )
+        .fetch_one(&mut saved)
+        .await
+        .unwrap();
+    assert_eq!(status, "inactive");
+    assert_eq!(config, r#"{"level":"debug"}"#);
+    assert_eq!(dir, "/srv/plugins/audit-log");
+    assert!(manifest.contains("\"onRequest\":true"));
+    assert_eq!(installed, "2026-01-01T00:00:00.000Z");
     saved.close().await.unwrap();
 }

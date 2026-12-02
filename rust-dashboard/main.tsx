@@ -35,6 +35,8 @@ const A2a = lazy(() => import("./A2a"));
 const AcpAgents = lazy(() => import("./AcpAgents"));
 const Conductor = lazy(() => import("./Conductor"));
 const CloudAgents = lazy(() => import("./CloudAgents"));
+const Plugins = lazy(() => import("./Plugins"));
+const Orchestration = lazy(() => import("./Orchestration"));
 const UsageReport = lazy(() => import("./UsageReport"));
 const RequestLog = lazy(() => import("./RequestLog"));
 const OidcSettings = lazy(() => import("./OidcSettings"));
@@ -77,6 +79,8 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   "acp-agents": AcpAgents,
   conductor: Conductor,
   "cloud-agents": CloudAgents,
+  plugins: Plugins,
+  orchestration: Orchestration,
   oidc: OidcSettings,
   "access-tokens": AccessTokens,
   relay: Relay,
@@ -136,7 +140,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "System",
     description: "Settings, authentication and security",
     icon: "settings",
-    pages: ["settings", "guardrails", "memory", "a2a", "acp-agents", "conductor", "cloud-agents", "oidc", "access-tokens", "proxies"],
+    pages: ["settings", "guardrails", "memory", "a2a", "acp-agents", "conductor", "cloud-agents", "orchestration", "plugins", "oidc", "access-tokens", "proxies"],
   },
 ] as const;
 
@@ -165,6 +169,8 @@ const pageIcons: Record<SpaPageId, string> = {
   "acp-agents": "smart_toy",
   conductor: "lan",
   "cloud-agents": "cloud",
+  plugins: "extension",
+  orchestration: "account_tree",
   oidc: "settings_account_box",
   "access-tokens": "terminal",
   relay: "swap_horiz",

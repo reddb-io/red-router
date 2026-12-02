@@ -71,6 +71,8 @@ mod github_token_renewal;
 mod gitlab_duo_refresh;
 #[path = "guardrail_events.rs"]
 pub mod guardrail_events;
+#[path = "issue_agent_api.rs"]
+pub mod issue_agent_api;
 #[path = "kimi_coding_refresh.rs"]
 mod kimi_coding_refresh;
 #[path = "kiro_refresh.rs"]
@@ -99,6 +101,8 @@ pub mod memory_vectors;
 pub mod modality_bridge_api;
 #[path = "muse_code_refresh.rs"]
 mod muse_code_refresh;
+#[path = "plugins_api.rs"]
+pub mod plugins_api;
 #[path = "pricing.rs"]
 pub mod pricing;
 #[path = "proxy_health.rs"]
@@ -363,6 +367,10 @@ struct Inner {
     allow_private: bool,
     /// The Conductor hub configuration, caches and bridge switch.
     conductor: conductor_api::Bridge,
+    /// The plugin host configuration, loaded plugins and hook registry.
+    plugins: plugins_api::Runtime,
+    /// The Issue Agent switch, audit directory and GitHub reporter.
+    issue_agent: StdMutex<issue_agent_api::IssueAgentConfig>,
 }
 
 #[derive(Clone)]
@@ -2844,6 +2852,8 @@ impl ControlPlane {
             encryption_key: Zeroizing::new(encryption_key.to_owned()),
             allow_private,
             conductor: conductor_api::Bridge::from_env(),
+            plugins: plugins_api::Runtime::from_env(),
+            issue_agent: StdMutex::new(issue_agent_api::IssueAgentConfig::from_env()),
         }));
         plane.refresh().await?;
         plane.refresh_clients().await?;
