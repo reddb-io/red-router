@@ -12537,6 +12537,7 @@ include!("cases/legacy_openference.rs");
 
 include!("cases/legacy_cline.rs");
 include!("cases/legacy_vertex.rs");
+include!("cases/gemini_chat_translation.rs");
 
 include!("cases/legacy_kiro.rs");
 

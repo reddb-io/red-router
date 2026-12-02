@@ -167,6 +167,10 @@ pub(crate) fn is_vertex(provider: Option<&str>) -> bool {
 pub(crate) const EXPRESS_GEMINI_BASE_URL: &str =
     "https://aiplatform.googleapis.com/v1/publishers/google/models";
 
+/// Legacy `buildExpressGeminiUrl`: an Express key asked for a model of
+/// another publisher.
+pub(crate) const EXPRESS_PARTNER_MODELS: &str = "Vertex partner models require project-scoped credentials; Express API keys support Gemini models only";
+
 /// Whether an account base is the project-less Express endpoint.
 pub(crate) fn is_express_base(base: &reqwest::Url) -> bool {
     !base.path().contains("/projects/")
@@ -256,6 +260,12 @@ pub(crate) fn normalize_model_id(model: &str) -> String {
         {
             return id.to_owned();
         }
+    }
+    // An id that already names its publisher is sent as it is. The legacy
+    // prefixes it again (`deepseek-ai/deepseek-ai/...`), a name no endpoint
+    // serves.
+    if trimmed.contains('/') {
+        return trimmed.to_owned();
     }
     let lower = trimmed.to_lowercase();
     if lower.starts_with("grok-") {
@@ -816,7 +826,16 @@ mod chat_tests {
     fn model_ids_and_transports_follow_the_legacy() {
         for case in oracle("model") {
             let model = case["model"].as_str().expect("model");
-            assert_eq!(normalize_model_id(model), case["normalized"], "{model}");
+            // The legacy prefixes an already namespaced MaaS id a second time;
+            // the port sends the name once.
+            let doubled = model
+                .split_once('/')
+                .is_some_and(|(publisher, _)| case["normalized"] == format!("{publisher}/{model}"));
+            if doubled {
+                assert_eq!(normalize_model_id(model), model, "{model}");
+            } else {
+                assert_eq!(normalize_model_id(model), case["normalized"], "{model}");
+            }
             let expected = match case["transport"].as_str() {
                 Some("gemini") => Transport::Gemini,
                 Some("anthropic") => Transport::Anthropic,

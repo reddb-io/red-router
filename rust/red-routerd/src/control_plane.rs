@@ -6186,6 +6186,10 @@ impl ControlPlane {
                     (ProviderProtocol::OpenAi, ProviderProtocol::Antigravity) => {
                         ProviderProtocol::OpenAiToAntigravity
                     }
+                    // Legacy translator: every Gemini-format provider serves chat.
+                    (ProviderProtocol::OpenAi, ProviderProtocol::Gemini) => {
+                        ProviderProtocol::OpenAiToGemini
+                    }
                     // Legacy imageRegistry: these providers serve images beside chat.
                     (ProviderProtocol::OpenAiImages, ProviderProtocol::OpenAi)
                         if crate::image_generation::serves_images(&account.record.provider) =>
@@ -6258,13 +6262,12 @@ impl ControlPlane {
                     (requested, actual) if requested == actual => requested,
                     _ => return None,
                 };
-                // A Vertex account also carries Claude, Mistral and MaaS models;
-                // an Express account serves Gemini models only.
+                // A Vertex account also carries Claude, Mistral and MaaS models.
+                // An Express key without a project serves Gemini models only;
+                // its request answers the legacy refusal.
                 let valid_model =
                     if crate::vertex::is_vertex(Some(account.record.provider.as_str())) {
-                        reqwest::Url::parse(&account.record.upstream_url).is_ok_and(|base| {
-                            crate::vertex::valid_model(model, crate::vertex::is_express_base(&base))
-                        })
+                        crate::vertex::valid_model(model, false)
                     } else {
                         crate::valid_gemini_model(model)
                     };
@@ -6273,6 +6276,7 @@ impl ControlPlane {
                     ProviderProtocol::Gemini
                         | ProviderProtocol::Antigravity
                         | ProviderProtocol::OpenAiToAntigravity
+                        | ProviderProtocol::OpenAiToGemini
                 ) && !valid_model
                 {
                     return None;
@@ -14381,7 +14385,9 @@ async fn probe_provider(
         ProviderProtocol::Antigravity => {
             return Err("Antigravity diagnostics require persisted project metadata")
         }
-        ProviderProtocol::OpenAiToAnthropic | ProviderProtocol::OpenAiToAntigravity => {
+        ProviderProtocol::OpenAiToAnthropic
+        | ProviderProtocol::OpenAiToAntigravity
+        | ProviderProtocol::OpenAiToGemini => {
             return Err("translated providers cannot be diagnosed directly")
         }
     };
@@ -16047,6 +16053,11 @@ fn validate_combo(input: &ComboInput) -> Result<(), &'static str> {
                     | ProviderProtocol::Antigravity
                     | ProviderProtocol::OpenAiToAntigravity
             ) && !crate::valid_gemini_model(&target.model))
+            // A Vertex account in a chat combo also names Claude, Mistral and
+            // MaaS models; the request checks the model it puts in the path.
+            || (protocol == ProviderProtocol::OpenAiToGemini
+                && !crate::valid_gemini_model(&target.model)
+                && !crate::vertex::valid_model(&target.model, false))
         {
             return Err("invalid combo target model");
         }

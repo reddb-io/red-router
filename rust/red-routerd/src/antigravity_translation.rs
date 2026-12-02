@@ -2,9 +2,15 @@
 //!
 //! The translator intentionally rejects fields and event shapes it cannot
 //! preserve. Antigravity uploads are finite JSON, while responses are always
-//! Cloud Code SSE even for a non-streaming OpenAI caller.
+//! Cloud Code SSE even for a non-streaming OpenAI caller. The SSE frame
+//! reader is the one the plain Gemini translation uses
+//! (`gemini_translation`); the envelope, the default system prompt and the
+//! thought signature replay are Antigravity's own.
 use crate::{
-    accounting::ChatUsage, control_plane::ControlPlane, usage_stream::UsageContext,
+    accounting::ChatUsage,
+    control_plane::ControlPlane,
+    gemini_translation::{decode_frame, frame_end, MAX_BUFFER},
+    usage_stream::UsageContext,
     ProviderLoadGuard, HEADER_TIMEOUT,
 };
 use axum::body::{Body, Bytes};
@@ -19,7 +25,6 @@ use std::{
 };
 use tokio::sync::{mpsc, OwnedSemaphorePermit};
 
-const MAX_BUFFER: usize = 2 * 1024 * 1024;
 pub(crate) const MAX_TOOL_CALLS: usize = 128;
 const SIGNATURE_BYPASS: &str = "skip_thought_signature_validator";
 const DEFAULT_SYSTEM: &str = "You are Antigravity, a powerful agentic AI coding assistant designed by the Google Deepmind team working on Advanced Agentic Coding.\nYou are pair programming with a USER to solve their coding task.\n**Absolute paths only**\n**Proactiveness**";
@@ -63,39 +68,6 @@ fn invalid() -> io::Error {
         io::ErrorKind::InvalidData,
         "invalid or unsupported Antigravity stream",
     )
-}
-
-fn frame_end(bytes: &[u8]) -> Option<usize> {
-    let lf = bytes
-        .windows(2)
-        .position(|value| value == b"\n\n")
-        .map(|at| at + 2);
-    let crlf = bytes
-        .windows(4)
-        .position(|value| value == b"\r\n\r\n")
-        .map(|at| at + 4);
-    match (lf, crlf) {
-        (Some(left), Some(right)) => Some(left.min(right)),
-        (left, right) => left.or(right),
-    }
-}
-
-fn decode_frame(frame: &[u8]) -> Result<Value, ()> {
-    let text = std::str::from_utf8(frame).map_err(|_| ())?;
-    let mut data = String::new();
-    for line in text.lines() {
-        let line = line.trim_end_matches('\r');
-        if let Some(value) = line.strip_prefix("data:") {
-            if !data.is_empty() {
-                data.push('\n');
-            }
-            data.push_str(value.strip_prefix(' ').unwrap_or(value));
-        }
-    }
-    if data.is_empty() || data.len() > MAX_BUFFER {
-        return Err(());
-    }
-    serde_json::from_str(&data).map_err(|_| ())
 }
 
 fn object<'a>(value: &'a Value, allowed: &[&str]) -> Result<&'a Map<String, Value>, ()> {

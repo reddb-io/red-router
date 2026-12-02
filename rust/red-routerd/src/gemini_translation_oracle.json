@@ -1,0 +1,8556 @@
+{
+ "requests": [
+  {
+   "name": "plain text",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "one system message alone is a user turn",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "system",
+      "content": "only"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "only"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "system instructions",
+   "model": "gemini-2.5-pro",
+   "body": {
+    "messages": [
+     {
+      "role": "system",
+      "content": "be brief"
+     },
+     {
+      "role": "system",
+      "content": [
+       {
+        "type": "text",
+        "text": "and "
+       },
+       {
+        "type": "text",
+        "text": "kind"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "data:image/png;base64,AAAA"
+        }
+       }
+      ]
+     },
+     {
+      "role": "developer",
+      "content": "dropped"
+     },
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-pro",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "systemInstruction": {
+     "role": "system",
+     "parts": [
+      {
+       "text": "be brief"
+      },
+      {
+       "text": "and kind"
+      }
+     ]
+    }
+   },
+   "names": []
+  },
+  {
+   "name": "generation settings",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "temperature": 0.2,
+    "top_p": 0.9,
+    "top_k": 40,
+    "stop": "END",
+    "max_tokens": 50
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "temperature": 0.2,
+     "topP": 0.9,
+     "topK": 40,
+     "stopSequences": [
+      "END"
+     ],
+     "maxOutputTokens": 50,
+     "thinkingConfig": {
+      "thinkingBudget": 25,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "stop list and completion tokens",
+   "model": "gemini-2.5-pro",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "stop": [
+     "a",
+     "b"
+    ],
+    "max_completion_tokens": 100,
+    "temperature": null
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-pro",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "temperature": null,
+     "stopSequences": [
+      "a",
+      "b"
+     ],
+     "maxOutputTokens": 100,
+     "thinkingConfig": {
+      "thinkingBudget": 128,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "output cap of the model",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "max_tokens": 9000000
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "unknown model",
+   "model": "custom-model",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "max_tokens": 12
+   },
+   "vertex": false,
+   "output": {
+    "model": "custom-model",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 12
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "older models take no thinking default",
+   "model": "gemini-2.0-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.0-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {},
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "gemini 1 takes no thinking default",
+   "model": "gemini-1.5-pro",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-1.5-pro",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {},
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "gemini 3 flash",
+   "model": "gemini-3-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-3-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "gemini 3 pro preview",
+   "model": "gemini-3-pro-preview",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-3-pro-preview",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65535,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "flash lite keeps its minimum",
+   "model": "gemini-2.5-flash-lite",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "max_tokens": 100
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash-lite",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 100,
+     "thinkingConfig": {
+      "thinkingBudget": 512,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "pro keeps its minimum",
+   "model": "gemini-2.5-pro",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "max_tokens": 100
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-pro",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 100,
+     "thinkingConfig": {
+      "thinkingBudget": 128,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "gemma takes no thinking",
+   "model": "gemma-4-27b",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "reasoning_effort": "high"
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemma-4-27b",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {},
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "reasoning effort none",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "reasoning_effort": "none"
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 0,
+      "includeThoughts": false
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "reasoning effort low",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "reasoning_effort": "low"
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 1024,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "reasoning effort medium",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "reasoning_effort": "medium"
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 8192,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "reasoning effort high",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "reasoning_effort": "high"
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "reasoning effort auto",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "reasoning_effort": "auto"
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "reasoning effort max",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "reasoning_effort": "max"
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "reasoning effort xhigh",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "reasoning_effort": "xhigh"
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "reasoning effort weird",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "reasoning_effort": "weird"
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 0,
+      "includeThoughts": false
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "reasoning effort on a capped model",
+   "model": "gemini-3-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "reasoning_effort": "high"
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-3-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 0,
+      "includeThoughts": false
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "claude thinking budget",
+   "model": "gemini-2.5-pro",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "thinking": {
+     "type": "enabled",
+     "budget_tokens": 2048
+    }
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-pro",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "thinkingConfig": {
+      "thinkingBudget": 2048,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "claude thinking zero",
+   "model": "gemini-2.5-pro",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "thinking": {
+     "type": "enabled",
+     "budget_tokens": 0
+    }
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-pro",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "thinkingConfig": {
+      "thinkingBudget": 0,
+      "includeThoughts": false
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "claude thinking on a capped model",
+   "model": "gemini-3-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "thinking": {
+     "type": "enabled",
+     "budget_tokens": 2048
+    }
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-3-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "claude thinking without a number",
+   "model": "gemini-2.5-pro",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "thinking": {
+     "type": "enabled",
+     "budget_tokens": "auto"
+    }
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-pro",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "explicit thinking level",
+   "model": "gemini-3-pro-preview",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "thinking_level": " high "
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-3-pro-preview",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65535,
+     "thinkingConfig": {
+      "includeThoughts": true,
+      "thinkingLevel": "high"
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "explicit thinking level with effort",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "thinkingLevel": "low",
+    "reasoning_effort": "medium"
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "includeThoughts": true,
+      "thinkingLevel": "low"
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "nested thinking level",
+   "model": "gemini-1.5-pro",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "generationConfig": {
+     "thinkingConfig": {
+      "thinkingLevel": "medium"
+     }
+    }
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-1.5-pro",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "thinkingConfig": {
+      "thinkingLevel": "medium"
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "safety settings and cached content",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "BLOCK_NONE"
+     }
+    ],
+    "cachedContent": "cachedContents/abc"
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "BLOCK_NONE"
+     }
+    ],
+    "cachedContent": "cachedContents/abc"
+   },
+   "names": []
+  },
+  {
+   "name": "images and files",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "look"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "data:image/png;base64,AAAA"
+        }
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "https://example.com/a.png"
+        }
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "ftp://example.com/a.png"
+        }
+       },
+       {
+        "type": "image",
+        "image": "data:image/jpeg;base64,BBBB"
+       },
+       {
+        "type": "image",
+        "image": {
+         "url": "data:image/webp;base64,CCCC"
+        }
+       },
+       {
+        "type": "file",
+        "file": {
+         "filename": "a.pdf",
+         "file_data": "data:application/pdf;base64,JVBE"
+        }
+       },
+       {
+        "type": "file",
+        "file": {
+         "file_data": "JVBERi0="
+        }
+       },
+       {
+        "type": "file",
+        "data": "QUJD",
+        "mime_type": "text/plain"
+       },
+       {
+        "type": "input_file",
+        "file_url": "https://example.com/doc.pdf"
+       },
+       {
+        "type": "document",
+        "document": {
+         "url": "data:text/csv;base64,YSxi"
+        }
+       },
+       {
+        "type": "input_audio",
+        "input_audio": {
+         "data": "data:audio/wav;base64,UklG",
+         "format": "MP3"
+        }
+       },
+       {
+        "type": "audio",
+        "audio": {
+         "data": "T2dn"
+        }
+       },
+       {
+        "type": "input_audio",
+        "input_audio": {
+         "data": ""
+        }
+       },
+       {
+        "type": "audio_url",
+        "audio_url": {
+         "url": "data:audio/ogg;codecs=opus;base64,T2dn"
+        }
+       },
+       {
+        "type": "audio_url",
+        "audio_url": {
+         "url": "https://example.com/a.ogg"
+        }
+       },
+       {
+        "inline_data": {
+         "mime_type": "image/gif",
+         "data": "R0lG"
+        }
+       },
+       {
+        "inlineData": {
+         "data": "data:image/png;base64,iVBO"
+        }
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/png",
+         "data": "iVBO"
+        }
+       },
+       {
+        "type": "document",
+        "source": {
+         "type": "base64",
+         "data": "JVBE"
+        }
+       },
+       {
+        "type": "text"
+       },
+       {
+        "type": "unknown",
+        "value": 1
+       },
+       "bare"
+      ]
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "look"
+       },
+       {
+        "inlineData": {
+         "mimeType": "image/png",
+         "data": "AAAA"
+        }
+       },
+       {
+        "fileData": {
+         "fileUri": "https://example.com/a.png",
+         "mimeType": "image/*"
+        }
+       },
+       {
+        "inlineData": {
+         "mimeType": "image/jpeg",
+         "data": "BBBB"
+        }
+       },
+       {
+        "inlineData": {
+         "mimeType": "image/webp",
+         "data": "CCCC"
+        }
+       },
+       {
+        "inlineData": {
+         "mimeType": "application/pdf",
+         "data": "JVBE"
+        }
+       },
+       {
+        "inlineData": {
+         "mimeType": "application/pdf",
+         "data": "JVBERi0="
+        }
+       },
+       {
+        "inlineData": {
+         "mimeType": "text/plain",
+         "data": "QUJD"
+        }
+       },
+       {
+        "fileData": {
+         "fileUri": "https://example.com/doc.pdf",
+         "mimeType": "image/*"
+        }
+       },
+       {
+        "inlineData": {
+         "mimeType": "text/csv",
+         "data": "YSxi"
+        }
+       },
+       {
+        "inlineData": {
+         "mimeType": "audio/mpeg",
+         "data": "UklG"
+        }
+       },
+       {
+        "inlineData": {
+         "mimeType": "audio/wav",
+         "data": "T2dn"
+        }
+       },
+       {
+        "inlineData": {
+         "mimeType": "audio/ogg",
+         "data": "T2dn"
+        }
+       },
+       {
+        "inlineData": {
+         "mimeType": "image/gif",
+         "data": "R0lG"
+        }
+       },
+       {
+        "inlineData": {
+         "mimeType": "application/pdf",
+         "data": "iVBO"
+        }
+       },
+       {
+        "inlineData": {
+         "mimeType": "image/png",
+         "data": "iVBO"
+        }
+       },
+       {
+        "inlineData": {
+         "mimeType": "application/pdf",
+         "data": "JVBE"
+        }
+       },
+       {}
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "empty user content is dropped",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": []
+     },
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "consecutive turns merge",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "a"
+     },
+     {
+      "role": "user",
+      "content": "b"
+     },
+     {
+      "role": "assistant",
+      "content": "c"
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "d"
+       },
+       {
+        "type": "text",
+        "text": "e"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": "f"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "a"
+       },
+       {
+        "text": "b"
+       }
+      ]
+     },
+     {
+      "role": "model",
+      "parts": [
+       {
+        "text": "c"
+       },
+       {
+        "text": "de"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "f"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "assistant reasoning",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "q"
+     },
+     {
+      "role": "assistant",
+      "reasoning_content": "thinking",
+      "content": "answer"
+     },
+     {
+      "role": "user",
+      "content": "next"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "q"
+       }
+      ]
+     },
+     {
+      "role": "model",
+      "parts": [
+       {
+        "thought": true,
+        "text": "thinking"
+       },
+       {
+        "text": "answer"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "next"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "tool call round trip",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": "weather?"
+     },
+     {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{\"city\":\"Paris\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "call_1",
+      "content": "sunny"
+     },
+     {
+      "role": "user",
+      "content": "thanks"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "weather?"
+       }
+      ]
+     },
+     {
+      "role": "model",
+      "parts": [
+       {
+        "functionCall": {
+         "id": "call_1",
+         "name": "get_weather",
+         "args": {
+          "city": "Paris"
+         }
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "parts": [
+       {
+        "functionResponse": {
+         "id": "call_1",
+         "name": "get_weather",
+         "response": {
+          "result": "sunny"
+         }
+        }
+       },
+       {
+        "text": "thanks"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "parallel tool calls",
+   "model": "gemini-2.5-pro",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "tool_choice": "required",
+    "messages": [
+     {
+      "role": "user",
+      "content": "weather?"
+     },
+     {
+      "role": "assistant",
+      "content": "checking",
+      "tool_calls": [
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{\"city\":\"Paris\"}"
+        }
+       },
+       {
+        "id": "call_2",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": ""
+        }
+       },
+       {
+        "id": "call_3",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "not json"
+        }
+       },
+       {
+        "id": "call_4",
+        "type": "custom",
+        "function": {
+         "name": "ignored",
+         "arguments": "{}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "call_2",
+      "content": [
+       {
+        "type": "text",
+        "text": "rain"
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "call_1",
+      "content": "sunny"
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "call_3",
+      "content": null
+     },
+     {
+      "role": "user",
+      "content": "thanks"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-pro",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "weather?"
+       }
+      ]
+     },
+     {
+      "role": "model",
+      "parts": [
+       {
+        "text": "checking"
+       },
+       {
+        "functionCall": {
+         "id": "call_1",
+         "name": "get_weather",
+         "args": {
+          "city": "Paris"
+         }
+        }
+       },
+       {
+        "functionCall": {
+         "id": "call_2",
+         "name": "get_weather",
+         "args": {}
+        }
+       },
+       {
+        "functionCall": {
+         "id": "call_3",
+         "name": "get_weather",
+         "args": null
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "parts": [
+       {
+        "functionResponse": {
+         "id": "call_1",
+         "name": "get_weather",
+         "response": {
+          "result": "sunny"
+         }
+        }
+       },
+       {
+        "functionResponse": {
+         "id": "call_2",
+         "name": "get_weather",
+         "response": {
+          "result": [
+           {
+            "type": "text",
+            "text": "rain"
+           }
+          ]
+         }
+        }
+       },
+       {
+        "functionResponse": {
+         "id": "call_3",
+         "name": "get_weather",
+         "response": {
+          "result": null
+         }
+        }
+       },
+       {
+        "text": "thanks"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "ANY"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "orphaned tool call is dropped",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": "weather?"
+     },
+     {
+      "role": "assistant",
+      "content": "one",
+      "tool_calls": [
+       {
+        "id": "gone",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": "again"
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "gone2",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "nobody",
+      "content": "stray"
+     },
+     {
+      "role": "user",
+      "content": "more"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "weather?"
+       }
+      ]
+     },
+     {
+      "role": "model",
+      "parts": [
+       {
+        "text": "one"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "again"
+       },
+       {
+        "text": "more"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "trailing tool call keeps its turn",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": "weather?"
+     },
+     {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "id": "last",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{\"city\":\"Rome\"}"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "weather?"
+       }
+      ]
+     },
+     {
+      "role": "model",
+      "parts": [
+       {
+        "functionCall": {
+         "id": "last",
+         "name": "get_weather",
+         "args": {
+          "city": "Rome"
+         }
+        }
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "history opening with a tool call",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "messages": [
+     {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "id": "first",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "first",
+      "content": "sunny"
+     },
+     {
+      "role": "user",
+      "content": "and now?"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "(continuing the conversation)"
+       }
+      ]
+     },
+     {
+      "role": "model",
+      "parts": [
+       {
+        "functionCall": {
+         "id": "first",
+         "name": "get_weather",
+         "args": {}
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "parts": [
+       {
+        "functionResponse": {
+         "id": "first",
+         "name": "get_weather",
+         "response": {
+          "result": "sunny"
+         }
+        }
+       },
+       {
+        "text": "and now?"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "vertex drops function call ids",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": "weather?"
+     },
+     {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "get_weather",
+         "arguments": "{\"city\":\"Paris\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "call_1",
+      "content": "sunny"
+     }
+    ]
+   },
+   "vertex": true,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "weather?"
+       }
+      ]
+     },
+     {
+      "role": "model",
+      "parts": [
+       {
+        "functionCall": {
+         "name": "get_weather",
+         "args": {
+          "city": "Paris"
+         }
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "parts": [
+       {
+        "functionResponse": {
+         "name": "get_weather",
+         "response": {
+          "result": "sunny"
+         }
+        }
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "tool names are sanitized",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "mcp__server__read-file",
+       "description": 5,
+       "parameters": {
+        "type": "object",
+        "properties": {}
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "1st.tool",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "a": {
+          "type": "integer"
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "Bash"
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "read file"
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "read_file"
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "  "
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "---"
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "Bash"
+      }
+     },
+     "junk"
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": "go"
+     },
+     {
+      "role": "assistant",
+      "tool_calls": [
+       {
+        "id": "c1",
+        "type": "function",
+        "function": {
+         "name": "mcp__server__read-file",
+         "arguments": "{}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "c1",
+      "content": "done"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "go"
+       }
+      ]
+     },
+     {
+      "role": "model",
+      "parts": [
+       {
+        "functionCall": {
+         "id": "c1",
+         "name": "mcp_server_read_file",
+         "args": {}
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "parts": [
+       {
+        "functionResponse": {
+         "id": "c1",
+         "name": "mcp_server_read_file",
+         "response": {
+          "result": "done"
+         }
+        }
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "mcp_server_read_file",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "reason": {
+           "type": "string",
+           "description": "Brief explanation of why you are calling this tool"
+          }
+         },
+         "required": [
+          "reason"
+         ]
+        }
+       },
+       {
+        "name": "t1st_tool",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "a": {
+           "type": "integer"
+          }
+         }
+        }
+       },
+       {
+        "name": "Bash",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "reason": {
+           "type": "string",
+           "description": "Brief explanation of why you are calling this tool"
+          }
+         },
+         "required": [
+          "reason"
+         ]
+        }
+       },
+       {
+        "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_c71bd109",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "reason": {
+           "type": "string",
+           "description": "Brief explanation of why you are calling this tool"
+          }
+         },
+         "required": [
+          "reason"
+         ]
+        }
+       },
+       {
+        "name": "read_file",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "reason": {
+           "type": "string",
+           "description": "Brief explanation of why you are calling this tool"
+          }
+         },
+         "required": [
+          "reason"
+         ]
+        }
+       },
+       {
+        "name": "read_file_c9f8123b",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "reason": {
+           "type": "string",
+           "description": "Brief explanation of why you are calling this tool"
+          }
+         },
+         "required": [
+          "reason"
+         ]
+        }
+       },
+       {
+        "name": "tool",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "reason": {
+           "type": "string",
+           "description": "Brief explanation of why you are calling this tool"
+          }
+         },
+         "required": [
+          "reason"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "mcp_server_read_file",
+     "mcp__server__read-file"
+    ],
+    [
+     "t1st_tool",
+     "1st.tool"
+    ],
+    [
+     "Bash",
+     "Bash"
+    ],
+    [
+     "bash",
+     "Bash"
+    ],
+    [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_c71bd109",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ],
+    [
+     "read_file",
+     "read file"
+    ],
+    [
+     "read_file_c9f8123b",
+     "read_file"
+    ],
+    [
+     "tool",
+     "---"
+    ]
+   ]
+  },
+  {
+   "name": "tool choice 0",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "tool choice 1",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "tool_choice": "auto",
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "tool choice 2",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "tool_choice": "none",
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "NONE"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "tool choice 3",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "tool_choice": "required",
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "ANY"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "tool choice 4",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "tool_choice": "any",
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "ANY"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "tool choice 5",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "tool_choice": "other",
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "tool choice 6",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "tool_choice": {
+     "type": "function",
+     "function": {
+      "name": "get_weather"
+     }
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "ANY",
+      "allowedFunctionNames": [
+       "get_weather"
+      ]
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "tool choice 7",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "tool_choice": {
+     "type": "none"
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "NONE"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "tool choice 8",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "tool_choice": {
+     "type": "any"
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "ANY"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "tool choice 9",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "tool_choice": {
+     "type": "function"
+    },
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "tool choice 10",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     }
+    ],
+    "tool_choice": 5,
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "tool choice without tools",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "tool_choice": "required",
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "schemas are cleaned",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "strict",
+       "strict": true,
+       "parameters": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "additionalProperties": false,
+        "title": "Args",
+        "properties": {
+         "path": {
+          "type": "string",
+          "minLength": 1,
+          "format": "uri",
+          "default": "/",
+          "description": "where"
+         },
+         "mode": {
+          "enum": [
+           "r",
+           "w"
+          ],
+          "title": "Mode"
+         },
+         "level": {
+          "type": "integer",
+          "enum": [
+           1,
+           2,
+           3
+          ]
+         },
+         "flag": {
+          "const": true
+         },
+         "tags": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true
+         },
+         "list": {
+          "type": "array",
+          "items": {
+           "type": "object",
+           "additionalProperties": true
+          }
+         },
+         "either": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "nothing": {
+          "type": [
+           "null"
+          ]
+         },
+         "count": {
+          "type": "INT64"
+         },
+         "ratio": {
+          "type": "float"
+         },
+         "mapping": {
+          "type": "dict"
+         },
+         "odd": {
+          "type": "weird",
+          "items": {
+           "type": "string"
+          }
+         },
+         "nested": {
+          "properties": {
+           "inner": {
+            "type": "string",
+            "x-hint": 1,
+            "~optional": true
+           }
+          },
+          "required": [
+           "inner",
+           "missing",
+           "inner"
+          ]
+         },
+         "wanted": {
+          "type": "string",
+          "required": true
+         },
+         "unwanted": {
+          "type": "string",
+          "required": false
+         },
+         "bare": {
+          "first": {
+           "type": "string"
+          },
+          "second": {
+           "type": "number"
+          }
+         }
+        },
+        "required": [
+         "path",
+         "ghost"
+        ]
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "no_type",
+       "parameters": {
+        "properties": {
+         "a": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "scalar",
+       "parameters": {
+        "type": "string"
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "empty",
+       "parameters": {}
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "absent"
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "array_parameters",
+       "parameters": [
+        1
+       ]
+      }
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "strict",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "path": {
+           "type": "string",
+           "description": "where"
+          },
+          "mode": {
+           "enum": [
+            "r",
+            "w"
+           ],
+           "type": "string"
+          },
+          "level": {
+           "type": "integer"
+          },
+          "flag": {
+           "enum": [
+            "true"
+           ],
+           "type": "string"
+          },
+          "tags": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "list": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "reason": {
+              "type": "string",
+              "description": "Brief explanation of why you are calling this tool"
+             }
+            },
+            "required": [
+             "reason"
+            ]
+           }
+          },
+          "either": {
+           "type": "string"
+          },
+          "nothing": {
+           "type": "string"
+          },
+          "count": {
+           "type": "integer"
+          },
+          "ratio": {
+           "type": "number"
+          },
+          "mapping": {
+           "type": "object",
+           "properties": {
+            "reason": {
+             "type": "string",
+             "description": "Brief explanation of why you are calling this tool"
+            }
+           },
+           "required": [
+            "reason"
+           ]
+          },
+          "odd": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "nested": {
+           "properties": {
+            "inner": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "inner"
+           ],
+           "type": "object"
+          },
+          "wanted": {
+           "type": "string"
+          },
+          "unwanted": {
+           "type": "string"
+          },
+          "bare": {
+           "type": "object",
+           "properties": {
+            "first": {
+             "type": "string"
+            },
+            "second": {
+             "type": "number"
+            }
+           }
+          }
+         },
+         "required": [
+          "path",
+          "wanted"
+         ]
+        }
+       },
+       {
+        "name": "no_type",
+        "description": "",
+        "parameters": {
+         "properties": {
+          "a": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       {
+        "name": "scalar",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "reason": {
+           "type": "string",
+           "description": "Brief explanation of why you are calling this tool"
+          }
+         },
+         "required": [
+          "reason"
+         ]
+        }
+       },
+       {
+        "name": "empty",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "reason": {
+           "type": "string",
+           "description": "Brief explanation of why you are calling this tool"
+          }
+         },
+         "required": [
+          "reason"
+         ]
+        }
+       },
+       {
+        "name": "absent",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "reason": {
+           "type": "string",
+           "description": "Brief explanation of why you are calling this tool"
+          }
+         },
+         "required": [
+          "reason"
+         ]
+        }
+       },
+       {
+        "name": "array_parameters",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "reason": {
+           "type": "string",
+           "description": "Brief explanation of why you are calling this tool"
+          }
+         },
+         "required": [
+          "reason"
+         ]
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "strict",
+     "strict"
+    ],
+    [
+     "no_type",
+     "no_type"
+    ],
+    [
+     "scalar",
+     "scalar"
+    ],
+    [
+     "empty",
+     "empty"
+    ],
+    [
+     "absent",
+     "absent"
+    ],
+    [
+     "array_parameters",
+     "array_parameters"
+    ]
+   ]
+  },
+  {
+   "name": "google search tool",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     },
+     {
+      "type": "web_search"
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "googleSearch": {}
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ]
+   ]
+  },
+  {
+   "name": "google search function",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "description": "Look up the weather",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "city": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "city"
+        ]
+       }
+      }
+     },
+     {
+      "type": "function",
+      "function": {
+       "name": "google_search",
+       "parameters": {
+        "type": "object",
+        "properties": {}
+       }
+      }
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "get_weather",
+        "description": "Look up the weather",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "city": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "city"
+         ]
+        }
+       },
+       {
+        "name": "google_search",
+        "description": "",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "reason": {
+           "type": "string",
+           "description": "Brief explanation of why you are calling this tool"
+          }
+         },
+         "required": [
+          "reason"
+         ]
+        }
+       }
+      ]
+     },
+     {
+      "googleSearch": {}
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ],
+    [
+     "google_search",
+     "google_search"
+    ]
+   ]
+  },
+  {
+   "name": "google search object",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "tools": [
+     {
+      "google_search": {
+       "a": 1
+      }
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "googleSearch": {
+       "a": 1
+      }
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": []
+  },
+  {
+   "name": "gemini and claude style tools",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "native",
+        "description": "n",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "a": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       {
+        "name": " "
+       },
+       5
+      ]
+     },
+     {
+      "name": "claude_tool",
+      "description": "c",
+      "input_schema": {
+       "type": "object",
+       "properties": {
+        "b": {
+         "type": "boolean"
+        }
+       }
+      }
+     }
+    ]
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ],
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "native",
+        "description": "n",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "a": {
+           "type": "string"
+          }
+         }
+        }
+       },
+       {
+        "name": "claude_tool",
+        "description": "c",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "b": {
+           "type": "boolean"
+          }
+         }
+        }
+       }
+      ]
+     }
+    ],
+    "toolConfig": {
+     "functionCallingConfig": {
+      "mode": "VALIDATED"
+     }
+    }
+   },
+   "names": [
+    [
+     "native",
+     "native"
+    ],
+    [
+     "claude_tool",
+     "claude_tool"
+    ]
+   ]
+  },
+  {
+   "name": "response format json object",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "response_format": {
+     "type": "json_object"
+    }
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     },
+     "responseMimeType": "application/json"
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "response format text",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "response_format": {
+     "type": "text"
+    }
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     },
+     "responseMimeType": "text/plain"
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "response format schema",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "response_format": {
+     "type": "json_schema",
+     "json_schema": {
+      "name": "out",
+      "strict": true,
+      "schema": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "answer": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "answer"
+       ]
+      }
+     }
+    }
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     },
+     "responseMimeType": "application/json",
+     "responseSchema": {
+      "type": "object",
+      "properties": {
+       "answer": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer"
+      ]
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "response format bare schema",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "response_format": {
+     "type": "json_schema",
+     "json_schema": {
+      "type": "object",
+      "properties": {
+       "n": {
+        "type": "number"
+       }
+      }
+     }
+    }
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     },
+     "responseMimeType": "application/json",
+     "responseSchema": {
+      "type": "object",
+      "properties": {
+       "n": {
+        "type": "number"
+       }
+      }
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "ignored fields",
+   "model": "gemini-2.5-flash",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "user": "u",
+    "seed": 1,
+    "n": 1,
+    "frequency_penalty": 0.5,
+    "stream": true,
+    "stream_options": {
+     "include_usage": true
+    },
+    "metadata": {
+     "a": "b"
+    }
+   },
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "hi"
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  },
+  {
+   "name": "no messages",
+   "model": "gemini-2.5-flash",
+   "body": {},
+   "vertex": false,
+   "output": {
+    "model": "gemini-2.5-flash",
+    "contents": [],
+    "generationConfig": {
+     "maxOutputTokens": 65536,
+     "thinkingConfig": {
+      "thinkingBudget": 24576,
+      "includeThoughts": true
+     }
+    },
+    "safetySettings": [
+     {
+      "category": "HARM_CATEGORY_HATE_SPEECH",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+      "threshold": "OFF"
+     },
+     {
+      "category": "HARM_CATEGORY_HARASSMENT",
+      "threshold": "OFF"
+     }
+    ]
+   },
+   "names": []
+  }
+ ],
+ "streams": [
+  {
+   "name": "text and stop",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "resp_1",
+     "modelVersion": "gemini-2.5-flash",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "Hel"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "lo"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": ""
+         }
+        ]
+       },
+       "finishReason": "STOP"
+      }
+     ],
+     "usageMetadata": {
+      "promptTokenCount": 10,
+      "candidatesTokenCount": 5,
+      "totalTokenCount": 22,
+      "thoughtsTokenCount": 7,
+      "cachedContentTokenCount": 4
+     }
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-resp_1",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini-2.5-flash",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-resp_1",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini-2.5-flash",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "Hel"
+        },
+        "finish_reason": null
+       }
+      ]
+     }
+    ],
+    [
+     {
+      "id": "chatcmpl-resp_1",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini-2.5-flash",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "lo"
+        },
+        "finish_reason": null
+       }
+      ]
+     }
+    ],
+    [
+     {
+      "id": "chatcmpl-resp_1",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini-2.5-flash",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "stop"
+       }
+      ],
+      "usage": {
+       "prompt_tokens": 10,
+       "completion_tokens": 12,
+       "total_tokens": 22,
+       "prompt_tokens_details": {
+        "cached_tokens": 4
+       },
+       "completion_tokens_details": {
+        "reasoning_tokens": 7
+       }
+      }
+     }
+    ]
+   ],
+   "finish": "stop"
+  },
+  {
+   "name": "no response id",
+   "names": [],
+   "chunks": [
+    {
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "Hi"
+         }
+        ]
+       },
+       "finishReason": "MAX_TOKENS"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-msg_0",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-msg_0",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "Hi"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-msg_0",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "length"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "length"
+  },
+  {
+   "name": "thoughts and signatures",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "parts": [
+         {
+          "thought": true,
+          "text": "pondering"
+         },
+         {
+          "thought": true,
+          "text": ""
+         },
+         {
+          "thoughtSignature": "sig"
+         },
+         {
+          "thoughtSignature": "sig2",
+          "text": "signed text"
+         },
+         {
+          "text": "plain"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "candidates": [
+      {
+       "content": {
+        "parts": []
+       },
+       "finishReason": "STOP"
+      }
+     ],
+     "usageMetadata": {
+      "promptTokenCount": 3,
+      "candidatesTokenCount": 0,
+      "totalTokenCount": 9,
+      "thoughtsTokenCount": 2
+     }
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "reasoning_content": "pondering"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "signed text"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "plain"
+        },
+        "finish_reason": null
+       }
+      ]
+     }
+    ],
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "stop"
+       }
+      ],
+      "usage": {
+       "prompt_tokens": 3,
+       "completion_tokens": 6,
+       "total_tokens": 9,
+       "completion_tokens_details": {
+        "reasoning_tokens": 2
+       }
+      }
+     }
+    ]
+   ],
+   "finish": "stop"
+  },
+  {
+   "name": "tool calls",
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ],
+    [
+     "mcp_server_read_file",
+     "mcp__server__read-file"
+    ],
+    [
+     "bash",
+     "Bash"
+    ]
+   ],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "parts": [
+         {
+          "functionCall": {
+           "name": "get_weather",
+           "args": {
+            "city": "Paris"
+           }
+          }
+         },
+         {
+          "functionCall": {
+           "id": "native-id",
+           "name": "mcp_server_read_file",
+           "args": "{\"path\":\"/a\"}"
+          }
+         },
+         {
+          "thoughtSignature": "sig",
+          "functionCall": {
+           "name": "BASH"
+          }
+         },
+         {
+          "functionCall": {
+           "name": "unknown_tool",
+           "args": "not json"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "candidates": [
+      {
+       "content": {
+        "parts": []
+       },
+       "finishReason": "STOP"
+      }
+     ],
+     "usageMetadata": {
+      "promptTokenCount": 1,
+      "candidatesTokenCount": 2,
+      "totalTokenCount": 3
+     }
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "tool_calls": [
+          {
+           "id": "get_weather-0-0",
+           "index": 0,
+           "type": "function",
+           "function": {
+            "name": "get_weather",
+            "arguments": "{\"city\":\"Paris\"}"
+           }
+          }
+         ]
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "tool_calls": [
+          {
+           "id": "native-id",
+           "index": 1,
+           "type": "function",
+           "function": {
+            "name": "mcp__server__read-file",
+            "arguments": "{\"path\":\"/a\"}"
+           }
+          }
+         ]
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "tool_calls": [
+          {
+           "id": "Bash-0-2",
+           "index": 2,
+           "type": "function",
+           "function": {
+            "name": "Bash",
+            "arguments": "{}"
+           }
+          }
+         ]
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "tool_calls": [
+          {
+           "id": "unknown_tool-0-3",
+           "index": 3,
+           "type": "function",
+           "function": {
+            "name": "unknown_tool",
+            "arguments": "\"not json\""
+           }
+          }
+         ]
+        },
+        "finish_reason": null
+       }
+      ]
+     }
+    ],
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "tool_calls"
+       }
+      ],
+      "usage": {
+       "prompt_tokens": 1,
+       "completion_tokens": 2,
+       "total_tokens": 3
+      }
+     }
+    ]
+   ],
+   "finish": "tool_calls"
+  },
+  {
+   "name": "malformed function call",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "trying"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "candidates": [
+      {
+       "finishReason": "MALFORMED_FUNCTION_CALL",
+       "finishMessage": "bad call"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "trying"
+        },
+        "finish_reason": null
+       }
+      ]
+     }
+    ],
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "tool_calls": [
+          {
+           "id": "malformed_tool_call-0-0",
+           "index": 0,
+           "type": "function",
+           "function": {
+            "name": "malformed_tool_call",
+            "arguments": "{\"error\":\"MALFORMED_FUNCTION_CALL\",\"message\":\"bad call\"}"
+           }
+          }
+         ]
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "tool_calls"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "tool_calls"
+  },
+  {
+   "name": "unexpected tool call without a message",
+   "names": [],
+   "chunks": [
+    {
+     "candidates": [
+      {
+       "finishReason": "UNEXPECTED_TOOL_CALL"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-msg_0",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-msg_0",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "tool_calls": [
+          {
+           "id": "malformed_tool_call-0-0",
+           "index": 0,
+           "type": "function",
+           "function": {
+            "name": "malformed_tool_call",
+            "arguments": "{\"error\":\"UNEXPECTED_TOOL_CALL\",\"message\":null}"
+           }
+          }
+         ]
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-msg_0",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "tool_calls"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "tool_calls"
+  },
+  {
+   "name": "finish STOP",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "x"
+         }
+        ]
+       },
+       "finishReason": "STOP"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "x"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "stop"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "stop"
+  },
+  {
+   "name": "finish MAX_TOKENS",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "x"
+         }
+        ]
+       },
+       "finishReason": "MAX_TOKENS"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "x"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "length"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "length"
+  },
+  {
+   "name": "finish SAFETY",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "x"
+         }
+        ]
+       },
+       "finishReason": "SAFETY"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "x"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "content_filter"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "content_filter"
+  },
+  {
+   "name": "finish RECITATION",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "x"
+         }
+        ]
+       },
+       "finishReason": "RECITATION"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "x"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "content_filter"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "content_filter"
+  },
+  {
+   "name": "finish BLOCKLIST",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "x"
+         }
+        ]
+       },
+       "finishReason": "BLOCKLIST"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "x"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "content_filter"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "content_filter"
+  },
+  {
+   "name": "finish PROHIBITED_CONTENT",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "x"
+         }
+        ]
+       },
+       "finishReason": "PROHIBITED_CONTENT"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "x"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "content_filter"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "content_filter"
+  },
+  {
+   "name": "finish OTHER",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "x"
+         }
+        ]
+       },
+       "finishReason": "OTHER"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "x"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "other"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "other"
+  },
+  {
+   "name": "finish FINISH_REASON_UNSPECIFIED",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "x"
+         }
+        ]
+       },
+       "finishReason": "FINISH_REASON_UNSPECIFIED"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "x"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "finish_reason_unspecified"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "finish_reason_unspecified"
+  },
+  {
+   "name": "finish LANGUAGE",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "x"
+         }
+        ]
+       },
+       "finishReason": "LANGUAGE"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "x"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "language"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "language"
+  },
+  {
+   "name": "finish SPII",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "x"
+         }
+        ]
+       },
+       "finishReason": "SPII"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "x"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "spii"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "spii"
+  },
+  {
+   "name": "finish IMAGE_SAFETY",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "x"
+         }
+        ]
+       },
+       "finishReason": "IMAGE_SAFETY"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "x"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "image_safety"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "image_safety"
+  },
+  {
+   "name": "prompt feedback block",
+   "names": [],
+   "chunks": [
+    {
+     "promptFeedback": {
+      "blockReason": "SAFETY"
+     }
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-msg_0",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant",
+         "content": ""
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-msg_0",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "content_filter"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": null
+  },
+  {
+   "name": "empty chunk",
+   "names": [],
+   "chunks": [
+    {},
+    {
+     "usageMetadata": {
+      "promptTokenCount": 10,
+      "candidatesTokenCount": 5,
+      "totalTokenCount": 22,
+      "thoughtsTokenCount": 7,
+      "cachedContentTokenCount": 4
+     }
+    },
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "late"
+         }
+        ]
+       },
+       "finishReason": "STOP"
+      }
+     ]
+    }
+   ],
+   "output": [
+    null,
+    null,
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "late"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "stop"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "stop"
+  },
+  {
+   "name": "inline image and grounding",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "parts": [
+         {
+          "inlineData": {
+           "mimeType": "image/jpeg",
+           "data": "AAAA"
+          }
+         },
+         {
+          "inline_data": {
+           "data": "BBBB"
+          }
+         }
+        ]
+       },
+       "groundingMetadata": {
+        "groundingChunks": [
+         {
+          "web": {
+           "title": "Site",
+           "uri": "https://example.com"
+          }
+         },
+         {
+          "retrievedContext": {}
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "candidates": [
+      {
+       "content": {
+        "parts": [
+         {
+          "text": "done"
+         }
+        ]
+       },
+       "groundingMetadata": {
+        "groundingChunks": [
+         {
+          "web": {
+           "title": "Again",
+           "uri": "https://example.org"
+          }
+         }
+        ]
+       },
+       "finishReason": "STOP"
+      }
+     ]
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "images": [
+          {
+           "type": "image_url",
+           "image_url": {
+            "url": "data:image/jpeg;base64,AAAA"
+           }
+          }
+         ]
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "images": [
+          {
+           "type": "image_url",
+           "image_url": {
+            "url": "data:image/png;base64,BBBB"
+           }
+          }
+         ]
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "citations": [
+          {
+           "title": "Site",
+           "url": "https://example.com"
+          }
+         ]
+        },
+        "finish_reason": null
+       }
+      ]
+     }
+    ],
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "done"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "stop"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "stop"
+  },
+  {
+   "name": "usage without candidates count",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "x"
+         }
+        ]
+       },
+       "finishReason": "STOP"
+      }
+     ],
+     "usageMetadata": {
+      "promptTokenCount": 4,
+      "totalTokenCount": 10,
+      "thoughtsTokenCount": 1
+     }
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "x"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "stop"
+       }
+      ],
+      "usage": {
+       "prompt_tokens": 4,
+       "completion_tokens": 6,
+       "total_tokens": 10,
+       "completion_tokens_details": {
+        "reasoning_tokens": 1
+       }
+      }
+     }
+    ]
+   ],
+   "finish": "stop"
+  },
+  {
+   "name": "usage with nothing",
+   "names": [],
+   "chunks": [
+    {
+     "responseId": "r",
+     "candidates": [
+      {
+       "content": {
+        "role": "model",
+        "parts": [
+         {
+          "text": "x"
+         }
+        ]
+       },
+       "finishReason": "STOP"
+      }
+     ],
+     "usageMetadata": {}
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "x"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-r",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "stop"
+       }
+      ],
+      "usage": {
+       "prompt_tokens": 0,
+       "completion_tokens": 0,
+       "total_tokens": 0
+      }
+     }
+    ]
+   ],
+   "finish": "stop"
+  },
+  {
+   "name": "wrapped response",
+   "names": [],
+   "chunks": [
+    {
+     "response": {
+      "responseId": "wrapped",
+      "modelVersion": "gemini-2.5-pro",
+      "candidates": [
+       {
+        "content": {
+         "role": "model",
+         "parts": [
+          {
+           "text": "in an envelope"
+          }
+         ]
+        },
+        "finishReason": "STOP"
+       }
+      ]
+     }
+    }
+   ],
+   "output": [
+    [
+     {
+      "id": "chatcmpl-wrapped",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini-2.5-pro",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "role": "assistant"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-wrapped",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini-2.5-pro",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {
+         "content": "in an envelope"
+        },
+        "finish_reason": null
+       }
+      ]
+     },
+     {
+      "id": "chatcmpl-wrapped",
+      "object": "chat.completion.chunk",
+      "created": 0,
+      "model": "gemini-2.5-pro",
+      "choices": [
+       {
+        "index": 0,
+        "delta": {},
+        "finish_reason": "stop"
+       }
+      ]
+     }
+    ]
+   ],
+   "finish": "stop"
+  }
+ ],
+ "error": {
+  "chunk": {
+   "error": {
+    "code": 503,
+    "message": "overloaded",
+    "status": "UNAVAILABLE"
+   }
+  },
+  "upstreamError": {
+   "status": 503,
+   "type": "server_error",
+   "code": "UNAVAILABLE",
+   "message": "overloaded"
+  }
+ },
+ "answers": [
+  {
+   "name": "text",
+   "names": [],
+   "body": {
+    "responseId": "resp_1",
+    "modelVersion": "gemini-2.5-flash",
+    "candidates": [
+     {
+      "content": {
+       "role": "model",
+       "parts": [
+        {
+         "text": "Hello"
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ],
+    "usageMetadata": {
+     "promptTokenCount": 10,
+     "candidatesTokenCount": 5,
+     "totalTokenCount": 22,
+     "thoughtsTokenCount": 7,
+     "cachedContentTokenCount": 4
+    }
+   },
+   "output": {
+    "id": "chatcmpl-resp_1",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini-2.5-flash",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "Hello"
+      },
+      "finish_reason": "stop"
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 10,
+     "completion_tokens": 12,
+     "total_tokens": 22,
+     "completion_tokens_details": {
+      "reasoning_tokens": 7
+     },
+     "prompt_tokens_details": {
+      "cached_tokens": 4
+     }
+    }
+   }
+  },
+  {
+   "name": "no ids",
+   "names": [],
+   "body": {
+    "candidates": [
+     {
+      "content": {
+       "role": "model",
+       "parts": [
+        {
+         "text": "Hello"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-0",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "Hello"
+      },
+      "finish_reason": "stop"
+     }
+    ]
+   }
+  },
+  {
+   "name": "created from the answer",
+   "names": [],
+   "body": {
+    "createTime": "2026-01-02T03:04:05.678Z",
+    "candidates": [
+     {
+      "content": {
+       "role": "model",
+       "parts": [
+        {
+         "text": "Hello"
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-0",
+    "object": "chat.completion",
+    "created": 1767323045,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "Hello"
+      },
+      "finish_reason": "stop"
+     }
+    ]
+   }
+  },
+  {
+   "name": "thoughts",
+   "names": [],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "thought": true,
+         "text": "one"
+        },
+        {
+         "thought": true,
+         "text": "two"
+        },
+        {
+         "thoughtSignature": "sig"
+        },
+        {
+         "text": "an"
+        },
+        {
+         "text": "swer"
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ],
+    "usageMetadata": {
+     "promptTokenCount": 3,
+     "candidatesTokenCount": 2,
+     "totalTokenCount": 9,
+     "thoughtsTokenCount": 4
+    }
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "an"
+        },
+        {
+         "type": "text",
+         "text": "swer"
+        }
+       ],
+       "reasoning_content": "one\n\ntwo"
+      },
+      "finish_reason": "stop"
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 3,
+     "completion_tokens": 6,
+     "total_tokens": 9,
+     "completion_tokens_details": {
+      "reasoning_tokens": 4
+     }
+    }
+   }
+  },
+  {
+   "name": "tool calls",
+   "names": [
+    [
+     "get_weather",
+     "get_weather"
+    ],
+    [
+     "bash",
+     "Bash"
+    ]
+   ],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "functionCall": {
+          "name": "get_weather",
+          "args": {
+           "city": "Paris"
+          }
+         }
+        },
+        {
+         "functionCall": {
+          "id": "native-id",
+          "name": "BASH",
+          "args": "{\"command\":\"ls\"}"
+         }
+        },
+        {
+         "functionCall": {
+          "name": "other"
+         }
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "id": "call_get_weather_0_0",
+         "type": "function",
+         "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Paris\"}"
+         }
+        },
+        {
+         "id": "native-id",
+         "type": "function",
+         "function": {
+          "name": "Bash",
+          "arguments": "{\"command\":\"ls\"}"
+         }
+        },
+        {
+         "id": "call_other_0_2",
+         "type": "function",
+         "function": {
+          "name": "other",
+          "arguments": "{}"
+         }
+        }
+       ]
+      },
+      "finish_reason": "tool_calls"
+     }
+    ]
+   }
+  },
+  {
+   "name": "text and image",
+   "names": [],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "text": "see"
+        },
+        {
+         "inlineData": {
+          "mimeType": "image/png",
+          "data": "AAAA"
+         }
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "text",
+         "text": "see"
+        },
+        {
+         "type": "image_url",
+         "image_url": {
+          "url": "data:image/png;base64,AAAA"
+         }
+        }
+       ]
+      },
+      "finish_reason": "stop"
+     }
+    ]
+   }
+  },
+  {
+   "name": "image only",
+   "names": [],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "inline_data": {
+          "data": "AAAA"
+         }
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": [
+        {
+         "type": "image_url",
+         "image_url": {
+          "url": "data:image/png;base64,AAAA"
+         }
+        }
+       ]
+      },
+      "finish_reason": "stop"
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty candidate",
+   "names": [],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "finishReason": "MAX_TOKENS"
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": ""
+      },
+      "finish_reason": "length"
+     }
+    ]
+   }
+  },
+  {
+   "name": "two candidates",
+   "names": [],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "text": "a"
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     },
+     {
+      "content": {
+       "parts": [
+        {
+         "text": "b"
+        }
+       ]
+      },
+      "finishReason": "SAFETY"
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "a"
+      },
+      "finish_reason": "stop"
+     },
+     {
+      "index": 1,
+      "message": {
+       "role": "assistant",
+       "content": "b"
+      },
+      "finish_reason": "content_filter"
+     }
+    ]
+   }
+  },
+  {
+   "name": "prompt feedback block",
+   "names": [],
+   "body": {
+    "promptFeedback": {
+     "blockReason": "SAFETY"
+    },
+    "usageMetadata": {
+     "promptTokenCount": 2,
+     "totalTokenCount": 2
+    }
+   },
+   "output": {
+    "id": "chatcmpl-0",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": ""
+      },
+      "finish_reason": "content_filter"
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 2,
+     "completion_tokens": 0,
+     "total_tokens": 2
+    }
+   }
+  },
+  {
+   "name": "malformed function call",
+   "names": [],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "finishReason": "MALFORMED_FUNCTION_CALL",
+      "finishMessage": "bad"
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": ""
+      },
+      "finish_reason": "malformed_function_call"
+     }
+    ]
+   }
+  },
+  {
+   "name": "cached usage",
+   "names": [],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "content": {
+       "role": "model",
+       "parts": [
+        {
+         "text": "x"
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ],
+    "usageMetadata": {
+     "promptTokenCount": 10,
+     "candidatesTokenCount": 1,
+     "totalTokenCount": 11,
+     "cachedContentTokenCount": 6
+    }
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "x"
+      },
+      "finish_reason": "stop"
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 10,
+     "completion_tokens": 1,
+     "total_tokens": 11,
+     "prompt_tokens_details": {
+      "cached_tokens": 6
+     }
+    }
+   }
+  }
+ ]
+}

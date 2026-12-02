@@ -55,6 +55,7 @@ pub mod credential_masker;
 pub mod credential_patterns;
 mod cursor;
 mod cursor_images;
+mod gemini_translation;
 mod issue_agent;
 mod plugin_host;
 mod plugins;
@@ -693,7 +694,8 @@ fn request_log_protocol(protocol: ProviderProtocol) -> &'static str {
         ProviderProtocol::CohereRerank => "rerank",
         ProviderProtocol::OpenAiToAnthropic
         | ProviderProtocol::OpenAiToResponses
-        | ProviderProtocol::OpenAiToAntigravity => "chat",
+        | ProviderProtocol::OpenAiToAntigravity
+        | ProviderProtocol::OpenAiToGemini => "chat",
     }
 }
 
@@ -1092,6 +1094,8 @@ pub(crate) enum ProviderProtocol {
     OpenAiToAnthropic,
     OpenAiToResponses,
     OpenAiToAntigravity,
+    /// OpenAI Chat Completions translated to Gemini `generateContent`.
+    OpenAiToGemini,
     Gemini,
     Antigravity,
 }
@@ -2279,7 +2283,7 @@ impl ProxyState {
                     ProviderProtocol::OpenAiToAntigravity
                     | ProviderProtocol::Antigravity
                     | ProviderProtocol::AntigravityImages => "/v1internal:streamGenerateContent",
-                    ProviderProtocol::Gemini => "/models",
+                    ProviderProtocol::Gemini | ProviderProtocol::OpenAiToGemini => "/models",
                 }))
         {
             return Err("upstream must be a credential-free HTTPS protocol endpoint (HTTP is allowed for literal loopback only)");
@@ -2471,20 +2475,29 @@ impl ProxyState {
         // Mistral model to Mistral rawPredict and a MaaS model to the
         // OpenAI-compatible endpoint, each under its normalized model id.
         let mut model = config.model;
+        // Only a chat route is rerouted: the native Gemini API serves Gemini
+        // models alone.
         if vertex::is_vertex(provider.provider_name.as_deref())
-            && protocol == ProviderProtocol::Gemini
+            && matches!(
+                protocol,
+                ProviderProtocol::Gemini | ProviderProtocol::OpenAiToGemini
+            )
         {
             let route = vertex::route(&upstream, &model);
-            model = route.model;
-            match route.transport {
-                vertex::Transport::Gemini => {}
-                vertex::Transport::Anthropic => protocol = ProviderProtocol::OpenAiToAnthropic,
-                vertex::Transport::Mistral | vertex::Transport::OpenAi => {
-                    protocol = ProviderProtocol::OpenAi;
+            if protocol == ProviderProtocol::OpenAiToGemini
+                || route.transport == vertex::Transport::Gemini
+            {
+                model = route.model;
+                match route.transport {
+                    vertex::Transport::Gemini => {}
+                    vertex::Transport::Anthropic => protocol = ProviderProtocol::OpenAiToAnthropic,
+                    vertex::Transport::Mistral | vertex::Transport::OpenAi => {
+                        protocol = ProviderProtocol::OpenAi;
+                    }
                 }
-            }
-            if let Some(url) = route.url {
-                upstream = url;
+                if let Some(url) = route.url {
+                    upstream = url;
+                }
             }
         }
         // An image request to a chat provider goes to its sibling images endpoint.
@@ -2768,6 +2781,9 @@ impl ProxyState {
                 Some(value) if value.as_str() == Some("openai-to-antigravity") => {
                     ProviderProtocol::OpenAiToAntigravity
                 }
+                Some(value) if value.as_str() == Some("openai-to-gemini") => {
+                    ProviderProtocol::OpenAiToGemini
+                }
                 Some(value) if value.as_str() == Some("gemini") => ProviderProtocol::Gemini,
                 Some(value) if value.as_str() == Some("antigravity") => {
                     ProviderProtocol::Antigravity
@@ -2779,6 +2795,7 @@ impl ProxyState {
                 ProviderProtocol::Gemini
                     | ProviderProtocol::Antigravity
                     | ProviderProtocol::OpenAiToAntigravity
+                    | ProviderProtocol::OpenAiToGemini
             ) && !valid_gemini_model(alias)
             {
                 return Err("invalid Google route model");
@@ -2884,6 +2901,12 @@ impl ProxyState {
                     {
                         ProviderProtocol::OpenAiToAntigravity
                     }
+                    Some(value)
+                        if protocol == ProviderProtocol::OpenAi
+                            && value.as_str() == Some("openai-to-gemini") =>
+                    {
+                        ProviderProtocol::OpenAiToGemini
+                    }
                     _ => return Err("unsupported target protocol for route"),
                 };
                 if matches!(
@@ -2891,6 +2914,7 @@ impl ProxyState {
                     ProviderProtocol::Gemini
                         | ProviderProtocol::Antigravity
                         | ProviderProtocol::OpenAiToAntigravity
+                        | ProviderProtocol::OpenAiToGemini
                 ) && !valid_gemini_model(model)
                 {
                     return Err("invalid Google target model");
@@ -3118,6 +3142,7 @@ impl ProviderProtocol {
             "openai-to-anthropic" => Ok(Self::OpenAiToAnthropic),
             "openai-to-responses" => Ok(Self::OpenAiToResponses),
             "openai-to-antigravity" => Ok(Self::OpenAiToAntigravity),
+            "openai-to-gemini" => Ok(Self::OpenAiToGemini),
             "gemini" => Ok(Self::Gemini),
             "antigravity" => Ok(Self::Antigravity),
             _ => Err("unsupported combo protocol"),
@@ -3163,6 +3188,7 @@ impl ProviderProtocol {
                 (Self::OpenAiToAnthropic, Self::Anthropic)
                     | (Self::OpenAiToResponses, Self::OpenAiResponses)
                     | (Self::OpenAiToAntigravity, Self::Antigravity)
+                    | (Self::OpenAiToGemini, Self::Gemini)
             )
     }
 }
@@ -3200,9 +3226,13 @@ impl ProviderAuthScheme {
             (Self::Auto, ProviderProtocol::Anthropic | ProviderProtocol::OpenAiToAnthropic) => {
                 Ok(Self::XApiKey)
             }
-            (Self::Auto, ProviderProtocol::Gemini) => Ok(Self::XGoogApiKey),
+            (Self::Auto, ProviderProtocol::Gemini | ProviderProtocol::OpenAiToGemini) => {
+                Ok(Self::XGoogApiKey)
+            }
             (Self::Auto, _) => Ok(Self::Bearer),
-            (Self::XGoogApiKey, ProviderProtocol::Gemini) => Ok(Self::XGoogApiKey),
+            (Self::XGoogApiKey, ProviderProtocol::Gemini | ProviderProtocol::OpenAiToGemini) => {
+                Ok(Self::XGoogApiKey)
+            }
             (
                 Self::XGoogApiKey,
                 ProviderProtocol::Antigravity | ProviderProtocol::OpenAiToAntigravity,
@@ -3210,7 +3240,7 @@ impl ProviderAuthScheme {
             (Self::XGoogApiKey, _) => Err("x-goog-api-key requires a Gemini endpoint"),
             (Self::Bearer, _) => Ok(Self::Bearer),
             (Self::QueryKey, _) => Ok(Self::QueryKey),
-            (Self::XApiKey, ProviderProtocol::Gemini) => {
+            (Self::XApiKey, ProviderProtocol::Gemini | ProviderProtocol::OpenAiToGemini) => {
                 Err("Gemini endpoints require bearer or x-goog-api-key authentication")
             }
             (
@@ -4680,7 +4710,7 @@ fn payload_rule_format(protocol: ProviderProtocol) -> Option<&'static str> {
             Some("openai-responses")
         }
         ProviderProtocol::Anthropic | ProviderProtocol::OpenAiToAnthropic => Some("claude"),
-        ProviderProtocol::Gemini => Some("gemini"),
+        ProviderProtocol::Gemini | ProviderProtocol::OpenAiToGemini => Some("gemini"),
         ProviderProtocol::Antigravity | ProviderProtocol::OpenAiToAntigravity => {
             Some("antigravity")
         }
@@ -7936,6 +7966,7 @@ async fn execute_fusion_panel_target(
     let translate_anthropic = target.protocol == ProviderProtocol::OpenAiToAnthropic;
     let translate_responses = target.protocol == ProviderProtocol::OpenAiToResponses;
     let translate_antigravity = target.protocol == ProviderProtocol::OpenAiToAntigravity;
+    let translate_gemini = target.protocol == ProviderProtocol::OpenAiToGemini;
     let antigravity = matches!(
         target.protocol,
         ProviderProtocol::Antigravity | ProviderProtocol::OpenAiToAntigravity
@@ -7948,6 +7979,15 @@ async fn execute_fusion_panel_target(
             None,
         )
         .and_then(|value| serde_json::to_vec(&value).map_err(|_| ()))
+    } else if translate_gemini {
+        gemini_translation::request(
+            &body,
+            &target.model,
+            gemini_translation::RequestOptions {
+                strip_function_call_id: vertex::is_vertex(Some(target.provider_name.as_str())),
+            },
+        )
+        .and_then(|translated| serde_json::to_vec(&translated.body).map_err(|_| ()))
     } else if translate_responses {
         // A Responses-only model (the OpenCode Go table): the panel member is
         // translated like the main attempt, always streamed upstream, and the
@@ -8012,7 +8052,10 @@ async fn execute_fusion_panel_target(
                 .map_err(|_| InternalTargetFailure::internal())?;
     }
     let mut upstream = target.upstream.clone();
-    if target.protocol == ProviderProtocol::Gemini {
+    if matches!(
+        target.protocol,
+        ProviderProtocol::Gemini | ProviderProtocol::OpenAiToGemini
+    ) {
         upstream.set_path(&format!(
             "{}/{}:generateContent",
             upstream.path(),
@@ -8250,6 +8293,13 @@ async fn execute_fusion_panel_target(
         let translated = antigravity_translation::response(&bytes, &target.model)
             .map_err(|_| InternalTargetFailure::internal())?
             .value;
+        let usage = accounting::ChatUsage::from_response(&translated).ok();
+        (translated, usage)
+    } else if translate_gemini {
+        // The panel sends no tools, so no tool name was renamed.
+        let translated =
+            gemini_translation::response(&bytes, &gemini_translation::ToolNames::default())
+                .map_err(|_| InternalTargetFailure::internal())?;
         let usage = accounting::ChatUsage::from_response(&translated).ok();
         (translated, usage)
     } else if translate_responses {
@@ -8761,7 +8811,8 @@ fn inject_context_relay_handoff(
         ProviderProtocol::OpenAi
         | ProviderProtocol::OpenAiToAnthropic
         | ProviderProtocol::OpenAiToResponses
-        | ProviderProtocol::OpenAiToAntigravity => {
+        | ProviderProtocol::OpenAiToAntigravity
+        | ProviderProtocol::OpenAiToGemini => {
             let messages = object
                 .entry("messages")
                 .or_insert_with(|| serde_json::json!([]))
@@ -10464,6 +10515,7 @@ async fn proxy_attempts(
                         ProviderProtocol::OpenAiToAnthropic
                             | ProviderProtocol::OpenAiToAntigravity
                             | ProviderProtocol::OpenAiToResponses
+                            | ProviderProtocol::OpenAiToGemini
                     ))
         })
     {
@@ -11009,6 +11061,20 @@ async fn proxy_attempts(
             );
         }
     }
+    if eligible.iter().any(|target| {
+        target.protocol == ProviderProtocol::OpenAiToGemini
+            && gemini_translation::request(
+                &parsed,
+                &target.model,
+                gemini_translation::RequestOptions::default(),
+            )
+            .is_err()
+    }) {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "Unsupported OpenAI request for Gemini translation",
+        );
+    }
     let request_allowed = if let (Some(identity), Some(control)) =
         (policy.identity(), state.control_plane.as_ref())
     {
@@ -11266,6 +11332,7 @@ async fn proxy_attempts(
     let mut last_retry_response = None;
     let mut final_translated = false;
     let mut final_antigravity_translated = false;
+    let mut final_gemini_translated = false;
     let mut final_responses_translated = false;
     // A Codex answer streamed for a client that asked for one object.
     let mut final_codex_folded = false;
@@ -11317,6 +11384,7 @@ async fn proxy_attempts(
     // An Antigravity account skipped for lacking a Cloud Code project; true
     // when Google asked for a manually entered project.
     let mut saw_missing_agy_project: Option<bool> = None;
+    let mut saw_vertex_express_refusal = false;
     // Legacy enforceQuotaShare: the last quota pool refusal, answered when
     // no other target serves.
     let mut quota_pool_block: Option<control_plane::quota_pools::PoolBlock> = None;
@@ -12028,6 +12096,8 @@ async fn proxy_attempts(
             target.is_some_and(|target| target.protocol == ProviderProtocol::OpenAiToResponses);
         let translate_antigravity =
             target.is_some_and(|target| target.protocol == ProviderProtocol::OpenAiToAntigravity);
+        let translate_gemini =
+            target.is_some_and(|target| target.protocol == ProviderProtocol::OpenAiToGemini);
         let attempt_signature_context = if translate_antigravity {
             match (
                 state.control_plane.as_ref(),
@@ -12088,6 +12158,20 @@ async fn proxy_attempts(
         } else {
             None
         };
+        // Legacy buildExpressGeminiUrl: a Vertex Express key without a project
+        // serves Gemini models only; the legacy refusal answers when no other
+        // target does.
+        if matches!(
+            attempt_protocol,
+            ProviderProtocol::OpenAiToAnthropic | ProviderProtocol::OpenAi
+        ) && target.is_some_and(|target| {
+            target.auth_scheme == ProviderAuthScheme::QueryKey
+                && vertex::is_vertex(target.provider_name.as_deref())
+                && vertex::is_express_base(&target.upstream)
+        }) {
+            saw_vertex_express_refusal = true;
+            continue;
+        }
         let (client, url, provider_key, mut payload) = match target {
             Some(target) => {
                 let mut attempt_parsed = budget_body.unwrap_or_else(|| parsed.clone());
@@ -12187,6 +12271,28 @@ async fn proxy_attempts(
                             payload_rules.as_deref(),
                             target,
                             Some("antigravity"),
+                        );
+                        serde_json::to_vec(&value).map_err(|_| ())
+                    })
+                } else if translate_gemini {
+                    // Legacy openaiToGeminiRequest; Vertex's function call and
+                    // response messages take no id.
+                    gemini_translation::request(
+                        &attempt_parsed,
+                        &target.model,
+                        gemini_translation::RequestOptions {
+                            strip_function_call_id: vertex::is_vertex(
+                                target.provider_name.as_deref(),
+                            ),
+                        },
+                    )
+                    .and_then(|translated| {
+                        let mut value = translated.body;
+                        apply_target_payload_rules(
+                            &mut value,
+                            payload_rules.as_deref(),
+                            target,
+                            Some("gemini"),
                         );
                         serde_json::to_vec(&value).map_err(|_| ())
                     })
@@ -13142,6 +13248,27 @@ async fn proxy_attempts(
             };
             target_url.set_path(&format!("{}/{}:{action}", url.path(), target.model));
             if *stream {
+                target_url.set_query(Some("alt=sse"));
+            }
+        }
+        // Legacy buildUrl of a Gemini-format provider: generateContent, or the
+        // event stream of a streamed request.
+        if let Some(target) = target.filter(|_| translate_gemini) {
+            // A model is one path segment of the pinned endpoint.
+            if target.model.contains('/')
+                || matches!(target.model.as_str(), "." | "..")
+                || !vertex::valid_model(&target.model, false)
+            {
+                return error(StatusCode::BAD_REQUEST, "Invalid Google target model");
+            }
+            let stream = parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true);
+            let action = if stream {
+                "streamGenerateContent"
+            } else {
+                "generateContent"
+            };
+            target_url.set_path(&format!("{}/{}:{action}", url.path(), target.model));
+            if stream {
                 target_url.set_query(Some("alt=sse"));
             }
         }
@@ -14459,6 +14586,7 @@ async fn proxy_attempts(
         }
         final_translated = translate_anthropic;
         final_antigravity_translated = translate_antigravity;
+        final_gemini_translated = translate_gemini;
         final_responses_translated = translate_responses;
         final_antigravity_image = attempt_protocol == ProviderProtocol::AntigravityImages;
         final_codex_folded = codex_folded;
@@ -14540,6 +14668,9 @@ async fn proxy_attempts(
         if let Some(requires_manual) = saw_missing_agy_project {
             return antigravity_missing_project_error(requires_manual);
         }
+        if saw_vertex_express_refusal {
+            return legacy_error_response(StatusCode::BAD_GATEWAY, vertex::EXPRESS_PARTNER_MODELS);
+        }
         if let Some(rejection) = saw_queue_rejection {
             return request_queue_error(rejection);
         }
@@ -14570,6 +14701,7 @@ async fn proxy_attempts(
             if stream_recovery.active()
                 && streaming.status().is_success()
                 && !final_antigravity_translated
+                && !final_gemini_translated
                 && matches!(
                     protocol,
                     ProviderProtocol::OpenAi
@@ -14685,6 +14817,7 @@ async fn proxy_attempts(
         && response.status().is_success()
         && !final_translated
         && !final_antigravity_translated
+        && !final_gemini_translated
         && !final_responses_translated
         && parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true)
         && response
@@ -14884,6 +15017,108 @@ async fn proxy_attempts(
             response_alias,
         )
         .await;
+    }
+    if final_gemini_translated && response.status().is_success() {
+        let Some(response) = response.into_streaming() else {
+            return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
+        };
+        // Gemini answers with the names the request sent; the client hears its own.
+        let tool_names = gemini_translation::tool_names(&parsed, &model);
+        if parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true) {
+            // The translated frames are Chat Completions SSE whose last chunk has the usage,
+            // so the usage wrapper settles the reservation on the translated stream.
+            let body = if let Some(accounting) = final_accounting {
+                let context = match accounting.into_context(product_access.as_ref()) {
+                    Ok(context) => context,
+                    Err(_) => {
+                        return error(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "Usage accounting unavailable",
+                        )
+                    }
+                };
+                usage_stream::forward_source(
+                    Box::pin(gemini_translation::translate(response, tool_names)),
+                    ProviderProtocol::OpenAi,
+                    context,
+                    (permit, client_permit),
+                    provider_load_guard,
+                )
+            } else {
+                let stream =
+                    gemini_translation::translate(response, tool_names).map(move |chunk| {
+                        let _keep_alive = (&permit, &client_permit, &provider_load_guard);
+                        chunk
+                    });
+                Body::from_stream(stream)
+            };
+            let mut result = (
+                [
+                    (header::CONTENT_TYPE, "text/event-stream"),
+                    (header::CACHE_CONTROL, "no-cache"),
+                    (header::HeaderName::from_static("x-accel-buffering"), "no"),
+                ],
+                body,
+            )
+                .into_response();
+            attach_served_model(&mut result, final_served_model.as_ref());
+            return model_alias_response::rewrite(
+                guardrail_pii::wrap_stream(result, pii_stream_mode),
+                response_alias,
+            )
+            .await;
+        }
+        let read = async {
+            let mut bytes = Vec::new();
+            let mut stream = response.bytes_stream();
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.map_err(|_| ())?;
+                if bytes.len().saturating_add(chunk.len()) > MAX_BODY_BYTES {
+                    return Err(());
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            gemini_translation::response(&bytes, &tool_names)
+        };
+        return match tokio::time::timeout(HEADER_TIMEOUT, read).await {
+            Ok(Ok(mut value)) => {
+                let post_guardrails = guardrails::check_response(&mut value, &guardrail_context);
+                record_guardrail_events(
+                    guardrail_recorder.as_ref(),
+                    post_guardrails.events,
+                    guardrail_key_id.as_deref(),
+                );
+                if let Some(accounting) = final_accounting {
+                    let Ok(usage) = accounting::ChatUsage::from_response(&value) else {
+                        return error(
+                            StatusCode::BAD_GATEWAY,
+                            "Provider response is missing valid token usage",
+                        );
+                    };
+                    if accounting
+                        .record(product_access.as_ref(), &usage)
+                        .await
+                        .is_err()
+                    {
+                        return error(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "Usage accounting unavailable",
+                        );
+                    }
+                }
+                let mut result = match &post_guardrails.blocked {
+                    Some(blocked) => guardrail_block_response(blocked),
+                    None => (StatusCode::OK, Json(value)).into_response(),
+                };
+                attach_served_model(&mut result, final_served_model.as_ref());
+                model_alias_response::rewrite(
+                    guardrail_pii::wrap_stream(result, pii_stream_mode),
+                    response_alias,
+                )
+                .await
+            }
+            _ => error(StatusCode::BAD_GATEWAY, "Invalid Gemini response"),
+        };
     }
     if final_responses_translated && response.status().is_success() {
         let Some(response) = response.into_streaming() else {
