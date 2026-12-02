@@ -321,6 +321,55 @@ async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
         StatusCode::UNAUTHORIZED
     );
 
+    // Tools over the router's own API and the memory store, as the key.
+    let opened = post(MANAGE_KEY, None, initialize.clone()).await.unwrap();
+    let managed = opened.headers()["mcp-session-id"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let call = |id: i64, name: &'static str, arguments: serde_json::Value| {
+        let request = post(MANAGE_KEY, Some(managed.clone()), tool(id, name, arguments));
+        async move { event(request.await.unwrap().text().await.unwrap()) }
+    };
+    let text_of = |reply: &serde_json::Value| -> serde_json::Value {
+        serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    let stats = call(20, "omniroute_cache_stats", serde_json::json!({})).await;
+    assert!(stats["result"].get("isError").is_none(), "{stats}");
+    assert!(text_of(&stats)["semanticCache"]["hits"].is_number());
+    let added = call(
+        21,
+        "omniroute_memory_add",
+        serde_json::json!({"type": "factual", "key": "lang", "content": "prefers rust", "apiKeyId": "someone-else"}),
+    )
+    .await;
+    assert_eq!(text_of(&added)["data"]["memory"]["apiKeyId"], "mcp-manage");
+    let found = call(22, "omniroute_memory_search", serde_json::json!({})).await;
+    assert_eq!(text_of(&found)["data"]["count"], 1);
+    let cleared = call(23, "omniroute_memory_clear", serde_json::json!({})).await;
+    assert_eq!(text_of(&cleared)["data"]["deletedCount"], 1);
+    // The upstream is unreachable: the chat call answers the legacy error.
+    let routed = call(
+        24,
+        "omniroute_route_request",
+        serde_json::json!({"model": "any-model", "messages": [{"role": "user", "content": "hi"}]}),
+    )
+    .await;
+    assert_eq!(routed["result"]["isError"], true);
+    assert!(routed["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("Error: RedRouter API error ["));
+    let audited: serde_json::Value = admin_get("/api/mcp/audit?apiKeyId=mcp-manage&limit=50")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    // Two CCR calls, the cache stats and the failed chat call; the memory
+    // tools are not audited.
+    assert_eq!(audited["total"], 4, "{audited}");
+
     // With enforcement on, a tool needs its scopes.
     assert_eq!(
         configure(serde_json::json!({"enforceScopes": true}))
