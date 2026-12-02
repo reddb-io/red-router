@@ -23,7 +23,10 @@
 //!   `/v1/models` rows): a model is usable when the key lists it or another
 //!   model of its provider (the legacy check was per provider connection),
 //!   sees when its row (else the bundled model specs) says so, and a combo's
-//!   members are its listed `members`. Native combos only target provider
+//!   members are its listed `members`; a combo none of whose members is
+//!   known to see, with a member of unknown capability, is not treated as
+//!   blind (the legacy counted unknown as blind, but native listings often
+//!   carry no modalities). Native combos only target provider
 //!   models, so the legacy `combo-ref` recursion and the model-to-combo
 //!   mappings have no counterpart; account lockouts are left to the router.
 //! - Every describe call goes through the daemon's own router in process as
@@ -602,14 +605,23 @@ pub(crate) fn combo_decision(model: &str, catalog: &VisionCatalog) -> ComboDecis
     if members.is_empty() {
         return ComboDecision::NotCombo;
     }
-    let seeing = members
+    let capabilities: Vec<Option<bool>> = members
         .iter()
-        .filter(|member| catalog.vision(member) == Some(true))
+        .map(|member| catalog.vision(member))
+        .collect();
+    let seeing = capabilities
+        .iter()
+        .filter(|vision| **vision == Some(true))
         .count();
     if seeing == members.len() {
         ComboDecision::Skip
     } else if seeing > 0 {
         ComboDecision::Process
+    } else if capabilities.contains(&None) {
+        // Native listings often carry no modalities: a member of unknown
+        // capability does not make the combo blind (no stubs, no reroute
+        // of a combo the key can use), like the legacy bare-id guard.
+        ComboDecision::NotCombo
     } else {
         ComboDecision::NoVision
     }
@@ -1559,6 +1571,31 @@ mod tests {
         assert_eq!(
             inlined["messages"][0]["content"][1]["image_url"],
             json!({"url": "data:image/png;base64,AQID"})
+        );
+    }
+
+    #[test]
+    fn a_combo_with_members_of_unknown_capability_is_not_blind() {
+        let catalog = catalog(
+            "key-unknown",
+            &[
+                ("mixed", None, Some(&["acme/one", "openai/gpt-4o"][..])),
+                ("unknown", None, Some(&["acme/one", "acme/two"][..])),
+                ("blind", None, Some(&["acme/two"][..])),
+                ("acme/one", None, None),
+                ("acme/two", Some(false), None),
+                ("openai/gpt-4o", Some(true), None),
+            ],
+        );
+        assert_eq!(combo_decision("mixed", &catalog), ComboDecision::Process);
+        assert_eq!(
+            combo_decision("combo/unknown", &catalog),
+            ComboDecision::NotCombo
+        );
+        assert_eq!(combo_decision("blind", &catalog), ComboDecision::NoVision);
+        assert_eq!(
+            combo_decision("acme/one", &catalog),
+            ComboDecision::NotCombo
         );
     }
 
