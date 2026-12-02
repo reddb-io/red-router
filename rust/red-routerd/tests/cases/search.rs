@@ -1,9 +1,9 @@
 // Legacy POST /v1/search: auto-select takes the cheapest provider with an
 // account (Serper here) and fails over to the next one (Brave) on a retriable
 // failure; the answer is cached for the provider's TTL, so an identical
-// request is served without a provider call and with zero usage. An explicit
-// provider surfaces its own failure, the schema answers the first field's
-// message, and the endpoint category gates the route.
+// request is served without a provider call and with zero usage. A
+// provider failure cools its account down, the schema answers the first
+// field's message, and the endpoint category gates the route.
 #[tokio::test]
 async fn search_accounts_fail_over_and_cache_like_the_legacy_route() {
     let directory = TempDir::new().unwrap();
@@ -149,20 +149,22 @@ async fn search_accounts_fail_over_and_cache_like_the_legacy_route() {
     assert_eq!(serper_bodies.lock().unwrap().len(), 1);
     assert_eq!(brave_queries.lock().unwrap().len(), 1);
 
-    // An explicit provider surfaces its own failure.
+    // Serper's 500 cooled its account down, so an explicit request for it
+    // answers the legacy rate-limited 429 without calling it.
     let (status, body) = search(
         searcher,
         serde_json::json!({"query":"other","provider":"serper"}),
     )
     .await;
-    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-    assert_eq!(
-        body,
-        serde_json::json!({"error":{
-            "message":"Search provider serper-search returned 500",
-            "type":"upstream_error","code":"upstream_error"
-        }})
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("[serper-search] All accounts rate limited (reset after "),
+        "{body}"
     );
+    assert_eq!(serper_bodies.lock().unwrap().len(), 1);
 
     // The legacy refusals.
     for (body, status, message) in [

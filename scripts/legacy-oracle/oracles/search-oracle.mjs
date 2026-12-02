@@ -107,6 +107,16 @@ const names = [
   "buildBraveRequest",
   "buildExaRequest",
   "buildTavilyRequest",
+  "getProviderSettingString",
+  "toSearchPageNumber",
+  "buildNimbleRequest",
+  "buildLinkupRequest",
+  "buildSearchApiRequest",
+  "buildYouComRequest",
+  "normalizeNimbleResponse",
+  "normalizeLinkupResponse",
+  "normalizeSearchApiResponse",
+  "normalizeYouComResponse",
   "normalizeSerperResponse",
   "normalizeBraveResponse",
   "normalizeExaResponse",
@@ -116,7 +126,9 @@ const code = [constSource("CONTROL_CHAR_RE"), ...names.map(functionSource)].join
 const transpiled = ts.transpileModule(code, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
 }).outputText;
-const internals = new Function(`${transpiled}\nreturn { ${names.join(", ")} };`)();
+// The base URL resolution without overrides, and the Nimble client header.
+const prelude = `const resolveSearchBaseUrl = (config) => config.baseUrl.replace(/\\/+$/, "");\nconst NIMBLE_CLIENT_SOURCE_HEADER = "X-Client-Source";\nconst NIMBLE_CLIENT_SOURCE = "omniroute";\n`;
+const internals = new Function(`${prelude}${transpiled}\nreturn { ${names.join(", ")} };`)();
 
 const queries = ["  hello   world  ", "ｆｕｌｌ　width", "tab\there", "bad\u0001char", "   ", "  "].map((query) => ({
   query,
@@ -128,15 +140,37 @@ const params = [
   { query: "q", searchType: "news", maxResults: 3, token: "key", country: "BR", language: "pt", domainFilter: ["a.com", "-b.com"] },
   { query: "q", searchType: "web", maxResults: 10, country: "US" },
 ];
+const RealDate = Date;
+const fixedNow = "2026-12-01T00:00:00.000Z";
+globalThis.Date = class extends RealDate {
+  constructor(...args) {
+    super(...(args.length ? args : [fixedNow]));
+  }
+  static now() {
+    return new RealDate(fixedNow).getTime();
+  }
+};
 const builders = [];
+params.push(
+  { query: "q", searchType: "news", maxResults: 10, token: "key", offset: 25, timeRange: "week", country: "br", language: "pt", domainFilter: ["a.com", "-b.com"], contentOptions: { full_page: true, format: "markdown" }, providerOptions: { depth: "deep" } },
+  { query: "q", searchType: "web", maxResults: 4, token: "key", offset: 3, timeRange: "month", contentOptions: { full_page: true, format: "text" }, providerOptions: { depth: "nope" } },
+  { query: "q", searchType: "web", maxResults: 200, token: "key", timeRange: "any" },
+  { query: "q", searchType: "web", maxResults: 5, token: "key", timeRange: "year" },
+  { query: "q", searchType: "web", maxResults: 5, token: "key", timeRange: "day" }
+);
 for (const [id, build] of [
   ["serper-search", internals.buildSerperRequest],
   ["brave-search", internals.buildBraveRequest],
   ["exa-search", internals.buildExaRequest],
   ["tavily-search", internals.buildTavilyRequest],
+  ["nimble-search", internals.buildNimbleRequest],
+  ["linkup-search", internals.buildLinkupRequest],
+  ["searchapi-search", internals.buildSearchApiRequest],
+  ["youcom-search", internals.buildYouComRequest],
 ]) {
   const config = registry.SEARCH_PROVIDERS[id];
   for (const param of params) {
+    if (!param.token && id !== "serper-search" && id !== "brave-search" && id !== "exa-search" && id !== "tavily-search") continue;
     const { url, init } = build(config, param);
     builders.push({
       provider: id,
@@ -149,17 +183,26 @@ for (const [id, build] of [
   }
 }
 
-const RealDate = Date;
-const fixedNow = "2026-12-01T00:00:00.000Z";
-globalThis.Date = class extends RealDate {
-  constructor(...args) {
-    super(...(args.length ? args : [fixedNow]));
-  }
-  static now() {
-    return new RealDate(fixedNow).getTime();
-  }
-};
 const samples = {
+  "nimble-search": [
+    ["web", { results: [{ title: "N", url: "https://www.nimble.com/a", description: "desc", content: "full content" }, { url: "u", content: "cccccccccc" }], total_results: 77 }],
+    ["news", { results: [] }],
+    ["web", null],
+  ],
+  "linkup-search": [
+    ["web", { results: [{ name: "L", url: "https://linkup.so/x", content: "lc", type: "text", imageUrl: "img" }, { title: "T2", url: "u", snippet: "sn" }] }],
+    ["web", { results: "nope" }],
+  ],
+  "searchapi-search": [
+    ["web", { organic_results: [{ title: "S", link: "https://www.searchapi.io/s?q", snippet: "ss", date: "d", favicon: "f", source: "src", thumbnail: "th" }], search_information: { total_results: "1,000" } }],
+    ["news", { top_stories: [{ title: "TS", link: "l", description: "dd", published_at: "p" }], search_information: { total_results: 12 } }],
+    ["web", { search_information: { total_results: "34" } }],
+  ],
+  "youcom-search": [
+    ["web", { results: { web: [{ title: "Y", url: "https://you.com/y", snippets: [3, "first"], description: "d", page_age: "pa", favicon_url: "fu", thumbnail_url: "tu", markdown: "md" }, { url: "u", description: "only", html: "<p>h</p>" }] } }],
+    ["news", { results: { news: [{ title: "YN", url: "n" }] } }],
+    ["web", { results: [] }],
+  ],
   "serper-search": [
     ["web", { organic: [{ title: "T", link: "https://www.example.com/a?b=1", snippet: "S", date: "2d ago" }, { link: "http://x.org", description: "D" }, {}], searchParameters: { totalResults: 42 } }],
     ["news", { news: [{ title: "N", link: "https://news.example/n", snippet: "NS", date: "1h" }] }],
@@ -187,6 +230,10 @@ const normalizers = {
   "brave-search": internals.normalizeBraveResponse,
   "exa-search": internals.normalizeExaResponse,
   "tavily-search": internals.normalizeTavilyResponse,
+  "nimble-search": internals.normalizeNimbleResponse,
+  "linkup-search": internals.normalizeLinkupResponse,
+  "searchapi-search": internals.normalizeSearchApiResponse,
+  "youcom-search": internals.normalizeYouComResponse,
 };
 const normalized = [];
 for (const [id, cases] of Object.entries(samples)) {

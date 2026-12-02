@@ -13,8 +13,9 @@
 //! one search unit at the registry's per-query cost. The provider call goes
 //! through the account's registry proxy, like the legacy `resolveSearchProxy`.
 //!
-//! Served providers: serper-search, brave-search, exa-search and
-//! tavily-search. The others answer like a provider without an account.
+//! Served providers: serper-search, brave-search, exa-search, tavily-search,
+//! nimble-search, linkup-search, searchapi-search and youcom-search. The
+//! others answer like a provider without an account.
 use super::proxy_subscriptions::{address_blocked, fetch_url_allowed};
 use super::*;
 use serde_json::{json, Map, Value};
@@ -138,7 +139,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
         300_000,
         false,
         false,
-        false
+        true
     ),
     provider!(
         "firecrawl",
@@ -174,7 +175,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
         300_000,
         false,
         false,
-        false
+        true
     ),
     provider!(
         "searchapi-search",
@@ -186,7 +187,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
         300_000,
         false,
         false,
-        false
+        true
     ),
     provider!(
         "youcom-search",
@@ -198,7 +199,7 @@ pub(crate) static PROVIDERS: [SearchProvider; 21] = [
         300_000,
         false,
         false,
-        false
+        true
     ),
     provider!(
         "searxng-search",
@@ -809,6 +810,42 @@ pub(crate) struct Params<'a> {
     pub(crate) language: Option<&'a str>,
     pub(crate) includes: &'a [String],
     pub(crate) excludes: &'a [String],
+    pub(crate) offset: u64,
+    pub(crate) time_range: Option<&'a str>,
+    pub(crate) content: Option<&'a ContentOptions>,
+    pub(crate) provider_options: Option<&'a Map<String, Value>>,
+    /// The clock Linkup's date window is computed from.
+    pub(crate) now_unix_ms: i64,
+}
+
+/// Legacy `getProviderSettingString` from the request's provider options.
+fn provider_setting<'a>(params: &Params<'a>, key: &str) -> Option<&'a str> {
+    params
+        .provider_options?
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
+/// Legacy `toSearchPageNumber`.
+fn page_number(offset: u64, max_results: u64) -> Option<u64> {
+    (offset > 0 && max_results > 0).then(|| offset / max_results + 1)
+}
+
+/// Linkup's `fromDate` for a time range, from `toDate`.
+fn linkup_from(today: chrono::NaiveDate, time_range: &str) -> chrono::NaiveDate {
+    match time_range {
+        "day" => today - chrono::Days::new(1),
+        "week" => today - chrono::Days::new(7),
+        "month" => today
+            .checked_sub_months(chrono::Months::new(1))
+            .unwrap_or(today),
+        "year" => today
+            .checked_sub_months(chrono::Months::new(12))
+            .unwrap_or(today),
+        _ => today,
+    }
 }
 
 /// A provider request ready to send.
@@ -940,6 +977,167 @@ pub(crate) fn build_request(provider: &str, base: &str, params: &Params<'_>) -> 
                 body: Some(body),
             }
         }
+        "nimble-search" => {
+            let focus = if params.search_type == "news" {
+                "news"
+            } else {
+                "general"
+            };
+            let mut body = json!({
+                "query":params.query,"max_results":params.max_results.min(100),
+                "search_depth":"lite","output_format":"plain_text","focus":focus
+            });
+            if let Some(country) = params.country.filter(|value| !value.is_empty()) {
+                body["country"] = json!(country.to_uppercase());
+            }
+            if let Some(language) = params.language.filter(|value| !value.is_empty()) {
+                body["locale"] = json!(language);
+            }
+            if let Some(range) = params
+                .time_range
+                .filter(|range| !range.is_empty() && *range != "any")
+            {
+                body["time_range"] = json!(range);
+            }
+            if !params.includes.is_empty() {
+                body["include_domains"] =
+                    json!(params.includes.iter().take(50).collect::<Vec<_>>());
+            }
+            if !params.excludes.is_empty() {
+                body["exclude_domains"] =
+                    json!(params.excludes.iter().take(50).collect::<Vec<_>>());
+            }
+            Prepared {
+                post: true,
+                url: format!("{base}/v1/search"),
+                headers: vec![
+                    json_type,
+                    (
+                        "Authorization",
+                        format!("Bearer {}", params.token.unwrap_or("undefined")),
+                    ),
+                    ("X-Client-Source", "omniroute".to_owned()),
+                ],
+                body: Some(body),
+            }
+        }
+        "linkup-search" => {
+            let depth = provider_setting(params, "depth")
+                .filter(|depth| ["fast", "standard", "deep"].contains(depth))
+                .unwrap_or("standard");
+            let mut body = json!({
+                "q":params.query,"depth":depth,"outputType":"searchResults",
+                "maxResults":params.max_results
+            });
+            if !params.includes.is_empty() {
+                body["includeDomains"] = json!(params.includes);
+            }
+            if !params.excludes.is_empty() {
+                body["excludeDomains"] = json!(params.excludes);
+            }
+            if let Some(range) = params
+                .time_range
+                .filter(|range| !range.is_empty() && *range != "any")
+            {
+                let today = chrono::DateTime::from_timestamp_millis(params.now_unix_ms)
+                    .unwrap_or_default()
+                    .date_naive();
+                body["fromDate"] = json!(linkup_from(today, range).format("%Y-%m-%d").to_string());
+                body["toDate"] = json!(today.format("%Y-%m-%d").to_string());
+            }
+            Prepared {
+                post: true,
+                url: format!("{base}/search"),
+                headers: vec![
+                    json_type,
+                    (
+                        "Authorization",
+                        format!("Bearer {}", params.token.unwrap_or("undefined")),
+                    ),
+                ],
+                body: Some(body),
+            }
+        }
+        "searchapi-search" => {
+            let engine = if params.search_type == "news" {
+                "google_news"
+            } else {
+                "google"
+            };
+            let mut pairs = vec![
+                ("engine", engine.to_owned()),
+                ("q", params.query.to_owned()),
+                ("api_key", params.token.unwrap_or("undefined").to_owned()),
+            ];
+            if let Some(country) = params.country.filter(|value| !value.is_empty()) {
+                pairs.push(("gl", country.to_lowercase()));
+            }
+            if let Some(language) = params.language.filter(|value| !value.is_empty()) {
+                pairs.push(("hl", language.to_owned()));
+            }
+            if let Some(page) = page_number(params.offset, params.max_results) {
+                pairs.push(("page", page.to_string()));
+            }
+            Prepared {
+                post: false,
+                url: format!("{base}/search?{}", form_query(&pairs)),
+                headers: vec![("Accept", "application/json".to_owned())],
+                body: None,
+            }
+        }
+        "youcom-search" => {
+            let mut pairs = vec![
+                ("query", params.query.to_owned()),
+                ("count", params.max_results.min(100).to_string()),
+            ];
+            if let Some(range) = params
+                .time_range
+                .filter(|range| !range.is_empty() && *range != "any")
+            {
+                pairs.push(("freshness", range.to_owned()));
+            }
+            if params.offset > 0 && params.max_results > 0 {
+                pairs.push((
+                    "offset",
+                    (params.offset / params.max_results).min(9).to_string(),
+                ));
+            }
+            if let Some(country) = params.country.filter(|value| !value.is_empty()) {
+                pairs.push(("country", country.to_owned()));
+            }
+            if let Some(language) = params.language.filter(|value| !value.is_empty()) {
+                pairs.push(("language", language.to_owned()));
+            }
+            if !params.includes.is_empty() {
+                pairs.push(("include_domains", params.includes.join(",")));
+            }
+            if !params.excludes.is_empty() {
+                pairs.push(("exclude_domains", params.excludes.join(",")));
+            }
+            if let Some(content) = params.content.filter(|content| content.full_page) {
+                let crawl = if params.search_type == "news" {
+                    "news"
+                } else {
+                    "web"
+                };
+                pairs.push(("livecrawl", crawl.to_owned()));
+                let format = if content.format == "markdown" {
+                    "markdown"
+                } else {
+                    "html"
+                };
+                pairs.push(("livecrawl_formats", format.to_owned()));
+            }
+            Prepared {
+                post: false,
+                url: format!("{base}/search?{}", form_query(&pairs)),
+                headers: vec![
+                    ("Accept", "application/json".to_owned()),
+                    ("X-API-Key", params.token.unwrap_or("undefined").to_owned()),
+                ],
+                body: None,
+            }
+        }
         _ => return None,
     })
 }
@@ -963,6 +1161,8 @@ struct Item<'a> {
     author: Option<&'a str>,
     image_url: Option<&'a str>,
     full_text: Option<&'a str>,
+    source_type: Option<&'a str>,
+    text_format: Option<&'a str>,
 }
 
 /// Legacy `makeResult`.
@@ -990,10 +1190,11 @@ fn make_result(provider: &str, item: Item<'_>, index: usize, now: &str) -> Value
         "published_at":item.published_at,
         "favicon_url":item.favicon_url,
         "content":item.full_text.map(|text| json!({
-            "format":"text","text":text,"length":js_length(text)
+            "format":item.text_format.unwrap_or("text"),"text":text,"length":js_length(text)
         })),
         "metadata":{
-            "author":item.author,"language":null,"source_type":null,"image_url":item.image_url
+            "author":item.author,"language":null,"source_type":item.source_type,
+            "image_url":item.image_url
         },
         "citation":{"provider":provider,"retrieved_at":now,"rank":index + 1},
         "provider_raw":null,
@@ -1040,10 +1241,27 @@ pub(crate) fn normalize(
             };
             container.get("results")
         }
+        "searchapi-search" => data
+            .get("organic_results")
+            .filter(|items| items.is_array())
+            .or_else(|| data.get("top_stories")),
+        "youcom-search" => data
+            .get("results")
+            .filter(|container| container.is_object() || container.is_array())
+            .and_then(|container| {
+                container
+                    .get(if search_type == "news" { "news" } else { "web" })
+                    .filter(|section| js_truthy(section))
+            }),
         _ => data.get("results"),
     };
     let Some(items) = items.and_then(Value::as_array) else {
-        return (Vec::new(), None);
+        let total = match provider {
+            "linkup-search" | "youcom-search" => Some(0.0),
+            "searchapi-search" => Some(searchapi_total(data).unwrap_or(0.0)),
+            _ => None,
+        };
+        return (Vec::new(), total);
     };
     let results: Vec<Value> = items
         .iter()
@@ -1088,6 +1306,66 @@ pub(crate) fn normalize(
                     image_url: text(item, "image"),
                     full_text: text(item, "text"),
                 },
+                "nimble-search" => Item {
+                    title: text(item, "title"),
+                    url: text(item, "url"),
+                    snippet: text(item, "description").map(str::to_owned).or_else(|| {
+                        text(item, "content").map(|full| js_prefix(full, 300).to_owned())
+                    }),
+                    full_text: text(item, "content"),
+                    ..Item::default()
+                },
+                "linkup-search" => Item {
+                    title: text(item, "name").or_else(|| text(item, "title")),
+                    url: text(item, "url"),
+                    snippet: text(item, "content")
+                        .or_else(|| text(item, "snippet"))
+                        .map(str::to_owned),
+                    source_type: Some(text(item, "type").unwrap_or("web")),
+                    image_url: text(item, "image_url").or_else(|| text(item, "imageUrl")),
+                    full_text: text(item, "content"),
+                    ..Item::default()
+                },
+                "searchapi-search" => Item {
+                    title: text(item, "title"),
+                    url: text(item, "link"),
+                    snippet: text(item, "snippet")
+                        .or_else(|| text(item, "description"))
+                        .map(str::to_owned),
+                    published_at: text(item, "date").or_else(|| text(item, "published_at")),
+                    favicon_url: text(item, "favicon"),
+                    author: text(item, "source"),
+                    image_url: text(item, "thumbnail"),
+                    ..Item::default()
+                },
+                "youcom-search" => {
+                    let first = item
+                        .get("snippets")
+                        .and_then(Value::as_array)
+                        .and_then(|snippets| snippets.iter().find_map(Value::as_str));
+                    let markdown = item.get("markdown").and_then(Value::as_str);
+                    let crawled = markdown.or_else(|| item.get("html").and_then(Value::as_str));
+                    Item {
+                        title: text(item, "title"),
+                        url: text(item, "url"),
+                        snippet: first
+                            .or_else(|| item.get("description").and_then(Value::as_str))
+                            .map(str::to_owned),
+                        published_at: text(item, "page_age"),
+                        favicon_url: text(item, "favicon_url"),
+                        image_url: text(item, "thumbnail_url"),
+                        source_type: Some(search_type),
+                        full_text: crawled.filter(|value| !value.is_empty()),
+                        text_format: crawled.map(|_| {
+                            if markdown.is_some() {
+                                "markdown"
+                            } else {
+                                "html"
+                            }
+                        }),
+                        ..Item::default()
+                    }
+                }
                 _ => Item {
                     title: text(item, "title"),
                     url: text(item, "url"),
@@ -1116,9 +1394,26 @@ pub(crate) fn normalize(
             };
             container.get("totalCount").and_then(Value::as_f64)
         }
+        "nimble-search" => Some(
+            data.get("total_results")
+                .and_then(Value::as_f64)
+                .unwrap_or(results.len() as f64),
+        ),
+        "searchapi-search" => Some(searchapi_total(data).unwrap_or(results.len() as f64)),
         _ => Some(results.len() as f64),
     };
     (results, total)
+}
+
+/// SearchAPI's reported total: a number, or a numeric string.
+fn searchapi_total(data: &Value) -> Option<f64> {
+    let total = data.get("search_information")?.get("total_results")?;
+    let number = match total {
+        Value::Number(number) => number.as_f64()?,
+        Value::String(text) => string_number(text),
+        _ => return None,
+    };
+    number.is_finite().then_some(number)
 }
 
 /// A JavaScript number as JSON: an integral value prints without a fraction.
@@ -1156,10 +1451,16 @@ fn now_iso() -> String {
 pub(crate) struct Failure {
     pub(crate) status: u16,
     pub(crate) message: String,
+    /// The provider's error body, when it answered with an error status.
+    pub(crate) upstream: Option<String>,
 }
 
 fn failed(status: u16, message: String) -> Failure {
-    Failure { status, message }
+    Failure {
+        status,
+        message,
+        upstream: None,
+    }
 }
 
 /// The account a search uses: its id, provider, API base and key.
@@ -1410,9 +1711,136 @@ fn cache_key(request: &SearchRequest, provider: &str, max_results: u64) -> Strin
     hex::encode(Sha256::digest(payload.to_string().as_bytes()))
 }
 
+/// What one search request's provider attempts share: the request, its
+/// sanitized query, the shared time budget and its request log identity.
+struct SearchContext<'a> {
+    control: &'a ControlPlane,
+    request: &'a SearchRequest,
+    query: &'a str,
+    started: Instant,
+    request_id: String,
+    tenant_id: String,
+    key_id: String,
+    attempts: std::sync::atomic::AtomicI64,
+}
+
+impl SearchContext<'_> {
+    /// One request log row (legacy `saveCallLog` with `requestType: "search"`).
+    fn log(&self, provider: &str, account: &str, status: u16, error: &str, duration: Duration) {
+        let attempt = self
+            .attempts
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        let Ok(id) = random_token(16) else {
+            return;
+        };
+        self.control
+            .record_request_attempt(crate::request_log::Attempt {
+                id: format!("search_{id}"),
+                created_at_unix_ms: unix_time_ms().unwrap_or_default(),
+                request_id: self.request_id.clone(),
+                attempt,
+                tenant_id: self.tenant_id.clone(),
+                key_id: self.key_id.clone(),
+                protocol: "search",
+                requested_model: provider.to_owned(),
+                model: provider.to_owned(),
+                provider: provider.to_owned(),
+                provider_id: account.to_owned(),
+                status,
+                error: error.to_owned(),
+                duration_ms: i64::try_from(duration.as_millis()).unwrap_or(i64::MAX),
+                stream: false,
+                usage_event_id: String::new(),
+                ttft_ms: None,
+            });
+    }
+}
+
+/// Legacy `shouldCoolDownSearchConnection`.
+pub(crate) fn should_cool_down(status: u16, error: &str) -> bool {
+    if matches!(status, 402 | 408 | 429 | 432 | 500 | 502 | 503 | 504) {
+        return true;
+    }
+    let lower = error.to_lowercase();
+    ["insufficient credits", "out of credits"]
+        .iter()
+        .any(|phrase| lower.contains(phrase))
+        || crate::quota_text_cooldowns::is_subscription_quota_text(&lower, None)
+}
+
+/// A provider attempt with its request log row and the account's health:
+/// an error answer the legacy search cools down parks the connection (a 429
+/// on the cooldown profile, any other for a minute), a success clears it.
+async fn call_provider(
+    context: &SearchContext<'_>,
+    provider: &SearchProvider,
+    account: &Account,
+    max_results: u64,
+) -> Result<Value, Failure> {
+    let attempt_started = Instant::now();
+    let result = send_to_provider(
+        context.control,
+        provider,
+        account,
+        context.request,
+        context.query,
+        max_results,
+        context.started,
+    )
+    .await;
+    let (status, error) = match &result {
+        Ok(_) => (200, String::new()),
+        Err(failure) => (
+            failure.status,
+            failure
+                .upstream
+                .clone()
+                .unwrap_or_else(|| failure.message.clone()),
+        ),
+    };
+    context.log(
+        provider.id,
+        &account.id,
+        status,
+        &error,
+        attempt_started.elapsed(),
+    );
+    let availability = context.control.availability_for(&account.id).await;
+    if let Ok(crate::availability::AvailabilityDecision::Permit(permit)) =
+        availability.try_acquire("web-search").await
+    {
+        let _ = match &result {
+            Ok(_) => availability.record_success(permit, "web-search").await,
+            Err(failure)
+                if failure
+                    .upstream
+                    .as_deref()
+                    .is_some_and(|text| should_cool_down(failure.status, text)) =>
+            {
+                match StatusCode::from_u16(failure.status) {
+                    Ok(StatusCode::TOO_MANY_REQUESTS) => {
+                        availability
+                            .record_connection_failure(permit, StatusCode::TOO_MANY_REQUESTS, None)
+                            .await
+                    }
+                    Ok(status) => {
+                        availability
+                            .record_fixed_connection_cooldown(permit, status, 60_000)
+                            .await
+                    }
+                    Err(_) => Ok(()),
+                }
+            }
+            Err(_) => Ok(()),
+        };
+    }
+    result
+}
+
 /// One provider call through the account's registry proxy, or direct with
 /// its host resolved, checked and pinned.
-async fn call_provider(
+async fn send_to_provider(
     control: &ControlPlane,
     provider: &SearchProvider,
     account: &Account,
@@ -1438,6 +1866,11 @@ async fn call_provider(
         language: request.language.as_deref(),
         includes: &includes,
         excludes: &excludes,
+        offset: request.offset,
+        time_range: request.time_range.as_deref(),
+        content: request.content.as_ref(),
+        provider_options: request.provider_options.as_ref(),
+        now_unix_ms: unix_time_ms().unwrap_or_default(),
     };
     let Some(prepared) = build_request(provider.id, &account.base_url, &params) else {
         return Err(failed(
@@ -1507,10 +1940,11 @@ async fn call_provider(
         }
     }
     if !(200..300).contains(&status) {
-        return Err(failed(
+        return Err(Failure {
             status,
-            format!("Search provider {} returned {status}", provider.id),
-        ));
+            message: format!("Search provider {} returned {status}", provider.id),
+            upstream: Some(String::from_utf8_lossy(&body).into_owned()),
+        });
     }
     let data: Value = serde_json::from_slice(&body).map_err(|_| transport(false))?;
     let (mut results, total) = normalize(provider.id, &data, &request.search_type, &now_iso());
@@ -1856,24 +2290,28 @@ pub async fn search(State(state): State<ProxyState>, request: Request) -> Respon
         Err(message) => return search_error(400, message),
     };
     let started = Instant::now();
+    let context = SearchContext {
+        control: &control,
+        request: &request,
+        query: &query,
+        started,
+        request_id: format!("search_{}", random_token(16).unwrap_or_default()),
+        tenant_id: caller.tenant_id.clone(),
+        key_id: caller
+            .identity
+            .as_ref()
+            .map_or_else(String::new, |identity| identity.id.to_string()),
+        attempts: std::sync::atomic::AtomicI64::new(0),
+    };
     let call = async {
-        let primary = call_provider(
-            &control,
-            provider,
-            &account,
-            &request,
-            &query,
-            max_results,
-            started,
-        )
-        .await;
+        let primary = call_provider(&context, provider, &account, max_results).await;
         match (primary, &alternate) {
             (Err(failure), Some((alternate, account)))
                 if !NON_RETRIABLE.contains(&failure.status)
                     && started.elapsed() < GLOBAL_TIMEOUT =>
             {
                 let max = request.max_results.min(alternate.max_max_results);
-                call_provider(&control, alternate, account, &request, &query, max, started)
+                call_provider(&context, alternate, account, max)
                     .await
                     .map_err(|_| failure)
             }
@@ -1889,10 +2327,11 @@ pub async fn search(State(state): State<ProxyState>, request: Request) -> Respon
         .as_str()
         .unwrap_or(provider.id)
         .to_owned();
-    if !cached {
-        if let Some(identity) = caller.identity.as_ref() {
-            record_search_usage(&control, identity, &served_by).await;
-        }
+    if cached {
+        // A cache hit never reaches the provider, so it logs its own row.
+        context.log(provider.id, "", 200, "", started.elapsed());
+    } else if let Some(identity) = caller.identity.as_ref() {
+        record_search_usage(&control, identity, &served_by).await;
     }
     let Some(object) = result.as_object_mut() else {
         return search_error(500, "Internal search error");
@@ -2136,6 +2575,14 @@ mod tests {
                 .filter_map(|domain| domain.strip_prefix('-').map(str::to_owned))
                 .collect();
             let base = crate::search_providers::default_base_url(provider).unwrap();
+            let content = params["contentOptions"]
+                .as_object()
+                .map(|content| ContentOptions {
+                    snippet: true,
+                    full_page: content["full_page"].as_bool().unwrap_or(false),
+                    format: content["format"].as_str().unwrap_or("text").to_owned(),
+                    max_characters: None,
+                });
             let prepared = build_request(
                 provider,
                 base,
@@ -2148,6 +2595,12 @@ mod tests {
                     language: params["language"].as_str(),
                     includes: &includes,
                     excludes: &excludes,
+                    offset: params["offset"].as_u64().unwrap_or(0),
+                    time_range: params["timeRange"].as_str(),
+                    content: content.as_ref(),
+                    provider_options: params["providerOptions"].as_object(),
+                    // 2026-12-01T00:00:00Z, the oracle's clock.
+                    now_unix_ms: 1_796_083_200_000,
                 },
             )
             .unwrap();
@@ -2209,5 +2662,16 @@ mod tests {
             .get_or_coalesce("fail", ttl, call(calls.clone()))
             .await;
         assert!(retried.is_ok() && !cached);
+    }
+
+    #[test]
+    fn provider_failures_cool_down_like_the_legacy_search() {
+        for status in [402, 408, 429, 432, 500, 502, 503, 504] {
+            assert!(should_cool_down(status, ""), "{status}");
+        }
+        assert!(!should_cool_down(400, "bad query"));
+        assert!(should_cool_down(400, "Insufficient credits"));
+        assert!(should_cool_down(403, "Usage limit reached for this plan"));
+        assert!(!should_cool_down(401, "invalid key"));
     }
 }

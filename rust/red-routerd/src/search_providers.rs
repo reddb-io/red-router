@@ -19,6 +19,9 @@ pub(crate) fn default_base_url(provider: &str) -> Option<&'static str> {
         "exa-search" => Some("https://api.exa.ai"),
         "serper-search" => Some("https://google.serper.dev"),
         "brave-search" => Some("https://api.search.brave.com/res/v1"),
+        "searchapi-search" => Some("https://www.searchapi.io/api/v1"),
+        "linkup-search" => Some("https://api.linkup.so/v1"),
+        "youcom-search" => Some("https://ydc-index.io/v1"),
         _ => None,
     }
 }
