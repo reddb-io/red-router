@@ -84,6 +84,7 @@ mod image_edit;
 mod image_generation;
 mod in_flight;
 pub mod ip_utils;
+mod jina_ai;
 pub mod json_hash;
 mod kafka_export;
 mod kimi_coding;
@@ -2495,6 +2496,13 @@ impl ProxyState {
                 let path = format!("{prefix}/audio/transcriptions");
                 upstream.set_path(&path);
             }
+        } else if protocol == ProviderProtocol::CohereRerank {
+            // Legacy rerankRegistry `jina-ai`: a Jina account reranks at
+            // `/rerank` beside its embeddings endpoint.
+            if let Some(prefix) = upstream.path().strip_suffix("/embeddings") {
+                let path = format!("{prefix}/rerank");
+                upstream.set_path(&path);
+            }
         } else if let Some(sibling) = match protocol {
             // Legacy audio and moderation registries: these endpoints sit
             // beside the provider's chat endpoint.
@@ -4337,6 +4345,16 @@ pub fn router(state: ProxyState) -> Router {
         // Legacy alias of `/v1/embeddings` for Jina-style clients.
         .route("/v1/multimodal-embeddings", post(embeddings))
         .route("/v1/ocr", post(control_plane::video_jobs::ocr_documents))
+        .route(
+            "/v1/classify",
+            post(control_plane::video_jobs::classify)
+                .options(control_plane::video_jobs::jina_options),
+        )
+        .route(
+            "/v1/segment",
+            post(control_plane::video_jobs::segment)
+                .options(control_plane::video_jobs::jina_options),
+        )
         .route("/v1/images/generations", post(images_generations))
         .route("/v1/images/edits", post(images_edits))
         .route(

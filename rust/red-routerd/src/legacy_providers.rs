@@ -1492,6 +1492,13 @@ pub async fn import(
         if let Some(base) = crate::media_providers::default_base_url(&provider) {
             fixed_url = Some(base.to_owned());
         }
+        // A Jina AI account keeps the legacy embeddings endpoint, beside
+        // which it reranks, classifies and segments (the legacy routes use
+        // the public API whatever the connection holds).
+        let jina = provider == crate::jina_ai::PROVIDER;
+        if jina {
+            fixed_url = Some(crate::jina_ai::EMBEDDINGS_URL.to_owned());
+        }
         // Legacy MuseSparkWebExecutor: a Meta AI web session may keep its
         // WebSocket token apart in the provider data; it joins the credential.
         let muse_spark = matches!(provider.as_str(), "muse-spark-web" | "ms-web");
@@ -1590,7 +1597,8 @@ pub async fn import(
                 },
                 speech_url
                     .map(|_| "openai-speech".to_owned())
-                    .or_else(|| transcription_url.map(|_| "openai-transcriptions".to_owned())),
+                    .or_else(|| transcription_url.map(|_| "openai-transcriptions".to_owned()))
+                    .or_else(|| jina.then(|| "openai-embeddings".to_owned())),
                 None,
             ),
         };

@@ -15,6 +15,8 @@ use super::*;
 use percent_encoding::utf8_percent_encode;
 use serde_json::{json, Map, Value};
 
+#[path = "jina_foundation.rs"]
+mod jina_foundation;
 #[path = "video_media.rs"]
 pub(crate) mod media;
 #[path = "ocr.rs"]
@@ -844,6 +846,16 @@ async fn admit_category(
             &format!("Endpoint category \"{category}\" is not allowed for this API key"),
         ));
     }
+    admit_model(control, policy, model).await
+}
+
+/// Legacy `enforceApiKeyPolicy` on a route outside every endpoint category:
+/// the requested model, the key's spend windows and its rate limit.
+async fn admit_model(
+    control: &ControlPlane,
+    policy: &ClientPolicy,
+    model: Option<&str>,
+) -> Option<Response> {
     if let Some(model) = model {
         if !policy.route_allowed(model) || !policy.target_allowed(model) {
             return Some(fail(
@@ -955,6 +967,21 @@ pub async fn ocr_documents(State(state): State<ProxyState>, request: Request) ->
 /// `POST /v1/images/upscale` (see `image_upscale.rs`).
 pub async fn images_upscale(State(state): State<ProxyState>, request: Request) -> Response {
     upscale::upscale(state, request).await
+}
+
+/// `POST /v1/classify` (see `jina_foundation.rs`).
+pub async fn classify(State(state): State<ProxyState>, request: Request) -> Response {
+    jina_foundation::classify(state, request).await
+}
+
+/// `POST /v1/segment` (see `jina_foundation.rs`).
+pub async fn segment(State(state): State<ProxyState>, request: Request) -> Response {
+    jina_foundation::segment(state, request).await
+}
+
+/// Legacy `OPTIONS` of `/v1/classify` and `/v1/segment`.
+pub async fn jina_options() -> Response {
+    jina_foundation::options()
 }
 
 /// `POST /v1/videos/edits`.
@@ -1774,6 +1801,15 @@ struct MediaAccount {
     allow_private: bool,
 }
 
+/// Legacy `getProviderCredentialsWithQuotaPreflight` for a media account:
+/// a usable account, every admitted account cooling down (the earliest
+/// reset), or none.
+enum MediaLookup {
+    Ready(MediaAccount),
+    RateLimited(u64),
+    Missing,
+}
+
 impl ControlPlane {
     /// The first usable account of a media-only provider in the caller's
     /// tenant, in pool order (a terminal status or a cooldown skips it).
@@ -1794,6 +1830,26 @@ impl ControlPlane {
         provider: &str,
         admitted: impl Fn(&str) -> bool,
     ) -> Result<Option<MediaAccount>, &'static str> {
+        Ok(
+            match self
+                .media_account_lookup(tenant_id, provider, admitted)
+                .await?
+            {
+                MediaLookup::Ready(account) => Some(account),
+                MediaLookup::RateLimited(_) | MediaLookup::Missing => None,
+            },
+        )
+    }
+
+    /// The first usable account of a provider among those the filter admits,
+    /// in pool order: an account with a terminal status is skipped, and one
+    /// cooling down makes the provider rate limited when no other is free.
+    async fn media_account_lookup(
+        &self,
+        tenant_id: &str,
+        provider: &str,
+        admitted: impl Fn(&str) -> bool,
+    ) -> Result<MediaLookup, &'static str> {
         let accounts = {
             let snapshot = self.0.routes.read().await;
             let pools = match &*snapshot {
@@ -1806,6 +1862,7 @@ impl ControlPlane {
                 .unwrap_or_default()
         };
         let now = u64::try_from(unix_time_ms()?).unwrap_or_default();
+        let mut earliest: Option<u64> = None;
         for account in accounts
             .iter()
             .filter(|account| account.record.enabled && admitted(&account.record.id))
@@ -1816,9 +1873,17 @@ impl ControlPlane {
                 .status()
                 .await
                 .ok();
-            if status.is_some_and(|status| {
-                status.terminal_status.is_some() || status.connection_cooldown_until_unix_ms > now
-            }) {
+            if status
+                .as_ref()
+                .is_some_and(|status| status.terminal_status.is_some())
+            {
+                continue;
+            }
+            if let Some(until) = status
+                .map(|status| status.connection_cooldown_until_unix_ms)
+                .filter(|until| *until > now)
+            {
+                earliest = Some(earliest.map_or(until, |earliest| earliest.min(until)));
                 continue;
             }
             let api_key = decrypt_async(
@@ -1827,13 +1892,13 @@ impl ControlPlane {
                 self.0.encryption_key.as_str(),
             )
             .await?;
-            return Ok(Some(MediaAccount {
+            return Ok(MediaLookup::Ready(MediaAccount {
                 base_url: account.record.upstream_url.clone(),
                 api_key,
                 allow_private: self.0.allow_private,
             }));
         }
-        Ok(None)
+        Ok(earliest.map_or(MediaLookup::Missing, MediaLookup::RateLimited))
     }
 }
 

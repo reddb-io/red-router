@@ -94,6 +94,7 @@ const ORACLES = {
   "video-runway": { script: "video-runway-oracle", arg: "root-url", hooks: FULL, out: `${src}/video_runway_oracle.json` },
   "video-media": { script: "video-media-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/video_media_oracle.json` },
   "music-media": { script: "music-media-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/music_media_oracle.json` },
+  "jina-foundation": { script: "jina-foundation-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/jina_foundation_oracle.json` },
   "image-upscale": { script: "image-upscale-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/image_upscale_oracle.json` },
   "image-edit-fal": { script: "image-edit-fal-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/image_edit_fal_oracle.json` },
   "transcription-providers": { script: "transcription-providers-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/transcription_providers_oracle.json` },
