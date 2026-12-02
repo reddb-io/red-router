@@ -143,7 +143,7 @@ fn parse_int(value: &str) -> Option<i64> {
 }
 
 /// Legacy `LIVE_WS_PORT || 20132`.
-fn live_port() -> Option<i64> {
+pub(crate) fn live_port() -> Option<i64> {
     let configured = std::env::var("LIVE_WS_PORT").unwrap_or_default();
     parse_int(if configured.is_empty() {
         "20132"

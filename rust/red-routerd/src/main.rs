@@ -1295,6 +1295,8 @@ async fn serve_proxy(
     tokio::spawn(red_routerd::control_plane::batches_api::resume_batches(
         state.clone(),
     ));
+    // Legacy live dashboard socket on its own port (`LIVE_WS_PORT`).
+    red_routerd::live_events::spawn(state.clone());
     let app = match env::var_os("RED_ROUTER_SPA_DIR") {
         Some(path) => router_with_spa(state, SpaAssets::open(path)?),
         None => router(state),

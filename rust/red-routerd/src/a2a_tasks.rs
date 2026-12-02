@@ -197,12 +197,15 @@ impl Task {
 }
 
 fn broadcast(task_id: &str, state: &str) {
-    let _ = UPDATES.send(json!({
+    let event = json!({
         "source": "a2a",
         "taskId": task_id,
         "state": state,
         "timestamp": memories::now_ms(),
-    }));
+    });
+    // The live dashboard `agents` channel carries the same event.
+    crate::live_events::publish("agent.task.updated", event.clone());
+    let _ = UPDATES.send(event);
 }
 
 /// Why a transition did not apply.
