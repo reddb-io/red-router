@@ -1,0 +1,2627 @@
+{
+ "mapStatus": [
+  [
+   "",
+   "queued"
+  ],
+  [
+   "COMPLETED",
+   "completed"
+  ],
+  [
+   "done",
+   "completed"
+  ],
+  [
+   "Failed",
+   "failed"
+  ],
+  [
+   "error",
+   "failed"
+  ],
+  [
+   "cancelled",
+   "cancelled"
+  ],
+  [
+   "canceled",
+   "cancelled"
+  ],
+  [
+   "running",
+   "running"
+  ],
+  [
+   "ACTIVE",
+   "running"
+  ],
+  [
+   "executing",
+   "running"
+  ],
+  [
+   "pending",
+   "queued"
+  ],
+  [
+   "queued",
+   "queued"
+  ],
+  [
+   "waiting",
+   "queued"
+  ],
+  [
+   "awaiting_approval",
+   "queued"
+  ],
+  [
+   "plan",
+   "awaiting_approval"
+  ],
+  [
+   "blocked",
+   "queued"
+  ],
+  [
+   "completed_with_error",
+   "completed"
+  ],
+  [
+   "errorless",
+   "failed"
+  ]
+ ],
+ "creates": [
+  [
+   "jules",
+   {
+    "repoName": "demo",
+    "repoUrl": "https://github.com/acme/demo.git",
+    "branch": "dev"
+   },
+   {},
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {
+     "id": "s-1"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "jules",
+     "externalId": "s-1",
+     "status": "queued",
+     "prompt": "do it",
+     "source": {
+      "repoName": "demo",
+      "repoUrl": "https://github.com/acme/demo.git",
+      "branch": "dev"
+     },
+     "options": {},
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions",
+      "POST",
+      {
+       "X-Goog-Api-Key": "key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": "do it",
+       "title": "demo",
+       "sourceContext": {
+        "source": "sources/github/acme/demo",
+        "githubRepoContext": {
+         "startingBranch": "dev"
+        }
+       }
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "jules",
+   {
+    "repoName": " named ",
+    "repoUrl": "github.com/acme/other"
+   },
+   {
+    "autoCreatePr": true,
+    "planApprovalRequired": true,
+    "environment": {
+     "NODE_ENV": "test"
+    }
+   },
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {
+     "name": "sessions/s-2"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "jules",
+     "externalId": "s-2",
+     "status": "queued",
+     "prompt": "do it",
+     "source": {
+      "repoName": " named ",
+      "repoUrl": "github.com/acme/other"
+     },
+     "options": {
+      "autoCreatePr": true,
+      "planApprovalRequired": true,
+      "environment": {
+       "NODE_ENV": "test"
+      }
+     },
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions",
+      "POST",
+      {
+       "X-Goog-Api-Key": "key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": "do it",
+       "title": " named ",
+       "sourceContext": {
+        "source": "sources/github/acme/other",
+        "githubRepoContext": {
+         "startingBranch": "main"
+        }
+       },
+       "automationMode": "AUTO_CREATE_PR",
+       "requirePlanApproval": true
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "jules",
+   {
+    "repoName": "plain",
+    "repoUrl": "not a url"
+   },
+   {},
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {}
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "jules",
+     "externalId": "TASK_ID",
+     "status": "queued",
+     "prompt": "do it",
+     "source": {
+      "repoName": "plain",
+      "repoUrl": "not a url"
+     },
+     "options": {},
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions",
+      "POST",
+      {
+       "X-Goog-Api-Key": "key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": "do it",
+       "title": "plain",
+       "sourceContext": {
+        "source": "sources/github//plain",
+        "githubRepoContext": {
+         "startingBranch": "main"
+        }
+       }
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "jules",
+   {
+    "repoName": "",
+    "repoUrl": "https://gitlab.example/group/sub/proj"
+   },
+   {
+    "autoCreatePr": true,
+    "planApprovalRequired": true,
+    "environment": {
+     "NODE_ENV": "test"
+    }
+   },
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "status": 403,
+    "body": "denied"
+   },
+   {
+    "error": "Jules create task failed: 403 denied",
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions",
+      "POST",
+      {
+       "X-Goog-Api-Key": "key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": "do it",
+       "title": "sub",
+       "sourceContext": {
+        "source": "sources/github/group/sub",
+        "githubRepoContext": {
+         "startingBranch": "main"
+        }
+       },
+       "automationMode": "AUTO_CREATE_PR",
+       "requirePlanApproval": true
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "devin",
+   {
+    "repoName": "demo",
+    "repoUrl": "https://github.com/acme/demo.git",
+    "branch": "dev"
+   },
+   {},
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {
+     "id": "d-1",
+     "status": "running"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "devin",
+     "externalId": "d-1",
+     "status": "running",
+     "prompt": "do it",
+     "source": {
+      "repoName": "demo",
+      "repoUrl": "https://github.com/acme/demo.git",
+      "branch": "dev"
+     },
+     "options": {},
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://api.devin.ai/v1/sessions",
+      "POST",
+      {
+       "Content-Type": "application/json",
+       "Authorization": "Bearer key-1"
+      },
+      {
+       "prompt": "do it",
+       "repo_url": "https://github.com/acme/demo.git",
+       "branch": "dev"
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "devin",
+   {
+    "repoName": " named ",
+    "repoUrl": "github.com/acme/other"
+   },
+   {
+    "autoCreatePr": true,
+    "planApprovalRequired": true,
+    "environment": {
+     "NODE_ENV": "test"
+    }
+   },
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {
+     "id": "d-2"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "devin",
+     "externalId": "d-2",
+     "status": "queued",
+     "prompt": "do it",
+     "source": {
+      "repoName": " named ",
+      "repoUrl": "github.com/acme/other"
+     },
+     "options": {
+      "autoCreatePr": true,
+      "planApprovalRequired": true,
+      "environment": {
+       "NODE_ENV": "test"
+      }
+     },
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://api.devin.ai/v1/sessions",
+      "POST",
+      {
+       "Content-Type": "application/json",
+       "Authorization": "Bearer key-1"
+      },
+      {
+       "prompt": "do it",
+       "repo_url": "github.com/acme/other"
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "devin",
+   {
+    "repoName": "plain",
+    "repoUrl": "not a url"
+   },
+   {},
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "status": 500,
+    "body": "boom"
+   },
+   {
+    "error": "Devin create task failed: 500 boom",
+    "requests": [
+     [
+      "https://api.devin.ai/v1/sessions",
+      "POST",
+      {
+       "Content-Type": "application/json",
+       "Authorization": "Bearer key-1"
+      },
+      {
+       "prompt": "do it",
+       "repo_url": "not a url"
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "codex-cloud",
+   {
+    "repoName": "demo",
+    "repoUrl": "https://github.com/acme/demo.git",
+    "branch": "dev"
+   },
+   {},
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {
+     "id": "c-1",
+     "status": "in_progress"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "codex-cloud",
+     "externalId": "c-1",
+     "status": "queued",
+     "prompt": "do it",
+     "source": {
+      "repoName": "demo",
+      "repoUrl": "https://github.com/acme/demo.git",
+      "branch": "dev"
+     },
+     "options": {},
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://api.openai.com/v1/codex/cloud/tasks",
+      "POST",
+      {
+       "Content-Type": "application/json",
+       "Authorization": "Bearer key-1"
+      },
+      {
+       "prompt": "do it",
+       "repository_context": "https://github.com/acme/demo.git",
+       "branch": "dev"
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "codex-cloud",
+   {
+    "repoName": " named ",
+    "repoUrl": "github.com/acme/other"
+   },
+   {
+    "autoCreatePr": true,
+    "planApprovalRequired": true,
+    "environment": {
+     "NODE_ENV": "test"
+    }
+   },
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {
+     "id": "c-2"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "codex-cloud",
+     "externalId": "c-2",
+     "status": "queued",
+     "prompt": "do it",
+     "source": {
+      "repoName": " named ",
+      "repoUrl": "github.com/acme/other"
+     },
+     "options": {
+      "autoCreatePr": true,
+      "planApprovalRequired": true,
+      "environment": {
+       "NODE_ENV": "test"
+      }
+     },
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://api.openai.com/v1/codex/cloud/tasks",
+      "POST",
+      {
+       "Content-Type": "application/json",
+       "Authorization": "Bearer key-1"
+      },
+      {
+       "prompt": "do it",
+       "repository_context": "github.com/acme/other",
+       "environment": {
+        "setup": {
+         "NODE_ENV": "test"
+        }
+       }
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "codex-cloud",
+   {
+    "repoName": "plain",
+    "repoUrl": "not a url"
+   },
+   {},
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "status": 401,
+    "body": "no"
+   },
+   {
+    "error": "Codex Cloud create task failed: 401 no",
+    "requests": [
+     [
+      "https://api.openai.com/v1/codex/cloud/tasks",
+      "POST",
+      {
+       "Content-Type": "application/json",
+       "Authorization": "Bearer key-1"
+      },
+      {
+       "prompt": "do it",
+       "repository_context": "not a url"
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   {
+    "repoName": "demo",
+    "repoUrl": "https://github.com/acme/demo.git",
+    "branch": "dev"
+   },
+   {},
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {
+     "id": "u-1",
+     "status": "CREATING"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "cursor-cloud",
+     "externalId": "u-1",
+     "status": "queued",
+     "prompt": "do it",
+     "source": {
+      "repoName": "demo",
+      "repoUrl": "https://github.com/acme/demo.git",
+      "branch": "dev"
+     },
+     "options": {},
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://api.cursor.com/v0/agents",
+      "POST",
+      {
+       "Authorization": "Bearer key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": {
+        "text": "do it"
+       },
+       "source": {
+        "repository": "https://github.com/acme/demo.git",
+        "ref": "dev"
+       }
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   {
+    "repoName": " named ",
+    "repoUrl": "github.com/acme/other"
+   },
+   {
+    "autoCreatePr": true,
+    "planApprovalRequired": true,
+    "environment": {
+     "NODE_ENV": "test"
+    }
+   },
+   {
+    "apiKey": "key-2",
+    "baseUrl": "https://cursor.example/v9/"
+   },
+   {
+    "body": {
+     "id": "u-2",
+     "status": "Finished"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "cursor-cloud",
+     "externalId": "u-2",
+     "status": "completed",
+     "prompt": "do it",
+     "source": {
+      "repoName": " named ",
+      "repoUrl": "github.com/acme/other"
+     },
+     "options": {
+      "autoCreatePr": true,
+      "planApprovalRequired": true,
+      "environment": {
+       "NODE_ENV": "test"
+      }
+     },
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://cursor.example/v9/agents",
+      "POST",
+      {
+       "Authorization": "Bearer key-2",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": {
+        "text": "do it"
+       },
+       "source": {
+        "repository": "github.com/acme/other"
+       },
+       "autoCreatePr": true
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   {
+    "repoName": "plain",
+    "repoUrl": "not a url"
+   },
+   {},
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {
+     "id": "u-3"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "cursor-cloud",
+     "externalId": "u-3",
+     "status": "queued",
+     "prompt": "do it",
+     "source": {
+      "repoName": "plain",
+      "repoUrl": "not a url"
+     },
+     "options": {},
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://api.cursor.com/v0/agents",
+      "POST",
+      {
+       "Authorization": "Bearer key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": {
+        "text": "do it"
+       },
+       "source": {
+        "repository": "not a url"
+       }
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   {
+    "repoName": "",
+    "repoUrl": "https://gitlab.example/group/sub/proj"
+   },
+   {
+    "autoCreatePr": true,
+    "planApprovalRequired": true,
+    "environment": {
+     "NODE_ENV": "test"
+    }
+   },
+   {
+    "apiKey": "key-2",
+    "baseUrl": "https://cursor.example/v9/"
+   },
+   {
+    "status": 429,
+    "body": "slow"
+   },
+   {
+    "error": "Cursor create agent failed: 429 slow",
+    "requests": [
+     [
+      "https://cursor.example/v9/agents",
+      "POST",
+      {
+       "Authorization": "Bearer key-2",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": {
+        "text": "do it"
+       },
+       "source": {
+        "repository": "https://gitlab.example/group/sub/proj"
+       },
+       "autoCreatePr": true
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "jules",
+   {
+    "repoName": "demo",
+    "repoUrl": "https://github.com/acme/demo.git",
+    "branch": "dev"
+   },
+   {},
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {
+     "id": "s"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "jules",
+     "externalId": "s",
+     "status": "queued",
+     "prompt": "p",
+     "source": {
+      "repoName": "demo",
+      "repoUrl": "https://github.com/acme/demo.git",
+      "branch": "dev"
+     },
+     "options": {},
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions",
+      "POST",
+      {
+       "X-Goog-Api-Key": "key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": "p",
+       "title": "demo",
+       "sourceContext": {
+        "source": "sources/github/acme/demo",
+        "githubRepoContext": {
+         "startingBranch": "dev"
+        }
+       }
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "jules",
+   {
+    "repoName": " named ",
+    "repoUrl": "github.com/acme/other"
+   },
+   {},
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {
+     "id": "s"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "jules",
+     "externalId": "s",
+     "status": "queued",
+     "prompt": "p",
+     "source": {
+      "repoName": " named ",
+      "repoUrl": "github.com/acme/other"
+     },
+     "options": {},
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions",
+      "POST",
+      {
+       "X-Goog-Api-Key": "key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": "p",
+       "title": " named ",
+       "sourceContext": {
+        "source": "sources/github/acme/other",
+        "githubRepoContext": {
+         "startingBranch": "main"
+        }
+       }
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "jules",
+   {
+    "repoName": "plain",
+    "repoUrl": "not a url"
+   },
+   {},
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {
+     "id": "s"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "jules",
+     "externalId": "s",
+     "status": "queued",
+     "prompt": "p",
+     "source": {
+      "repoName": "plain",
+      "repoUrl": "not a url"
+     },
+     "options": {},
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions",
+      "POST",
+      {
+       "X-Goog-Api-Key": "key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": "p",
+       "title": "plain",
+       "sourceContext": {
+        "source": "sources/github//plain",
+        "githubRepoContext": {
+         "startingBranch": "main"
+        }
+       }
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "jules",
+   {
+    "repoName": "",
+    "repoUrl": "https://gitlab.example/group/sub/proj"
+   },
+   {},
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {
+     "id": "s"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "jules",
+     "externalId": "s",
+     "status": "queued",
+     "prompt": "p",
+     "source": {
+      "repoName": "",
+      "repoUrl": "https://gitlab.example/group/sub/proj"
+     },
+     "options": {},
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions",
+      "POST",
+      {
+       "X-Goog-Api-Key": "key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": "p",
+       "title": "sub",
+       "sourceContext": {
+        "source": "sources/github/group/sub",
+        "githubRepoContext": {
+         "startingBranch": "main"
+        }
+       }
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "jules",
+   {
+    "repoName": "x",
+    "repoUrl": "https://github.com/only"
+   },
+   {},
+   {
+    "apiKey": "key-1"
+   },
+   {
+    "body": {
+     "id": "s"
+    }
+   },
+   {
+    "value": {
+     "id": "TASK_ID",
+     "providerId": "jules",
+     "externalId": "s",
+     "status": "queued",
+     "prompt": "p",
+     "source": {
+      "repoName": "x",
+      "repoUrl": "https://github.com/only"
+     },
+     "options": {},
+     "activities": [],
+     "createdAt": "2026-03-04T05:06:07.890Z",
+     "updatedAt": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions",
+      "POST",
+      {
+       "X-Goog-Api-Key": "key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": "p",
+       "title": "x",
+       "sourceContext": {
+        "source": "sources/github/github.com/only",
+        "githubRepoContext": {
+         "startingBranch": "main"
+        }
+       }
+      }
+     ]
+    ]
+   }
+  ]
+ ],
+ "julesStatus": [
+  [
+   {
+    "state": "RUNNING"
+   },
+   {
+    "activities": [
+     {
+      "id": "a1",
+      "createTime": "2026-01-01T00:00:00Z",
+      "progressUpdated": {
+       "title": "Step",
+       "description": "Doing"
+      }
+     }
+    ]
+   },
+   {
+    "value": {
+     "status": "running",
+     "externalId": "abc",
+     "activities": [
+      {
+       "id": "a1",
+       "type": "command",
+       "content": "Step: Doing",
+       "timestamp": "2026-01-01T00:00:00Z"
+      }
+     ]
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ],
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc/activities?pageSize=30",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   {
+    "state": "x"
+   },
+   {
+    "activities": [
+     {
+      "planGenerated": {
+       "plan": {
+        "steps": [
+         {
+          "title": "One"
+         },
+         {
+          "nope": 1
+         },
+         {
+          "title": "Two"
+         }
+        ]
+       }
+      }
+     }
+    ]
+   },
+   {
+    "value": {
+     "status": "awaiting_approval",
+     "externalId": "abc",
+     "activities": [
+      {
+       "id": "UUID",
+       "type": "plan",
+       "content": "One\nTwo",
+       "timestamp": "2026-03-04T05:06:07.890Z"
+      }
+     ]
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ],
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc/activities?pageSize=30",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   {},
+   {
+    "activities": [
+     {
+      "planGenerated": {}
+     },
+     {
+      "planApproved": {}
+     },
+     {
+      "progressUpdated": {
+       "description": "only"
+      }
+     }
+    ]
+   },
+   {
+    "value": {
+     "status": "running",
+     "externalId": "abc",
+     "activities": [
+      {
+       "id": "UUID",
+       "type": "plan",
+       "content": "",
+       "timestamp": "2026-03-04T05:06:07.890Z"
+      },
+      {
+       "id": "UUID",
+       "type": "message",
+       "content": "Plan approved",
+       "timestamp": "2026-03-04T05:06:07.890Z"
+      },
+      {
+       "id": "UUID",
+       "type": "command",
+       "content": "only",
+       "timestamp": "2026-03-04T05:06:07.890Z"
+      }
+     ]
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ],
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc/activities?pageSize=30",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   {
+    "outputs": [
+     {
+      "other": 1
+     },
+     {
+      "pullRequest": {
+       "url": "https://pr/1",
+       "title": "T",
+       "description": "D"
+      }
+     }
+    ]
+   },
+   {
+    "activities": []
+   },
+   {
+    "value": {
+     "status": "completed",
+     "externalId": "abc",
+     "result": {
+      "prUrl": "https://pr/1",
+      "commitMessage": "D",
+      "summary": "T"
+     },
+     "activities": []
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ],
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc/activities?pageSize=30",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   {
+    "error": {
+     "message": " broken "
+    }
+   },
+   {
+    "activities": [
+     {
+      "sessionCompleted": {}
+     }
+    ]
+   },
+   {
+    "value": {
+     "status": "completed",
+     "externalId": "abc",
+     "activities": [
+      {
+       "id": "UUID",
+       "type": "completion",
+       "content": "Session completed",
+       "timestamp": "2026-03-04T05:06:07.890Z"
+      }
+     ],
+     "error": "broken"
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ],
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc/activities?pageSize=30",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   {
+    "error": "  ",
+    "state": "Cancelled"
+   },
+   {},
+   {
+    "value": {
+     "status": "cancelled",
+     "externalId": "abc",
+     "activities": []
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ],
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc/activities?pageSize=30",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   {
+    "state": "QUEUED"
+   },
+   {
+    "activities": "bad"
+   },
+   {
+    "value": {
+     "status": "queued",
+     "externalId": "abc",
+     "activities": []
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ],
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc/activities?pageSize=30",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   {
+    "state": "done"
+   },
+   null,
+   {
+    "value": {
+     "status": "completed",
+     "externalId": "abc",
+     "activities": []
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ],
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc/activities?pageSize=30",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   {
+    "error": "bad things"
+   },
+   {
+    "activities": []
+   },
+   {
+    "value": {
+     "status": "failed",
+     "externalId": "abc",
+     "activities": [],
+     "error": "bad things"
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ],
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc/activities?pageSize=30",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   {
+    "state": "pending"
+   },
+   {
+    "activities": [
+     {
+      "id": "z",
+      "progressUpdated": {}
+     }
+    ]
+   },
+   {
+    "value": {
+     "status": "queued",
+     "externalId": "abc",
+     "activities": [
+      {
+       "id": "z",
+       "type": "command",
+       "content": "",
+       "timestamp": "2026-03-04T05:06:07.890Z"
+      }
+     ]
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ],
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc/activities?pageSize=30",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "404",
+   null,
+   {
+    "error": "Jules get status failed: 404 gone",
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ],
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/abc/activities?pageSize=30",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ]
+ ],
+ "otherStatus": [
+  [
+   "devin",
+   {
+    "status": "finished",
+    "output": "All done",
+    "pr_url": "https://pr/2",
+    "duration": 12,
+    "messages": [
+     {
+      "content": "hi",
+      "created_at": "2026-01-02T00:00:00Z"
+     },
+     {}
+    ]
+   },
+   {
+    "value": {
+     "status": "queued",
+     "externalId": "ext/1",
+     "activities": [
+      {
+       "id": "ACT_ID",
+       "type": "message",
+       "content": "hi",
+       "timestamp": "2026-01-02T00:00:00Z"
+      },
+      {
+       "id": "ACT_ID",
+       "type": "message",
+       "content": "",
+       "timestamp": "2026-03-04T05:06:07.890Z"
+      }
+     ]
+    },
+    "requests": [
+     [
+      "https://api.devin.ai/v1/sessions/ext/1",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "devin",
+   {
+    "status": "completed"
+   },
+   {
+    "value": {
+     "status": "completed",
+     "externalId": "ext/1",
+     "activities": []
+    },
+    "requests": [
+     [
+      "https://api.devin.ai/v1/sessions/ext/1",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "devin",
+   {
+    "error": "e",
+    "messages": "bad"
+   },
+   {
+    "error": "(data.messages || []).map is not a function",
+    "requests": [
+     [
+      "https://api.devin.ai/v1/sessions/ext/1",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "devin",
+   "502",
+   {
+    "error": "Devin get status failed: 502 down",
+    "requests": [
+     [
+      "https://api.devin.ai/v1/sessions/ext",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "codex-cloud",
+   {
+    "status": "completed",
+    "result": {
+     "pr_url": "https://pr/3",
+     "commit_message": "msg",
+     "summary": "sum"
+    },
+    "elapsed_time": 5,
+    "subagents": [
+     {
+      "name": "a",
+      "status": "ok"
+     }
+    ]
+   },
+   {
+    "value": {
+     "status": "completed",
+     "externalId": "ext/1",
+     "result": {
+      "prUrl": "https://pr/3",
+      "commitMessage": "msg",
+      "summary": "sum",
+      "duration": 5
+     },
+     "activities": [
+      {
+       "id": "ACT_ID",
+       "type": "command",
+       "content": "Subagent: a - ok",
+       "timestamp": "2026-03-04T05:06:07.890Z"
+      }
+     ]
+    },
+    "requests": [
+     [
+      "https://api.openai.com/v1/codex/cloud/tasks/ext/1",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "codex-cloud",
+   {
+    "status": "completed",
+    "pr_url": "https://pr/4"
+   },
+   {
+    "value": {
+     "status": "completed",
+     "externalId": "ext/1",
+     "result": {
+      "prUrl": "https://pr/4"
+     },
+     "activities": []
+    },
+    "requests": [
+     [
+      "https://api.openai.com/v1/codex/cloud/tasks/ext/1",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "codex-cloud",
+   {
+    "status": "failed",
+    "error_message": "em"
+   },
+   {
+    "value": {
+     "status": "failed",
+     "externalId": "ext/1",
+     "activities": [],
+     "error": "em"
+    },
+    "requests": [
+     [
+      "https://api.openai.com/v1/codex/cloud/tasks/ext/1",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "codex-cloud",
+   {
+    "status": "running",
+    "error": "first",
+    "error_message": "second"
+   },
+   {
+    "value": {
+     "status": "running",
+     "externalId": "ext/1",
+     "activities": [],
+     "error": "first"
+    },
+    "requests": [
+     [
+      "https://api.openai.com/v1/codex/cloud/tasks/ext/1",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "codex-cloud",
+   "502",
+   {
+    "error": "Codex Cloud get status failed: 502 down",
+    "requests": [
+     [
+      "https://api.openai.com/v1/codex/cloud/tasks/ext",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   {
+    "status": "FINISHED",
+    "target": {
+     "url": "https://pr/5"
+    },
+    "summary": "s",
+    "conversation": [
+     {
+      "text": "t",
+      "createdAt": "2026-01-03T00:00:00Z"
+     },
+     {
+      "text": 1
+     }
+    ]
+   },
+   {
+    "value": {
+     "status": "completed",
+     "externalId": "ext/1",
+     "result": {
+      "prUrl": "https://pr/5",
+      "summary": "s"
+     },
+     "activities": [
+      {
+       "id": "ACT_ID",
+       "type": "message",
+       "content": "t",
+       "timestamp": "2026-01-03T00:00:00Z"
+      },
+      {
+       "id": "ACT_ID",
+       "type": "message",
+       "content": "",
+       "timestamp": "2026-03-04T05:06:07.890Z"
+      }
+     ]
+    },
+    "requests": [
+     [
+      "https://cursor.example/v9/agents/ext%2F1",
+      "GET",
+      {
+       "Authorization": "Bearer key-2"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   {
+    "status": "expired",
+    "error": "late"
+   },
+   {
+    "value": {
+     "status": "failed",
+     "externalId": "ext/1",
+     "activities": [],
+     "error": "late"
+    },
+    "requests": [
+     [
+      "https://cursor.example/v9/agents/ext%2F1",
+      "GET",
+      {
+       "Authorization": "Bearer key-2"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   {
+    "status": "weird running thing"
+   },
+   {
+    "value": {
+     "status": "running",
+     "externalId": "ext/1",
+     "activities": []
+    },
+    "requests": [
+     [
+      "https://cursor.example/v9/agents/ext%2F1",
+      "GET",
+      {
+       "Authorization": "Bearer key-2"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   {},
+   {
+    "value": {
+     "status": "queued",
+     "externalId": "ext/1",
+     "activities": []
+    },
+    "requests": [
+     [
+      "https://cursor.example/v9/agents/ext%2F1",
+      "GET",
+      {
+       "Authorization": "Bearer key-2"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   {
+    "status": "COMPLETED",
+    "target": {
+     "prUrl": "https://pr/6",
+     "url": "https://other"
+    },
+    "error": 5
+   },
+   {
+    "value": {
+     "status": "completed",
+     "externalId": "ext/1",
+     "result": {
+      "prUrl": "https://pr/6"
+     },
+     "activities": []
+    },
+    "requests": [
+     [
+      "https://cursor.example/v9/agents/ext%2F1",
+      "GET",
+      {
+       "Authorization": "Bearer key-2"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   "502",
+   {
+    "error": "Cursor get agent failed: 502 down",
+    "requests": [
+     [
+      "https://api.cursor.com/v0/agents/ext",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ]
+ ],
+ "actions": [
+  [
+   "jules",
+   "message",
+   200,
+   {
+    "value": {
+     "id": "ACT_ID",
+     "type": "message",
+     "content": "hello",
+     "timestamp": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/e 1:sendMessage",
+      "POST",
+      {
+       "X-Goog-Api-Key": "key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": "hello"
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "jules",
+   "approve",
+   200,
+   {
+    "value": null,
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/e 1:approvePlan",
+      "POST",
+      {
+       "X-Goog-Api-Key": "key-1",
+       "Content-Type": "application/json"
+      },
+      {}
+     ]
+    ]
+   }
+  ],
+  [
+   "jules",
+   "message",
+   500,
+   {
+    "error": "Jules send message failed: 500 nope",
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/e 1:sendMessage",
+      "POST",
+      {
+       "X-Goog-Api-Key": "key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": "hello"
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "jules",
+   "approve",
+   500,
+   {
+    "error": "Jules approve plan failed: 500 nope",
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sessions/e 1:approvePlan",
+      "POST",
+      {
+       "X-Goog-Api-Key": "key-1",
+       "Content-Type": "application/json"
+      },
+      {}
+     ]
+    ]
+   }
+  ],
+  [
+   "devin",
+   "message",
+   200,
+   {
+    "value": {
+     "id": "ACT_ID",
+     "type": "message",
+     "content": "hello",
+     "timestamp": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://api.devin.ai/v1/sessions/sessions/e 1/message",
+      "POST",
+      {
+       "Content-Type": "application/json",
+       "Authorization": "Bearer key-1"
+      },
+      {
+       "content": "hello"
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "devin",
+   "approve",
+   200,
+   {
+    "error": "Devin does not support plan approval - it auto-plans",
+    "requests": []
+   }
+  ],
+  [
+   "devin",
+   "message",
+   500,
+   {
+    "error": "Devin send message failed: 500 nope",
+    "requests": [
+     [
+      "https://api.devin.ai/v1/sessions/sessions/e 1/message",
+      "POST",
+      {
+       "Content-Type": "application/json",
+       "Authorization": "Bearer key-1"
+      },
+      {
+       "content": "hello"
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "devin",
+   "approve",
+   500,
+   {
+    "error": "Devin does not support plan approval - it auto-plans",
+    "requests": []
+   }
+  ],
+  [
+   "codex-cloud",
+   "message",
+   200,
+   {
+    "value": {
+     "id": "ACT_ID",
+     "type": "message",
+     "content": "hello",
+     "timestamp": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://api.openai.com/v1/codex/cloud/tasks/sessions/e 1/followup",
+      "POST",
+      {
+       "Content-Type": "application/json",
+       "Authorization": "Bearer key-1"
+      },
+      {
+       "message": "hello"
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "codex-cloud",
+   "approve",
+   200,
+   {
+    "error": "Codex Cloud does not support plan approval - it auto-plans",
+    "requests": []
+   }
+  ],
+  [
+   "codex-cloud",
+   "message",
+   500,
+   {
+    "error": "Codex Cloud send message failed: 500 nope",
+    "requests": [
+     [
+      "https://api.openai.com/v1/codex/cloud/tasks/sessions/e 1/followup",
+      "POST",
+      {
+       "Content-Type": "application/json",
+       "Authorization": "Bearer key-1"
+      },
+      {
+       "message": "hello"
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "codex-cloud",
+   "approve",
+   500,
+   {
+    "error": "Codex Cloud does not support plan approval - it auto-plans",
+    "requests": []
+   }
+  ],
+  [
+   "cursor-cloud",
+   "message",
+   200,
+   {
+    "value": {
+     "id": "ACT_ID",
+     "type": "message",
+     "content": "hello",
+     "timestamp": "2026-03-04T05:06:07.890Z"
+    },
+    "requests": [
+     [
+      "https://api.cursor.com/v0/agents/sessions%2Fe%201/followup",
+      "POST",
+      {
+       "Authorization": "Bearer key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": {
+        "text": "hello"
+       }
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   "approve",
+   200,
+   {
+    "error": "Cursor Cloud Agents run autonomously and do not support plan approval",
+    "requests": []
+   }
+  ],
+  [
+   "cursor-cloud",
+   "message",
+   500,
+   {
+    "error": "Cursor follow-up failed: 500 nope",
+    "requests": [
+     [
+      "https://api.cursor.com/v0/agents/sessions%2Fe%201/followup",
+      "POST",
+      {
+       "Authorization": "Bearer key-1",
+       "Content-Type": "application/json"
+      },
+      {
+       "prompt": {
+        "text": "hello"
+       }
+      }
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   "approve",
+   500,
+   {
+    "error": "Cursor Cloud Agents run autonomously and do not support plan approval",
+    "requests": []
+   }
+  ]
+ ],
+ "listSources": [
+  [
+   "jules",
+   {
+    "sources": [
+     {
+      "name": "sources/github/a/b",
+      "githubRepo": {
+       "owner": "a",
+       "repo": "b",
+       "defaultBranch": "main"
+      }
+     },
+     {
+      "githubRepo": {
+       "owner": "c"
+      },
+      "githubRepoContext": {
+       "startingBranch": " dev "
+      }
+     },
+     {
+      "defaultBranch": "  "
+     }
+    ]
+   },
+   {
+    "value": [
+     {
+      "name": "sources/github/a/b",
+      "url": "https://github.com/a/b",
+      "branch": "main"
+     },
+     {
+      "name": "c/",
+      "url": "",
+      "branch": "dev"
+     },
+     {
+      "name": "/",
+      "url": ""
+     }
+    ],
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sources",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "jules",
+   {},
+   {
+    "value": [],
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sources",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "devin",
+   {},
+   {
+    "value": [],
+    "requests": []
+   }
+  ],
+  [
+   "codex-cloud",
+   {},
+   {
+    "value": [],
+    "requests": []
+   }
+  ],
+  [
+   "cursor-cloud",
+   {
+    "repositories": [
+     {
+      "url": "https://github.com/a/b"
+     },
+     {
+      "repository": "https://github.com/c/d",
+      "name": "named"
+     },
+     {
+      "name": "nourl"
+     }
+    ]
+   },
+   {
+    "value": [
+     {
+      "name": "a/b",
+      "url": "https://github.com/a/b"
+     },
+     {
+      "name": "named",
+      "url": "https://github.com/c/d"
+     }
+    ],
+    "requests": [
+     [
+      "https://api.cursor.com/v0/repositories",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   [
+    {
+     "url": "https://x/y/z"
+    }
+   ],
+   {
+    "value": [
+     {
+      "name": "y/z",
+      "url": "https://x/y/z"
+     }
+    ],
+    "requests": [
+     [
+      "https://api.cursor.com/v0/repositories",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   {
+    "other": 1
+   },
+   {
+    "value": [],
+    "requests": [
+     [
+      "https://api.cursor.com/v0/repositories",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "jules",
+   "500",
+   {
+    "error": "Jules list sources failed: 500 x",
+    "requests": [
+     [
+      "https://jules.googleapis.com/v1alpha/sources",
+      "GET",
+      {
+       "X-Goog-Api-Key": "key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ],
+  [
+   "cursor-cloud",
+   "500",
+   {
+    "value": [],
+    "requests": [
+     [
+      "https://api.cursor.com/v0/repositories",
+      "GET",
+      {
+       "Authorization": "Bearer key-1"
+      },
+      null
+     ]
+    ]
+   }
+  ]
+ ],
+ "taskSchema": [
+  [
+   {
+    "providerId": "jules",
+    "prompt": "p",
+    "source": {
+     "repoName": "r",
+     "repoUrl": "https://github.com/a/b"
+    }
+   },
+   true
+  ],
+  [
+   {
+    "providerId": "devin",
+    "prompt": "p",
+    "source": {
+     "repoName": "r",
+     "repoUrl": "https://github.com/a/b",
+     "branch": "x"
+    },
+    "options": {
+     "autoCreatePr": true,
+     "environment": {
+      "A": "b"
+     }
+    }
+   },
+   true
+  ],
+  [
+   {
+    "providerId": "cursor",
+    "prompt": "p",
+    "source": {
+     "repoName": "r",
+     "repoUrl": "https://github.com/a/b"
+    }
+   },
+   false
+  ],
+  [
+   {
+    "providerId": "jules",
+    "prompt": "",
+    "source": {
+     "repoName": "r",
+     "repoUrl": "https://github.com/a/b"
+    }
+   },
+   false
+  ],
+  [
+   {
+    "providerId": "jules",
+    "prompt": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "source": {
+     "repoName": "r",
+     "repoUrl": "https://github.com/a/b"
+    }
+   },
+   false
+  ],
+  [
+   {
+    "providerId": "jules",
+    "prompt": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "source": {
+     "repoName": "r",
+     "repoUrl": "https://github.com/a/b"
+    }
+   },
+   true
+  ],
+  [
+   {
+    "providerId": "jules",
+    "prompt": "p",
+    "source": {
+     "repoName": "",
+     "repoUrl": "https://github.com/a/b"
+    }
+   },
+   false
+  ],
+  [
+   {
+    "providerId": "jules",
+    "prompt": "p",
+    "source": {
+     "repoName": "r",
+     "repoUrl": "github.com/a/b"
+    }
+   },
+   false
+  ],
+  [
+   {
+    "providerId": "jules",
+    "prompt": "p",
+    "source": {
+     "repoName": "r",
+     "repoUrl": "mailto:a@b.c"
+    }
+   },
+   true
+  ],
+  [
+   {
+    "providerId": "jules",
+    "prompt": "p",
+    "source": {
+     "repoName": "r",
+     "repoUrl": "https://github.com/a/b",
+     "branch": 1
+    }
+   },
+   false
+  ],
+  [
+   {
+    "providerId": "jules",
+    "prompt": "p",
+    "source": {
+     "repoName": "r",
+     "repoUrl": "https://github.com/a/b"
+    },
+    "options": {
+     "environment": {
+      "A": 1
+     }
+    }
+   },
+   false
+  ],
+  [
+   {
+    "providerId": "jules",
+    "prompt": "p",
+    "source": {
+     "repoName": "r",
+     "repoUrl": "https://github.com/a/b"
+    },
+    "options": null
+   },
+   false
+  ],
+  [
+   {
+    "providerId": "jules",
+    "prompt": "p"
+   },
+   false
+  ]
+ ],
+ "masks": [
+  [
+   "",
+   "****"
+  ],
+  [
+   "abc",
+   "****"
+  ],
+  [
+   "abcd",
+   "****"
+  ],
+  [
+   "abcde",
+   "****bcde"
+  ],
+  [
+   "sk-1234567890",
+   "****7890"
+  ]
+ ]
+}

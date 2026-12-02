@@ -3,7 +3,7 @@ import { resolveSpaPage, spaPageRoutes } from "../../../rust-dashboard/routes";
 
 describe("Rust SPA route compatibility", () => {
   it("owns a unique canonical route for every Rust dashboard surface", () => {
-    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(31);
+    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(32);
     expect(new Set(spaPageRoutes.map((page) => page.id)).size).toBe(spaPageRoutes.length);
     expect(new Set(spaPageRoutes.map((page) => page.path)).size).toBe(spaPageRoutes.length);
   });
@@ -33,6 +33,7 @@ describe("Rust SPA route compatibility", () => {
     ["/dashboard/a2a", "a2a"],
     ["/agents/acp-agents", "acp-agents"],
     ["/agents/conductor", "conductor"],
+    ["/agents/cloud-agents", "cloud-agents"],
     ["/observe/costs", "usage"],
     ["/observe/logs", "request-log"],
     ["/dashboard/logs", "request-log"],
