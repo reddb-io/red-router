@@ -679,6 +679,10 @@ fn failure(code: &'static str) -> Response {
             StatusCode::TOO_MANY_REQUESTS,
             "Model discovery is busy; retry shortly",
         ),
+        "connection_leased" => (
+            StatusCode::CONFLICT,
+            "Model discovery deferred for managed connection",
+        ),
         _ => (
             StatusCode::SERVICE_UNAVAILABLE,
             "Provider discovery configuration unavailable",
@@ -982,6 +986,11 @@ impl ControlPlane {
         id: &str,
         tenant: Option<&str>,
     ) -> Result<Vec<DiscoveredModel>, &'static str> {
+        // Legacy `isConnectionUnavailableToAuxiliaryActivity`: an account an
+        // exclusive session lease holds is not probed (nor auto-synced).
+        if self.leased_connections().await?.contains(id) {
+            return Err("connection_leased");
+        }
         // Collect one local configuration snapshot, then release management writes before network I/O.
         let (provider, auth, headers, target, ticket, copilot) = {
             let _mutation = self.0.mutation.lock().await;
@@ -1596,6 +1605,11 @@ impl ControlPlane {
         ) else {
             return Some(0);
         };
+        // Legacy `testSingleConnection`: an account an exclusive session
+        // lease holds is skipped, not probed.
+        let Ok(leased) = self.leased_connections().await else {
+            return Some(0);
+        };
         let now = || unix_time_ms().map_or(0, |now| u64::try_from(now).unwrap_or_default());
         let live: HashSet<String> = providers
             .iter()
@@ -1620,12 +1634,15 @@ impl ControlPlane {
         for batch in due.chunks(health::CONCURRENCY) {
             let results = futures_util::future::join_all(batch.iter().map(|provider| async {
                 let started = now();
-                let probe = self
-                    .probe_credential(
+                let probe = if leased.contains(&provider.id) {
+                    health::Probe::Skipped
+                } else {
+                    self.probe_credential(
                         provider,
                         oauth.iter().find(|row| row.provider_id == provider.id),
                     )
-                    .await;
+                    .await
+                };
                 (*provider, probe, started, now().saturating_sub(started))
             }))
             .await;

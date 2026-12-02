@@ -2,7 +2,8 @@
 // `lease:exclusive` key with explicit accounts acquires, checks, renews and
 // releases a lease bound to one account; its chat requests present the
 // owner and generation and run on that account; other keys skip leased
-// accounts; a full pool answers 429 WAITING_FOR_CAPACITY with Retry-After.
+// accounts; a full pool answers 429 WAITING_FOR_CAPACITY with Retry-After;
+// connection tests and model discovery wait while a lease holds the account.
 #[tokio::test]
 async fn session_leases_bind_accounts_to_their_owners() {
     let directory = TempDir::new().unwrap();
@@ -197,6 +198,32 @@ async fn session_leases_bind_accounts_to_their_owners() {
     assert_eq!(waiting["error"]["code"], "LEASE_CAPACITY_UNAVAILABLE");
     assert_eq!(waiting["eligibleCount"], 2);
     assert_eq!(waiting["freeCount"], 0);
+
+    // Auxiliary activity waits while a lease holds the account: the
+    // connection test is deferred and model discovery answers 409.
+    let tested: serde_json::Value = client
+        .post(format!("{base}/api/admin/providers/lease-a/test"))
+        .bearer_auth(ADMIN_KEY)
+        .json(&serde_json::json!({"model":"model-1"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(tested["diagnostic"]["ok"], false, "{tested}");
+    assert_eq!(tested["diagnostic"]["category"], "exclusive_lease_active");
+    let discovery = client
+        .post(format!("{base}/api/admin/providers/lease-a/discovery"))
+        .bearer_auth(ADMIN_KEY)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(discovery.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        discovery.json::<serde_json::Value>().await.unwrap()["error"]["message"],
+        "Model discovery deferred for managed connection"
+    );
 
     // Another key finds every account leased.
     let busy = chat_model(&client, &base, plain, "lease-api/model-1").await;

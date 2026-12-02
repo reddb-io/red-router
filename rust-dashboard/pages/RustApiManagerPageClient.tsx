@@ -109,6 +109,15 @@ function list(value: string): string[] {
   ];
 }
 
+/** The scope of a key that holds exclusive managed session leases. */
+const LEASE_SCOPE = "lease:exclusive";
+
+/** The scope list with `scope` added or removed, one entry per line. */
+function withScope(value: string, scope: string, enabled: boolean): string {
+  const scopes = list(value).filter((entry) => entry !== scope);
+  return (enabled ? [...scopes, scope] : scopes).join("\n");
+}
+
 function optionalNumber(value: string): number | null {
   if (!value.trim()) return null;
   const parsed = Number(value);
@@ -248,6 +257,7 @@ function errorMessage(error: unknown): string {
 function PolicyFields({ draft, onChange }: { draft: Draft; onChange: (next: Draft) => void }) {
   const set = <K extends keyof Draft>(name: K, value: Draft[K]) =>
     onChange({ ...draft, [name]: value });
+  const exclusiveLease = list(draft.scopes).includes(LEASE_SCOPE);
   return (
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       <label className={labelClass}>
@@ -340,6 +350,26 @@ function PolicyFields({ draft, onChange }: { draft: Draft; onChange: (next: Draf
           onChange={(e) => set("scopes", e.target.value)}
         />
       </label>
+      <div className="flex flex-col gap-1 rounded-lg border border-black/10 dark:border-white/10 p-3">
+        <label className="flex items-center gap-2 text-sm font-medium text-text">
+          <input
+            type="checkbox"
+            checked={exclusiveLease}
+            onChange={(e) => set("scopes", withScope(draft.scopes, LEASE_SCOPE, e.target.checked))}
+          />
+          Exclusive lease (lease:exclusive)
+        </label>
+        <span className="text-xs text-text-muted">
+          The key acquires managed session leases at /v1/session-leases: each lease owner gets a
+          dedicated provider connection, and its chat requests present the lease owner and
+          generation headers.
+        </span>
+        {exclusiveLease && !list(draft.allowedProviderIds).length && (
+          <span className="text-xs text-red-500">
+            Exclusive lease keys require explicit provider connection grants.
+          </span>
+        )}
+      </div>
       <label className={labelClass}>
         Endpoint grants
         <textarea
