@@ -1,0 +1,886 @@
+{
+  "cases": [
+    {
+      "model": "mu/veo3",
+      "preset": "muapi-video-job",
+      "body": {
+        "aspect_ratio": "16:9",
+        "duration": 5,
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://muapi.example/",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r1\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\",\"outputs\":[\"https://cdn.example/m.mp4\"]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://muapi.example/api/v1/mu%2Fveo3",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\",\"duration\":5,\"aspect_ratio\":\"16:9\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://muapi.example/api/v1/predictions/r1/result",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://muapi.example/api/v1/predictions/r1/result",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/m.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "mu/veo3",
+      "preset": "muapi-video-job",
+      "body": {
+        "duration": "5",
+        "image_url": "https://cdn.example/i.png"
+      },
+      "baseUrl": null,
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"x2\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"failed\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.muapi.ai/api/v1/mu%2Fveo3",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"image_url\":\"https://cdn.example/i.png\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.muapi.ai/api/v1/predictions/x2/result",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video job failed (muapi-video-job)"
+      }
+    },
+    {
+      "model": "mu/veo3",
+      "preset": "muapi-video-job",
+      "body": {
+        "max_polls": 2,
+        "poll_interval_ms": 1,
+        "prompt": "a fox"
+      },
+      "baseUrl": " https://muapi.example// ",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r3\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"queued\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"queued\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://muapi.example/api/v1/mu%2Fveo3",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://muapi.example/api/v1/predictions/r3/result",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://muapi.example/api/v1/predictions/r3/result",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 504,
+        "error": "Video job timed out after 2 polls (muapi-video-job)"
+      }
+    },
+    {
+      "model": "mu/veo3",
+      "preset": "muapi-video-job",
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://muapi.example",
+      "responses": [
+        {
+          "status": 402,
+          "body": "{\"error\":\"no credits\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://muapi.example/api/v1/mu%2Fveo3",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 402,
+        "error": "{\"error\":\"no credits\"}"
+      }
+    },
+    {
+      "model": "mu/veo3",
+      "preset": "muapi-video-job",
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://muapi.example",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://muapi.example/api/v1/mu%2Fveo3",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video provider did not return a job id (muapi-video-job)"
+      }
+    },
+    {
+      "model": "mu/veo3",
+      "preset": "muapi-video-job",
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://muapi.example",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"request_id\":\"r6\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\",\"outputs\":[]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://muapi.example/api/v1/mu%2Fveo3",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://muapi.example/api/v1/predictions/r6/result",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video job completed but no result URL found (muapi-video-job)"
+      }
+    },
+    {
+      "model": "mu/veo3",
+      "preset": "muapi-video-job",
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://muapi.example",
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://muapi.example/api/v1/mu%2Fveo3",
+          "headers": {
+            "content-type": "application/json",
+            "x-api-key": "secret"
+          },
+          "body": "{\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video provider error: fetch failed"
+      }
+    },
+    {
+      "model": "sora-2",
+      "preset": "sora-job",
+      "body": {
+        "duration": 8,
+        "prompt": "a fox",
+        "size": "1280x720"
+      },
+      "baseUrl": "https://sora.example",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"vid_1\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"in_progress\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\",\"data\":[{\"url\":\"https://cdn.example/s.mp4\"}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://sora.example/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"sora-2\",\"prompt\":\"a fox\",\"seconds\":\"8\",\"size\":\"1280x720\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://sora.example/v1/videos/vid_1",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://sora.example/v1/videos/vid_1",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/s.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "sora-2",
+      "preset": "sora-job",
+      "body": {
+        "aspect": "wide",
+        "duration": 2.5,
+        "prompt": "a fox",
+        "seconds": 4,
+        "size": "720x1280"
+      },
+      "baseUrl": null,
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"vid_2\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\",\"data\":\"https://cdn.example/t.mp4\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.openai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"sora-2\",\"prompt\":\"a fox\",\"seconds\":4,\"aspect\":\"wide\",\"size\":\"720x1280\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.openai.com/v1/videos/vid_2",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/t.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "sora-2",
+      "preset": "sora-job",
+      "body": {
+        "duration": "8",
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://sora.example/v1/",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"vid_3\"}"
+        },
+        {
+          "status": 500,
+          "body": "oops"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://sora.example/v1/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"sora-2\",\"prompt\":\"a fox\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://sora.example/v1/v1/videos/vid_3",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 500,
+        "error": "oops"
+      }
+    },
+    {
+      "model": "agnes-custom",
+      "preset": "agnes-video-job",
+      "body": {
+        "image": "https://cdn.example/i.png",
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://agnes.example",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video_id\":\"v 1\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\",\"metadata\":{\"url\":\"https://cdn.example/a.mp4\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://agnes.example/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-custom\",\"prompt\":\"a fox\",\"image\":\"https://cdn.example/i.png\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://agnes.example/agnesapi?video_id=v%201&model_name=agnes-custom",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/a.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "agnes-25",
+      "preset": "agnes-video-2.5-job",
+      "body": {
+        "prompt": "a fox",
+        "seconds": 8
+      },
+      "baseUrl": null,
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"a2\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\",\"metadata\":{\"url\":\"https://cdn.example/b.mp4\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-25\",\"prompt\":\"a fox\",\"seconds\":\"8\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/v1/videos/a2",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/b.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "noop",
+      "preset": "openai-video",
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://node.example/v1",
+      "responses": [],
+      "requests": [],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Unknown video job preset: openai-video"
+      }
+    },
+    {
+      "model": "odd",
+      "preset": "nope",
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://node.example/v1",
+      "responses": [],
+      "requests": [],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Unknown video job preset: nope"
+      }
+    },
+    {
+      "model": "empty",
+      "preset": "",
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://node.example/v1",
+      "responses": [],
+      "requests": [],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Unknown video job preset: "
+      }
+    },
+    {
+      "model": "plain",
+      "preset": null,
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://node.example/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"created\":9,\"data\":[{\"url\":\"https://cdn.example/n.mp4\"}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://node.example/v1/videos/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"plain\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": 9,
+          "data": [
+            {
+              "url": "https://cdn.example/n.mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "plain",
+      "preset": null,
+      "body": {
+        "duration": 5,
+        "prompt": "a fox",
+        "size": "720p"
+      },
+      "baseUrl": "https://node.example/v1/",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":[{\"b64_json\":\"QQ==\"}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://node.example/v1/videos/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"plain\",\"prompt\":\"a fox\",\"duration\":5}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "b64_json": "QQ=="
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "plain",
+      "preset": null,
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://node.example/v1/videos/generations/",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":[]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://node.example/v1/videos/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"plain\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": []
+        }
+      }
+    },
+    {
+      "model": "plain",
+      "preset": null,
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": " https://node.example/v1 ",
+      "responses": [
+        {
+          "status": 404,
+          "body": "<html>missing</html>"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://node.example/v1/videos/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"plain\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 404,
+        "error": "<html>missing</html>"
+      }
+    },
+    {
+      "model": "plain",
+      "preset": null,
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://node.example/v1",
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://node.example/v1/videos/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"plain\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video provider error: fetch failed"
+      }
+    },
+    {
+      "model": "numeric",
+      "preset": null,
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://node.example/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":[{\"url\":\"https://cdn.example/u.mp4\"}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://node.example/v1/videos/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"numeric\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/u.mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "configured",
+      "preset": null,
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://node.example/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":[{\"url\":\"https://cdn.example/c.mp4\"}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://node.example/v1/videos/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"configured\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/c.mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "unlisted",
+      "preset": null,
+      "body": {
+        "prompt": "a fox"
+      },
+      "baseUrl": "https://node.example/v1",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":[{\"url\":\"https://cdn.example/l.mp4\"}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://node.example/v1/videos/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"unlisted\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/l.mp4"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

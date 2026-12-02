@@ -4,7 +4,10 @@
 //! `sdwebui-video` engines at the account's operator-configured base) and for the chat
 //! accounts of DeepInfra, the Alibaba family and Agnes (`deepinfra-video`,
 //! `dashscope-video` and the Agnes job presets), which present the chat
-//! account's key to the provider's video API.
+//! account's key to the provider's video API. A custom model that declares
+//! the `videos` endpoint runs here too (`handleVideoGeneration` with a
+//! `resolvedProvider`): its `generationConfig.preset` job preset (Agnes,
+//! muapi, Sora), or the OpenAI-compatible endpoint beside its node's base URL.
 //!
 //! Each handler is written against a small [`Transport`], so the legacy
 //! handlers' requests and answers replay exactly in the unit tests (oracle
@@ -286,6 +289,74 @@ pub(super) async fn generate_for_target(
         pinned: Some((target.upstream.clone(), target.client.clone())),
     };
     run(provider, &mut transport, &base, key, model, input).await
+}
+
+/// Generate through an account of a custom video model's provider: its key
+/// goes to the model's job preset or to the OpenAI-compatible video endpoint
+/// beside the node's base URL (legacy `providerSpecificData.baseUrl`).
+pub(super) async fn generate_custom(
+    target: &crate::ModelTarget,
+    allow_private: bool,
+    node_base: Option<&str>,
+    preset: Option<&str>,
+    model: &str,
+    input: &SyncInput,
+) -> Outcome {
+    let key = target
+        .provider_key
+        .to_str()
+        .ok()
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or_default();
+    let mut transport = Http {
+        allow_private,
+        pinned: Some((target.upstream.clone(), target.client.clone())),
+    };
+    custom(&mut transport, node_base, preset, key, model, input).await
+}
+
+/// The native answer for a custom video model without a preset on a provider
+/// that has no node base URL: the legacy fallback host is not contacted.
+const CUSTOM_WITHOUT_BASE: &str =
+    "Custom video model is not served by the native router: its provider has no base URL";
+
+/// Legacy `handleVideoGeneration` for a custom model: a row with a
+/// `generationConfig.preset` runs that job preset at the node's base URL
+/// (`resolveJobBaseUrl`, the preset's own host without one), an unknown
+/// preset is the legacy 502, and a row without one posts to the
+/// OpenAI-compatible endpoint `resolveVideoBaseUrl` gives.
+async fn custom<T: Transport>(
+    transport: &mut T,
+    node_base: Option<&str>,
+    preset: Option<&str>,
+    key: &str,
+    model: &str,
+    input: &SyncInput,
+) -> Outcome {
+    let node_base = node_base
+        .map(crate::audio_speech::js_trim)
+        .filter(|base| !base.is_empty())
+        .map(|base| base.trim_end_matches('/'));
+    match preset {
+        Some(name) => {
+            let Some(preset) = job_preset(name) else {
+                return Err((502, format!("Unknown video job preset: {name}")));
+            };
+            let base = node_base.unwrap_or(preset.fallback);
+            job(transport, preset, base, key, model, input).await
+        }
+        None => {
+            let Some(base) = node_base else {
+                return Err((400, CUSTOM_WITHOUT_BASE.to_owned()));
+            };
+            let endpoint = if base.ends_with("/videos/generations") {
+                base.to_owned()
+            } else {
+                format!("{base}/videos/generations")
+            };
+            openai_video(transport, &endpoint, key, model, input).await
+        }
+    }
 }
 
 async fn run<T: Transport>(
@@ -1450,32 +1521,91 @@ fn origin_base(upstream: &reqwest::Url) -> String {
     url.as_str().trim_end_matches('/').to_owned()
 }
 
-/// A legacy `VIDEO_JOB_PRESETS` entry of the Agnes registry models.
+/// A legacy `VIDEO_JOB_PRESETS` entry.
 struct JobPreset {
     name: &'static str,
+    /// `baseUrlFallback`, for a connection without a base URL.
+    fallback: &'static str,
+    /// The submit path; `{model}` is the encoded model.
+    submit_path: &'static str,
     task_path: &'static str,
     poll_template: &'static str,
-    /// Agnes 2.5 sends a numeric `seconds` as a string.
-    string_seconds: bool,
+    result_path: &'static str,
+    /// muapi presents the key as a raw `x-api-key`, the others as a bearer.
+    raw_key: bool,
+    body: JobBody,
+}
+
+/// A preset's `buildBody`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JobBody {
+    /// The model, the prompt and the other fields.
+    Agnes,
+    /// Agnes 2.5 also sends a numeric `seconds` as a string.
+    AgnesSeconds,
+    /// The prompt, a numeric `duration` and the other fields; no model.
+    Muapi,
+    /// The model, the prompt, a numeric `duration` as the string `seconds`
+    /// and the other fields.
+    Sora,
+}
+
+const AGNES_HOST: &str = "https://apihub.agnes-ai.com";
+static AGNES: JobPreset = JobPreset {
+    name: "agnes-video-job",
+    fallback: AGNES_HOST,
+    submit_path: "/v1/videos",
+    task_path: "video_id",
+    poll_template: "/agnesapi?video_id={taskId}&model_name={model}",
+    result_path: "metadata.url",
+    raw_key: false,
+    body: JobBody::Agnes,
+};
+static AGNES_SECONDS: JobPreset = JobPreset {
+    name: "agnes-video-2.5-job",
+    fallback: AGNES_HOST,
+    submit_path: "/v1/videos",
+    task_path: "id",
+    poll_template: "/v1/videos/{taskId}",
+    result_path: "metadata.url",
+    raw_key: false,
+    body: JobBody::AgnesSeconds,
+};
+static MUAPI: JobPreset = JobPreset {
+    name: "muapi-video-job",
+    fallback: "https://api.muapi.ai",
+    submit_path: "/api/v1/{model}",
+    task_path: "request_id",
+    poll_template: "/api/v1/predictions/{taskId}/result",
+    result_path: "outputs",
+    raw_key: true,
+    body: JobBody::Muapi,
+};
+static SORA: JobPreset = JobPreset {
+    name: "sora-job",
+    fallback: "https://api.openai.com",
+    submit_path: "/v1/videos",
+    task_path: "id",
+    poll_template: "/v1/videos/{taskId}",
+    result_path: "data",
+    raw_key: false,
+    body: JobBody::Sora,
+};
+
+/// Legacy `getVideoJobPreset`.
+fn job_preset(name: &str) -> Option<&'static JobPreset> {
+    [&AGNES, &AGNES_SECONDS, &MUAPI, &SORA]
+        .into_iter()
+        .find(|preset| preset.name == name)
 }
 
 /// The preset of an Agnes model (`jobPreset` of the registry model, else
 /// the provider format `agnes-video-job`).
-fn agnes_preset(model: &str) -> JobPreset {
+fn agnes_preset(model: &str) -> &'static JobPreset {
     if matches!(model, "agnes-video-2.5-flash" | "agnes-video-2.5") {
-        JobPreset {
-            name: "agnes-video-2.5-job",
-            task_path: "id",
-            poll_template: "/v1/videos/{taskId}",
-            string_seconds: true,
-        }
+        &AGNES_SECONDS
     } else {
-        JobPreset {
-            name: "agnes-video-job",
-            task_path: "video_id",
-            poll_template: "/agnesapi?video_id={taskId}&model_name={model}",
-            string_seconds: false,
-        }
+        &AGNES
     }
 }
 
@@ -1657,8 +1787,7 @@ async fn job_json<T: Transport>(
     })
 }
 
-/// Legacy `handleVideoJobGeneration` for the Agnes presets: submit the job,
-/// poll it up to `max_polls` times and read the finished video's URL.
+/// The Agnes registry models: the job preset of the model.
 async fn agnes<T: Transport>(
     transport: &mut T,
     base: &str,
@@ -1666,13 +1795,28 @@ async fn agnes<T: Transport>(
     model: &str,
     input: &SyncInput,
 ) -> Outcome {
-    let preset = agnes_preset(model);
+    job(transport, agnes_preset(model), base, key, model, input).await
+}
+
+/// A preset's submit body (`buildBody` over the legacy `extras`).
+fn job_payload(preset: &JobPreset, model: &str, input: &SyncInput) -> String {
     let body = &input.body;
-    let max_polls = polling_override(body.get("max_polls")).map_or(60, |polls| polls as u64);
-    let interval = duration_ms(polling_override(body.get("poll_interval_ms")).unwrap_or(2_000.0));
-    let mut payload = vec![("model".to_owned(), Ordered::String(model.to_owned()))];
+    let mut payload = Vec::new();
+    if preset.body != JobBody::Muapi {
+        payload.push(("model".to_owned(), Ordered::String(model.to_owned())));
+    }
     if let Some(prompt) = &input.prompt {
         payload.push(("prompt".to_owned(), Ordered::String(prompt.clone())));
+    }
+    if let Some(duration @ Value::Number(seconds)) = body.get("duration") {
+        match preset.body {
+            JobBody::Muapi => payload.push(("duration".to_owned(), ordered(duration))),
+            JobBody::Sora => payload.push((
+                "seconds".to_owned(),
+                Ordered::String(js_number_json(seconds.as_f64().unwrap_or(f64::NAN))),
+            )),
+            JobBody::Agnes | JobBody::AgnesSeconds => {}
+        }
     }
     for (name, value) in body {
         if !matches!(
@@ -1682,7 +1826,7 @@ async fn agnes<T: Transport>(
             assign(&mut payload, name, ordered(value));
         }
     }
-    if preset.string_seconds {
+    if preset.body == JobBody::AgnesSeconds {
         if let Some(seconds) = body.get("seconds").and_then(Value::as_f64) {
             assign(
                 &mut payload,
@@ -1691,16 +1835,39 @@ async fn agnes<T: Transport>(
             );
         }
     }
+    Ordered::Object(payload).stringify()
+}
+
+/// Legacy `handleVideoJobGeneration`: submit the preset's job, poll it up to
+/// `max_polls` times and read the finished video's URL.
+async fn job<T: Transport>(
+    transport: &mut T,
+    preset: &JobPreset,
+    base: &str,
+    key: &str,
+    model: &str,
+    input: &SyncInput,
+) -> Outcome {
+    let body = &input.body;
+    let max_polls = polling_override(body.get("max_polls")).map_or(60, |polls| polls as u64);
+    let interval = duration_ms(polling_override(body.get("poll_interval_ms")).unwrap_or(2_000.0));
     let mut headers = vec![("content-type", JSON_TYPE.to_owned())];
     if !key.is_empty() {
-        headers.push(("authorization", format!("Bearer {key}")));
+        if preset.raw_key {
+            headers.push(("x-api-key", key.to_owned()));
+        } else {
+            headers.push(("authorization", format!("Bearer {key}")));
+        }
     }
     let submitted = job_json(
         transport,
         Exchange::post(
-            format!("{base}/v1/videos"),
+            format!(
+                "{base}{}",
+                preset.submit_path.replacen("{model}", &encoded(model), 1)
+            ),
             headers.clone(),
-            Ordered::Object(payload).stringify(),
+            job_payload(preset, model, input),
         ),
     )
     .await?;
@@ -1730,7 +1897,7 @@ async fn agnes<T: Transport>(
             .find(|status| !status.is_null());
         match job_state(status) {
             JobState::Done => {
-                return match result_url(&polled, "metadata.url") {
+                return match result_url(&polled, preset.result_path) {
                     Some(url) => Ok(Generated::now(vec![mp4_url(url)])),
                     None => Err((
                         502,
@@ -3123,6 +3290,106 @@ mod tests {
             };
             assert_eq!(result, case["result"], "{model} {}", case["body"]);
         }
+    }
+
+    /// The requests a replay saw, as the oracle records them.
+    fn seen_requests(replay: &Replay) -> Vec<Value> {
+        replay
+            .seen
+            .iter()
+            .map(|exchange| {
+                let headers: BTreeMap<&str, &str> = exchange
+                    .headers
+                    .iter()
+                    .map(|(name, value)| (*name, value.as_str()))
+                    .collect();
+                json!({
+                    "method": exchange.method.as_str(),
+                    "url": exchange.url,
+                    "headers": headers,
+                    "body": exchange.body.as_ref().map(|body| String::from_utf8(body.clone()).unwrap()),
+                })
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn custom_video_models_replay_the_legacy_handler() {
+        let oracle: Value = serde_json::from_str(include_str!("video_custom_oracle.json")).unwrap();
+        for case in oracle["cases"].as_array().unwrap() {
+            let model = case["model"].as_str().unwrap();
+            let mut body = case["body"].as_object().unwrap().clone();
+            body.insert(
+                "model".to_owned(),
+                Value::from(format!("media-node/{model}")),
+            );
+            let input = sync_input(&Value::Object(body)).unwrap();
+            let script = case["responses"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|response| {
+                    response.get("throw").is_none().then(|| Answer {
+                        status: u16::try_from(response["status"].as_u64().unwrap()).unwrap(),
+                        body: response["body"].as_str().unwrap().as_bytes().to_vec(),
+                    })
+                })
+                .collect();
+            let mut replay = Replay {
+                script,
+                seen: Vec::new(),
+            };
+            let outcome = custom(
+                &mut replay,
+                case["baseUrl"].as_str(),
+                case["preset"].as_str(),
+                "secret",
+                model,
+                &input,
+            )
+            .await;
+            let expected: Vec<Value> = case["requests"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|request| {
+                    let headers: BTreeMap<String, Value> = request["headers"]
+                        .as_object()
+                        .unwrap()
+                        .iter()
+                        .map(|(name, value)| (name.clone(), value.clone()))
+                        .collect();
+                    json!({
+                        "method": request["method"],
+                        "url": request["url"],
+                        "headers": headers,
+                        "body": request["body"],
+                    })
+                })
+                .collect();
+            assert_eq!(seen_requests(&replay), expected, "{model} {}", case["body"]);
+            let result = match outcome {
+                Ok(generated) => json!({
+                    "success": true,
+                    "data": {
+                        "created": generated.created.map_or_else(|| Value::from("now"), number),
+                        "data": generated.data,
+                    }
+                }),
+                Err((status, error)) => json!({"success": false, "status": status, "error": error}),
+            };
+            assert_eq!(result, case["result"], "{model} {}", case["body"]);
+        }
+        // Without a node base URL a model without a preset has no endpoint:
+        // the legacy fallback host is never contacted.
+        let input = sync_input(&json!({"model": "openai/plain", "prompt": "a fox"})).unwrap();
+        let mut replay = Replay {
+            script: VecDeque::new(),
+            seen: Vec::new(),
+        };
+        let refused = custom(&mut replay, None, None, "secret", "plain", &input).await;
+        assert_eq!(refused.err(), Some((400, CUSTOM_WITHOUT_BASE.to_owned())));
+        assert!(replay.seen.is_empty());
     }
 
     #[tokio::test]

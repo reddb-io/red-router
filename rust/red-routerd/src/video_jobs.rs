@@ -2343,7 +2343,8 @@ fn charged_seconds(body: &Map<String, Value>) -> u64 {
 }
 
 /// The synchronous `POST /v1/videos/generations` (legacy `postHandler`
-/// without `Prefer: respond-async`) for xAI.
+/// without `Prefer: respond-async`): the body and key checks, then a video
+/// combo or the one `provider/model` target.
 async fn generate(state: ProxyState, request: Request) -> Response {
     let (parts, body) = request.into_parts();
     // A batch line runs as the key that created the batch.
@@ -2384,122 +2385,228 @@ async fn generate(state: ProxyState, request: Request) -> Response {
     if let Some(refusal) = admit(&control, policy, Some(&input.model)).await {
         return refusal;
     }
-    let Some((provider, routed)) = parse_video_model(&input.model) else {
-        return fail(
-            400,
-            &format!(
-                "Invalid video model: {}. Use format: provider/model",
-                input.model
-            ),
-        );
-    };
-    let routed = routed.to_owned();
-    if input.prompt.is_none() && !prompt_optional(provider, &routed) {
-        return fail(400, "Prompt is required");
-    }
-    if LOCAL_ENGINES.contains(&provider) {
-        return fail(
-            400,
-            &format!("Video provider {provider} is not served by the native router"),
-        );
-    }
-    // Legacy getProviderCredentials skips accounts other owners lease.
-    let leased = match control.leased_connections().await {
-        Ok(leased) => leased,
-        Err(_) => return storage_unavailable(),
-    };
-    let credential = if provider == "googleflow" {
-        // Legacy resolveVideoCredentialProvider: Google Flow presents the
-        // Antigravity Google OAuth credential (any usable account).
-        let tenant = policy
-            .identity()
-            .map_or("red", |identity| identity.tenant_id.as_ref());
-        match control.media_account(tenant, "agy").await {
-            Ok(account) => account.map(Credential::Media),
-            Err(reason) => return crate::error(StatusCode::SERVICE_UNAVAILABLE, reason),
+    let request = (&headers, &parsed);
+    // Legacy `executeVideoCombo`: a bare name that is a combo serves the
+    // request through the combo's video targets.
+    if !input.model.contains('/') {
+        match video_combo_targets(&control, policy, &input.model).await {
+            Ok(Some(targets)) => {
+                return generate_combo(&state, &control, policy, request, &input, targets).await
+            }
+            Ok(None) => {}
+            Err(()) => {
+                return crate::error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Combo routing policy unavailable",
+                )
+            }
         }
-    } else if crate::media_providers::is_media_only(provider) {
-        let tenant = policy
-            .identity()
-            .map_or("red", |identity| identity.tenant_id.as_ref());
-        match control.media_account(tenant, provider).await {
-            Ok(account) => account.map(Credential::Media),
-            Err(reason) => return crate::error(StatusCode::SERVICE_UNAVAILABLE, reason),
-        }
-    } else {
-        video_targets(&control, policy, credential_provider(provider), &routed)
-            .await
-            .into_iter()
-            .find(|target| {
-                target
-                    .provider_id
-                    .as_deref()
-                    .is_none_or(|id| !leased.contains(id))
-            })
-            .map(|target| Credential::Target(Box::new(target)))
-    };
-    let Some(credential) = credential else {
-        return fail(
-            400,
-            &format!("No credentials for video provider: {provider}"),
-        );
-    };
-    if provider == "googleflow" {
-        return fail(501, GOOGLE_FLOW_UNSUPPORTED);
     }
-    if let Some(format) = unsupported_format(provider) {
-        return fail(400, &format!("Unsupported video format: {format}"));
+    match attempt(&state, &control, policy, request, &input, &input.model).await {
+        Attempt::Done(response) | Attempt::Abort(response) => *response,
+        Attempt::Refused { status, message } => fail(status, &message),
+        Attempt::PromptRequired { .. } => fail(400, "Prompt is required"),
+        Attempt::Failed {
+            status, message, ..
+        } => generation_failure(status, &message, SYNC_FALLBACK),
     }
-    if !matches!(provider, XAI | NOVITA | RUNWAY)
-        && !media::SERVED.contains(&provider)
-        && !media::DUAL_USE.contains(&provider)
-    {
-        return fail(
-            400,
-            &format!("Video provider {provider} is not served by the native router"),
-        );
-    }
-    let usage = match begin_usage(
-        &state,
-        &control,
-        policy,
-        (&headers, &parsed),
-        (provider, &routed),
-        crate::native_usage::UsageKind::Video,
+}
+
+/// The JSON answer of a failed generation (legacy `toJsonErrorPayload`).
+fn generation_failure(status: u16, message: &str, fallback: &str) -> Response {
+    (
+        StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY),
+        Json(crate::upstream_error_payload::from_text(message, fallback)),
     )
-    .await
-    {
-        Ok(usage) => usage,
-        Err(refusal) => return *refusal,
+        .into_response()
+}
+
+/// How one video target ended.
+enum Attempt {
+    /// The finished answer.
+    Done(Box<Response>),
+    /// A failure that ends the request whatever the target (storage or
+    /// accounting).
+    Abort(Box<Response>),
+    /// The route's own refusal (legacy `errorResponse`).
+    Refused { status: u16, message: String },
+    /// The target needs a prompt the request lacks.
+    PromptRequired { provider: String },
+    /// The provider handler's failure.
+    Failed {
+        provider: String,
+        status: u16,
+        message: String,
+    },
+}
+
+/// A custom model that declares the `videos` endpoint (legacy
+/// `resolveVideoModelTarget` past the registry).
+struct CustomVideo {
+    /// The provider as the request names it: the node's prefix or its id.
+    named: String,
+    /// The native provider whose accounts serve the model.
+    provider: String,
+    model: String,
+    /// The model's `generationConfig.preset`.
+    preset: Option<String>,
+    /// The base URL of the provider's node, when it is one (legacy
+    /// `providerSpecificData.baseUrl`).
+    node_base: Option<String>,
+}
+
+/// Legacy `resolveVideoModelTarget` for a model outside the registry: the
+/// `provider/model` of a custom model of the organization whose
+/// `supportedEndpoints` include `videos`. The provider is a node's prefix
+/// (the native provider name) or its legacy id.
+async fn custom_video_model(
+    control: &ControlPlane,
+    tenant: &str,
+    requested: &str,
+) -> Option<CustomVideo> {
+    if unsafe_model_id(requested) {
+        return None;
+    }
+    let (named, model) = requested.split_once('/')?;
+    let node = control.provider_node_named(tenant, named).await;
+    let provider = node.as_ref().map_or(named, |node| node.prefix.as_str());
+    let overrides = control.provider_model_overrides().await.ok()?;
+    let preset = overrides
+        .custom_endpoint_model(tenant, provider, model, "videos")?
+        .preset
+        .clone();
+    Some(CustomVideo {
+        named: named.to_owned(),
+        provider: provider.to_owned(),
+        model: model.to_owned(),
+        preset,
+        node_base: node.map(|node| node.base_url),
+    })
+}
+
+/// The `provider/model` steps of the combo a bare model names, in the
+/// combo's order (legacy `getComboByName` and `resolveComboTargets`); `None`
+/// when no combo of the key's organization has the name. An imported combo
+/// is found by its legacy name through its alias.
+async fn video_combo_targets(
+    control: &ControlPlane,
+    policy: &ClientPolicy,
+    name: &str,
+) -> Result<Option<Vec<String>>, ()> {
+    let Some(routes) = control.routes().await.map_err(|_| ())? else {
+        return Ok(None);
     };
-    let mp4 = |url: Value| media::Generated::now(vec![json!({ "url": url, "format": "mp4" })]);
-    let generated = match &credential {
-        Credential::Media(account) if provider == RUNWAY => {
-            runway_generate(account, &routed, &input)
-                .await
-                .map(media::Generated::now)
-        }
-        Credential::Media(account) => media::generate(provider, account, &routed, &input).await,
-        Credential::Target(target) if media::DUAL_USE.contains(&provider) => {
-            media::generate_for_target(provider, target, control.0.allow_private, &routed, &input)
-                .await
-        }
-        Credential::Target(target) if provider == NOVITA => {
-            novita_generate(target, &routed, &input).await.map(mp4)
-        }
-        Credential::Target(target) => xai_generate(target, &routed, &input).await.map(mp4),
+    let aliases = control.model_aliases_snapshot().await.map_err(|_| ())?;
+    let tenant = policy
+        .identity()
+        .map_or("red", |identity| identity.tenant_id.as_ref());
+    let id = match routes.contains_key(name) {
+        true => name,
+        false => match aliases.resolve_route(tenant, name) {
+            Some(found) => found.id,
+            None => return Ok(None),
+        },
     };
+    let Some(route) = routes
+        .get(id)
+        .filter(|route| !route.provider_direct && policy.tenant_allowed(&route.tenant_id))
+    else {
+        return Ok(None);
+    };
+    let mut targets: Vec<String> = Vec::new();
+    for target in &route.targets {
+        let Some(provider) = target.provider_name.as_deref() else {
+            continue;
+        };
+        let requested = format!("{provider}/{}", target.model);
+        if !targets.contains(&requested) {
+            targets.push(requested);
+        }
+    }
+    Ok(Some(targets))
+}
+
+/// Legacy `executeVideoCombo`: the combo's video-capable targets (registry
+/// models and custom video models) are tried in the combo's order and the
+/// first success answers; when all fail, the first handler failure with a
+/// 400, 401 or 403 is reported, else the last failure.
+async fn generate_combo(
+    state: &ProxyState,
+    control: &ControlPlane,
+    policy: &ClientPolicy,
+    request: (&HeaderMap, &Value),
+    input: &SyncInput,
+    targets: Vec<String>,
+) -> Response {
+    let name = &input.model;
+    if targets.is_empty() {
+        return fail(400, &format!("Combo \"{name}\" has no usable targets"));
+    }
+    let tenant = policy
+        .identity()
+        .map_or("red", |identity| identity.tenant_id.as_ref());
+    let mut capable = Vec::new();
+    for target in targets {
+        if parse_video_model(&target).is_some()
+            || custom_video_model(control, tenant, &target).await.is_some()
+        {
+            capable.push(target);
+        }
+    }
+    if capable.is_empty() {
+        return fail(
+            400,
+            &format!("No video-capable targets in combo \"{name}\""),
+        );
+    }
+    let mut last = None;
+    let mut terminal = None;
+    for target in &capable {
+        match attempt(state, control, policy, request, input, target).await {
+            Attempt::Done(response) | Attempt::Abort(response) => return *response,
+            Attempt::Refused { status, message } => last = Some((status, message)),
+            Attempt::PromptRequired { provider } => {
+                last = Some((400, format!("[{provider}] Prompt is required")));
+            }
+            Attempt::Failed {
+                provider,
+                status,
+                message,
+            } => {
+                let failure = (status, format!("[{provider}] {message}"));
+                if matches!(status, 400 | 401 | 403) && terminal.is_none() {
+                    terminal = Some(failure.clone());
+                }
+                last = Some(failure);
+            }
+        }
+    }
+    let (status, message) = terminal
+        .or(last)
+        .unwrap_or_else(|| (502, "All combo targets failed".to_owned()));
+    generation_failure(status, &message, "Video combo targets all failed")
+}
+
+/// Record a generation's usage and answer the legacy success body, or
+/// report the handler's failure. `provider` is the provider as the request
+/// names it and the native provider the usage is recorded under.
+async fn settle(
+    control: &ControlPlane,
+    usage: Option<UnitAttempt>,
+    provider: (&str, &str),
+    routed: &str,
+    body: &Map<String, Value>,
+    generated: Result<media::Generated, (u16, String)>,
+) -> Attempt {
+    let (named, provider) = provider;
     let generated = match generated {
         Ok(generated) => generated,
         Err((status, message)) => {
-            return (
-                StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY),
-                Json(crate::upstream_error_payload::from_text(
-                    &message,
-                    SYNC_FALLBACK,
-                )),
-            )
-                .into_response()
+            return Attempt::Failed {
+                provider: named.to_owned(),
+                status,
+                message,
+            }
         }
     };
     if let Some(attempt) = usage {
@@ -2510,18 +2617,18 @@ async fn generate(state: ProxyState, request: Request) -> Response {
                 NativeUnitUsageRecord {
                     kind: crate::native_usage::UsageKind::Video,
                     provider,
-                    model: &routed,
-                    units: charged_seconds(&input.body),
+                    model: routed,
+                    units: charged_seconds(body),
                     price: attempt.price.as_ref(),
                     attribution: &attempt.attribution,
                 },
             )
             .await;
         if recorded.is_err() {
-            return crate::error(
+            return Attempt::Abort(Box::new(crate::error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Usage accounting unavailable",
-            );
+            )));
         }
     }
     // fal answers its own `created`; the others the current time.
@@ -2533,7 +2640,211 @@ async fn generate(state: ProxyState, request: Request) -> Response {
                 .map_or(0, |elapsed| elapsed.as_secs()),
         ),
     };
-    Json(json!({ "created": created, "data": generated.data })).into_response()
+    Attempt::Done(Box::new(
+        Json(json!({ "created": created, "data": generated.data })).into_response(),
+    ))
+}
+
+/// A custom video model (the legacy `isCustomModel` branch): a prompt is
+/// required, the first usable account of the model's provider that the key
+/// may use presents its key, and the model's preset or the OpenAI-compatible
+/// endpoint generates.
+async fn attempt_custom(
+    state: &ProxyState,
+    control: &ControlPlane,
+    policy: &ClientPolicy,
+    request: (&HeaderMap, &Value),
+    input: &SyncInput,
+    custom: CustomVideo,
+) -> Attempt {
+    if input.prompt.is_none() {
+        return Attempt::PromptRequired {
+            provider: custom.named,
+        };
+    }
+    let leased = match control.leased_connections().await {
+        Ok(leased) => leased,
+        Err(_) => return Attempt::Abort(Box::new(storage_unavailable())),
+    };
+    let Some(target) = video_targets(control, policy, &custom.provider, &custom.model)
+        .await
+        .into_iter()
+        .find(|target| {
+            target
+                .provider_id
+                .as_deref()
+                .is_none_or(|id| !leased.contains(id))
+        })
+    else {
+        return Attempt::Refused {
+            status: 400,
+            message: format!("No credentials for custom video provider: {}", custom.named),
+        };
+    };
+    let usage = match begin_usage(
+        state,
+        control,
+        policy,
+        request,
+        (&custom.provider, &custom.model),
+        crate::native_usage::UsageKind::Video,
+    )
+    .await
+    {
+        Ok(usage) => usage,
+        Err(refusal) => return Attempt::Abort(refusal),
+    };
+    let generated = media::generate_custom(
+        &target,
+        control.0.allow_private,
+        custom.node_base.as_deref(),
+        custom.preset.as_deref(),
+        &custom.model,
+        input,
+    )
+    .await;
+    settle(
+        control,
+        usage,
+        (&custom.named, &custom.provider),
+        &custom.model,
+        &input.body,
+        generated,
+    )
+    .await
+}
+
+/// One `provider/model` video target (legacy `postHandler` past the combo
+/// check, and a combo target of `executeVideoCombo`): the registry provider
+/// or the custom video model, its credential and the generation.
+async fn attempt(
+    state: &ProxyState,
+    control: &ControlPlane,
+    policy: &ClientPolicy,
+    request: (&HeaderMap, &Value),
+    input: &SyncInput,
+    model: &str,
+) -> Attempt {
+    let refused = |status: u16, message: String| Attempt::Refused { status, message };
+    let tenant = policy
+        .identity()
+        .map_or("red", |identity| identity.tenant_id.as_ref());
+    let Some((provider, routed)) = parse_video_model(model) else {
+        if let Some(custom) = custom_video_model(control, tenant, model).await {
+            return attempt_custom(state, control, policy, request, input, custom).await;
+        }
+        return refused(
+            400,
+            format!("Invalid video model: {model}. Use format: provider/model"),
+        );
+    };
+    let routed = routed.to_owned();
+    if input.prompt.is_none() && !prompt_optional(provider, &routed) {
+        return Attempt::PromptRequired {
+            provider: provider.to_owned(),
+        };
+    }
+    if LOCAL_ENGINES.contains(&provider) {
+        return refused(
+            400,
+            format!("Video provider {provider} is not served by the native router"),
+        );
+    }
+    // Legacy getProviderCredentials skips accounts other owners lease.
+    let leased = match control.leased_connections().await {
+        Ok(leased) => leased,
+        Err(_) => return Attempt::Abort(Box::new(storage_unavailable())),
+    };
+    let unavailable = |reason: &'static str| {
+        Attempt::Abort(Box::new(crate::error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            reason,
+        )))
+    };
+    let credential = if provider == "googleflow" {
+        // Legacy resolveVideoCredentialProvider: Google Flow presents the
+        // Antigravity Google OAuth credential (any usable account).
+        match control.media_account(tenant, "agy").await {
+            Ok(account) => account.map(Credential::Media),
+            Err(reason) => return unavailable(reason),
+        }
+    } else if crate::media_providers::is_media_only(provider) {
+        match control.media_account(tenant, provider).await {
+            Ok(account) => account.map(Credential::Media),
+            Err(reason) => return unavailable(reason),
+        }
+    } else {
+        video_targets(control, policy, credential_provider(provider), &routed)
+            .await
+            .into_iter()
+            .find(|target| {
+                target
+                    .provider_id
+                    .as_deref()
+                    .is_none_or(|id| !leased.contains(id))
+            })
+            .map(|target| Credential::Target(Box::new(target)))
+    };
+    let Some(credential) = credential else {
+        return refused(
+            400,
+            format!("No credentials for video provider: {provider}"),
+        );
+    };
+    if provider == "googleflow" {
+        return refused(501, GOOGLE_FLOW_UNSUPPORTED.to_owned());
+    }
+    if let Some(format) = unsupported_format(provider) {
+        return refused(400, format!("Unsupported video format: {format}"));
+    }
+    if !matches!(provider, XAI | NOVITA | RUNWAY)
+        && !media::SERVED.contains(&provider)
+        && !media::DUAL_USE.contains(&provider)
+    {
+        return refused(
+            400,
+            format!("Video provider {provider} is not served by the native router"),
+        );
+    }
+    let usage = match begin_usage(
+        state,
+        control,
+        policy,
+        request,
+        (provider, &routed),
+        crate::native_usage::UsageKind::Video,
+    )
+    .await
+    {
+        Ok(usage) => usage,
+        Err(refusal) => return Attempt::Abort(refusal),
+    };
+    let mp4 = |url: Value| media::Generated::now(vec![json!({ "url": url, "format": "mp4" })]);
+    let generated = match &credential {
+        Credential::Media(account) if provider == RUNWAY => {
+            runway_generate(account, &routed, input)
+                .await
+                .map(media::Generated::now)
+        }
+        Credential::Media(account) => media::generate(provider, account, &routed, input).await,
+        Credential::Target(target) if media::DUAL_USE.contains(&provider) => {
+            media::generate_for_target(provider, target, control.0.allow_private, &routed, input)
+                .await
+        }
+        Credential::Target(target) if provider == NOVITA => {
+            novita_generate(target, &routed, input).await.map(mp4)
+        }
+        Credential::Target(target) => xai_generate(target, &routed, input).await.map(mp4),
+    };
+    settle(
+        control,
+        usage,
+        (provider, provider),
+        &routed,
+        &input.body,
+        generated,
+    )
+    .await
 }
 
 #[cfg(test)]

@@ -105,6 +105,25 @@ impl ControlPlane {
             .map(|node| node.prefix)
     }
 
+    /// The organization's provider definition a model prefix names: by its
+    /// prefix (the native provider name) or by its legacy node id.
+    pub(crate) async fn provider_node_named(
+        &self,
+        tenant: &str,
+        name: &str,
+    ) -> Option<StoredProviderNode> {
+        let nodes = self.0.database.provider_nodes().await.ok()?;
+        let by_prefix = nodes
+            .iter()
+            .position(|node| node.tenant_id == tenant && node.prefix == name);
+        let found = by_prefix.or_else(|| {
+            nodes
+                .iter()
+                .position(|node| node.tenant_id == tenant && node.id == name)
+        })?;
+        nodes.into_iter().nth(found)
+    }
+
     pub(super) async fn provider_node(
         &self,
         id: &str,
