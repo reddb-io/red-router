@@ -367,18 +367,19 @@ async fn staged_kiro_session_refreshes_and_serves_translated_chat() {
     assert_eq!(status, StatusCode::OK, "{text}");
     // A tool round trip: the history's call and result become toolUses and
     // toolResults, and the over-long tool name is truncated for Kiro and
-    // named back in the answer.
+    // named back in the answer. Tools reach the upstream sorted by name
+    // (legacy sortToolsByName), so the long tool stays first.
     let long_name = format!("mcp__workspace__{}", "a".repeat(60));
     let response = client
         .post(format!("{base}/v1/chat/completions"))
         .bearer_auth(CLIENT_KEY)
         .json(&serde_json::json!({"model":"kiro-sonnet","stream":true,"messages":[
             {"role":"user","content":"x"},
-            {"role":"assistant","content":null,"tool_calls":[{"id":"call_a","type":"function","function":{"name":"f","arguments":"{}"}}]},
+            {"role":"assistant","content":null,"tool_calls":[{"id":"call_a","type":"function","function":{"name":"zz","arguments":"{}"}}]},
             {"role":"tool","tool_call_id":"call_a","content":"done"}
         ],"tools":[
             {"type":"function","function":{"name":long_name,"description":"long","parameters":{"type":"object","properties":{"q":{"anyOf":[{"type":"number"}]}},"additionalProperties":false}}},
-            {"type":"function","function":{"name":"f","parameters":{}}}
+            {"type":"function","function":{"name":"zz","parameters":{}}}
         ]}))
         .send()
         .await
@@ -412,7 +413,7 @@ async fn staged_kiro_session_refreshes_and_serves_translated_chat() {
         );
         assert_eq!(
             state["history"][1]["assistantResponseMessage"]["toolUses"][0],
-            serde_json::json!({"toolUseId":"call_a","name":"f","input":{}})
+            serde_json::json!({"toolUseId":"call_a","name":"zz","input":{}})
         );
     }
     let (headers, body) = &requests[0];

@@ -24,7 +24,8 @@ export type SpaPageId =
   | "proxies"
   | "settings"
   | "setup"
-  | "translator";
+  | "translator"
+  | "skills";
 
 export interface SpaPageRoute {
   id: SpaPageId;
@@ -244,6 +245,11 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/translator",
     label: "Translator",
     aliases: ["/tools/translator"],
+  },
+  {
+    id: "skills",
+    path: "/dashboard/skills",
+    label: "Skills",
   },
 ] as const;
 

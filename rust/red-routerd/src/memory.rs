@@ -12,7 +12,8 @@
 //! `memoryTransformersEnabled`, `memoryStaticEnabled`, `memoryRerank*`), the
 //! vector stores and pluggable backends (`memoryVectorStore`,
 //! `memoryPrimaryBackend`, `memoryFallbackBackends`, `memoryBackendConfigs`,
-//! the `qdrant*` settings) and the skills switch (`skillsEnabled` off).
+//! the `qdrant*` settings). The legacy `skillsEnabled` belongs to the
+//! `skills` setting (`skills.rs`).
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -144,7 +145,6 @@ const RERANK_GAP: &str = "legacy memory reranking is not ported";
 const VECTOR_STORE_GAP: &str = "legacy memory vector stores are not ported";
 const BACKENDS_GAP: &str = "pluggable memory backends (Obsidian, Notion, HTTP) are a declared gap";
 const QDRANT_GAP: &str = "the Qdrant memory backend is a declared gap";
-const SKILLS_GAP: &str = "the legacy skills switch waits for the skills port";
 
 /// Legacy `normalizeNullableString(value, null) !== null`.
 fn configured_string(value: &Value) -> bool {
@@ -171,7 +171,6 @@ pub(crate) fn classify_legacy_setting(key: &str, value: &Value) -> Option<Legacy
                 LegacySetting::Imported
             }
         }
-        "skillsEnabled" => refused_unless(value.as_bool() != Some(false), SKILLS_GAP),
         "memoryEmbeddingSource" => refused_unless(
             !matches!(value.as_str(), Some("remote" | "static" | "transformers")),
             EMBEDDINGS_GAP,
@@ -1072,12 +1071,8 @@ mod tests {
             Some(LegacySetting::Imported)
         );
         assert_eq!(
-            classify_legacy_setting("skillsEnabled", &json!(true)),
-            Some(LegacySetting::AtDefault)
-        );
-        assert_eq!(
             classify_legacy_setting("skillsEnabled", &json!(false)),
-            Some(LegacySetting::Refused(SKILLS_GAP))
+            None
         );
         assert_eq!(
             classify_legacy_setting("memoryEmbeddingSource", &json!("auto")),
