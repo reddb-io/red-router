@@ -2108,7 +2108,19 @@ pub async fn search(State(state): State<ProxyState>, request: Request) -> Respon
     let Ok(body) = parsed else {
         return crate::legacy_error_response(StatusCode::BAD_REQUEST, "Invalid JSON body");
     };
-    let mut request = match parse_request(&body) {
+    run(&control, &caller.tenant_id, caller.identity.as_ref(), &body).await
+}
+
+/// One search for a caller (legacy `executeWebSearch`): the route after its
+/// key policy, body and injection checks, and the `web_search` skill
+/// builtin.
+pub(crate) async fn run(
+    control: &ControlPlane,
+    tenant_id: &str,
+    identity: Option<&crate::policy::ClientIdentity>,
+    body: &Value,
+) -> Response {
+    let mut request = match parse_request(body) {
         Ok(request) => request,
         Err(message) => return crate::legacy_error_response(StatusCode::BAD_REQUEST, &message),
     };
@@ -2127,7 +2139,6 @@ pub async fn search(State(state): State<ProxyState>, request: Request) -> Respon
     }
     let lookup = |provider: &'static str| {
         let control = control.clone();
-        let tenant_id = caller.tenant_id.as_str();
         async move { control.search_account(tenant_id, provider).await }
     };
     let mut alternate: Option<(&'static SearchProvider, Account)> = None;
@@ -2231,16 +2242,13 @@ pub async fn search(State(state): State<ProxyState>, request: Request) -> Respon
     };
     let started = Instant::now();
     let context = SearchContext {
-        control: &control,
+        control,
         request: &request,
         query: &query,
         started,
         request_id: format!("search_{}", random_token(16).unwrap_or_default()),
-        tenant_id: caller.tenant_id.clone(),
-        key_id: caller
-            .identity
-            .as_ref()
-            .map_or_else(String::new, |identity| identity.id.to_string()),
+        tenant_id: tenant_id.to_owned(),
+        key_id: identity.map_or_else(String::new, |identity| identity.id.to_string()),
         attempts: std::sync::atomic::AtomicI64::new(0),
     };
     let call = async {
@@ -2270,8 +2278,8 @@ pub async fn search(State(state): State<ProxyState>, request: Request) -> Respon
     if cached {
         // A cache hit never reaches the provider, so it logs its own row.
         context.log(provider.id, "", 200, "", started.elapsed());
-    } else if let Some(identity) = caller.identity.as_ref() {
-        record_search_usage(&control, identity, &served_by).await;
+    } else if let Some(identity) = identity {
+        record_search_usage(control, identity, &served_by).await;
     }
     let Some(object) = result.as_object_mut() else {
         return search_error(500, "Internal search error");

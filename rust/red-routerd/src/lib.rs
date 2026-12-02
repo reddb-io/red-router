@@ -8520,6 +8520,8 @@ struct SkillCalls {
     provider: skill_injection::ToolProvider,
     /// Memory is on: the memory tools' calls run too.
     memory_tools: bool,
+    /// The calling client key.
+    identity: policy::ClientIdentity,
 }
 
 /// The longest answer read for skill calls; a longer one passes untouched.
@@ -8569,6 +8571,7 @@ async fn run_skill_calls(
             &calls.api_key_id,
             &calls.session_id,
             calls.memory_tools,
+            Some(&calls.identity),
         )
         .await
     {
@@ -10048,6 +10051,7 @@ async fn proxy_attempts(
                                     api_key_id: identity.id.to_string(),
                                     session_id: session_id.clone(),
                                     request_identity: String::new(),
+                                    identity: Some(identity.clone()),
                                     memory_tools: memory_on,
                                     skills: skills.clone().unwrap_or_default(),
                                 },
@@ -10064,6 +10068,7 @@ async fn proxy_attempts(
                             session_id,
                             provider: skill_injection::ToolProvider::for_format(format),
                             memory_tools: memory_on,
+                            identity: identity.clone(),
                         });
                     }
                 }

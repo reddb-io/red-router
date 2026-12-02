@@ -3,6 +3,18 @@
 // legacy safeguards, and its run is recorded. These calls stop at the
 // safeguards (a path leaving the workspace, a private URL, an image that is
 // not allowed), so the test touches no file, network or container runtime.
+/// The web fetch builtin without a provider account (the provider list
+/// follows the message).
+const NO_FETCH_ACCOUNT: &str = "No credentials configured for any web-fetch provider.";
+
+fn fetch_refusal(text: String) -> String {
+    if text.starts_with(NO_FETCH_ACCOUNT) {
+        NO_FETCH_ACCOUNT.to_owned()
+    } else {
+        text
+    }
+}
+
 #[tokio::test]
 async fn builtin_skill_handlers_run_server_side_behind_the_legacy_safeguards() {
     let directory = TempDir::new().unwrap();
@@ -37,6 +49,8 @@ async fn builtin_skill_handlers_run_server_side_behind_the_legacy_safeguards() {
                         r#"{"path":"../outside.txt","content":"x"}"#
                     } else if decoded.starts_with("b-") {
                         r#"{"url":"http://127.0.0.1:9/secret"}"#
+                    } else if decoded.starts_with("d-") {
+                        r#"{"url":"https://example.com/page"}"#
                     } else {
                         r#"{"code":"1","image":"ubuntu:latest"}"#
                     };
@@ -102,6 +116,7 @@ async fn builtin_skill_handlers_run_server_side_behind_the_legacy_safeguards() {
         ("a-save", "file_write"),
         ("b-fetch", "http_request"),
         ("c-run", "eval_code"),
+        ("d-read", "web_fetch"),
     ] {
         let installed = admin(
             reqwest::Method::POST,
@@ -147,8 +162,9 @@ async fn builtin_skill_handlers_run_server_side_behind_the_legacy_safeguards() {
         "Skill file path escapes the skill workspace",
         "Blocked private or local provider URL",
         "Sandbox image is not allowed: ubuntu:latest",
+        NO_FETCH_ACCOUNT,
     ];
-    assert_eq!(outputs.len(), 3, "{answer}");
+    assert_eq!(outputs.len(), 4, "{answer}");
     let mut seen: Vec<String> = outputs
         .iter()
         .map(|(_, output)| {
@@ -157,6 +173,7 @@ async fn builtin_skill_handlers_run_server_side_behind_the_legacy_safeguards() {
                 .unwrap()
                 .to_owned()
         })
+        .map(fetch_refusal)
         .collect();
     seen.sort();
     let mut wanted: Vec<String> = expected.iter().map(|text| (*text).to_owned()).collect();
@@ -173,7 +190,7 @@ async fn builtin_skill_handlers_run_server_side_behind_the_legacy_safeguards() {
         .json()
         .await
         .unwrap();
-    assert_eq!(history["total"], 3);
+    assert_eq!(history["total"], 4);
     let mut errors: Vec<String> = history["data"]
         .as_array()
         .unwrap()
@@ -183,6 +200,7 @@ async fn builtin_skill_handlers_run_server_side_behind_the_legacy_safeguards() {
             assert_eq!(run["output"], serde_json::Value::Null);
             run["errorMessage"].as_str().unwrap().to_owned()
         })
+        .map(fetch_refusal)
         .collect();
     errors.sort();
     assert_eq!(errors, wanted);
