@@ -450,13 +450,12 @@ fn tool_call_open(text: &str, from: usize) -> Option<(usize, usize)> {
     None
 }
 
+/// Finds an opening tag at or after a position: its start and length.
+type OpenTag = dyn Fn(&str, usize) -> Option<(usize, usize)>;
+
 /// Legacy `findTagBlocks`: non-overlapping blocks, each opening tag closed by
 /// the next closing tag.
-fn tag_blocks(
-    text: &str,
-    open: &dyn Fn(&str, usize) -> Option<(usize, usize)>,
-    close: &str,
-) -> Vec<Block> {
+fn tag_blocks(text: &str, open: &OpenTag, close: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut position = 0;
     while let Some((start, length)) = open(text, position) {
