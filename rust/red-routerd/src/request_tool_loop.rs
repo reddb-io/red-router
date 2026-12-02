@@ -14,6 +14,12 @@
 //! behind the execution fence (`tool_fence.rs`) keyed by the legacy request
 //! identity (client key, `Idempotency-Key` or `X-Request-Id` else a fresh
 //! id, and the post-injection body digest).
+//!
+//! The loop runs on its own task: a client that goes away (the request
+//! future is dropped) marks it aborted, and it stops at its next check,
+//! before an execution or a follow-up leg, with the legacy 499
+//! `client_closed_request` (legacy `abortSignal`), instead of being
+//! cancelled in the middle of a fenced tool execution.
 use crate::tool_loop::{self, Driver, Ending, Leg, Ownership, SourceFormat, Start};
 use crate::{ProviderProtocol, ProxyState};
 use axum::{
@@ -23,6 +29,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use futures_util::StreamExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// Marks a follow-up leg: the connection and model it must use.
@@ -137,6 +144,17 @@ struct Pipeline<'a> {
     armed: &'a Armed,
     leg: FollowUpLeg,
     started: std::time::Instant,
+    aborted: Arc<AtomicBool>,
+}
+
+/// Marks the loop aborted when the request future is dropped: the client
+/// disconnected.
+struct AbortOnDrop(Arc<AtomicBool>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
 }
 
 impl Driver for Pipeline<'_> {
@@ -204,7 +222,7 @@ impl Driver for Pipeline<'_> {
     }
 
     fn aborted(&self) -> bool {
-        false
+        self.aborted.load(Ordering::SeqCst)
     }
 
     fn now_ms(&self) -> u64 {
@@ -234,9 +252,9 @@ pub(crate) async fn run(
     response: Response,
     armed: Option<Armed>,
     answered_by: Option<(Arc<str>, String)>,
-    state: &ProxyState,
+    state: ProxyState,
     protocol: ProviderProtocol,
-    shape: &RequestShape,
+    shape: RequestShape,
 ) -> Response {
     let (Some(armed), Some((provider_id, model))) = (armed, answered_by) else {
         return response;
@@ -245,35 +263,67 @@ pub(crate) async fn run(
         Ok(read) => read,
         Err(response) => return *response,
     };
-    let pipeline = Pipeline {
-        state,
-        protocol,
-        shape,
-        armed: &armed,
-        leg: FollowUpLeg {
-            provider_id: provider_id.clone(),
-            model: model.clone(),
-        },
-        started: std::time::Instant::now(),
-    };
-    let start = Start {
-        usage: answer_usage(&answer),
-        response: answer,
-        connection_id: format!("{provider_id}|{model}"),
-        cost: None,
-        source_body: armed.source_body.clone(),
-        format: armed.format,
-        ownership: armed.ownership.clone(),
-        deadline_ms: tool_loop::LOOP_BUDGET_MS,
-    };
-    let outcome = tool_loop::run(&pipeline, start).await;
-    match outcome.ending {
-        Ending::Answer(answer) => {
+    let aborted = Arc::new(AtomicBool::new(false));
+    let _abort = AbortOnDrop(aborted.clone());
+    let task = tokio::spawn(async move {
+        let pipeline = Pipeline {
+            state: &state,
+            protocol,
+            shape: &shape,
+            armed: &armed,
+            leg: FollowUpLeg {
+                provider_id: provider_id.clone(),
+                model: model.clone(),
+            },
+            started: std::time::Instant::now(),
+            aborted,
+        };
+        let start = Start {
+            usage: answer_usage(&answer),
+            response: answer,
+            connection_id: format!("{provider_id}|{model}"),
+            cost: None,
+            source_body: armed.source_body.clone(),
+            format: armed.format,
+            ownership: armed.ownership.clone(),
+            deadline_ms: tool_loop::LOOP_BUDGET_MS,
+        };
+        tool_loop::run(&pipeline, start).await.ending
+    });
+    match task.await {
+        Ok(Ending::Answer(answer)) => {
             parts.headers.remove(header::CONTENT_LENGTH);
             let body = serde_json::to_vec(&answer).unwrap_or_default();
             Response::from_parts(parts, Body::from(body))
         }
-        Ending::Provider(response) => response,
-        Ending::Error(error) => loop_error(&error),
+        Ok(Ending::Provider(response)) => response,
+        Ok(Ending::Error(error)) => loop_error(&error),
+        Err(_) => crate::error(StatusCode::INTERNAL_SERVER_ERROR, "Tool loop failed"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_dropped_request_marks_the_detached_loop_aborted() {
+        let aborted = Arc::new(AtomicBool::new(false));
+        let observed = aborted.clone();
+        let (release, wait) = tokio::sync::oneshot::channel::<()>();
+        let task = tokio::spawn(async move {
+            let _ = wait.await;
+            observed.load(Ordering::SeqCst)
+        });
+        let abort = AbortOnDrop(aborted);
+        let request = async move {
+            let _abort = abort;
+            std::future::pending::<()>().await;
+        };
+        // The request future is dropped before it completes, as when the
+        // client disconnects; the detached task keeps running and sees it.
+        drop(Box::pin(request));
+        let _ = release.send(());
+        assert!(task.await.unwrap());
     }
 }
