@@ -16,11 +16,17 @@
 //! anonymously (it only worked with `REQUIRE_API_KEY` off, and then with no
 //! key policy at all). Every native relay token is bound to a client key
 //! (`client_key_id`, required on create) and the inner chat runs as that key,
-//! so the relay limits only narrow its policy. Other divergences: a relay log
-//! for an unknown token is not written (the legacy row broke its foreign
-//! key); the GET and PATCH answers omit the token hash; the provider plugin
-//! manifest header is not sent to the sidecar; a streamed sidecar answer is
-//! logged when its head arrives.
+//! so the relay limits only narrow its policy. Other divergences: the GET and
+//! PATCH answers omit the token hash; an unknown token is logged under the
+//! token id `unknown` with status `auth_failed` and answers 401, as the
+//! legacy intended (on its default better-sqlite3 driver the foreign key
+//! failed that insert and the request answered 500).
+//!
+//! The sidecar receives the legacy `X-OmniRoute-Provider-Manifest-Url`
+//! header (`OMNIROUTE_PROVIDER_MANIFEST_URL`, else the request origin's
+//! `/api/v1/provider-plugin-manifest`), and a streamed sidecar answer is
+//! logged when its body ends, fails or is dropped (legacy
+//! `finalizeReadableStream`), not when its head arrives.
 use super::*;
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
@@ -1046,6 +1052,127 @@ struct RelayCall<'a> {
     started: Instant,
 }
 
+fn latency_ms(started: Instant) -> i64 {
+    started.elapsed().as_millis().min(i64::MAX as u128) as i64
+}
+
+/// The owned facts of a relay call, for the usage row written when a
+/// streamed sidecar answer ends.
+struct OwnedCall {
+    control: ControlPlane,
+    token_id: String,
+    request_id: Option<String>,
+    client_ip: String,
+    user_agent: String,
+    started: Instant,
+}
+
+impl OwnedCall {
+    async fn record(&self, status: &str, status_code: u16) {
+        let _ = self
+            .control
+            .record_relay_usage(&Usage {
+                token_id: &self.token_id,
+                request_id: self.request_id.as_deref(),
+                status,
+                status_code,
+                latency_ms: latency_ms(self.started),
+                client_ip: &self.client_ip,
+                user_agent: &self.user_agent,
+            })
+            .await;
+    }
+}
+
+/// What ended a streamed sidecar answer (legacy `finalizeReadableStream`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StreamEnd {
+    Done,
+    Failed { timeout: bool },
+    Dropped,
+}
+
+/// Runs `finish` once with how the stream ended; a stream dropped before
+/// its end (the client went away) counts as [`StreamEnd::Dropped`].
+struct StreamFinalizer<F: FnOnce(StreamEnd)> {
+    end: StreamEnd,
+    finish: Option<F>,
+}
+
+impl<F: FnOnce(StreamEnd)> Drop for StreamFinalizer<F> {
+    fn drop(&mut self) {
+        if let Some(finish) = self.finish.take() {
+            finish(self.end);
+        }
+    }
+}
+
+/// Legacy `finalizeReadableStream`: passes the upstream chunks through and
+/// calls `finish` once when the body ends, fails or is cancelled.
+fn finalized_stream<S, E, F>(
+    upstream: S,
+    is_timeout: fn(&E) -> bool,
+    finish: F,
+) -> impl futures_util::Stream<Item = Result<bytes::Bytes, E>> + Send + 'static
+where
+    S: futures_util::Stream<Item = Result<bytes::Bytes, E>> + Send + 'static,
+    E: Send + 'static,
+    F: FnOnce(StreamEnd) + Send + 'static,
+{
+    let guard = StreamFinalizer {
+        end: StreamEnd::Dropped,
+        finish: Some(finish),
+    };
+    futures_util::stream::unfold(Some((Box::pin(upstream), guard)), move |state| async move {
+        let (mut upstream, mut guard) = state?;
+        match futures_util::StreamExt::next(&mut upstream).await {
+            Some(Ok(chunk)) => Some((Ok(chunk), Some((upstream, guard)))),
+            Some(Err(error)) => {
+                guard.end = StreamEnd::Failed {
+                    timeout: is_timeout(&error),
+                };
+                drop(guard);
+                Some((Err(error), None))
+            }
+            None => {
+                guard.end = StreamEnd::Done;
+                None
+            }
+        }
+    })
+}
+
+const MANIFEST_HEADER: &str = "x-omniroute-provider-manifest-url";
+const MANIFEST_PATH: &str = "/api/v1/provider-plugin-manifest";
+
+/// Legacy `resolveProviderPluginManifestUrl(new URL(request.url).origin)`:
+/// the configured URL, else the manifest path on the request's origin.
+fn manifest_url(headers: &HeaderMap, uri: &axum::http::Uri) -> String {
+    if let Some(configured) = std::env::var("OMNIROUTE_PROVIDER_MANIFEST_URL")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+    {
+        return configured;
+    }
+    let host = header_str(headers, "host")
+        .or_else(|| uri.authority().map(|authority| authority.as_str()))
+        .filter(|host| !host.is_empty());
+    if let Some(host) = host {
+        let https =
+            header_str(headers, "x-forwarded-proto").is_some_and(|proto| proto.contains("https"));
+        let scheme = if https { "https" } else { "http" };
+        return format!("{scheme}://{host}{MANIFEST_PATH}");
+    }
+    let host = env("HOST").unwrap_or_else(|| "127.0.0.1".to_owned());
+    let port = env("PORT")
+        .or_else(|| env("DASHBOARD_PORT"))
+        .or_else(|| env("API_PORT"))
+        .unwrap_or_else(|| "20128".to_owned());
+    let scheme = env("OMNIROUTE_PUBLIC_PROTOCOL").unwrap_or_else(|| "http".to_owned());
+    format!("{scheme}://{host}:{port}{MANIFEST_PATH}")
+}
+
 impl RelayCall<'_> {
     async fn record(&self, status: &str, status_code: u16) {
         let _ = self
@@ -1055,20 +1182,35 @@ impl RelayCall<'_> {
                 request_id: self.request_id,
                 status,
                 status_code,
-                latency_ms: self.started.elapsed().as_millis().min(i64::MAX as u128) as i64,
+                latency_ms: latency_ms(self.started),
                 client_ip: self.client_ip,
                 user_agent: self.user_agent,
             })
             .await;
     }
 
+    fn owned(&self) -> OwnedCall {
+        OwnedCall {
+            control: self.control.clone(),
+            token_id: self.token.id.clone(),
+            request_id: self.request_id.map(str::to_owned),
+            client_ip: self.client_ip.to_owned(),
+            user_agent: self.user_agent.to_owned(),
+            started: self.started,
+        }
+    }
+
     /// Legacy `forwardToBifrost`: the body to the sidecar's chat endpoint;
-    /// a failed answer is normalized to the legacy error body.
+    /// a failed answer is normalized to the legacy error body. A streamed
+    /// answer is logged when its body ends; with `cooldown_base` (the `auto`
+    /// backend) a failed stream also starts the sidecar's failure cooldown.
     async fn forward(
         &self,
         state: &ProxyState,
         config: &BifrostConfig,
         body: &Value,
+        manifest_url: &str,
+        cooldown_base: Option<&str>,
     ) -> Result<Response, SidecarFailure> {
         let wants_stream =
             body.get("stream").and_then(Value::as_bool) == Some(true) && config.streaming;
@@ -1080,6 +1222,9 @@ impl RelayCall<'_> {
             .header("x-relay-token-id", &self.token.id)
             .header("x-relay-client-ip", self.client_ip)
             .body(body.to_string());
+        if let Ok(value) = HeaderValue::from_str(manifest_url) {
+            request = request.header(MANIFEST_HEADER, value);
+        }
         if let Some(request_id) = self.request_id {
             request = request.header("x-request-id", request_id);
         }
@@ -1145,16 +1290,48 @@ impl RelayCall<'_> {
                 .unwrap_or_else(|| HeaderValue::from_static("application/json"));
             headers.insert(header::CONTENT_TYPE, content_type);
         }
-        self.record(
-            if status.as_u16() < 500 {
-                "success"
-            } else {
-                "error"
-            },
-            status.as_u16(),
-        )
-        .await;
-        let mut response = Response::new(axum::body::Body::from_stream(upstream.bytes_stream()));
+        let body = if wants_stream {
+            let call = self.owned();
+            let cooldown_base = cooldown_base.map(str::to_owned);
+            let upstream_status = status.as_u16();
+            let stream = finalized_stream(
+                upstream.bytes_stream(),
+                reqwest::Error::is_timeout,
+                move |end| {
+                    let (failed, status_code) = match end {
+                        StreamEnd::Done => (false, upstream_status),
+                        StreamEnd::Failed { timeout: true } => (true, 504),
+                        StreamEnd::Failed { timeout: false } | StreamEnd::Dropped => {
+                            (true, upstream_status)
+                        }
+                    };
+                    if let (true, Some(base_url)) = (failed, cooldown_base.as_deref()) {
+                        record_bifrost_failure(base_url, unix_time_ms().unwrap_or_default());
+                    }
+                    let status = if failed || status_code >= 500 {
+                        "error"
+                    } else {
+                        "success"
+                    };
+                    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                        runtime.spawn(async move { call.record(status, status_code).await });
+                    }
+                },
+            );
+            axum::body::Body::from_stream(stream)
+        } else {
+            self.record(
+                if status.as_u16() < 500 {
+                    "success"
+                } else {
+                    "error"
+                },
+                status.as_u16(),
+            )
+            .await;
+            axum::body::Body::from_stream(upstream.bytes_stream())
+        };
+        let mut response = Response::new(body);
         *response.status_mut() = status;
         *response.headers_mut() = headers;
         Ok(response)
@@ -1183,10 +1360,24 @@ async fn admit(
     let token = match control.relay_token_by_hash(&sha256_hex(&raw)).await {
         Ok(Some(token)) => token,
         Ok(None) => {
+            // Legacy `recordRelayUsage("unknown", { status: "auth_failed" })`.
+            let ip = client_ip(headers);
+            let user_agent = forensic(header_str(headers, "user-agent"));
+            let _ = control
+                .record_relay_usage(&Usage {
+                    token_id: "unknown",
+                    request_id: header_str(headers, "x-request-id").filter(|id| !id.is_empty()),
+                    status: "auth_failed",
+                    status_code: 401,
+                    latency_ms: latency_ms(started),
+                    client_ip: &ip,
+                    user_agent: &user_agent,
+                })
+                .await;
             return Err(Box::new(relay_error(
                 StatusCode::UNAUTHORIZED,
                 "Invalid relay token",
-            )))
+            )));
         }
         Err(_) => return Err(Box::new(unavailable())),
     };
@@ -1318,7 +1509,12 @@ pub async fn chat_completions(State(state): State<ProxyState>, request: Request)
             }
             None => {
                 let body = parsed.clone().unwrap_or(Value::Null);
-                match call.forward(&state, config, &body).await {
+                let manifest = manifest_url(&parts.headers, &parts.uri);
+                let cooldown_base = (backend == Backend::Auto).then_some(config.base_url.as_str());
+                match call
+                    .forward(&state, config, &body, &manifest, cooldown_base)
+                    .await
+                {
                     Ok(response) => {
                         clear_bifrost_failure(&config.base_url);
                         return response;
@@ -1454,7 +1650,8 @@ pub async fn bifrost_chat_completions(
     if let Some(refusal) = body_checks(&call, &body).await {
         return refusal;
     }
-    match call.forward(&state, &config, &body).await {
+    let manifest = manifest_url(&parts.headers, &parts.uri);
+    match call.forward(&state, &config, &body, &manifest, None).await {
         Ok(mut response) => {
             response.headers_mut().remove("x-routing-backend");
             response
@@ -1625,6 +1822,130 @@ mod tests {
         assert_eq!(
             sidecar_body_issue(&json!({"model":"m","messages":[{}],"stream":"yes"})),
             Some("Invalid request body")
+        );
+    }
+
+    type Ends = Arc<StdMutex<Vec<StreamEnd>>>;
+
+    fn io_timeout(error: &std::io::Error) -> bool {
+        error.kind() == std::io::ErrorKind::TimedOut
+    }
+
+    fn recorder() -> (Ends, impl FnOnce(StreamEnd) + Send + 'static) {
+        let ends: Ends = Arc::new(StdMutex::new(Vec::new()));
+        let sink = ends.clone();
+        (ends, move |end| sink.lock().unwrap().push(end))
+    }
+
+    fn chunks(
+        items: Vec<Result<&'static str, std::io::ErrorKind>>,
+    ) -> impl futures_util::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send + 'static
+    {
+        futures_util::stream::iter(items.into_iter().map(|item| {
+            item.map(bytes::Bytes::from_static)
+                .map_err(std::io::Error::from)
+        }))
+    }
+
+    #[tokio::test]
+    async fn a_streamed_answer_is_finalized_when_its_body_ends() {
+        let (ends, finish) = recorder();
+        let mut stream = Box::pin(finalized_stream(
+            chunks(vec![Ok("a"), Ok("b")]),
+            io_timeout,
+            finish,
+        ));
+        assert_eq!(
+            futures_util::StreamExt::next(&mut stream)
+                .await
+                .unwrap()
+                .unwrap(),
+            "a"
+        );
+        assert!(ends.lock().unwrap().is_empty());
+        assert_eq!(
+            futures_util::StreamExt::next(&mut stream)
+                .await
+                .unwrap()
+                .unwrap(),
+            "b"
+        );
+        assert!(futures_util::StreamExt::next(&mut stream).await.is_none());
+        assert_eq!(*ends.lock().unwrap(), vec![StreamEnd::Done]);
+        drop(stream);
+        assert_eq!(*ends.lock().unwrap(), vec![StreamEnd::Done]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_or_dropped_stream_is_finalized_once() {
+        let (ends, finish) = recorder();
+        let mut stream = Box::pin(finalized_stream(
+            chunks(vec![Ok("a"), Err(std::io::ErrorKind::TimedOut), Ok("b")]),
+            io_timeout,
+            finish,
+        ));
+        assert!(futures_util::StreamExt::next(&mut stream)
+            .await
+            .unwrap()
+            .is_ok());
+        assert!(futures_util::StreamExt::next(&mut stream)
+            .await
+            .unwrap()
+            .is_err());
+        assert!(futures_util::StreamExt::next(&mut stream).await.is_none());
+        drop(stream);
+        assert_eq!(
+            *ends.lock().unwrap(),
+            vec![StreamEnd::Failed { timeout: true }]
+        );
+
+        let (ends, finish) = recorder();
+        let stream = finalized_stream(
+            chunks(vec![Err(std::io::ErrorKind::ConnectionReset)]),
+            io_timeout,
+            finish,
+        );
+        let collected: Vec<_> = futures_util::StreamExt::collect(stream).await;
+        assert_eq!(collected.len(), 1);
+        assert_eq!(
+            *ends.lock().unwrap(),
+            vec![StreamEnd::Failed { timeout: false }]
+        );
+
+        let (ends, finish) = recorder();
+        let mut stream = Box::pin(finalized_stream(
+            chunks(vec![Ok("a"), Ok("b")]),
+            io_timeout,
+            finish,
+        ));
+        assert!(futures_util::StreamExt::next(&mut stream).await.is_some());
+        drop(stream);
+        assert_eq!(*ends.lock().unwrap(), vec![StreamEnd::Dropped]);
+    }
+
+    #[test]
+    fn the_manifest_url_follows_the_request_origin() {
+        if std::env::var_os("OMNIROUTE_PROVIDER_MANIFEST_URL").is_some() {
+            return;
+        }
+        let uri: axum::http::Uri = "/v1/relay/chat/completions".parse().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("host", HeaderValue::from_static("router.example:20128"));
+        assert_eq!(
+            manifest_url(&headers, &uri),
+            "http://router.example:20128/api/v1/provider-plugin-manifest"
+        );
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+        assert_eq!(
+            manifest_url(&headers, &uri),
+            "https://router.example:20128/api/v1/provider-plugin-manifest"
+        );
+        let absolute: axum::http::Uri = "http://h2.example/v1/relay/chat/completions"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            manifest_url(&HeaderMap::new(), &absolute),
+            "http://h2.example/api/v1/provider-plugin-manifest"
         );
     }
 }

@@ -2,8 +2,9 @@
 // `/api/relay/tokens`): an admin issues a relay token bound to a client key;
 // the token calls chat completions as that key (its policy still applies),
 // within the token's allowed models and limits; disabled, deleted, missing
-// and unknown tokens are refused; the sidecar route names the native relay
-// route as its fallback when no sidecar is configured.
+// and unknown tokens are refused (an unknown one is logged); the sidecar
+// route names the native relay route as its fallback when no sidecar is
+// configured.
 #[tokio::test]
 async fn relay_tokens_call_chat_as_their_client_key() {
     let directory = TempDir::new().unwrap();
@@ -128,6 +129,15 @@ async fn relay_tokens_call_chat_as_their_client_key() {
     assert_eq!(unknown.status(), StatusCode::UNAUTHORIZED);
     let message = unknown.json::<serde_json::Value>().await.unwrap()["error"]["message"].clone();
     assert_eq!(message, "Invalid relay token");
+    // The unknown token is logged as the legacy `auth_failed` row.
+    let logs = sqlx::SqlitePool::connect(&url).await.unwrap();
+    let (status, code): (String, i64) = sqlx::query_as(
+        "SELECT status, status_code FROM redrouter_relay_logs WHERE token_id = 'unknown'",
+    )
+    .fetch_one(&logs)
+    .await
+    .unwrap();
+    assert_eq!((status.as_str(), code), ("auth_failed", 401));
 
     // The token's allowed models narrow the key further.
     let patch = |body: serde_json::Value| {
