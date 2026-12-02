@@ -518,6 +518,9 @@ pub(crate) struct CatalogRow {
     /// Whether the row's input modalities include audio, when it lists
     /// them.
     pub(crate) audio: Option<bool>,
+    /// Whether the row's input modalities include video, when it lists
+    /// them.
+    pub(crate) video: Option<bool>,
     /// A combo's routable member ids.
     pub(crate) members: Option<Vec<String>>,
 }
@@ -562,6 +565,20 @@ impl VisionCatalog {
         }
         let spec =
             |id: &str| crate::model_specs::model_spec(id).and_then(|spec| spec.supports_audio);
+        spec(model).or_else(|| spec(model.split_once('/')?.1))
+    }
+
+    /// Legacy `getResolvedModelCapabilities(model).supportsVideo`.
+    pub(crate) fn video(&self, model: &str) -> Option<bool> {
+        if let Some(video) = self
+            .row(model)
+            .filter(|row| row.members.is_none())
+            .and_then(|row| row.video)
+        {
+            return Some(video);
+        }
+        let spec =
+            |id: &str| crate::model_specs::model_spec(id).and_then(|spec| spec.supports_video);
         spec(model).or_else(|| spec(model.split_once('/')?.1))
     }
 
@@ -878,6 +895,21 @@ pub(crate) async fn call_vision_model<H: VisionHost>(
     prompt: &str,
     timeout_ms: f64,
 ) -> Result<String, String> {
+    call_vision_model_tracked(host, catalog, image, configured_model, prompt, timeout_ms)
+        .await
+        .map(|(text, _)| text)
+}
+
+/// [`call_vision_model`] with the model that answered (legacy
+/// `onModelUsed`, which the video bridge reports).
+pub(crate) async fn call_vision_model_tracked<H: VisionHost>(
+    host: &H,
+    catalog: &VisionCatalog,
+    image: &str,
+    configured_model: &str,
+    prompt: &str,
+    timeout_ms: f64,
+) -> Result<(String, String), String> {
     let Some(first) = best_vision_model(Some(configured_model), catalog) else {
         return Err(
             "No vision-capable provider connected, cannot process image request".to_owned(),
@@ -891,7 +923,7 @@ pub(crate) async fn call_vision_model<H: VisionHost>(
         match describe_once(host, image, model, prompt, timeout_ms).await {
             Ok(text) => {
                 record_latency(model, started.elapsed().as_millis() as f64, true);
-                return Ok(text);
+                return Ok((text, model.clone()));
             }
             Err(error) => {
                 record_latency(model, started.elapsed().as_millis() as f64, false);
@@ -1438,6 +1470,7 @@ mod tests {
                         id: (*id).to_owned(),
                         vision: *vision,
                         audio: None,
+                        video: None,
                         members: members
                             .map(|members| members.iter().map(|m| (*m).to_owned()).collect()),
                     })

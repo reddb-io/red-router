@@ -242,8 +242,13 @@ mod audio_bridge;
 mod bridge_cache;
 mod media_parts;
 mod modality_bridge_host;
+mod video_bridge;
+mod video_bridge_drilldown;
+mod video_bridge_media;
 mod vision_bridge;
-// The video bridge pipeline (row 15) consumes the extraction half.
+// The video bridge runtime (row 15): the bridge uses its frame half; the
+// audio-track half has no caller (the legacy default path runs no
+// speech-to-text).
 #[allow(dead_code)]
 mod video_bridge_runtime;
 mod webhook_integrations;
@@ -4047,6 +4052,18 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/modality-bridge/video/runtime",
             get(control_plane::modality_bridge_api::video_runtime),
+        )
+        .route(
+            "/api/modality-bridge/video/drilldown",
+            get(control_plane::modality_bridge_api::video_drilldown)
+                .post(control_plane::modality_bridge_api::video_drilldown)
+                .delete(control_plane::modality_bridge_api::video_drilldown),
+        )
+        .route(
+            "/api/v1/video-bridge/drilldown",
+            get(control_plane::modality_bridge_api::video_drilldown_consumer)
+                .delete(control_plane::modality_bridge_api::video_drilldown_consumer)
+                .options(control_plane::modality_bridge_api::video_drilldown_options),
         )
         .route(
             "/api/modality-bridge/stats",
@@ -10339,6 +10356,7 @@ async fn proxy_attempts(
     let wants_stream = parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true);
     if let (Some(control), Some(identity)) = (&state.control_plane, policy.identity()) {
         if !policy.runtime_limits().response_cache_bypass
+            && !bridged.video_observed
             && follow_up.is_none()
             && (!wants_stream || protocol == ProviderProtocol::OpenAi)
             && response_cache::can_use_exact_cache(&original_headers)
@@ -10395,9 +10413,12 @@ async fn proxy_attempts(
                         .filter(|value| !value.is_empty())
                         .map(str::to_owned)
                         .or_else(|| request_uuid_v4().ok());
-                    if let (Some(session_id), Ok(mut slot)) =
-                        (session_id, answer_hooks.memory.lock())
-                    {
+                    // Legacy videoBridgeObserved: a rendered video
+                    // transcript populates no memory.
+                    if let (Some(session_id), Ok(mut slot)) = (
+                        session_id.filter(|_| !bridged.video_observed),
+                        answer_hooks.memory.lock(),
+                    ) {
                         *slot = Some(control_plane::memories::ExtractionWrite {
                             control: control.clone(),
                             api_key_id: identity.id.to_string(),

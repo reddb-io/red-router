@@ -5,8 +5,9 @@
 //!
 //! A bridge reads the calling key's model listing (the same rows its
 //! `/v1/models` shows) for capabilities, combos and "usable" models, and
-//! makes its model calls (vision describes on `/v1/chat/completions`, audio
-//! transcriptions on `/v1/audio/transcriptions`) through the daemon's own
+//! makes its model calls (vision and video frame describes on
+//! `/v1/chat/completions`, audio transcriptions on
+//! `/v1/audio/transcriptions`) through the daemon's own
 //! router in process, as the calling key (an environment key calls as
 //! `env-key`), like the legacy self-loop: `x-omniroute-disabled-guardrails` keeps the sub-call from
 //! re-entering the bridge, `x-omniroute-compression: off` keeps compression
@@ -110,6 +111,14 @@ impl AudioHost for RouterHost<'_> {
     }
 }
 
+impl crate::video_bridge::VideoHost for RouterHost<'_> {
+    async fn fetch_video(&self, url: &str) -> Result<Vec<u8>, String> {
+        crate::cursor_images::fetch_limited(url, false, crate::video_bridge::MAX_BYTES)
+            .await
+            .map(|(bytes, _)| bytes)
+    }
+}
+
 /// The calling key's principal for in-process calls.
 fn principal(policy: &policy::ClientPolicy) -> Arc<str> {
     policy
@@ -139,6 +148,10 @@ async fn vision_catalog(state: &ProxyState, policy: &policy::ClientPolicy) -> Vi
                         .input_modalities
                         .as_ref()
                         .map(|inputs| inputs.iter().any(|input| input == "audio")),
+                    video: model
+                        .input_modalities
+                        .as_ref()
+                        .map(|inputs| inputs.iter().any(|input| input == "video")),
                     vision: model
                         .capabilities
                         .as_ref()
@@ -158,6 +171,9 @@ pub(crate) struct Bridged {
     pub(crate) modified: bool,
     /// The legacy `x-omniroute-modality-bridge` answer header.
     pub(crate) header: Option<String>,
+    /// A video description rendered a transcript (legacy
+    /// `videoBridgeObserved`).
+    pub(crate) video_observed: bool,
 }
 
 /// Runs the bridges the guardrail context leaves on, in its order.
@@ -176,6 +192,7 @@ pub(crate) async fn run_bridges(
         None => crate::modality_bridge::ModalityBridgeSettings::default(),
     };
     let mut modified = false;
+    let mut video_observed = false;
     let mut segments = Vec::new();
     let mut catalog = None;
     let host = RouterHost {
@@ -186,6 +203,7 @@ pub(crate) async fn run_bridges(
         let wanted = match bridge {
             guardrails::VISION_BRIDGE => crate::vision_bridge::wants(body, &settings),
             guardrails::AUDIO_BRIDGE => crate::audio_bridge::wants(body, &settings),
+            guardrails::VIDEO_BRIDGE => crate::video_bridge::wants(body, &settings),
             _ => false,
         };
         if !wanted {
@@ -197,18 +215,33 @@ pub(crate) async fn run_bridges(
         let Some(catalog) = catalog.as_ref() else {
             continue;
         };
-        if bridge == guardrails::VISION_BRIDGE {
-            let outcome = crate::vision_bridge::run(body, &settings, catalog, &host).await;
-            modified |= outcome.modified();
-            segments.extend(outcome.header_segment());
-        } else {
-            let outcome = crate::audio_bridge::run(body, &settings, catalog, &host).await;
-            modified |= outcome != crate::audio_bridge::AudioOutcome::Unchanged;
-            segments.extend(outcome.header_segment());
+        match bridge {
+            guardrails::VISION_BRIDGE => {
+                let outcome = crate::vision_bridge::run(body, &settings, catalog, &host).await;
+                modified |= outcome.modified();
+                segments.extend(outcome.header_segment());
+            }
+            guardrails::AUDIO_BRIDGE => {
+                let outcome = crate::audio_bridge::run(body, &settings, catalog, &host).await;
+                modified |= outcome != crate::audio_bridge::AudioOutcome::Unchanged;
+                segments.extend(outcome.header_segment());
+            }
+            _ => {
+                // The video runtime runs in process (no broker).
+                let runtime = crate::video_bridge::Runtime(
+                    crate::video_bridge_runtime::SystemRunner::default(),
+                );
+                let outcome =
+                    crate::video_bridge::run(body, &settings, catalog, &host, &runtime).await;
+                modified |= outcome.modified();
+                video_observed |= outcome.observed();
+                segments.extend(outcome.header_segment());
+            }
         }
     }
     Bridged {
         modified,
         header: (!segments.is_empty()).then(|| segments.join(", ")),
+        video_observed,
     }
 }
