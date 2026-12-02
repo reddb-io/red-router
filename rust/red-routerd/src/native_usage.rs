@@ -1625,6 +1625,65 @@ fn push_analytics_filters<'a>(
     }
 }
 
+/// One key's usage of one provider model in a window.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ModelUsage {
+    pub(crate) provider: String,
+    pub(crate) model: String,
+    pub(crate) requests: i64,
+    pub(crate) tokens_input: i64,
+    pub(crate) tokens_output: i64,
+    pub(crate) amount_microusd: i64,
+}
+
+impl NativeUsage {
+    /// The key's twenty costliest provider models in `[from, to)` (legacy
+    /// `getKeyLedgerUsage` `by_model`, for the MCP `get_usage` tool).
+    pub(crate) async fn key_usage_by_model(
+        &self,
+        tenant_id: &str,
+        key_id: &str,
+        from_unix_ms: i64,
+        to_unix_ms: i64,
+    ) -> Result<Vec<ModelUsage>, &'static str> {
+        if from_unix_ms >= to_unix_ms {
+            return Err("invalid usage report query");
+        }
+        let pool = self
+            .database
+            .sql_pool()
+            .ok_or("native usage requires SQLite storage")?;
+        let rows = sqlx::query("SELECT provider, model, COUNT(*) AS request_count, COALESCE(SUM(tokens_input),0) AS input_tokens, COALESCE(SUM(tokens_output),0) AS output_tokens, COALESCE(SUM(amount_microusd),0) AS cost_microusd FROM redrouter_usage_ledger WHERE tenant_id = $1 AND key_id = $2 AND created_at_unix_ms >= $3 AND created_at_unix_ms < $4 GROUP BY provider, model ORDER BY cost_microusd DESC, request_count DESC, provider ASC, model ASC LIMIT 20")
+            .bind(tenant_id)
+            .bind(key_id)
+            .bind(from_unix_ms)
+            .bind(to_unix_ms)
+            .fetch_all(pool)
+            .await
+            .map_err(|_| "usage ledger unavailable")?;
+        rows.iter()
+            .map(|row| {
+                let integer = |name: &str| {
+                    row.try_get::<i64, _>(name)
+                        .map_err(|_| "invalid usage ledger")
+                };
+                Ok(ModelUsage {
+                    provider: row
+                        .try_get::<String, _>("provider")
+                        .map_err(|_| "invalid usage ledger")?,
+                    model: row
+                        .try_get::<String, _>("model")
+                        .map_err(|_| "invalid usage ledger")?,
+                    requests: integer("request_count")?,
+                    tokens_input: integer("input_tokens")?,
+                    tokens_output: integer("output_tokens")?,
+                    amount_microusd: integer("cost_microusd")?,
+                })
+            })
+            .collect()
+    }
+}
+
 fn push_usage_filters<'a>(
     query: &mut QueryBuilder<'a, Any>,
     tenant_id: Option<&'a str>,
