@@ -281,7 +281,7 @@ impl ControlPlane {
                 if entry
                     .breaker
                     .as_deref()
-                    .is_none_or(|known| rank(*state) > rank(known))
+                    .is_none_or(|known| rank(state) > rank(known))
                 {
                     entry.breaker = Some((*state).to_owned());
                 }

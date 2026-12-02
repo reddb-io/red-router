@@ -416,10 +416,11 @@ fn quota_providers(raw: &Value) -> Vec<QuotaProvider> {
                 Some(total) if total > 0.0 => (total - used) / total * 100.0,
                 _ => 100.0,
             });
-            let token_status = match entry.get("tokenStatus").and_then(Value::as_str) {
-                Some(status @ ("valid" | "expiring" | "expired" | "refreshing")) => status,
-                _ => "valid",
-            };
+            let token_status = entry
+                .get("tokenStatus")
+                .and_then(Value::as_str)
+                .filter(|status| matches!(*status, "valid" | "expiring" | "expired" | "refreshing"))
+                .unwrap_or("valid");
             QuotaProvider {
                 provider,
                 used,
@@ -445,12 +446,12 @@ pub(crate) fn quota_management(
     };
     if query.contains("ranking") || query.contains("most quota") || query.contains("best") {
         let mut sorted: Vec<&QuotaProvider> = providers.iter().collect();
-        sorted.sort_by(|left, right| available(*right).total_cmp(&available(*left)));
+        sorted.sort_by(|left, right| available(right).total_cmp(&available(left)));
         let lines: Vec<String> = sorted
             .iter()
             .enumerate()
             .map(|(index, provider)| {
-                let remaining = available(*provider);
+                let remaining = available(provider);
                 let remaining = if remaining.is_infinite() {
                     "unlimited".to_owned()
                 } else {
@@ -667,7 +668,7 @@ pub(crate) fn provider_discovery(
             )
         })
         .collect();
-    candidates.sort_by(|left, right| right.0.cmp(&left.0));
+    candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.0));
     let configured = candidates
         .iter()
         .filter(|(_, candidate)| candidate["configured"] == true)
@@ -793,7 +794,7 @@ mod tests {
     fn numbers_print_like_javascript() {
         assert_eq!(js_locale(1_234_567.0), "1,234,567");
         assert_eq!(js_locale(123.0), "123");
-        assert_eq!(js_locale(1_234.5678), "1,234.568");
+        assert_eq!(js_locale(1_234.567_8), "1,234.568");
         assert_eq!(js_locale(0.0), "0");
         assert_eq!(js_locale(-1_500.25), "-1,500.25");
         assert_eq!(format_cost(0.004), "$0.004000");
