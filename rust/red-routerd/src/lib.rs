@@ -8917,7 +8917,7 @@ async fn proxy_request(
         if let Ok(mut slot) = hooks.skills.lock() {
             *slot = None;
         }
-        request_tool_loop::run(response, armed, answered_by, &loop_state, protocol, &shape).await
+        request_tool_loop::run(response, armed, answered_by, loop_state, protocol, shape).await
     } else {
         response
     };
