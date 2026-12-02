@@ -4146,6 +4146,18 @@ pub fn router(state: ProxyState) -> Router {
             "/api/v1/explain/routing",
             get(routing_events::explain_routing),
         )
+        .route(
+            "/v1/mcp",
+            post(control_plane::mcp_key_server::handle)
+                .get(control_plane::mcp_key_server::method_not_allowed)
+                .delete(control_plane::mcp_key_server::method_not_allowed),
+        )
+        .route(
+            "/api/v1/mcp",
+            post(control_plane::mcp_key_server::handle)
+                .get(control_plane::mcp_key_server::method_not_allowed)
+                .delete(control_plane::mcp_key_server::method_not_allowed),
+        )
         .route("/v1/antigravity", post(antigravity))
         .route("/v1beta/models/{model_action}", post(gemini))
         // CLI access tokens: verified and scope-checked per route before any

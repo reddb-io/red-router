@@ -12507,6 +12507,7 @@ include!("cases/log_export_runs.rs");
 include!("cases/memory.rs");
 include!("cases/a2a.rs");
 include!("cases/acp_agents.rs");
+include!("cases/mcp_key_server.rs");
 
 include!("cases/provider_nodes.rs");
 
