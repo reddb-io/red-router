@@ -150,6 +150,8 @@ impl Driver for Pipeline<'_> {
         self.armed.control.run_loop_calls(&self.armed.tools, calls)
     }
 
+    // The trait states the future is Send; keep that explicit here.
+    #[allow(clippy::manual_async_fn)]
     fn resume(
         &self,
         body: serde_json::Value,
