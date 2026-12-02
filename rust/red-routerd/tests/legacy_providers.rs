@@ -1641,3 +1641,131 @@ async fn imports_a_muse_spark_web_session_on_the_meta_ai_endpoint() {
     }
     db.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn imports_local_speech_engines_with_their_urls_and_no_key_for_keyless_ones() {
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("legacy.sqlite");
+    let dest = dir.path().join("rust.sqlite");
+    let mut input = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql("CREATE TABLE provider_connections (id TEXT PRIMARY KEY,provider TEXT,auth_type TEXT,name TEXT,display_name TEXT,email TEXT,is_active INTEGER,api_key TEXT,tenant_id TEXT,access_token TEXT,refresh_token TEXT,id_token TEXT,expires_at TEXT,token_expires_at TEXT,scope TEXT,project_id TEXT,provider_specific_data TEXT,rate_limited_until TEXT,per_key_proxy_enabled INTEGER,proxy_enabled INTEGER,max_concurrent INTEGER,quota_window_thresholds_json TEXT,rate_limit_overrides_json TEXT,default_model TEXT,\"group\" TEXT,test_status TEXT);")
+        .execute(&mut input).await.unwrap();
+    for (id, provider, auth_type, key, specific) in [
+        (
+            "kokoro",
+            "selfhosted-tts",
+            "apikey",
+            Some(legacy_ciphertext()),
+            Some(r#"{"baseUrl":" http://10.0.0.5:8880/ "}"#),
+        ),
+        (
+            "kokoro-default",
+            "selfhosted-tts",
+            "apikey",
+            Some(legacy_ciphertext()),
+            None,
+        ),
+        ("coqui-1", "coqui", "apikey", None, None),
+        ("edge-1", "edge-tts", "none", Some(String::new()), None),
+        ("oauth-coqui", "coqui", "oauth", None, None),
+    ] {
+        sqlx::query("INSERT INTO provider_connections (id,provider,auth_type,name,is_active,api_key,tenant_id,provider_specific_data) VALUES (?,?,?,?,1,?,'red',?)")
+            .bind(id).bind(provider).bind(auth_type).bind(id).bind(key).bind(specific)
+            .execute(&mut input).await.unwrap();
+    }
+    input.close().await.unwrap();
+    let file = Url::from_file_path(&dest).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    for id in ["kokoro", "kokoro-default", "coqui-1", "edge-1"] {
+        let report = legacy_providers::import(&source, &dest, id, STORAGE_KEY)
+            .await
+            .unwrap();
+        assert_eq!(report.imported, 1, "{id}");
+    }
+    assert_eq!(
+        legacy_providers::import(&source, &dest, "oauth-coqui", STORAGE_KEY)
+            .await
+            .err(),
+        Some("legacy OAuth or provider authentication requires migration")
+    );
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    let mut providers: Vec<_> = db
+        .providers()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|provider| {
+            (
+                provider.id,
+                provider.provider,
+                provider.upstream_url,
+                provider.protocol,
+            )
+        })
+        .collect();
+    providers.sort();
+    let speech = |id: &str, provider: &str, upstream: &str| {
+        (
+            id.to_owned(),
+            provider.to_owned(),
+            upstream.to_owned(),
+            "openai-speech".to_owned(),
+        )
+    };
+    assert_eq!(
+        providers,
+        [
+            speech("coqui-1", "coqui", "http://127.0.0.1:5002/api/tts"),
+            speech("edge-1", "edge-tts", "https://www.bing.com/tfettts"),
+            speech(
+                "kokoro",
+                "selfhosted-tts",
+                "http://10.0.0.5:8880/v1/audio/speech"
+            ),
+            speech(
+                "kokoro-default",
+                "selfhosted-tts",
+                "http://127.0.0.1:8880/v1/audio/speech"
+            ),
+        ]
+    );
+    let mut auth: Vec<_> = db
+        .provider_auth()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|auth| (auth.provider_id, auth.auth_scheme))
+        .collect();
+    auth.sort();
+    assert_eq!(
+        auth,
+        [
+            ("coqui-1".to_owned(), "none".to_owned()),
+            ("edge-1".to_owned(), "none".to_owned()),
+            ("kokoro".to_owned(), "auto".to_owned()),
+            ("kokoro-default".to_owned(), "auto".to_owned()),
+        ]
+    );
+    for provider in db.providers().await.unwrap() {
+        let credential = decrypt_rust_ciphertext(&provider.credential_ciphertext, &provider.id);
+        let expected = if provider.provider == "selfhosted-tts" {
+            SECRET
+        } else {
+            ""
+        };
+        assert_eq!(credential, expected, "{}", provider.id);
+    }
+    db.close().await.unwrap();
+}

@@ -128,6 +128,7 @@ pub mod legacy_usage_sinks;
 pub mod legacy_video_jobs;
 pub mod legacy_webhooks;
 pub mod live_events;
+mod local_device_tts;
 mod log_redaction;
 mod login_guard;
 pub mod mcp_stdio;
@@ -2245,7 +2246,15 @@ impl ProxyState {
             Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
             _ => false,
         };
-        if !(upstream.scheme() == "https" || (upstream.scheme() == "http" && loopback))
+        // A local speech engine may be plain HTTP at a private address when
+        // the operator allows private targets (every resolved address is
+        // checked below, and again on each request).
+        let private_http = upstream.scheme() == "http"
+            && !loopback
+            && allow_private
+            && protocol == ProviderProtocol::OpenAiSpeech;
+        if !(upstream.scheme() == "https"
+            || (upstream.scheme() == "http" && (loopback || private_http)))
             || !upstream.username().is_empty()
             || upstream.password().is_some()
             || (upstream.query().is_some()
@@ -2301,6 +2310,9 @@ impl ProxyState {
                 .any(|addr| !allowed_address(addr.ip(), allow_private || loopback))
         {
             return Err("upstream resolved to a forbidden address");
+        }
+        if private_http && !addresses.iter().all(|addr| private_http_address(addr.ip())) {
+            return Err("plain HTTP speech upstreams must resolve to private addresses");
         }
         if !(16..=512).contains(&client_key.len())
             || (auth_scheme != ProviderAuthScheme::None
@@ -3200,6 +3212,13 @@ fn valid_gemini_model(model: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
         && model != "."
         && model != ".."
+}
+
+/// An address a plain HTTP speech engine may be reached at: one only the
+/// private-target setting allows (a private or loopback address), never a
+/// public one.
+pub(crate) fn private_http_address(ip: IpAddr) -> bool {
+    allowed_address(ip, true) && !allowed_address(ip, false)
 }
 
 pub(crate) fn allowed_address(ip: IpAddr, allow_private: bool) -> bool {

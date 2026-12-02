@@ -1,6 +1,1172 @@
 {
   "cases": [
     {
+      "provider": "selfhosted-tts",
+      "model": "kokoro",
+      "base": "http://127.0.0.1:8880/v1/audio/speech",
+      "body": {
+        "input": "Hello",
+        "voice": "af_bella",
+        "response_format": "wav",
+        "speed": 1.2
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "RIFF-kokoro",
+          "type": "audio/wav"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:8880/v1/audio/speech",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"kokoro\",\"input\":\"Hello\",\"voice\":\"af_bella\",\"response_format\":\"wav\",\"speed\":1.2}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/wav",
+        "body": "UklGRi1rb2tvcm8="
+      }
+    },
+    {
+      "provider": "selfhosted-tts",
+      "model": "kokoro",
+      "base": "http://127.0.0.1:8880/v1/audio/speech",
+      "body": {
+        "input": "Hello",
+        "response_format": "flac"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "ID3-kokoro",
+          "type": null
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:8880/v1/audio/speech",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"kokoro\",\"input\":\"Hello\",\"voice\":\"alloy\",\"response_format\":\"flac\",\"speed\":1}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLWtva29ybw=="
+      }
+    },
+    {
+      "provider": "selfhosted-tts",
+      "model": "kokoro",
+      "base": "http://127.0.0.1:8880/v1/audio/speech",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 500,
+          "body": "{\"error\":{\"message\":\"model not loaded\"}}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:8880/v1/audio/speech",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"kokoro\",\"input\":\"Hello\",\"voice\":\"alloy\",\"response_format\":\"mp3\",\"speed\":1}"
+        }
+      ],
+      "result": {
+        "status": 500,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"model not loaded\",\"code\":500}}"
+      }
+    },
+    {
+      "provider": "coqui",
+      "model": "tts_models/en/ljspeech/tacotron2-DDC",
+      "base": "http://localhost:5002/api/tts",
+      "body": {
+        "input": "Hello",
+        "voice": "p225"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "RIFF-coqui",
+          "type": "audio/x-wav"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://localhost:5002/api/tts",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": "{\"text\":\"Hello\",\"speaker_id\":\"p225\"}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/x-wav",
+        "body": "UklGRi1jb3F1aQ=="
+      }
+    },
+    {
+      "provider": "coqui",
+      "model": "tts_models/en/ljspeech/tacotron2-DDC",
+      "base": "http://localhost:5002/api/tts",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "RIFF-coqui",
+          "type": null
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://localhost:5002/api/tts",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": "{\"text\":\"Hello\"}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/wav",
+        "body": "UklGRi1jb3F1aQ=="
+      }
+    },
+    {
+      "provider": "coqui",
+      "model": "tts_models/en/ljspeech/tacotron2-DDC",
+      "base": "http://localhost:5002/api/tts",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 500,
+          "body": "speaker not found",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://localhost:5002/api/tts",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": "{\"text\":\"Hello\"}"
+        }
+      ],
+      "result": {
+        "status": 500,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"speaker not found\",\"code\":500}}"
+      }
+    },
+    {
+      "provider": "tortoise",
+      "model": "tortoise-v2",
+      "base": "http://localhost:5000/api/tts",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "RIFF-tortoise",
+          "type": null
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://localhost:5000/api/tts",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": "{\"text\":\"Hello\",\"voice\":\"random\"}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/wav",
+        "body": "UklGRi10b3J0b2lzZQ=="
+      }
+    },
+    {
+      "provider": "tortoise",
+      "model": "tortoise-v2",
+      "base": "http://localhost:5000/api/tts",
+      "body": {
+        "input": "Hello",
+        "voice": "tom"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "OGG-tortoise",
+          "type": "audio/ogg"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://localhost:5000/api/tts",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": "{\"text\":\"Hello\",\"voice\":\"tom\"}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/ogg",
+        "body": "T0dHLXRvcnRvaXNl"
+      }
+    },
+    {
+      "provider": "tortoise",
+      "model": "tortoise-v2",
+      "base": "http://localhost:5000/api/tts",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 422,
+          "body": "{\"detail\":\"bad voice\"}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "http://localhost:5000/api/tts",
+          "headers": {
+            "content-type": "application/json"
+          },
+          "body": "{\"text\":\"Hello\",\"voice\":\"random\"}"
+        }
+      ],
+      "result": {
+        "status": 422,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"bad voice\",\"code\":422}}"
+      }
+    },
+    {
+      "provider": "gtts",
+      "model": "default",
+      "base": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+      "body": {
+        "input": "Hello world"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": ")]}'\n\n123\n[[\"wrb.fr\",\"jQ1olc\",\"[\\\"SUQzLWcx\\\"]\",null,null,null,\"generic\"],[\"di\",42]]\n25\n[[\"e\",4,null,null,123]]\n",
+          "type": "application/json; charset=utf-8"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "referer": "http://translate.google.com/"
+          },
+          "body": "f.req=%5B%5B%5B%22jQ1olc%22%2C%22%5B%5C%22Hello%20world%5C%22%2C%5C%22en%5C%22%2Ctrue%2C%5C%22null%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLWcx"
+      }
+    },
+    {
+      "provider": "gtts",
+      "model": "default",
+      "base": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+      "body": {
+        "input": "  The quick brown fox jumps over the lazy dog near the riverbank while the sun sets slowly behind the distant hills tonight. ",
+        "voice": "pt-BR"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": ")]}'\n\n123\n[[\"wrb.fr\",\"jQ1olc\",\"[\\\"SUQzLWE=\\\"]\",null,null,null,\"generic\"],[\"di\",42]]\n25\n[[\"e\",4,null,null,123]]\n",
+          "type": "application/json; charset=utf-8"
+        },
+        {
+          "status": 200,
+          "body": ")]}'\n\n123\n[[\"wrb.fr\",\"jQ1olc\",\"[\\\"SUQzLWI=\\\"]\",null,null,null,\"generic\"],[\"di\",42]]\n25\n[[\"e\",4,null,null,123]]\n",
+          "type": "application/json; charset=utf-8"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "referer": "http://translate.google.com/"
+          },
+          "body": "f.req=%5B%5B%5B%22jQ1olc%22%2C%22%5B%5C%22The%20quick%20brown%20fox%20jumps%20over%20the%20lazy%20dog%20near%20the%20riverbank%20while%20the%20sun%20sets%20slowly%20behind%20the%5C%22%2C%5C%22pt-BR%5C%22%2Ctrue%2C%5C%22null%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&"
+        },
+        {
+          "method": "POST",
+          "url": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "referer": "http://translate.google.com/"
+          },
+          "body": "f.req=%5B%5B%5B%22jQ1olc%22%2C%22%5B%5C%22distant%20hills%20tonight.%5C%22%2C%5C%22pt-BR%5C%22%2Ctrue%2C%5C%22null%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLWFJRDMtYg=="
+      }
+    },
+    {
+      "provider": "gtts",
+      "model": "fr",
+      "base": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+      "body": {
+        "input": "Bonjour"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": ")]}'\n\n123\n[[\"wrb.fr\",\"jQ1olc\",\"[\\\"SUQzLWZy\\\"]\",null,null,null,\"generic\"],[\"di\",42]]\n25\n[[\"e\",4,null,null,123]]\n",
+          "type": "application/json; charset=utf-8"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "referer": "http://translate.google.com/"
+          },
+          "body": "f.req=%5B%5B%5B%22jQ1olc%22%2C%22%5B%5C%22Bonjour%5C%22%2C%5C%22fr%5C%22%2Ctrue%2C%5C%22null%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLWZy"
+      }
+    },
+    {
+      "provider": "gtts",
+      "model": "default",
+      "base": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+      "body": {
+        "input": "Hi",
+        "voice": "INVALID!"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": ")]}'\n\n123\n[[\"wrb.fr\",\"jQ1olc\",\"[\\\"SUQzLWVu\\\"]\",null,null,null,\"generic\"],[\"di\",42]]\n25\n[[\"e\",4,null,null,123]]\n",
+          "type": "application/json; charset=utf-8"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "referer": "http://translate.google.com/"
+          },
+          "body": "f.req=%5B%5B%5B%22jQ1olc%22%2C%22%5B%5C%22Hi%5C%22%2C%5C%22en%5C%22%2Ctrue%2C%5C%22null%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLWVu"
+      }
+    },
+    {
+      "provider": "gtts",
+      "model": "default",
+      "base": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+      "body": {
+        "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": ")]}'\n\n123\n[[\"wrb.fr\",\"jQ1olc\",\"[\\\"SUQzLWgx\\\"]\",null,null,null,\"generic\"],[\"di\",42]]\n25\n[[\"e\",4,null,null,123]]\n",
+          "type": "application/json; charset=utf-8"
+        },
+        {
+          "status": 200,
+          "body": ")]}'\n\n123\n[[\"wrb.fr\",\"jQ1olc\",\"[\\\"SUQzLWgy\\\"]\",null,null,null,\"generic\"],[\"di\",42]]\n25\n[[\"e\",4,null,null,123]]\n",
+          "type": "application/json; charset=utf-8"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "referer": "http://translate.google.com/"
+          },
+          "body": "f.req=%5B%5B%5B%22jQ1olc%22%2C%22%5B%5C%22xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%5C%22%2C%5C%22en%5C%22%2Ctrue%2C%5C%22null%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&"
+        },
+        {
+          "method": "POST",
+          "url": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "referer": "http://translate.google.com/"
+          },
+          "body": "f.req=%5B%5B%5B%22jQ1olc%22%2C%22%5B%5C%22xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%5C%22%2C%5C%22en%5C%22%2Ctrue%2C%5C%22null%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLWgxSUQzLWgy"
+      }
+    },
+    {
+      "provider": "gtts",
+      "model": "default",
+      "base": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 429,
+          "body": "Too many requests",
+          "type": "text/html"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "referer": "http://translate.google.com/"
+          },
+          "body": "f.req=%5B%5B%5B%22jQ1olc%22%2C%22%5B%5C%22Hello%5C%22%2C%5C%22en%5C%22%2Ctrue%2C%5C%22null%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&"
+        }
+      ],
+      "result": {
+        "status": 429,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Too many requests\",\"type\":\"rate_limit_error\",\"code\":\"rate_limit_exceeded\"}}"
+      }
+    },
+    {
+      "provider": "gtts",
+      "model": "default",
+      "base": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 503,
+          "body": "",
+          "type": null
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "referer": "http://translate.google.com/"
+          },
+          "body": "f.req=%5B%5B%5B%22jQ1olc%22%2C%22%5B%5C%22Hello%5C%22%2C%5C%22en%5C%22%2Ctrue%2C%5C%22null%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&"
+        }
+      ],
+      "result": {
+        "status": 503,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"gTTS upstream error (503)\",\"type\":\"server_error\",\"code\":\"service_unavailable\"}}"
+      }
+    },
+    {
+      "provider": "gtts",
+      "model": "default",
+      "base": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"nothing\":true}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "referer": "http://translate.google.com/"
+          },
+          "body": "f.req=%5B%5B%5B%22jQ1olc%22%2C%22%5B%5C%22Hello%5C%22%2C%5C%22en%5C%22%2Ctrue%2C%5C%22null%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"gTTS response did not contain audio data\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "gtts",
+      "model": "default",
+      "base": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+      "body": {
+        "input": "The quick brown fox jumps over the lazy dog near the riverbank while the sun sets slowly behind the distant hills tonight. more"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": ")]}'\n\n123\n[[\"wrb.fr\",\"jQ1olc\",\"[\\\"SUQzLW9r\\\"]\",null,null,null,\"generic\"],[\"di\",42]]\n25\n[[\"e\",4,null,null,123]]\n",
+          "type": "application/json; charset=utf-8"
+        },
+        {
+          "status": 500,
+          "body": "later failure",
+          "type": "text/plain"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "referer": "http://translate.google.com/"
+          },
+          "body": "f.req=%5B%5B%5B%22jQ1olc%22%2C%22%5B%5C%22The%20quick%20brown%20fox%20jumps%20over%20the%20lazy%20dog%20near%20the%20riverbank%20while%20the%20sun%20sets%20slowly%20behind%20the%5C%22%2C%5C%22en%5C%22%2Ctrue%2C%5C%22null%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&"
+        },
+        {
+          "method": "POST",
+          "url": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "referer": "http://translate.google.com/"
+          },
+          "body": "f.req=%5B%5B%5B%22jQ1olc%22%2C%22%5B%5C%22distant%20hills%20tonight.%20more%5C%22%2C%5C%22en%5C%22%2Ctrue%2C%5C%22null%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&"
+        }
+      ],
+      "result": {
+        "status": 500,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"later failure\",\"type\":\"server_error\",\"code\":\"internal_server_error\"}}"
+      }
+    },
+    {
+      "provider": "gtts",
+      "model": "default",
+      "base": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "",
+          "type": null,
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded;charset=utf-8",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "referer": "http://translate.google.com/"
+          },
+          "body": "f.req=%5B%5B%5B%22jQ1olc%22%2C%22%5B%5C%22Hello%5C%22%2C%5C%22en%5C%22%2Ctrue%2C%5C%22null%5C%22%5D%22%2Cnull%2C%22generic%22%5D%5D%5D&"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"fetch failed\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "gtts",
+      "model": "default",
+      "base": "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+      "body": {
+        "input": "   "
+      },
+      "responses": [],
+      "requests": [],
+      "result": {
+        "status": 400,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"gTTS requires non-empty input text\",\"type\":\"invalid_request_error\",\"code\":\"bad_request\"}}"
+      }
+    },
+    {
+      "provider": "edge-tts",
+      "model": "default",
+      "base": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+      "body": {
+        "input": "Hello <b>&",
+        "voice": " en-US-AvaNeural "
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "<html><script>var params_AbusePreventionHelper = [1700000000000,\"TOKEN-abc\",3600000];</script></html>",
+          "type": "text/html",
+          "cookies": [
+            "MUID=abc123; path=/; secure",
+            "SRCHD=AF=NOFORM; domain=.bing.com; path=/"
+          ]
+        },
+        {
+          "status": 200,
+          "body": "ID3aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "type": "audio/mpeg"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://www.bing.com/translator",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "accept-language": "vi,en-US;q=0.9,en;q=0.8"
+          },
+          "body": null
+        },
+        {
+          "method": "POST",
+          "url": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "accept": "*/*",
+            "origin": "https://www.bing.com",
+            "referer": "https://www.bing.com/translator",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "cookie": "MUID=abc123; SRCHD=AF=NOFORM"
+          },
+          "body": "ssml=%3Cspeak+version%3D%271.0%27+xml%3Alang%3D%27en-US%27%3E%3Cvoice+xml%3Alang%3D%27en-US%27+xml%3Agender%3D%27Female%27+name%3D%27en-US-AvaNeural%27%3E%3Cprosody+rate%3D%270.00%25%27%3EHello+%3Cb%3E%26%3C%2Fprosody%3E%3C%2Fvoice%3E%3C%2Fspeak%3E&token=TOKEN-abc&key=1700000000000"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE="
+      }
+    },
+    {
+      "provider": "edge-tts",
+      "model": "default",
+      "base": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+      "body": {
+        "input": "Xin chao"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "<html><script>var params_AbusePreventionHelper = [1700000000000,\"TOKEN-abc\",3600000];</script></html>",
+          "type": "text/html",
+          "cookies": []
+        },
+        {
+          "status": 200,
+          "body": "ID3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "type": "audio/mpeg"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://www.bing.com/translator",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "accept-language": "vi,en-US;q=0.9,en;q=0.8"
+          },
+          "body": null
+        },
+        {
+          "method": "POST",
+          "url": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "accept": "*/*",
+            "origin": "https://www.bing.com",
+            "referer": "https://www.bing.com/translator",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+          },
+          "body": "ssml=%3Cspeak+version%3D%271.0%27+xml%3Alang%3D%27vi-VN%27%3E%3Cvoice+xml%3Alang%3D%27vi-VN%27+xml%3Agender%3D%27Female%27+name%3D%27vi-VN-HoaiMyNeural%27%3E%3Cprosody+rate%3D%270.00%25%27%3EXin+chao%3C%2Fprosody%3E%3C%2Fvoice%3E%3C%2Fspeak%3E&token=TOKEN-abc&key=1700000000000"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmI="
+      }
+    },
+    {
+      "provider": "edge-tts",
+      "model": "default",
+      "base": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+      "body": {
+        "input": "Hi",
+        "voice": "en-US-JennyFemaleNeural"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "<html><script>var params_AbusePreventionHelper = [1700000000000,\"TOKEN-abc\",3600000];</script></html>",
+          "type": "text/html",
+          "cookies": [
+            "MUID=abc123; path=/; secure",
+            "SRCHD=AF=NOFORM; domain=.bing.com; path=/"
+          ]
+        },
+        {
+          "status": 429,
+          "body": "slow down",
+          "type": "application/json"
+        },
+        {
+          "status": 200,
+          "body": "<html><script>var params_AbusePreventionHelper = [1700000000000,\"TOKEN-abc\",3600000];</script></html>",
+          "type": "text/html",
+          "cookies": [
+            "MUID=fresh"
+          ]
+        },
+        {
+          "status": 200,
+          "body": "ID3cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "type": "audio/mpeg"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://www.bing.com/translator",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "accept-language": "vi,en-US;q=0.9,en;q=0.8"
+          },
+          "body": null
+        },
+        {
+          "method": "POST",
+          "url": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "accept": "*/*",
+            "origin": "https://www.bing.com",
+            "referer": "https://www.bing.com/translator",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "cookie": "MUID=abc123; SRCHD=AF=NOFORM"
+          },
+          "body": "ssml=%3Cspeak+version%3D%271.0%27+xml%3Alang%3D%27en-US%27%3E%3Cvoice+xml%3Alang%3D%27en-US%27+xml%3Agender%3D%27Male%27+name%3D%27en-US-JennyFemaleNeural%27%3E%3Cprosody+rate%3D%270.00%25%27%3EHi%3C%2Fprosody%3E%3C%2Fvoice%3E%3C%2Fspeak%3E&token=TOKEN-abc&key=1700000000000"
+        },
+        {
+          "method": "GET",
+          "url": "https://www.bing.com/translator",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "accept-language": "vi,en-US;q=0.9,en;q=0.8"
+          },
+          "body": null
+        },
+        {
+          "method": "POST",
+          "url": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "accept": "*/*",
+            "origin": "https://www.bing.com",
+            "referer": "https://www.bing.com/translator",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "cookie": "MUID=fresh"
+          },
+          "body": "ssml=%3Cspeak+version%3D%271.0%27+xml%3Alang%3D%27en-US%27%3E%3Cvoice+xml%3Alang%3D%27en-US%27+xml%3Agender%3D%27Male%27+name%3D%27en-US-JennyFemaleNeural%27%3E%3Cprosody+rate%3D%270.00%25%27%3EHi%3C%2Fprosody%3E%3C%2Fvoice%3E%3C%2Fspeak%3E&token=TOKEN-abc&key=1700000000000"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2M="
+      }
+    },
+    {
+      "provider": "edge-tts",
+      "model": "default",
+      "base": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+      "body": {
+        "input": "Hi",
+        "voice": "en-GB-RyanNeural"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "<html><script>var params_AbusePreventionHelper = [1700000000000,\"TOKEN-abc\",3600000];</script></html>",
+          "type": "text/html",
+          "cookies": [
+            "MUID=abc123; path=/; secure",
+            "SRCHD=AF=NOFORM; domain=.bing.com; path=/"
+          ]
+        },
+        {
+          "status": 403,
+          "body": "no",
+          "type": "application/json"
+        },
+        {
+          "status": 200,
+          "body": "<html><script>var params_AbusePreventionHelper = [1700000000000,\"TOKEN-abc\",3600000];</script></html>",
+          "type": "text/html",
+          "cookies": [
+            "MUID=abc123; path=/; secure",
+            "SRCHD=AF=NOFORM; domain=.bing.com; path=/"
+          ]
+        },
+        {
+          "status": 403,
+          "body": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "type": "text/plain"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://www.bing.com/translator",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "accept-language": "vi,en-US;q=0.9,en;q=0.8"
+          },
+          "body": null
+        },
+        {
+          "method": "POST",
+          "url": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "accept": "*/*",
+            "origin": "https://www.bing.com",
+            "referer": "https://www.bing.com/translator",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "cookie": "MUID=abc123; SRCHD=AF=NOFORM"
+          },
+          "body": "ssml=%3Cspeak+version%3D%271.0%27+xml%3Alang%3D%27en-GB%27%3E%3Cvoice+xml%3Alang%3D%27en-GB%27+xml%3Agender%3D%27Female%27+name%3D%27en-GB-RyanNeural%27%3E%3Cprosody+rate%3D%270.00%25%27%3EHi%3C%2Fprosody%3E%3C%2Fvoice%3E%3C%2Fspeak%3E&token=TOKEN-abc&key=1700000000000"
+        },
+        {
+          "method": "GET",
+          "url": "https://www.bing.com/translator",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "accept-language": "vi,en-US;q=0.9,en;q=0.8"
+          },
+          "body": null
+        },
+        {
+          "method": "POST",
+          "url": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "accept": "*/*",
+            "origin": "https://www.bing.com",
+            "referer": "https://www.bing.com/translator",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "cookie": "MUID=abc123; SRCHD=AF=NOFORM"
+          },
+          "body": "ssml=%3Cspeak+version%3D%271.0%27+xml%3Alang%3D%27en-GB%27%3E%3Cvoice+xml%3Alang%3D%27en-GB%27+xml%3Agender%3D%27Female%27+name%3D%27en-GB-RyanNeural%27%3E%3Cprosody+rate%3D%270.00%25%27%3EHi%3C%2Fprosody%3E%3C%2Fvoice%3E%3C%2Fspeak%3E&token=TOKEN-abc&key=1700000000000"
+        }
+      ],
+      "result": {
+        "status": 403,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Bing TTS failed: 403 - xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"type\":\"permission_error\",\"code\":\"permission_denied\"}}"
+      }
+    },
+    {
+      "provider": "edge-tts",
+      "model": "default",
+      "base": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+      "body": {
+        "input": "Hi"
+      },
+      "responses": [
+        {
+          "status": 500,
+          "body": "down",
+          "type": "text/html"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://www.bing.com/translator",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "accept-language": "vi,en-US;q=0.9,en;q=0.8"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 500,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Bing translator fetch failed: 500\",\"type\":\"server_error\",\"code\":\"internal_server_error\"}}"
+      }
+    },
+    {
+      "provider": "edge-tts",
+      "model": "default",
+      "base": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+      "body": {
+        "input": "Hi"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "<html>no token</html>",
+          "type": "text/html"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://www.bing.com/translator",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "accept-language": "vi,en-US;q=0.9,en;q=0.8"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Failed to parse Bing token\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "edge-tts",
+      "model": "default",
+      "base": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+      "body": {
+        "input": "Hi"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "<html><script>var params_AbusePreventionHelper = [1700000000000,\"TOKEN-abc\",3600000];</script></html>",
+          "type": "text/html",
+          "cookies": [
+            "MUID=abc123; path=/; secure",
+            "SRCHD=AF=NOFORM; domain=.bing.com; path=/"
+          ]
+        },
+        {
+          "status": 200,
+          "body": "ID3-short",
+          "type": "audio/mpeg"
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://www.bing.com/translator",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "accept-language": "vi,en-US;q=0.9,en;q=0.8"
+          },
+          "body": null
+        },
+        {
+          "method": "POST",
+          "url": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "accept": "*/*",
+            "origin": "https://www.bing.com",
+            "referer": "https://www.bing.com/translator",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "cookie": "MUID=abc123; SRCHD=AF=NOFORM"
+          },
+          "body": "ssml=%3Cspeak+version%3D%271.0%27+xml%3Alang%3D%27vi-VN%27%3E%3Cvoice+xml%3Alang%3D%27vi-VN%27+xml%3Agender%3D%27Female%27+name%3D%27vi-VN-HoaiMyNeural%27%3E%3Cprosody+rate%3D%270.00%25%27%3EHi%3C%2Fprosody%3E%3C%2Fvoice%3E%3C%2Fspeak%3E&token=TOKEN-abc&key=1700000000000"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Bing TTS returned empty audio\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "edge-tts",
+      "model": "default",
+      "base": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+      "body": {
+        "input": "Hi"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "<html><script>var params_AbusePreventionHelper = [1700000000000,\"TOKEN-abc\",3600000];</script></html>",
+          "type": "text/html",
+          "cookies": [
+            "MUID=abc123; path=/; secure",
+            "SRCHD=AF=NOFORM; domain=.bing.com; path=/"
+          ]
+        },
+        {
+          "status": 400,
+          "body": "",
+          "type": null
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://www.bing.com/translator",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "accept-language": "vi,en-US;q=0.9,en;q=0.8"
+          },
+          "body": null
+        },
+        {
+          "method": "POST",
+          "url": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "accept": "*/*",
+            "origin": "https://www.bing.com",
+            "referer": "https://www.bing.com/translator",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "cookie": "MUID=abc123; SRCHD=AF=NOFORM"
+          },
+          "body": "ssml=%3Cspeak+version%3D%271.0%27+xml%3Alang%3D%27vi-VN%27%3E%3Cvoice+xml%3Alang%3D%27vi-VN%27+xml%3Agender%3D%27Female%27+name%3D%27vi-VN-HoaiMyNeural%27%3E%3Cprosody+rate%3D%270.00%25%27%3EHi%3C%2Fprosody%3E%3C%2Fvoice%3E%3C%2Fspeak%3E&token=TOKEN-abc&key=1700000000000"
+        }
+      ],
+      "result": {
+        "status": 400,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Bing TTS failed: 400\",\"type\":\"invalid_request_error\",\"code\":\"bad_request\"}}"
+      }
+    },
+    {
+      "provider": "edge-tts",
+      "model": "default",
+      "base": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+      "body": {
+        "input": "Hi"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "<html><script>var params_AbusePreventionHelper = [1700000000000,\"TOKEN-abc\",3600000];</script></html>",
+          "type": "text/html",
+          "cookies": [
+            "MUID=abc123; path=/; secure",
+            "SRCHD=AF=NOFORM; domain=.bing.com; path=/"
+          ]
+        },
+        {
+          "status": 200,
+          "body": "",
+          "type": null,
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "GET",
+          "url": "https://www.bing.com/translator",
+          "headers": {
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "accept-language": "vi,en-US;q=0.9,en;q=0.8"
+          },
+          "body": null
+        },
+        {
+          "method": "POST",
+          "url": "https://www.bing.com/tfettts?isVertical=1&&IG=1&IID=translator.5023&SFX=1",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "accept": "*/*",
+            "origin": "https://www.bing.com",
+            "referer": "https://www.bing.com/translator",
+            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "cookie": "MUID=abc123; SRCHD=AF=NOFORM"
+          },
+          "body": "ssml=%3Cspeak+version%3D%271.0%27+xml%3Alang%3D%27vi-VN%27%3E%3Cvoice+xml%3Alang%3D%27vi-VN%27+xml%3Agender%3D%27Female%27+name%3D%27vi-VN-HoaiMyNeural%27%3E%3Cprosody+rate%3D%270.00%25%27%3EHi%3C%2Fprosody%3E%3C%2Fvoice%3E%3C%2Fspeak%3E&token=TOKEN-abc&key=1700000000000"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"fetch failed\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
       "provider": "hyperbolic",
       "model": "melo-tts",
       "base": "https://api.hyperbolic.xyz/v1/audio/generation",
