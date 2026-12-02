@@ -30,6 +30,12 @@
 //!   the stream. The legacy keeps the whole choice and runs its delta a second
 //!   time on release, so a finish chunk that also carries text, reasoning or
 //!   tool arguments emits them twice; here only the finish reason is held.
+//! - The whole-answer converter of the legacy maps only `stop` and
+//!   `tool_calls` and passes every other finish reason through, so `length`
+//!   and `content_filter` reach a Messages client as OpenAI values, while its
+//!   stream translator maps them. Here both use the stream mapping (`length`
+//!   is `max_tokens`, `content_filter` is `refusal`, a Gemini abort reason is
+//!   `tool_use`, anything else `end_turn`).
 //! - The DeepSeek DSML text tool-call format (`utils/dsmlToolCalls.ts`) is not
 //!   recognised; such a block reaches the client as text.
 
@@ -1033,7 +1039,8 @@ fn anthropic_usage(prompt: f64, output: f64, cache_read: f64, cache_creation: f6
 /// Anthropic message. `thinking` is the client's thinking intent: `Some(false)`
 /// suppresses thinking blocks (a reasoning-only answer is relayed as text),
 /// `None` is a caller that never said. A body that is not a chat completion is
-/// returned unchanged.
+/// returned unchanged. The stop reason follows the stream translator
+/// (`stop_reason`), not the narrower mapping of the legacy converter.
 pub(crate) fn chat_response_to_message(
     response: &Value,
     aliases: &[(String, String)],
@@ -1107,14 +1114,13 @@ pub(crate) fn chat_response_to_message(
         }));
     }
 
-    let stop_reason = match choice
+    // The legacy maps only `stop` and `tool_calls` here and passes any other
+    // finish reason through. A Messages client must never see an OpenAI finish
+    // reason, so the whole answer uses the mapping of the stream.
+    let stop = choice
         .and_then(|choice| choice.get("finish_reason"))
         .and_then(Value::as_str)
-    {
-        None | Some("stop") => "end_turn",
-        Some("tool_calls") => "tool_use",
-        Some(other) => other,
-    };
+        .map_or("end_turn", stop_reason);
     let usage = response.get("usage");
     let field = |key: &str| lenient_number(usage.and_then(|usage| usage.get(key)));
     let detail = |key: &str| {
@@ -1133,7 +1139,7 @@ pub(crate) fn chat_response_to_message(
         "role": "assistant",
         "model": response.get("model").and_then(Value::as_str).unwrap_or("claude"),
         "content": content,
-        "stop_reason": stop_reason,
+        "stop_reason": stop,
         "stop_sequence": null,
         "usage": anthropic_usage(
             field("prompt_tokens"),
@@ -2174,11 +2180,25 @@ mod tests {
                 continue;
             }
             let actual = actual.unwrap();
+            // The stop reason is aligned with the stream translator: where the
+            // legacy converter passes an OpenAI finish reason through, the
+            // expected value is the Anthropic one.
+            let mut expected = case["out"].clone();
+            let aligned = match expected["stop_reason"].as_str() {
+                Some("length") => Some("max_tokens"),
+                Some("content_filter") => Some("refusal"),
+                Some("MALFORMED_FUNCTION_CALL") => Some("tool_use"),
+                Some("function_call" | "") => Some("end_turn"),
+                Some("end_turn" | "tool_use") | None => None,
+                Some(other) => panic!("{}: unmapped legacy stop reason {other}", case["name"]),
+            };
+            if let Some(aligned) = aligned {
+                expected["stop_reason"] = json!(aligned);
+            }
             assert!(
-                same(&actual, &case["out"]),
-                "response case {}:\n actual   {actual}\n expected {}",
-                case["name"],
-                case["out"]
+                same(&actual, &expected),
+                "response case {}:\n actual   {actual}\n expected {expected}",
+                case["name"]
             );
         }
     }
@@ -2220,6 +2240,27 @@ mod tests {
                 case["finishReason"].as_str(),
                 "stream case {name}"
             );
+        }
+    }
+
+    #[test]
+    fn a_whole_answer_never_carries_an_openai_finish_reason() {
+        for (finish, expected) in [
+            ("stop", "end_turn"),
+            ("length", "max_tokens"),
+            ("tool_calls", "tool_use"),
+            ("content_filter", "refusal"),
+            ("function_call", "end_turn"),
+            ("MALFORMED_FUNCTION_CALL", "tool_use"),
+            ("", "end_turn"),
+        ] {
+            let body = json!({
+                "id": "chatcmpl-1",
+                "model": "m",
+                "choices": [{ "message": { "content": "x" }, "finish_reason": finish }],
+            });
+            let message = chat_response_to_message(&body, &[], None, oracle_clock()).unwrap();
+            assert_eq!(message["stop_reason"], expected, "{finish}");
         }
     }
 
