@@ -192,6 +192,9 @@ pub mod stream_terminal;
 mod strict_system_hoist;
 mod strip_model_prefix;
 mod tool_call_ids;
+// The server-owned tool loop; the request path does not drive it yet.
+#[cfg_attr(not(test), allow(dead_code))]
+mod tool_loop;
 mod tool_schemas;
 mod translation;
 mod upstream_error_payload;
