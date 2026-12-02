@@ -1842,7 +1842,7 @@ mod tests {
     ) -> impl futures_util::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send + 'static
     {
         futures_util::stream::iter(items.into_iter().map(|item| {
-            item.map(bytes::Bytes::from_static)
+            item.map(|text| bytes::Bytes::from_static(text.as_bytes()))
                 .map_err(std::io::Error::from)
         }))
     }
