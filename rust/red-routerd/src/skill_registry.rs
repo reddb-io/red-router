@@ -465,9 +465,45 @@ async fn execute(
     if !skill.enabled {
         return serde_json::json!({"error": safe_error(&format!("Skill is disabled: {identifier}"))});
     }
+    let run = match record_run(pool, skill, (api_key_id, session_id), caller, input).await {
+        Ok(run) => run,
+        Err(error) => return serde_json::json!({ "error": error }),
+    };
+    // Legacy interception: the output, else the error, at the boundary.
+    let answer = run.output.unwrap_or_else(|| {
+        serde_json::json!({
+            "error": run.error.as_deref().map_or_else(
+                || "Skill execution returned no output".to_owned(),
+                safe_error,
+            )
+        })
+    });
+    crate::skill_builtins::project_for_boundary(&answer)
+}
+
+/// One recorded skill run (legacy `SkillExecution` of `execute`).
+pub(crate) struct Run {
+    pub(crate) id: String,
+    pub(crate) skill_id: String,
+    pub(crate) status: &'static str,
+    pub(crate) output: Option<Value>,
+    pub(crate) error: Option<String>,
+    pub(crate) duration_ms: i64,
+}
+
+/// Legacy `skillExecutor.execute` past its enabled check: the run is
+/// recorded in `redrouter_skill_executions`; a handler that is not a ported
+/// builtin is the legacy `Handler not found` error (recorded, then thrown).
+pub(crate) async fn record_run(
+    pool: &AnyPool,
+    skill: &Skill,
+    (api_key_id, session_id): (&str, &str),
+    caller: Option<crate::skill_builtins::Caller<'_>>,
+    input: &Value,
+) -> Result<Run, String> {
     let started = std::time::Instant::now();
     let (Ok(id), Ok(created_at)) = (random_uuid_v4(), now_iso()) else {
-        return serde_json::json!({"error": "Skill execution failed"});
+        return Err("Skill execution failed".to_owned());
     };
     let recorded = sqlx::query("INSERT INTO redrouter_skill_executions (id, skill_id, api_key_id, session_id, input, status, created_at) VALUES (?, ?, ?, ?, ?, 'running', ?)")
         .bind(&id)
@@ -479,7 +515,7 @@ async fn execute(
         .execute(pool)
         .await;
     if recorded.is_err() {
-        return serde_json::json!({"error": "Skill execution failed"});
+        return Err("Skill execution failed".to_owned());
     }
     let Some(run) = run_builtin(&skill.handler, api_key_id, caller, input).await else {
         let error = safe_error(&format!("Handler not found: {}", skill.handler));
@@ -490,7 +526,7 @@ async fn execute(
             .bind(&id)
             .execute(pool)
             .await;
-        return serde_json::json!({ "error": error });
+        return Err(error);
     };
     let duration = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     let _ = sqlx::query("UPDATE redrouter_skill_executions SET output = ?, status = ?, error_message = ?, duration_ms = ? WHERE id = ?")
@@ -501,16 +537,45 @@ async fn execute(
         .bind(&id)
         .execute(pool)
         .await;
-    // Legacy interception: the output, else the error, at the boundary.
-    let answer = run.output.unwrap_or_else(|| {
-        serde_json::json!({
-            "error": run.error.as_deref().map_or_else(
-                || "Skill execution returned no output".to_owned(),
-                safe_error,
-            )
-        })
-    });
-    crate::skill_builtins::project_for_boundary(&answer)
+    Ok(Run {
+        id,
+        skill_id: skill.id.clone(),
+        status: run.status,
+        output: run.output,
+        error: run.error,
+        duration_ms: duration,
+    })
+}
+
+/// Legacy `setEnabledById`: switches the owner's skill only (mode `on` or
+/// `off`, enabled in step); `false` when the owner has no skill with the id.
+pub(crate) async fn set_owned_enabled(
+    pool: &AnyPool,
+    id: &str,
+    api_key_id: &str,
+    enabled: bool,
+) -> Result<bool, &'static str> {
+    sqlx::query("UPDATE redrouter_skills SET enabled = ?, mode = ?, updated_at = ? WHERE id = ? AND api_key_id = ?")
+        .bind(i64::from(enabled))
+        .bind(if enabled { "on" } else { "off" })
+        .bind(now_iso()?)
+        .bind(id)
+        .bind(api_key_id)
+        .execute(pool)
+        .await
+        .map(|result| result.rows_affected() > 0)
+        .map_err(|_| "cannot write skill")
+}
+
+/// Legacy `listExecutions(apiKeyId, limit)` of the MCP tool: newest first.
+pub(crate) async fn recent_executions(
+    pool: &AnyPool,
+    api_key_id: Option<&str>,
+    limit: i64,
+) -> Result<Vec<Execution>, &'static str> {
+    list_executions(pool, api_key_id, limit, 0)
+        .await
+        .map(|(executions, _)| executions)
 }
 
 impl ControlPlane {
