@@ -63,6 +63,8 @@ const ORACLES = {
   "reasoning-input-policy": { script: "reasoning-policy-oracle", arg: "source:open-sse/services/reasoningInputPolicy.ts", hooks: [], out: `${src}/reasoning_input_policy_oracle.json` },
   "responses-input-sanitizer": { script: "responses-sanitizer-oracle", arg: "module-url:open-sse/services/responsesInputSanitizer.ts", hooks: [], out: `${src}/responses_input_sanitizer_oracle.json` },
   "guardrail-pii": { script: "pii-oracle", arg: "root-url", hooks: FULL, out: `${src}/guardrail_pii_oracle.json` },
+  "audio-bridge": { script: "audio-bridge-oracle", arg: "root-url", hooks: FULL, out: `${src}/audio_bridge_oracle.json` },
+  "vision-bridge": { script: "vision-bridge-oracle", arg: "root-url", hooks: FULL, out: `${src}/vision_bridge_oracle.json` },
   "guardrail-filters": { script: "guardrail-filters-oracle", arg: "root-url", hooks: FULL, out: `${src}/guardrail_filters_oracle.json` },
   "acp": { script: "acp-oracle", arg: "root-path", hooks: [], out: `${src}/acp_oracle.json` },
   "a2a-skills": { script: "a2a-skills-oracle", arg: "root-url", hooks: FULL, out: `${src}/a2a_skills_oracle.json` },

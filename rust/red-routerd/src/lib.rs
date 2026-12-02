@@ -248,6 +248,12 @@ mod usage_stream;
 // The bridges (row 15) record their uses and read the runtime settings.
 #[allow(dead_code)]
 mod modality_bridge;
+// The bridge guardrails (row 15) and their daemon side.
+mod audio_bridge;
+mod bridge_cache;
+mod media_parts;
+mod modality_bridge_host;
+mod vision_bridge;
 // The video bridge pipeline (row 15) consumes the extraction half.
 #[allow(dead_code)]
 mod video_bridge_runtime;
@@ -9656,9 +9662,19 @@ async fn proxy_attempts(
         Ok(permit) => permit,
         Err(_) => return error(StatusCode::TOO_MANY_REQUESTS, "Proxy is at capacity"),
     };
-    let client_permit = match policy.try_acquire() {
-        Ok(permit) => permit,
-        Err(()) => return error(StatusCode::TOO_MANY_REQUESTS, "Client is at capacity"),
+    // A modality bridge sub-call runs inside its parent request, which
+    // already holds the client's concurrency permit.
+    let client_permit = if request
+        .extensions()
+        .get::<modality_bridge_host::BridgeCall>()
+        .is_some()
+    {
+        None
+    } else {
+        match policy.try_acquire() {
+            Ok(permit) => permit,
+            Err(()) => return error(StatusCode::TOO_MANY_REQUESTS, "Client is at capacity"),
+        }
     };
     // A route refusal the legacy handler makes after the key policy.
     if let Some(DeferredRouteRefusal(message)) = request.extensions().get::<DeferredRouteRefusal>()
@@ -9777,13 +9793,33 @@ async fn proxy_attempts(
             return injection_blocked_response(decision.detections.len());
         }
     }
+    // The media bridges (legacy priorities 5 to 7) call models, so they run
+    // here, before the synchronous pre-call guardrails.
+    let bridged = if matches!(
+        protocol,
+        ProviderProtocol::OpenAi | ProviderProtocol::Anthropic | ProviderProtocol::OpenAiResponses
+    ) {
+        modality_bridge_host::run_bridges(&state, policy, &guardrail_context, &mut parsed).await
+    } else {
+        modality_bridge_host::Bridged::default()
+    };
+    // Legacy x-omniroute-modality-bridge: the describe passes of the request.
+    if let (Some(value), Ok(mut headers)) = (
+        bridged
+            .header
+            .as_deref()
+            .and_then(|value| HeaderValue::from_str(value).ok()),
+        response_headers.lock(),
+    ) {
+        headers.insert("x-omniroute-modality-bridge", value);
+    }
     let pre_guardrails = guardrails::check_request(&mut parsed, &guardrail_context);
     // Legacy streaming pipeline: with PII_RESPONSE_SANITIZATION every
     // streamed answer passes the PII stream masker.
     let pii_stream_mode = guardrail_settings
         .pii_response_sanitization()
         .then(|| guardrail_settings.pii_response_mode());
-    let body_redacted = pre_guardrails.modified;
+    let body_redacted = pre_guardrails.modified || bridged.modified;
     record_guardrail_events(
         guardrail_recorder.as_ref(),
         pre_guardrails.events,

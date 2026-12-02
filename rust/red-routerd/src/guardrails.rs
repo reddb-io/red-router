@@ -17,9 +17,12 @@
 //! monitoring events (block and mask) the legacy registry emitted. A failing
 //! guardrail fails open, as `runPreCallHooks` and `runPostCallHooks` do.
 //!
-//! The media bridges (vision, audio, video) stay in the catalog so stored
-//! assignments resolve with the legacy priorities, but the daemon does not
-//! run them.
+//! The media bridges (vision, audio, video) are asynchronous (they call
+//! models), so the proxy runs the ones [`Context::bridges`] leaves on, in
+//! plan order, just before [`check_request`]: their legacy default
+//! priorities (5 to 7) put them first. The vision (`vision_bridge.rs`) and
+//! audio (`audio_bridge.rs`) bridges run; the video bridge stays in the
+//! catalog so stored assignments resolve with the legacy priority.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -50,11 +53,16 @@ pub(crate) const CONTENT_FILTER: &str = "content-filter";
 pub(crate) const PII_MASKER: &str = "pii-masker";
 pub(crate) const PROMPT_INJECTION: &str = "prompt-injection";
 pub(crate) const CREDENTIAL_MASKER: &str = "credential-masker";
+pub(crate) const VISION_BRIDGE: &str = "vision-bridge";
+pub(crate) const AUDIO_BRIDGE: &str = "audio-bridge";
+
+/// The media bridges the daemon runs (see [`Context::bridges`]).
+const BRIDGES: &[&str] = &[VISION_BRIDGE, AUDIO_BRIDGE];
 
 /// Legacy `GUARDRAIL_CATALOG`.
 pub(crate) const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
-        id: "vision-bridge",
+        id: VISION_BRIDGE,
         label: "Vision bridge",
         description: "Describes images for models that cannot see them.",
         stage: CatalogStage::Request,
@@ -63,7 +71,7 @@ pub(crate) const CATALOG: &[CatalogEntry] = &[
         mutates_data: true,
     },
     CatalogEntry {
-        id: "audio-bridge",
+        id: AUDIO_BRIDGE,
         label: "Audio bridge",
         description: "Transcribes audio for models that cannot hear it.",
         stage: CatalogStage::Request,
@@ -1050,6 +1058,11 @@ impl Context {
         })
     }
 
+    /// The media bridges the plan and the caller leave on, in plan order.
+    pub(crate) fn bridges(&self) -> Vec<&'static str> {
+        self.ordered(BRIDGES.to_vec())
+    }
+
     /// Legacy `selectFor` plus the per-guardrail skips.
     fn run_order(&self) -> Vec<&'static str> {
         let active: Vec<&'static str> = RUNNING
@@ -1059,7 +1072,12 @@ impl Context {
                 *id != CONTENT_FILTER || self.plan.as_ref().is_some_and(Plan::content_filter)
             })
             .collect();
-        let mut order = active;
+        self.ordered(active)
+    }
+
+    /// The plan's priority order, without the guardrails the plan or the
+    /// caller switched off.
+    fn ordered(&self, mut order: Vec<&'static str>) -> Vec<&'static str> {
         if let Some(plan) = self.plan.as_ref().filter(|plan| !plan.entries.is_empty()) {
             let priority = |id: &str| {
                 plan.entries
@@ -1273,8 +1291,9 @@ pub(crate) fn check_response(body: &mut Value, context: &Context) -> Outcome {
 /// `GET /api/guardrails`: the registered guardrails the daemon runs (legacy
 /// `{ name, enabled, priority }`), sorted by priority.
 pub(crate) fn registry_listing(settings: &GuardrailSettings) -> Value {
-    let guardrails: Vec<Value> = RUNNING
+    let guardrails: Vec<Value> = BRIDGES
         .iter()
+        .chain(RUNNING)
         .copied()
         .filter_map(catalog_entry)
         .map(|entry| {
