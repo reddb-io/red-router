@@ -10341,8 +10341,9 @@ async fn proxy_attempts(
         }
     }
     // Legacy exclusive session leases (`applyExclusiveConnectionLeasePolicy`):
-    // a managed key's chat request runs on its leased account; every other
-    // request skips the accounts other owners lease.
+    // a managed key's chat request is claimed once its attempt order is
+    // known; every other request skips the accounts other owners lease.
+    let mut pending_lease = None;
     if let Some(control) = state
         .control_plane
         .as_ref()
@@ -10356,7 +10357,7 @@ async fn proxy_attempts(
                 | ProviderProtocol::Gemini
                 | ProviderProtocol::Antigravity
         );
-        if let Err(refusal) = control_plane::session_leases::apply_to_targets(
+        match control_plane::session_leases::apply_to_targets(
             control,
             policy,
             &original_headers,
@@ -10366,7 +10367,8 @@ async fn proxy_attempts(
         )
         .await
         {
-            return *refusal;
+            Ok(pending) => pending_lease = pending,
+            Err(refusal) => return *refusal,
         }
     }
     // Legacy exact-match response cache (`checkSemanticCache`): a
@@ -10379,6 +10381,8 @@ async fn proxy_attempts(
     if let (Some(control), Some(identity)) = (&state.control_plane, policy.identity()) {
         if !policy.runtime_limits().response_cache_bypass
             && follow_up.is_none()
+            // A managed request is not answered before its lease is checked.
+            && pending_lease.is_none()
             && (!wants_stream || protocol == ProviderProtocol::OpenAi)
             && response_cache::can_use_exact_cache(&original_headers)
             && response_cache::cacheable_for_read(&parsed, &original_headers)
@@ -11151,6 +11155,49 @@ async fn proxy_attempts(
             offsets = (0..attempts).collect();
         };
     }
+    // A managed request binds through the attempt order, without the
+    // accounts in their provider cooldown, and tries its leased account first.
+    let mut managed_lease = None;
+    if let (Some(pending), Some(control)) = (pending_lease.take(), state.control_plane.as_ref()) {
+        let now = u64::try_from(unix_time_ms()).unwrap_or_default();
+        let ordered: Vec<&ModelTarget> = (0..eligible.len()).filter_map(target_at).collect();
+        let cooled = |target: &&ModelTarget| {
+            provider_cooldown_applies
+                && target
+                    .provider_name
+                    .as_deref()
+                    .zip(target.provider_id.as_deref())
+                    .is_some_and(|(provider, connection)| {
+                        provider_cooldown::remaining_ms(
+                            provider,
+                            connection,
+                            &provider_cooldown,
+                            now,
+                        )
+                        .is_some()
+                    })
+        };
+        let available: Vec<&ModelTarget> = ordered
+            .iter()
+            .copied()
+            .filter(|target| !cooled(target))
+            .collect();
+        let candidates = if available.is_empty() {
+            &ordered
+        } else {
+            &available
+        };
+        let lease = match pending.bind(control, candidates.iter().copied()).await {
+            Ok(lease) => lease,
+            Err(refusal) => return *refusal,
+        };
+        let (mine, rest): (Vec<usize>, Vec<usize>) = (0..eligible.len()).partition(|offset| {
+            target_at(*offset).and_then(|target| target.provider_id.as_deref())
+                == Some(lease.account())
+        });
+        offsets = mine.into_iter().chain(rest).take(attempts).collect();
+        managed_lease = Some(lease);
+    }
     while let Some(offset) = offsets.pop_front() {
         let product_index = selected_product + offset;
         if state.product_combo.is_none() && product_access.is_some() && offset > 0 {
@@ -11260,6 +11307,21 @@ async fn proxy_attempts(
                         .map_or(remaining_ms, |current| current.min(remaining_ms)),
                 );
                 continue;
+            }
+        }
+        // A managed request runs on its leased account; after a failed
+        // attempt there the lease moves to the next free account.
+        if let (Some(lease), Some(control), Some(candidate)) =
+            (managed_lease.as_mut(), state.control_plane.as_ref(), target)
+        {
+            let remaining: Vec<&ModelTarget> = offsets
+                .iter()
+                .filter_map(|offset| target_at(*offset))
+                .collect();
+            match lease.admit(control, candidate, &remaining).await {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(refusal) => return *refusal,
             }
         }
         if offset > 0 && activation.is_some() {

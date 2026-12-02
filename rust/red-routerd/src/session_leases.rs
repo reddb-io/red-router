@@ -12,10 +12,14 @@
 //! actively leased account serves only its owner: every other request skips
 //! it, and the xAI video routes refuse it.
 //!
-//! Divergences: a managed request runs on the leased account alone, so a
-//! failed attempt answers the failure instead of moving the lease to another
-//! account (the client acquires again); a managed combo is served by its first
-//! free account in target order rather than by the combo strategy.
+//! A managed request binds through its attempt order (the combo strategy,
+//! after the quota preflight and without accounts in their provider
+//! cooldown): the owner's account when it is among them, else the first free
+//! one. A failed attempt moves the lease, within its generation, to the next
+//! free account the request may still use (legacy `excludeConnectionIds`
+//! with `transitionExclusiveConnectionLease`). Divergence: the bound account
+//! is preferred across the whole combo, where the legacy preferred it within
+//! the combo step that lists it.
 use super::*;
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
@@ -924,10 +928,132 @@ fn account_candidates<'a>(
     candidates
 }
 
+/// A managed request whose lease is claimed once its attempt order is
+/// known.
+pub(crate) struct PendingLease {
+    context: LeaseContext,
+    key_id: String,
+}
+
+/// A managed request's lease across its attempts (legacy
+/// `getProviderCredentials` with the lease context, attempt by attempt).
+pub(crate) struct ManagedLease {
+    context: LeaseContext,
+    key_id: String,
+    /// The account the lease binds now.
+    account: String,
+    /// An attempt ran on that account since it was bound.
+    tried: bool,
+    /// The accounts attempts failed on (legacy `excludeConnectionIds`).
+    failed: Vec<String>,
+}
+
+/// One lease claim of a managed request: the lease, else the legacy refusal.
+async fn claim_for_request(
+    control: &ControlPlane,
+    context: &LeaseContext,
+    key_id: &str,
+    candidates: &[(String, String)],
+) -> Result<Lease, Box<Response>> {
+    let claim = control
+        .claim_lease(context, key_id, Mode::Request, candidates)
+        .await
+        .map_err(|_| {
+            refuse(
+                503,
+                "LEASE_SERVICE_UNAVAILABLE",
+                "Lease service unavailable",
+            )
+        })?;
+    match claim {
+        Claim::Claimed(lease) => Ok(lease),
+        Claim::Required => Err(Box::new(selection_error("LEASE_REQUIRED"))),
+        Claim::Stale => Err(Box::new(selection_error("LEASE_FENCE_STALE"))),
+        Claim::Waiting {
+            retry_after,
+            eligible: count,
+        } => Err(Box::new(waiting_for_capacity(
+            retry_after.as_deref(),
+            count,
+            unix_time_ms().unwrap_or_default(),
+        ))),
+    }
+}
+
+impl PendingLease {
+    /// The first claim over the accounts in attempt order: the owner's
+    /// account when it is among them, else the first free one.
+    pub(crate) async fn bind<'a>(
+        self,
+        control: &ControlPlane,
+        ordered: impl Iterator<Item = &'a crate::ModelTarget>,
+    ) -> Result<ManagedLease, Box<Response>> {
+        let candidates = account_candidates(ordered);
+        if candidates.is_empty() {
+            return Err(refuse(
+                409,
+                "LEASE_NO_ELIGIBLE_CONNECTION",
+                "No eligible connection satisfies the managed key policy",
+            ));
+        }
+        let lease = claim_for_request(control, &self.context, &self.key_id, &candidates).await?;
+        Ok(ManagedLease {
+            context: self.context,
+            key_id: self.key_id,
+            account: lease.connection_id,
+            tried: false,
+            failed: Vec::new(),
+        })
+    }
+}
+
+impl ManagedLease {
+    /// The account the lease binds now.
+    pub(crate) fn account(&self) -> &str {
+        &self.account
+    }
+
+    /// Whether an attempt on `target` runs. The leased account runs (again,
+    /// for a step retry); an account an attempt failed on never does. Once
+    /// an attempt on the leased account failed (the loop moved on), the
+    /// lease moves to the first free account among this target and the
+    /// `remaining` ones, in attempt order, and only that account runs.
+    pub(crate) async fn admit(
+        &mut self,
+        control: &ControlPlane,
+        target: &crate::ModelTarget,
+        remaining: &[&crate::ModelTarget],
+    ) -> Result<bool, Box<Response>> {
+        let Some(account) = target.provider_id.as_deref() else {
+            return Ok(false);
+        };
+        if self.failed.iter().any(|failed| failed == account) {
+            return Ok(false);
+        }
+        if account == self.account {
+            self.tried = true;
+            return Ok(true);
+        }
+        if !self.tried {
+            return Ok(false);
+        }
+        self.failed.push(self.account.clone());
+        let candidates: Vec<(String, String)> =
+            account_candidates(std::iter::once(target).chain(remaining.iter().copied()))
+                .into_iter()
+                .filter(|(id, _)| !self.failed.contains(id))
+                .collect();
+        let lease = claim_for_request(control, &self.context, &self.key_id, &candidates).await?;
+        self.account = lease.connection_id;
+        self.tried = account == self.account;
+        Ok(self.tried)
+    }
+}
+
 /// The lease step of the proxy path, on the targets a request may use.
-/// A managed key on a chat route runs on its leased account alone (bound
-/// first when it holds none among the targets); every other request skips
-/// accounts other owners lease.
+/// A managed key on a chat route gets its pending lease, claimed once the
+/// attempt order is known; every other request skips accounts other owners
+/// lease.
 pub(crate) async fn apply_to_targets(
     control: &ControlPlane,
     policy: &ClientPolicy,
@@ -935,7 +1061,7 @@ pub(crate) async fn apply_to_targets(
     route: Option<&ModelRoute>,
     chat_route: bool,
     eligible: &mut Vec<&crate::ModelTarget>,
-) -> Result<(), Box<Response>> {
+) -> Result<Option<PendingLease>, Box<Response>> {
     let managed = if chat_route {
         managed_key(policy)
     } else {
@@ -943,7 +1069,7 @@ pub(crate) async fn apply_to_targets(
     };
     let Some(managed) = managed else {
         if eligible.iter().all(|target| target.provider_id.is_none()) {
-            return Ok(());
+            return Ok(None);
         }
         let leased = control.leased_connections().await.map_err(|_| {
             Box::new(crate::error(
@@ -952,7 +1078,7 @@ pub(crate) async fn apply_to_targets(
             ))
         })?;
         if leased.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let before = eligible.len();
         eligible.retain(|target| {
@@ -967,7 +1093,7 @@ pub(crate) async fn apply_to_targets(
                 "Every eligible account is leased",
             )));
         }
-        return Ok(());
+        return Ok(None);
     };
     let key_id = managed?;
     let context = parse_context(headers)?;
@@ -987,42 +1113,17 @@ pub(crate) async fn apply_to_targets(
             "Managed leases do not support this route",
         ));
     }
-    let candidates = account_candidates(eligible.iter().copied());
-    if candidates.is_empty() {
+    if account_candidates(eligible.iter().copied()).is_empty() {
         return Err(refuse(
             409,
             "LEASE_NO_ELIGIBLE_CONNECTION",
             "No eligible connection satisfies the managed key policy",
         ));
     }
-    let claim = control
-        .claim_lease(&context, key_id, Mode::Request, &candidates)
-        .await
-        .map_err(|_| {
-            refuse(
-                503,
-                "LEASE_SERVICE_UNAVAILABLE",
-                "Lease service unavailable",
-            )
-        })?;
-    match claim {
-        Claim::Claimed(lease) => {
-            eligible.retain(|target| {
-                target.provider_id.as_deref() == Some(lease.connection_id.as_str())
-            });
-            Ok(())
-        }
-        Claim::Required => Err(Box::new(selection_error("LEASE_REQUIRED"))),
-        Claim::Stale => Err(Box::new(selection_error("LEASE_FENCE_STALE"))),
-        Claim::Waiting {
-            retry_after,
-            eligible: count,
-        } => Err(Box::new(waiting_for_capacity(
-            retry_after.as_deref(),
-            count,
-            unix_time_ms().unwrap_or_default(),
-        ))),
-    }
+    Ok(Some(PendingLease {
+        context,
+        key_id: key_id.to_owned(),
+    }))
 }
 
 #[cfg(test)]

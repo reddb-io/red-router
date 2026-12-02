@@ -3,7 +3,9 @@
 // releases a lease bound to one account; its chat requests present the
 // owner and generation and run on that account; other keys skip leased
 // accounts; a full pool answers 429 WAITING_FOR_CAPACITY with Retry-After;
-// connection tests and model discovery wait while a lease holds the account.
+// connection tests and model discovery wait while a lease holds the account;
+// a failed attempt moves the lease to the next free account within its
+// generation.
 #[tokio::test]
 async fn session_leases_bind_accounts_to_their_owners() {
     let directory = TempDir::new().unwrap();
@@ -19,9 +21,9 @@ async fn session_leases_bind_accounts_to_their_owners() {
     .unwrap();
     let (base, gateway_task) = gateway(control).await;
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    let (upstream_a, requests_a, _, _, task_a) =
+    let (upstream_a, requests_a, status_a, _, task_a) =
         counted_status_provider("lease-secret-a", StatusCode::OK, None, None).await;
-    let (upstream_b, requests_b, _, _, task_b) =
+    let (upstream_b, requests_b, status_b, _, task_b) =
         counted_status_provider("lease-secret-b", StatusCode::OK, None, None).await;
     for (id, upstream, secret) in [
         ("lease-a", &upstream_a, "lease-secret-a"),
@@ -333,6 +335,47 @@ async fn session_leases_bind_accounts_to_their_owners() {
         next.json::<serde_json::Value>().await.unwrap()["generation"],
         2
     );
+
+    // A failed attempt moves the lease to the free account within its
+    // generation, and the next request goes straight there.
+    let released = lifecycle(
+        Some(managed),
+        Some(owner('b')),
+        serde_json::json!({"action":"release","generation":2}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(released.status(), StatusCode::OK);
+    let (leased_status, leased_requests, free_requests) = if a_served == 1 {
+        (&status_a, &requests_a, &requests_b)
+    } else {
+        (&status_b, &requests_b, &requests_a)
+    };
+    leased_status.store(500, Ordering::SeqCst);
+    let (leased_before, free_before) = (
+        leased_requests.load(Ordering::SeqCst),
+        free_requests.load(Ordering::SeqCst),
+    );
+    let moved = managed_chat(Some(owner('a')), Some("1")).await.unwrap();
+    assert_eq!(moved.status(), StatusCode::OK);
+    assert_eq!(leased_requests.load(Ordering::SeqCst), leased_before + 1);
+    assert_eq!(free_requests.load(Ordering::SeqCst), free_before + 1);
+    let status = lifecycle(
+        Some(managed),
+        Some(owner('a')),
+        serde_json::json!({"action":"status","generation":1}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(status.status(), StatusCode::OK);
+    assert_eq!(
+        status.json::<serde_json::Value>().await.unwrap()["state"],
+        "ACTIVE"
+    );
+    let again = managed_chat(Some(owner('a')), Some("1")).await.unwrap();
+    assert_eq!(again.status(), StatusCode::OK);
+    assert_eq!(leased_requests.load(Ordering::SeqCst), leased_before + 1);
+    assert_eq!(free_requests.load(Ordering::SeqCst), free_before + 2);
 
     gateway_task.abort();
     task_a.abort();
