@@ -181,9 +181,9 @@ async fn custom_video_models_and_video_combos_generate() {
         StatusCode::OK
     );
     for (id, models) in [
-        ("video-combo", vec!["slow", "broken", "plain"]),
-        ("video-broken", vec!["broken"]),
-        ("video-chat", vec!["chat-only"]),
+        ("video-combo", &["slow", "broken", "plain"][..]),
+        ("video-broken", &["broken"][..]),
+        ("video-chat", &["chat-only"][..]),
     ] {
         let targets: Vec<serde_json::Value> = models
             .iter()
@@ -306,9 +306,20 @@ async fn custom_video_models_and_video_combos_generate() {
 
     // The model list types a custom model by its endpoints (legacy
     // `classifyModelSupportedEndpoints`); a chat-only one stays a chat row.
+    // Provider models are listed for a key that may use chat, so the list is
+    // read with a key without an endpoint restriction.
+    let list_key = "custom-video-list-key-12345678901234567890";
+    assert_eq!(
+        put(
+            "/api/admin/client-keys/custom-video-list",
+            serde_json::json!({"label":"custom-video-list","api_key":list_key})
+        )
+        .await,
+        StatusCode::OK
+    );
     let listed: serde_json::Value = client
         .get(format!("{base}/v1/models"))
-        .bearer_auth(video_key)
+        .bearer_auth(list_key)
         .send()
         .await
         .unwrap()

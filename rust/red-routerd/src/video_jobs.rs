@@ -2514,12 +2514,13 @@ async fn video_combo_targets(
     let tenant = policy
         .identity()
         .map_or("red", |identity| identity.tenant_id.as_ref());
-    let id = match routes.contains_key(name) {
-        true => name,
-        false => match aliases.resolve_route(tenant, name) {
+    let id = if routes.contains_key(name) {
+        name
+    } else {
+        match aliases.resolve_route(tenant, name) {
             Some(found) => found.id,
             None => return Ok(None),
-        },
+        }
     };
     let Some(route) = routes
         .get(id)
