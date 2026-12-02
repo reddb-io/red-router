@@ -12484,6 +12484,10 @@ include!("cases/audio_transcription.rs");
 include!("cases/media_endpoints.rs");
 include!("cases/media_usage.rs");
 include!("cases/media_check_order.rs");
+include!("cases/video_generation.rs");
+include!("cases/text_completions.rs");
+include!("cases/token_count_routes.rs");
+include!("cases/provider_scoped_routes.rs");
 include!("cases/client_key_rotation.rs");
 include!("cases/tenant_lifecycle.rs");
 include!("cases/tenant_portal.rs");
@@ -12501,6 +12505,8 @@ include!("cases/usage_export_deliveries.rs");
 include!("cases/log_export_destinations.rs");
 include!("cases/log_export_runs.rs");
 include!("cases/memory.rs");
+include!("cases/a2a.rs");
+include!("cases/acp_agents.rs");
 
 include!("cases/provider_nodes.rs");
 
@@ -12523,6 +12529,15 @@ include!("cases/legacy_cline.rs");
 include!("cases/legacy_kiro.rs");
 
 include!("cases/legacy_cursor.rs");
+include!("cases/legacy_qoder.rs");
+
+include!("cases/legacy_codebuddy.rs");
+
+include!("cases/legacy_muse_code.rs");
+
+include!("cases/legacy_kimi_coding.rs");
+
+include!("cases/legacy_gitlab_duo.rs");
 
 include!("cases/legacy_github.rs");
 include!("cases/github_token_renewal.rs");
@@ -12538,6 +12553,7 @@ include!("cases/client_key_public_models.rs");
 include!("cases/client_key_limits.rs");
 
 include!("cases/client_key_spend_windows.rs");
+include!("cases/pricing_admin.rs");
 
 include!("cases/banned_signals.rs");
 
@@ -12594,6 +12610,10 @@ include!("cases/model_capability_overrides.rs");
 include!("cases/quota_pools.rs");
 include!("cases/cli_tokens.rs");
 include!("cases/proxy_registry.rs");
+include!("cases/registered_keys.rs");
+include!("cases/explain_routing.rs");
+include!("cases/ws_bridge.rs");
+include!("cases/provider_images.rs");
 include!("cases/skills.rs");
 include!("cases/skill_builtins.rs");
 include!("cases/memory_tools.rs");

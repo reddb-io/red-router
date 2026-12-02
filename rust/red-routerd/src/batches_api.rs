@@ -33,14 +33,6 @@ const LEGACY_ENDPOINTS: [&str; 7] = [
     "/v1/images/generations",
     "/v1/videos/generations",
 ];
-/// The legacy endpoints the daemon serves.
-const SERVED_ENDPOINTS: [&str; 5] = [
-    "/v1/responses",
-    "/v1/chat/completions",
-    "/v1/embeddings",
-    "/v1/moderations",
-    "/v1/images/generations",
-];
 const DEFAULT_BATCH_EXPIRATION_SECONDS: i64 = 30 * 24 * 60 * 60;
 const DEFAULT_LIST_LIMIT: u64 = 20;
 const MAX_LIST_LIMIT: u64 = 100;
@@ -1029,9 +1021,6 @@ fn parse_new_batch(body: &Value) -> Result<NewBatch, FileRefusal> {
         }
         Some(_) => return Err(invalid("output_expires_after must be an object")),
     };
-    if !SERVED_ENDPOINTS.contains(&endpoint) {
-        return Err(invalid("This batch endpoint is not served by this router"));
-    }
     Ok(NewBatch {
         input_file_id: input_file_id.to_owned(),
         endpoint: endpoint.to_owned(),
@@ -1573,9 +1562,19 @@ mod tests {
             json!({"input_file_id":"f","endpoint":"/v1/other","completion_window":"24h"}),
             json!({"input_file_id":"f","endpoint":"/v1/chat/completions","completion_window":"48h"}),
             json!({"input_file_id":"f","endpoint":"/v1/chat/completions","completion_window":"24h","output_expires_after":{"anchor":"created_at","seconds":60}}),
-            json!({"input_file_id":"f","endpoint":"/v1/completions","completion_window":"24h"}),
+            json!({"input_file_id":"f","endpoint":"/v1/audio/speech","completion_window":"24h"}),
         ] {
             assert!(parse_new_batch(&body).is_err(), "{body}");
+        }
+        // Every legacy batch endpoint is served.
+        for endpoint in LEGACY_ENDPOINTS {
+            assert!(
+                parse_new_batch(
+                    &json!({"input_file_id":"f","endpoint":endpoint,"completion_window":"24h"})
+                )
+                .is_ok(),
+                "{endpoint}"
+            );
         }
         assert_eq!(parse_limit(None).unwrap(), 20);
         assert_eq!(

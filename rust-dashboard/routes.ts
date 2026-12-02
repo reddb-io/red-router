@@ -9,6 +9,7 @@ export type SpaPageId =
   | "compression"
   | "keys"
   | "budgets"
+  | "pricing"
   | "quota-share"
   | "usage-sinks"
   | "webhooks"
@@ -19,12 +20,15 @@ export type SpaPageId =
   | "audit"
   | "guardrails"
   | "memory"
+  | "a2a"
+  | "acp-agents"
   | "oidc"
   | "access-tokens"
   | "proxies"
-  | "skills"
   | "settings"
-  | "setup";
+  | "setup"
+  | "translator"
+  | "skills";
 
 export interface SpaPageRoute {
   id: SpaPageId;
@@ -60,7 +64,8 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     id: "playground",
     path: "/dashboard/playground",
     label: "Playground",
-    aliases: ["/tools/playground"],
+    aliases: ["/tools/playground", "/dashboard/media-providers"],
+    prefixes: ["/dashboard/media-providers/"],
   },
   {
     id: "providers",
@@ -121,6 +126,12 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/budgets",
     label: "Budgets",
     aliases: ["/dashboard/costs/budget", "/observe/costs/budget"],
+  },
+  {
+    id: "pricing",
+    path: "/dashboard/costs/pricing",
+    label: "Pricing",
+    aliases: ["/dashboard/settings/pricing", "/observe/costs/pricing"],
   },
   {
     id: "quota-share",
@@ -197,6 +208,17 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     label: "Memory",
   },
   {
+    id: "a2a",
+    path: "/dashboard/a2a",
+    label: "A2A",
+  },
+  {
+    id: "acp-agents",
+    path: "/dashboard/acp-agents",
+    label: "ACP agents",
+    aliases: ["/agents/acp-agents"],
+  },
+  {
     id: "oidc",
     path: "/dashboard/oidc",
     label: "Single sign-on",
@@ -213,11 +235,6 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/system/proxy",
     label: "Outbound proxies",
     aliases: ["/system/proxy", "/dashboard/settings/proxy", "/system/settings/proxy"],
-  },
-  {
-    id: "skills",
-    path: "/dashboard/skills",
-    label: "Skills",
   },
   {
     id: "settings",
@@ -242,6 +259,17 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/setup",
     label: "Setup",
     aliases: ["/dashboard/onboarding", "/home/setup"],
+  },
+  {
+    id: "translator",
+    path: "/dashboard/translator",
+    label: "Translator",
+    aliases: ["/tools/translator"],
+  },
+  {
+    id: "skills",
+    path: "/dashboard/skills",
+    label: "Skills",
   },
 ] as const;
 

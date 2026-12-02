@@ -24,6 +24,10 @@ pub(crate) const MAX_RATE_WINDOW_SECS: u64 = 31_536_000;
 pub(crate) const MAX_RATE_WINDOWS: usize = 16;
 /// The largest request count a custom rate window may allow.
 pub(crate) const MAX_RATE_WINDOW_LIMIT: u32 = 10_000_000;
+/// The most key groups a key may belong to.
+pub(crate) const MAX_KEY_GROUPS: usize = 64;
+/// The longest key group id.
+const MAX_KEY_GROUP_ID: usize = 128;
 
 /// A legacy custom rate rule (`api_keys.rate_limits`, `{limit, window}`) on
 /// a window other than the minute and the day, which are the key's
@@ -65,6 +69,12 @@ pub struct KeyRuntimeLimits {
     /// weekly quota window; none is no limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weekly_spend_limit_microusd: Option<u64>,
+    /// Legacy key groups (`key_groups`/`key_group_members`): the ids of
+    /// the groups the key belongs to, in resolution order. Guardrail
+    /// `by_group` assignments apply in this order, before `by_key`
+    /// (legacy `resolveGuardrails`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<String>,
 }
 
 impl KeyRuntimeLimits {
@@ -93,6 +103,10 @@ impl KeyRuntimeLimits {
             .into_iter()
             .flatten()
             .any(|limit| !(1..=crate::spend_windows::MAX_SPEND_LIMIT_MICROUSD).contains(&limit))
+            || self.groups.len() > MAX_KEY_GROUPS
+            || self.groups.iter().enumerate().any(|(index, group)| {
+                !valid_group_id(group) || self.groups[..index].contains(group)
+            })
         {
             return Err("invalid client key runtime limits");
         }
@@ -110,6 +124,15 @@ impl KeyRuntimeLimits {
     pub(crate) fn encode(&self) -> String {
         serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned())
     }
+}
+
+/// A key group id: 1 to 128 characters, without surrounding whitespace or
+/// control characters.
+pub(crate) fn valid_group_id(group: &str) -> bool {
+    !group.is_empty()
+        && group.len() <= MAX_KEY_GROUP_ID
+        && group.trim() == group
+        && !group.chars().any(char::is_control)
 }
 
 /// Legacy `extractExternalSessionId`, else `generateSessionId(body)`: the
@@ -267,8 +290,12 @@ mod tests {
             }],
             daily_spend_limit_microusd: Some(5_000_000),
             weekly_spend_limit_microusd: Some(20_000_000),
+            groups: vec!["team-b".to_owned(), "team-a".to_owned()],
         };
         assert_eq!(KeyRuntimeLimits::decode(&limits.encode()).unwrap(), limits);
+        assert!(KeyRuntimeLimits::decode(r#"{"groups":["a","a"]}"#).is_err());
+        assert!(KeyRuntimeLimits::decode(r#"{"groups":[""]}"#).is_err());
+        assert!(KeyRuntimeLimits::decode(r#"{"groups":[" a"]}"#).is_err());
         assert!(
             KeyRuntimeLimits::decode(r#"{"rate_windows":[{"window_secs":0,"limit":1}]}"#).is_err()
         );

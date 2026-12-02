@@ -37,6 +37,12 @@ pub mod web_fetch;
 #[path = "webhooks.rs"]
 pub mod webhooks;
 
+#[path = "a2a_reports.rs"]
+mod a2a_reports;
+#[path = "a2a_tasks.rs"]
+pub mod a2a_tasks;
+#[path = "acp_agents.rs"]
+pub mod acp_agents;
 #[path = "batches_api.rs"]
 pub mod batches_api;
 #[path = "cli_tokens.rs"]
@@ -49,8 +55,12 @@ pub mod fallback_chains;
 pub mod files_api;
 #[path = "github_token_renewal.rs"]
 mod github_token_renewal;
+#[path = "gitlab_duo_refresh.rs"]
+mod gitlab_duo_refresh;
 #[path = "guardrail_events.rs"]
 pub mod guardrail_events;
+#[path = "kimi_coding_refresh.rs"]
+mod kimi_coding_refresh;
 #[path = "kiro_refresh.rs"]
 mod kiro_refresh;
 #[path = "learned_queue_limits.rs"]
@@ -67,18 +77,26 @@ pub mod log_export;
 pub mod managed_model_aliases;
 #[path = "memories.rs"]
 pub mod memories;
+#[path = "muse_code_refresh.rs"]
+mod muse_code_refresh;
+#[path = "pricing.rs"]
+pub mod pricing;
 #[path = "proxy_health.rs"]
 pub mod proxy_health;
 #[path = "proxy_registry.rs"]
 pub mod proxy_registry;
 #[path = "proxy_subscriptions.rs"]
 pub mod proxy_subscriptions;
+#[path = "qoder_cn_session.rs"]
+mod qoder_cn_session;
 #[path = "quota_pools.rs"]
 pub mod quota_pools;
 #[path = "quota_schedules.rs"]
 pub mod quota_schedules;
 #[path = "quota_share.rs"]
 pub mod quota_share;
+#[path = "registered_keys.rs"]
+pub mod registered_keys;
 #[path = "response_cache_store.rs"]
 pub mod response_cache_store;
 #[path = "routing_api.rs"]
@@ -91,6 +109,10 @@ pub mod tenant_portal;
 pub mod tenant_profiles;
 #[path = "tenant_users.rs"]
 pub mod tenant_users;
+#[path = "translator_api.rs"]
+pub mod translator_api;
+#[path = "video_jobs.rs"]
+pub mod video_jobs;
 
 use crate::{
     availability::{AvailabilityStatus, ConnectionCooldownProfile, ProviderAvailability},
@@ -165,6 +187,9 @@ const PROVIDER_QUOTA_POLL_GAP: Duration = Duration::from_millis(500);
 const PROVIDER_QUOTA_LEASE_MS: i64 = 15_000;
 const PROVIDER_QUOTA_TTL_SECONDS: u64 = 180;
 const PROVIDER_QUOTA_MAX_BODY_BYTES: usize = 512 * 1024;
+/// The quota fetch deadline; a registry proxy client carries no overall
+/// timeout of its own, so the direct client's is set per request.
+const PROVIDER_QUOTA_TIMEOUT: Duration = Duration::from_secs(30);
 const USAGE_MAINTENANCE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const USAGE_MAINTENANCE_BATCH_SIZE: i64 = 10_000;
 const CONTEXT_RELAY_GENERATION_LEASE_MS: i64 = 60_000;
@@ -329,6 +354,9 @@ struct OAuthRefreshConfig {
     github_oauth_endpoint: reqwest::Url,
     cline_endpoint: reqwest::Url,
     cursor_endpoint: reqwest::Url,
+    codebuddy_cn_endpoint: reqwest::Url,
+    codebuddy_intl_endpoint: reqwest::Url,
+    muse_code_endpoint: reqwest::Url,
     /// The test server standing in for every Kiro refresh endpoint.
     kiro_test_endpoint: Option<reqwest::Url>,
     xai_endpoint: reqwest::Url,
@@ -1035,6 +1063,9 @@ pub struct ClientKeyInput {
     /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
     /// beyond the minute and the day).
     pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
+    /// Omitted keeps the key groups (ids, in resolution order) that guardrail
+    /// `by_group` assignments match.
+    pub groups: Option<Vec<String>>,
     /// Omitted keeps the daily spend limit in USD (03:00 UTC days); 0
     /// removes it.
     pub daily_spend_limit_usd: Option<f64>,
@@ -1091,6 +1122,9 @@ pub struct ClientKeyIssueInput {
     /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
     /// beyond the minute and the day).
     pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
+    /// Omitted keeps the key groups (ids, in resolution order) that guardrail
+    /// `by_group` assignments match.
+    pub groups: Option<Vec<String>>,
     /// Omitted keeps the daily spend limit in USD (03:00 UTC days); 0
     /// removes it.
     pub daily_spend_limit_usd: Option<f64>,
@@ -1256,6 +1290,7 @@ impl ClientKeyIssueInput {
             response_cache_bypass: self.response_cache_bypass,
             compression_disabled: self.compression_disabled,
             rate_windows: self.rate_windows,
+            groups: self.groups,
             daily_spend_limit_usd: self.daily_spend_limit_usd,
             weekly_spend_limit_usd: self.weekly_spend_limit_usd,
             enabled: self.enabled,
@@ -1297,6 +1332,8 @@ pub struct ClientKeyView {
     pub compression_disabled: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rate_windows: Vec<crate::client_key_limits::RateWindow>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daily_spend_limit_usd: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2169,6 +2206,14 @@ impl OAuthRefreshConfig {
                 .map_err(|_| "invalid Cline OAuth refresh URL")?,
             cursor_endpoint: reqwest::Url::parse(crate::cursor::REFRESH_URL)
                 .map_err(|_| "invalid Cursor token exchange URL")?,
+            codebuddy_cn_endpoint: reqwest::Url::parse(crate::codebuddy::Edition::Cn.refresh_url())
+                .map_err(|_| "invalid CodeBuddy CN refresh URL")?,
+            codebuddy_intl_endpoint: reqwest::Url::parse(
+                crate::codebuddy::Edition::Intl.refresh_url(),
+            )
+            .map_err(|_| "invalid CodeBuddy international refresh URL")?,
+            muse_code_endpoint: reqwest::Url::parse(crate::muse_code::MINT_URL)
+                .map_err(|_| "invalid Muse Code key mint URL")?,
             kiro_test_endpoint: None,
             xai_endpoint: reqwest::Url::parse(XAI_OAUTH_TOKEN_URL)
                 .map_err(|_| "invalid xAI OAuth token URL")?,
@@ -2278,6 +2323,18 @@ impl OAuthRefreshConfig {
         cursor_endpoint.set_path("/cursor-refresh");
         cursor_endpoint.set_query(None);
         cursor_endpoint.set_fragment(None);
+        let mut codebuddy_cn_endpoint = codex_endpoint.clone();
+        codebuddy_cn_endpoint.set_path("/codebuddy-cn-refresh");
+        codebuddy_cn_endpoint.set_query(None);
+        codebuddy_cn_endpoint.set_fragment(None);
+        let mut codebuddy_intl_endpoint = codex_endpoint.clone();
+        codebuddy_intl_endpoint.set_path("/codebuddy-intl-refresh");
+        codebuddy_intl_endpoint.set_query(None);
+        codebuddy_intl_endpoint.set_fragment(None);
+        let mut muse_code_endpoint = codex_endpoint.clone();
+        muse_code_endpoint.set_path("/muse-code-key");
+        muse_code_endpoint.set_query(None);
+        muse_code_endpoint.set_fragment(None);
         let mut xai_endpoint = codex_endpoint.clone();
         xai_endpoint.set_path("/xai-token");
         xai_endpoint.set_query(None);
@@ -2316,6 +2373,9 @@ impl OAuthRefreshConfig {
             github_oauth_endpoint,
             cline_endpoint,
             cursor_endpoint,
+            codebuddy_cn_endpoint,
+            codebuddy_intl_endpoint,
+            muse_code_endpoint,
             kiro_test_endpoint,
             xai_endpoint,
             xai_client_id: "test-xai-client".to_owned(),
@@ -2763,6 +2823,7 @@ impl ControlPlane {
             plane.spawn_oauth_refresh_sync(oauth_refresh_cadence);
             plane.spawn_provider_quota_sync(quota_cadence);
             plane.spawn_usage_maintenance(USAGE_MAINTENANCE_INTERVAL);
+            plane.spawn_memory_cleanup();
             plane.spawn_model_auto_sync();
         }
         // Restored availability and breaker state feeds the webhook alerts too.
@@ -3297,8 +3358,23 @@ impl ControlPlane {
         )
         .await
         .map_err(|_| "credential_unavailable")?;
+        // Legacy quotaCache runs the usage fetch inside the connection's
+        // proxy context (`runWithProxyContext(resolveProxyForConnection)`):
+        // the quota call leaves through the registry proxy the account
+        // resolves to, and an account whose assigned pools are all dead is
+        // not fetched, as for model discovery.
+        let client = match self
+            .account_proxy(&provider.id, Some(provider.provider.as_str()))
+            .await
+        {
+            proxy_registry::AccountProxy::Direct => self.0.oauth_refresh_client.clone(),
+            proxy_registry::AccountProxy::Via(client, _) => client,
+            proxy_registry::AccountProxy::Blocked => return Err("unavailable"),
+        };
         if oauth.oauth_provider == "agy" {
-            return self.fetch_agy_quota(provider, access_token.as_str()).await;
+            return self
+                .fetch_agy_quota(provider, access_token.as_str(), &client)
+                .await;
         }
         let request = match oauth.oauth_provider.as_str() {
             "codex" => {
@@ -3306,9 +3382,9 @@ impl ControlPlane {
                     .codex_quota_account_id(provider)
                     .await
                     .map_err(|_| "session_unavailable")?;
-                self.0
-                    .oauth_refresh_client
+                client
                     .get(self.0.oauth_refresh.codex_quota_endpoint.clone())
+                    .timeout(PROVIDER_QUOTA_TIMEOUT)
                     .bearer_auth(access_token.as_str())
                     .header(header::ACCEPT, "application/json")
                     .header(header::USER_AGENT, CODEX_USAGE_USER_AGENT)
@@ -3316,10 +3392,9 @@ impl ControlPlane {
                     .header("version", CODEX_USAGE_VERSION)
                     .header("chatgpt-account-id", account_id)
             }
-            "claude" => self
-                .0
-                .oauth_refresh_client
+            "claude" => client
                 .get(self.0.oauth_refresh.claude_quota_endpoint.clone())
+                .timeout(PROVIDER_QUOTA_TIMEOUT)
                 .bearer_auth(access_token.as_str())
                 .header(header::ACCEPT, "application/json, text/plain, */*")
                 .header(header::USER_AGENT, CLAUDE_USAGE_USER_AGENT)
@@ -3369,6 +3444,7 @@ impl ControlPlane {
         &self,
         provider: &StoredProvider,
         access_token: &str,
+        client: &reqwest::Client,
     ) -> Result<crate::provider_quota::Observation, &'static str> {
         let project = self
             .agy_quota_project_id(provider)
@@ -3376,6 +3452,7 @@ impl ControlPlane {
             .map_err(|_| "session_unavailable")?;
         let user_quota = self
             .fetch_agy_quota_value(
+                client,
                 &self.0.oauth_refresh.agy_quota_endpoints,
                 access_token,
                 &project,
@@ -3386,6 +3463,7 @@ impl ControlPlane {
         // unavailable, so do not discard a valid model-bucket observation.
         let summary = self
             .fetch_agy_quota_value(
+                client,
                 &self.0.oauth_refresh.agy_quota_summary_endpoints,
                 access_token,
                 &project,
@@ -3398,6 +3476,7 @@ impl ControlPlane {
 
     async fn fetch_agy_quota_value(
         &self,
+        client: &reqwest::Client,
         endpoints: &[reqwest::Url],
         access_token: &str,
         project: &str,
@@ -3405,10 +3484,9 @@ impl ControlPlane {
         let body = serde_json::json!({"project":project}).to_string();
         let mut last_error = "unavailable";
         for endpoint in endpoints {
-            let response = self
-                .0
-                .oauth_refresh_client
+            let response = client
                 .post(endpoint.clone())
+                .timeout(PROVIDER_QUOTA_TIMEOUT)
                 .bearer_auth(access_token)
                 .header(header::ACCEPT, "application/json")
                 .header(header::CONTENT_TYPE, "application/json")
@@ -3703,6 +3781,7 @@ impl ControlPlane {
         // A GitHub account renews its GitHub token first when it is due (legacy
         // refreshGitHubToken), then mints the Copilot token from it.
         let mut kiro_client = None;
+        let mut muse_minted = None;
         let (exchanged, github_renewed) = if oauth.oauth_provider == "github" {
             match self
                 .exchange_github_with_renewal(&provider, refresh_token.as_str())
@@ -3722,6 +3801,28 @@ impl ControlPlane {
                 }
                 Err(failure) => (Err(failure), None),
             }
+        } else if oauth.oauth_provider == "muse-code" {
+            match self.exchange_muse_code_token(refresh_token.as_str()).await {
+                Ok((tokens, minted)) => {
+                    muse_minted = Some(minted);
+                    (Ok(tokens), None)
+                }
+                Err(failure) => (Err(failure), None),
+            }
+        } else if oauth.oauth_provider == "kimi-coding" {
+            // The refresh names the session's Kimi Code device.
+            (
+                self.exchange_kimi_coding_token(&provider, refresh_token.as_str())
+                    .await,
+                None,
+            )
+        } else if oauth.oauth_provider == "gitlab-duo" {
+            // The token endpoint and client id come from the session (the account's instance).
+            (
+                self.exchange_gitlab_duo_token(&provider, refresh_token.as_str())
+                    .await,
+                None,
+            )
         } else {
             (
                 self.exchange_oauth_token(
@@ -3790,6 +3891,10 @@ impl ControlPlane {
                 if let Some(client) = kiro_client.as_ref() {
                     // The re-registered OIDC client refreshes the next time.
                     self.persist_kiro_client(&provider, client).await?;
+                }
+                if let Some(minted) = muse_minted.as_ref() {
+                    // The mint's base URL and account fields replace the session's.
+                    self.persist_muse_code_mint(&provider, minted).await?;
                 }
                 if let Some(project) = agy_project.as_deref() {
                     // Best effort, as the legacy persistence: the rotated token stands either way.
@@ -3870,6 +3975,9 @@ impl ControlPlane {
         }
         if oauth_provider == "cursor" {
             return self.exchange_cursor_token(refresh_token).await;
+        }
+        if let Some(edition) = crate::codebuddy::Edition::of(Some(oauth_provider)) {
+            return self.exchange_codebuddy_token(edition, refresh_token).await;
         }
         let (endpoint, client_id, client_secret, claude) = match oauth_provider {
             "codex" => (
@@ -4181,6 +4289,90 @@ impl ControlPlane {
                 status: Some(status),
             },
         )?;
+        Ok(OAuthTokenPair {
+            access_token: Zeroizing::new(validate_oauth_token(&refreshed.access_token)?),
+            refresh_token: Zeroizing::new(validate_oauth_token(&refreshed.refresh_token)?),
+            expires_at_unix: refreshed.expires_at_unix,
+        })
+    }
+
+    /// Legacy `refreshCodebuddyCnToken` / `refreshCodebuddyIntlToken`: an
+    /// empty JSON POST carrying the refresh token in `X-Refresh-Token`,
+    /// answered `{code: 0, data: {...}}`. The legacy refresh names no
+    /// terminal outcome (every failure is a retryable null), so none is
+    /// terminal here either.
+    async fn exchange_codebuddy_token(
+        &self,
+        edition: crate::codebuddy::Edition,
+        refresh_token: &str,
+    ) -> Result<OAuthTokenPair, OAuthExchangeFailure> {
+        let refresh_token = validate_oauth_token(refresh_token)?;
+        let headers =
+            edition
+                .refresh_headers(&refresh_token)
+                .ok_or(OAuthExchangeFailure::Transient {
+                    category: "invalid_response",
+                    status: None,
+                })?;
+        let endpoint = match edition {
+            crate::codebuddy::Edition::Cn => &self.0.oauth_refresh.codebuddy_cn_endpoint,
+            crate::codebuddy::Edition::Intl => &self.0.oauth_refresh.codebuddy_intl_endpoint,
+        };
+        let response = self
+            .0
+            .oauth_refresh_client
+            .post(endpoint.clone())
+            .headers(headers)
+            .header(header::CONTENT_TYPE.as_str(), "application/json")
+            .body("{}")
+            .timeout(Duration::from_secs(15))
+            .send()
+            .await
+            .map_err(|error| OAuthExchangeFailure::Transient {
+                category: if error.is_timeout() {
+                    "timeout"
+                } else {
+                    "unavailable"
+                },
+                status: None,
+            })?;
+        let status = response.status().as_u16();
+        let body = read_bounded_response(response, OAUTH_REFRESH_MAX_BODY_BYTES)
+            .await
+            .map_err(|category| OAuthExchangeFailure::Transient {
+                category,
+                status: Some(status),
+            })?;
+        if !(200..300).contains(&status) {
+            let value: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let code = oauth_error_code(&value);
+            if oauth_terminal_error(edition.provider(), status, &code) {
+                return Err(OAuthExchangeFailure::Terminal { code, status });
+            }
+            return Err(OAuthExchangeFailure::Transient {
+                category: if status == 429 {
+                    "rate_limited"
+                } else if status >= 500 {
+                    "upstream_error"
+                } else {
+                    "request_rejected"
+                },
+                status: Some(status),
+            });
+        }
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+        let now = unix_time_seconds()
+            .ok()
+            .and_then(|value| i64::try_from(value).ok())
+            .ok_or(OAuthExchangeFailure::Transient {
+                category: "invalid_response",
+                status: Some(status),
+            })?;
+        let refreshed = crate::codebuddy::parse_refresh(edition, &value, &refresh_token, now)
+            .ok_or(OAuthExchangeFailure::Transient {
+                category: "invalid_response",
+                status: Some(status),
+            })?;
         Ok(OAuthTokenPair {
             access_token: Zeroizing::new(validate_oauth_token(&refreshed.access_token)?),
             refresh_token: Zeroizing::new(validate_oauth_token(&refreshed.refresh_token)?),
@@ -5235,23 +5427,33 @@ impl ControlPlane {
         provider: &str,
         model: &str,
     ) -> Result<Option<crate::accounting::TokenPrices>, &'static str> {
-        let Some(metadata) = self.effective_model(tenant, provider, model).await? else {
+        let mut record = serde_json::Map::new();
+        if let Some(cost) = self
+            .effective_model(tenant, provider, model)
+            .await?
+            .and_then(|metadata| metadata.cost)
+        {
+            for (field, price) in [
+                ("input", cost.input),
+                ("output", cost.output),
+                ("cached", cost.cache_read),
+                ("cache_creation", cost.cache_write),
+                ("reasoning", cost.reasoning),
+            ] {
+                if let Some(price) = price {
+                    record.insert(field.to_owned(), serde_json::json!(price));
+                }
+            }
+        }
+        // Legacy pricing precedence: the operator's override record wins
+        // field by field over the synchronized catalog price.
+        if let Some(overrides) = self.operator_model_pricing(provider, model).await? {
+            record.extend(pricing::token_fields(&overrides));
+        }
+        if !record.contains_key("input") || !record.contains_key("output") {
             return Ok(None);
-        };
-        let Some(cost) = metadata.cost else {
-            return Ok(None);
-        };
-        let (Some(input), Some(output)) = (cost.input, cost.output) else {
-            return Ok(None);
-        };
-        crate::accounting::TokenPrices::from_record(&serde_json::json!({
-            "input": input,
-            "output": output,
-            "cached": cost.cache_read,
-            "cache_creation": cost.cache_write,
-            "reasoning": cost.reasoning,
-        }))
-        .map(Some)
+        }
+        crate::accounting::TokenPrices::from_record(&serde_json::Value::Object(record)).map(Some)
     }
 
     /// Legacy calculateModalCost: the provider's pricing record for the model
@@ -5269,6 +5471,10 @@ impl ControlPlane {
             UsageKind::Image => ["output_cost_per_image", "input_cost_per_image"],
             UsageKind::Speech => ["input_cost_per_character", "output_cost_per_character"],
             UsageKind::Transcription => ["input_cost_per_second", "output_cost_per_second"],
+            UsageKind::Video => [
+                "output_cost_per_video_per_second",
+                "input_cost_per_video_per_second",
+            ],
             UsageKind::Tokens => return Err("token usage has no unit price"),
             UsageKind::Search => return Err("search usage is priced by the search registry"),
         };
@@ -7671,6 +7877,11 @@ impl ControlPlane {
                         | "cline"
                         | "kiro"
                         | "cursor"
+                        | "codebuddy-cn"
+                        | "codebuddy-intl"
+                        | "muse-code"
+                        | "kimi-coding"
+                        | "gitlab-duo"
                 ) {
                     return Err("unsupported OAuth provider");
                 }
@@ -9517,6 +9728,9 @@ impl ControlPlane {
                 }
                 if let Some(windows) = input.rate_windows.clone() {
                     limits.rate_windows = windows;
+                }
+                if let Some(groups) = input.groups.clone() {
+                    limits.groups = groups;
                 }
                 if let Some(usd) = input.daily_spend_limit_usd {
                     limits.daily_spend_limit_microusd = crate::spend_windows::limit_micros(usd)?;
@@ -12257,6 +12471,11 @@ impl ControlPlane {
                         | "cline"
                         | "kiro"
                         | "cursor"
+                        | "codebuddy-cn"
+                        | "codebuddy-intl"
+                        | "muse-code"
+                        | "kimi-coding"
+                        | "gitlab-duo"
                 ) || record.generation < 0
                     || record.refresh_token_ciphertext.is_empty()
                 {
@@ -14141,6 +14360,7 @@ fn client_view(record: &StoredClientKey) -> Result<ClientKeyView, &'static str> 
         response_cache_bypass: limits.response_cache_bypass,
         compression_disabled: limits.compression_disabled,
         rate_windows: limits.rate_windows.clone(),
+        groups: limits.groups.clone(),
         daily_spend_limit_usd: limits
             .daily_spend_limit_microusd
             .map(|micros| micros as f64 / 1_000_000.0),
@@ -15279,6 +15499,7 @@ fn validate_scope_list(values: &[String]) -> Result<(), &'static str> {
                     | "inference:audio"
                     | "inference:moderations"
                     | "inference:rerank"
+                    | "inference:video"
                     | crate::self_service::SELF_USAGE_SCOPE
                     | crate::self_service::SELF_ACCOUNT_QUOTA_SCOPE
                     | crate::self_service::MANAGE_SCOPE
@@ -15303,6 +15524,7 @@ fn validate_endpoint_list(values: &[String]) -> Result<(), &'static str> {
                     | "audio"
                     | "moderations"
                     | "rerank"
+                    | "video"
                     | "files"
                     | "batches"
                     | "web-fetch"
@@ -15814,6 +16036,12 @@ fn oauth_rotation_group(provider: &str, provider_id: &str) -> Result<String, &'s
         "cline" => "cline-workos",
         "kiro" => "kiro-aws",
         "cursor" => return Ok(format!("cursor-session:{provider_id}")),
+        // Not grouped by the legacy serializer: each gateway refreshes on its own lane.
+        "codebuddy-cn" => "codebuddy-cn",
+        "codebuddy-intl" => "codebuddy-intl",
+        "muse-code" => "muse-code-dca",
+        "kimi-coding" => "kimi-coding",
+        "gitlab-duo" => "gitlab-duo",
         _ => return Err("unsupported OAuth provider"),
     }
     .to_owned())
@@ -16355,6 +16583,11 @@ fn oauth_terminal_error(provider: &str, status: u16, code: &str) -> bool {
         }
         "cline" => crate::cline::terminal_refresh_error(code),
         "cursor" => crate::cursor::terminal_refresh_status(status),
+        // Legacy refreshCodebuddy*Token returns a retryable null on every failure.
+        "codebuddy-cn" | "codebuddy-intl" => false,
+        "muse-code" => crate::muse_code::terminal_mint_status(status),
+        "kimi-coding" => crate::kimi_coding::terminal_refresh_error(code),
+        "gitlab-duo" => crate::gitlab_duo::terminal_refresh_error(code),
         "kiro" => matches!(
             code,
             "InvalidGrantException" | "ExpiredTokenException" | "invalid_grant" | "invalid_client"

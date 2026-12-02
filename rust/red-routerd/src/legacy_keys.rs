@@ -55,7 +55,6 @@ const COLUMNS: &[&str] = &[
 const POLICY_TABLES: &[&str] = &[
     "domain_budgets",
     "budget_assignments",
-    "key_group_members",
     "api_key_context_sources",
     "model_combo_mappings",
 ];
@@ -134,6 +133,17 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
             let count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM \"{table}\""))
                 .fetch_one(&mut *snapshot).await.map_err(|_| "cannot inspect legacy policies")?;
             if count != 0 { return Err("legacy policy, quota or reservation requires migration; no keys imported"); }
+        }
+        // Key groups import as each key's group list (import_key_groups); a
+        // schema without the group and permission tables must have no members.
+        let group_tables: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('key_groups','key_group_members','group_model_permissions')")
+            .fetch_all(&mut *snapshot).await.map_err(|_| "cannot inspect legacy policy schema")?;
+        if !group_tables.iter().any(|table| table == "key_group_members") { return Err("legacy policy schema incomplete; no keys imported"); }
+        let key_groups = group_tables.len() == 3;
+        if !key_groups {
+            let members: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM key_group_members")
+                .fetch_one(&mut *snapshot).await.map_err(|_| "cannot inspect legacy policies")?;
+            if members != 0 { return Err("legacy policy, quota or reservation requires migration; no keys imported"); }
         }
         // Model token limits have a native adoption path. Refuse older or
         // unknown table shapes and provider/global scopes instead of silently
@@ -219,6 +229,7 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                 rate_windows: Vec::new(),
                 daily_spend_limit_microusd: None,
                 weekly_spend_limit_microusd: None,
+                groups: Vec::new(),
             };
             if number("chaos_mode_enabled")?.unwrap_or(0) != 0 { return Err("legacy key policy is unsupported; no keys imported"); }
             let usage_limit_enabled = match number("usage_limit_enabled")?.unwrap_or(0) {
@@ -253,13 +264,16 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                 let limit = row.try_get::<Option<f64>, _>(field).map_err(|_| "invalid legacy key")?;
                 import_spend_limit(usage_limit_enabled, limit)
             };
+            let groups = if key_groups { import_key_groups(&mut snapshot, &id).await? } else { Vec::new() };
             let limits = crate::client_key_limits::KeyRuntimeLimits {
                 rate_windows,
                 daily_spend_limit_microusd: spend_limit("daily_usage_limit_usd")?,
                 weekly_spend_limit_microusd: spend_limit("weekly_usage_limit_usd")?,
+                groups,
                 ..limits
-            }
-            .encode();
+            };
+            limits.validate().map_err(|_| "unsupported legacy key limits; no keys imported")?;
+            let limits = limits.encode();
             // The prompt compression and response cache opt-outs are imported
             // above; anything other than 0 or 1 is refused.
             if !matches!(number("compression_enabled")?, Some(0 | 1)) {
@@ -473,8 +487,8 @@ fn import_endpoint_grants(value: Option<&str>) -> Result<String, &'static str> {
     let mut grants: Vec<String> = Vec::new();
     for category in &categories {
         match category.as_str() {
-            "chat" | "embeddings" | "images" | "audio" | "moderations" | "rerank" | "files"
-            | "batches" | "web-fetch" | "search" => {
+            "chat" | "embeddings" | "images" | "audio" | "moderations" | "rerank" | "video"
+            | "files" | "batches" | "web-fetch" | "search" => {
                 if !grants.contains(category) {
                     grants.push(category.clone());
                 }
@@ -499,6 +513,40 @@ fn import_spend_limit(enabled: bool, limit: Option<f64>) -> Result<Option<u64>, 
         Some(limit) => crate::spend_windows::limit_micros(limit)
             .map_err(|_| "unsupported legacy spending limit; no keys imported"),
     }
+}
+
+/// Legacy key groups (`getKeyGroupsForApiKey`): the key's active groups,
+/// ordered by group name like the legacy lookup. A group membership also
+/// gates the key's models (`checkKeyModelAccess`: deny rules first, then an
+/// explicit allow, so a group without rules denies every model); that gate
+/// is not ported, so a key imports its groups only when they leave every
+/// model allowed (no deny rule and an unconditional `*` allow), and is
+/// refused otherwise.
+async fn import_key_groups(
+    snapshot: &mut SqliteConnection,
+    key: &str,
+) -> Result<Vec<String>, &'static str> {
+    const ACTIVE: &str = "SELECT g.id FROM key_groups g INNER JOIN key_group_members m ON g.id = m.group_id WHERE m.key_id = ? AND g.is_active = 1";
+    let groups: Vec<String> =
+        sqlx::query_scalar(&format!("{ACTIVE} ORDER BY g.name ASC, g.id ASC"))
+            .bind(key)
+            .fetch_all(&mut *snapshot)
+            .await
+            .map_err(|_| "cannot read legacy key groups")?;
+    if groups.is_empty() {
+        return Ok(groups);
+    }
+    let (denies, allows_all): (i64, i64) = sqlx::query_as(&format!(
+        "SELECT COALESCE(SUM(CASE WHEN access_type <> 'allow' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN access_type = 'allow' AND model_pattern = '*' AND COALESCE(provider, '') = '' THEN 1 ELSE 0 END), 0) FROM group_model_permissions WHERE group_id IN ({ACTIVE})"
+    ))
+    .bind(key)
+    .fetch_one(&mut *snapshot)
+    .await
+    .map_err(|_| "cannot read legacy key group permissions")?;
+    if denies != 0 || allows_all == 0 {
+        return Err("legacy key group model permissions require migration; no keys imported");
+    }
+    Ok(groups)
 }
 
 /// A legacy key's custom rate rules (`{limit, window}` in seconds, fixed

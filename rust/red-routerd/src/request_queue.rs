@@ -478,6 +478,37 @@ pub(crate) fn limiter(connection: &str) -> Arc<ConnectionLimiter> {
         .clone()
 }
 
+/// A connection with queued or running requests (legacy
+/// `getRateLimitStatus` entries the health report lists).
+pub(crate) struct QueueActivity {
+    pub(crate) connection: String,
+    pub(crate) queued: u32,
+    pub(crate) running: u32,
+    /// The configured concurrency (0 before the limiter is configured).
+    pub(crate) max_concurrent: u32,
+}
+
+/// The connections with queued or running requests now.
+pub(crate) fn activity() -> Vec<QueueActivity> {
+    let Ok(limiters) = LIMITERS.lock() else {
+        return Vec::new();
+    };
+    limiters
+        .iter()
+        .filter_map(|(connection, limiter)| {
+            let state = limiter.state.lock().ok()?;
+            (state.queued > 0 || state.in_flight > 0).then(|| QueueActivity {
+                connection: connection.clone(),
+                queued: state.queued,
+                running: state.in_flight,
+                max_concurrent: state
+                    .settings
+                    .map_or(0, |settings| settings.concurrent_requests),
+            })
+        })
+        .collect()
+}
+
 /// A learned cap to persist: connection, cap and when it was learned.
 pub(crate) type LearnedCap = (String, crate::request_cap::RequestCap, u64);
 
