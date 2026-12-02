@@ -608,6 +608,148 @@ impl ControlPlane {
     }
 }
 
+/// The legacy fence lease of one server-owned call.
+const FENCE_LEASE_MS: u64 = 120_000;
+
+/// Legacy `skillExecutor.executeClaimed`: the skill runs without a history
+/// row (the fence keeps it); a failed run is an error.
+async fn run_claimed(
+    skill: &Skill,
+    identifier: &str,
+    api_key_id: &str,
+    input: &Value,
+) -> Result<Value, String> {
+    if !skill.enabled {
+        return Err(format!("Skill is disabled: {identifier}"));
+    }
+    let Some(run) = run_builtin(&skill.handler, api_key_id, input).await else {
+        return Err(format!("Handler not found: {}", skill.handler));
+    };
+    if run.status != "success" {
+        return Err(format!(
+            "Skill execution failed: {}",
+            run.error.as_deref().unwrap_or("unknown error")
+        ));
+    }
+    Ok(run.output.unwrap_or(Value::Null))
+}
+
+/// What the server-owned tool loop may run for one request (legacy
+/// `ExecutionContext`).
+pub(crate) struct LoopTools {
+    pub(crate) api_key_id: String,
+    pub(crate) session_id: String,
+    pub(crate) request_identity: String,
+    /// The memory tools are on (memory on).
+    pub(crate) memory_tools: bool,
+    /// The skills the key sees, when skill execution is on.
+    pub(crate) skills: Vec<Skill>,
+}
+
+impl ControlPlane {
+    /// Runs one server-owned call's handler: its projected result or the
+    /// error it throws.
+    async fn run_loop_call(
+        &self,
+        tools: &LoopTools,
+        call: &crate::tool_loop::ToolCall,
+    ) -> Result<Value, String> {
+        if let Some(tool) = crate::memory_tools::tool_for(&call.name).filter(|_| tools.memory_tools)
+        {
+            let pool = self.memory_pool().await?;
+            let settings = self.memory_settings().await;
+            let context = crate::memory_tools::Context {
+                pool,
+                settings: &settings,
+                api_key_id: &tools.api_key_id,
+                session_id: &tools.session_id,
+            };
+            let value = crate::memory_tools::run(tool, &call.arguments, &context).await?;
+            return Ok(crate::skill_builtins::project_for_boundary(&value));
+        }
+        let visible: Vec<&Skill> = tools.skills.iter().collect();
+        let identifier = crate::skill_injection::called_skill(&call.name);
+        let Some(skill) = find_skill(&visible, &identifier) else {
+            return Err(format!("No handler for tool: {}", call.name));
+        };
+        let value = run_claimed(skill, &identifier, &tools.api_key_id, &call.arguments).await?;
+        Ok(crate::skill_builtins::project_for_boundary(&value))
+    }
+
+    /// Legacy `executeServerOwned` with the execution fence: each call runs
+    /// once per request identity; a retry replays its result.
+    pub(crate) async fn run_loop_calls(
+        &self,
+        tools: &LoopTools,
+        calls: &[crate::tool_loop::ToolCall],
+    ) -> Result<Vec<crate::tool_loop::Executed>, crate::tool_loop::ExecutionError> {
+        use crate::tool_fence::{Claim, Finished};
+        use crate::tool_loop::{Executed, ExecutionError};
+        let pool = self
+            .skill_pool()
+            .await
+            .map_err(|_| ExecutionError::Unknown)?;
+        let replay = |call: &crate::tool_loop::ToolCall, finished: Finished| {
+            if finished.success {
+                Ok(Executed {
+                    id: call.id.clone(),
+                    name: call.name.clone(),
+                    result: crate::skill_builtins::project_for_boundary(&finished.output),
+                    replayed: true,
+                })
+            } else {
+                Err(ExecutionError::Failed(finished.error))
+            }
+        };
+        let mut results = Vec::with_capacity(calls.len());
+        for call in calls {
+            let digest = crate::tool_loop::canonical_sha256(&call.arguments);
+            let fence = crate::tool_fence::Call {
+                api_key_id: &tools.api_key_id,
+                request_identity: &tools.request_identity,
+                tool_call_id: &call.id,
+                tool_name: &call.name,
+                input_digest: &digest,
+            };
+            let claim = crate::tool_fence::claim(pool, &fence, FENCE_LEASE_MS)
+                .await
+                .map_err(|_| ExecutionError::Unknown)?;
+            match claim {
+                Claim::Claimed(id) => {
+                    let started = std::time::Instant::now();
+                    let result = self.run_loop_call(tools, call).await;
+                    let duration = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    let _ = crate::tool_fence::finalize(
+                        pool,
+                        &id,
+                        result.as_ref().map_err(String::as_str),
+                        duration,
+                    )
+                    .await;
+                    match result {
+                        Ok(value) => results.push(Executed {
+                            id: call.id.clone(),
+                            name: call.name.clone(),
+                            result: value,
+                            replayed: false,
+                        }),
+                        Err(error) => return Err(ExecutionError::Failed(Some(safe_error(&error)))),
+                    }
+                }
+                Claim::Replay(finished) => results.push(replay(call, finished)?),
+                Claim::InProgress(id) => match crate::tool_fence::wait(pool, &id).await {
+                    Ok(Some(finished)) => results.push(replay(call, finished)?),
+                    Ok(None) => return Err(ExecutionError::InProgress),
+                    Err(_) => return Err(ExecutionError::Unknown),
+                },
+                Claim::Unknown => return Err(ExecutionError::Unknown),
+                Claim::IdentityConflict => return Err(ExecutionError::IdentityConflict),
+            }
+        }
+        Ok(results)
+    }
+}
+
 /// What a server-side tool call runs: a memory tool, or a skill with the
 /// identifier the call named.
 enum ServerTool<'a> {

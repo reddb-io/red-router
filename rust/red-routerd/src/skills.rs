@@ -56,6 +56,10 @@ pub(crate) struct SkillsSettings {
     pub(crate) enabled: bool,
     /// Legacy `skillsProvider`.
     pub(crate) provider: Provider,
+    /// The legacy `SERVER_OWNED_TOOL_LOOP_ENABLED` feature flag override;
+    /// unset reads the environment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) server_tool_loop: Option<bool>,
 }
 
 impl Default for SkillsSettings {
@@ -63,7 +67,25 @@ impl Default for SkillsSettings {
         Self {
             enabled: true,
             provider: Provider::Skillssh,
+            server_tool_loop: None,
         }
+    }
+}
+
+/// The legacy feature flag the `skills` setting carries.
+pub(crate) const TOOL_LOOP_FLAG: &str = "SERVER_OWNED_TOOL_LOOP_ENABLED";
+
+/// Legacy `isFeatureFlagEnabled`: `true`, `1` or `yes`.
+fn flag_on(value: &str) -> bool {
+    matches!(value, "true" | "1" | "yes")
+}
+
+impl SkillsSettings {
+    /// Legacy `isServerOwnedToolLoopEnabled`: the stored override, else the
+    /// environment, else off.
+    pub(crate) fn server_tool_loop_enabled(&self) -> bool {
+        self.server_tool_loop
+            .unwrap_or_else(|| std::env::var(TOOL_LOOP_FLAG).is_ok_and(|value| flag_on(&value)))
     }
 }
 
@@ -79,8 +101,15 @@ pub(crate) const LEGACY_KEYS: [&str; 2] = ["skillsEnabled", "skillsProvider"];
 
 /// Legacy `toBoolean(skillsEnabled, true)` and `normalizeSkillsProvider`
 /// over the stored settings rows.
-pub(crate) fn legacy_settings(rows: &Map<String, Value>) -> SkillsSettings {
+pub(crate) fn legacy_settings(
+    rows: &Map<String, Value>,
+    flags: &[(String, String)],
+) -> SkillsSettings {
     SkillsSettings {
+        server_tool_loop: flags
+            .iter()
+            .find(|(key, _)| key == TOOL_LOOP_FLAG)
+            .map(|(_, value)| flag_on(value)),
         enabled: rows
             .get("skillsEnabled")
             .and_then(Value::as_bool)
@@ -109,7 +138,7 @@ pub(crate) fn classify_legacy_setting(key: &str, value: &Value) -> Option<Legacy
         _ if LEGACY_KEYS.contains(&key) => {
             let mut rows = Map::new();
             rows.insert(key.to_owned(), value.clone());
-            if legacy_settings(&rows) == SkillsSettings::default() {
+            if legacy_settings(&rows, &[]) == SkillsSettings::default() {
                 LegacySetting::AtDefault
             } else {
                 LegacySetting::Imported

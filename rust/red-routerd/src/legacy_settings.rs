@@ -1556,7 +1556,8 @@ pub async fn import(
         .filter(|(key, _)| crate::skills::LEGACY_KEYS.contains(&key.as_str()))
         .map(|(key, raw)| (key.clone(), parse_value(raw)))
         .collect();
-    let skills = crate::skills::legacy_settings(&skills_rows);
+    let flags = feature_flag_rows(source).await?;
+    let skills = crate::skills::legacy_settings(&skills_rows, &flags);
     if skills != crate::skills::SkillsSettings::default() {
         global.push((
             crate::global_settings::SKILLS,
@@ -1579,7 +1580,7 @@ pub async fn import(
     let guardrails = crate::guardrails::legacy_settings(
         setting("guardrailAssignments").as_ref(),
         setting("guardrailContentFilter").as_ref(),
-        &feature_flag_rows(source).await?,
+        &flags,
     );
     if guardrails != crate::guardrails::GuardrailSettings::default() {
         guardrails.validate()?;
@@ -1921,8 +1922,9 @@ async fn settings_rows(path: &Path) -> Result<Vec<(String, String)>, &'static st
     Ok(settings)
 }
 
-/// The legacy guardrail feature flag overrides (`key_value` namespace
-/// `feature_flags`); the cutover refuses every other flag.
+/// The legacy guardrail and server tool loop feature flag overrides
+/// (`key_value` namespace `feature_flags`); the cutover refuses every other
+/// flag.
 async fn feature_flag_rows(path: &Path) -> Result<Vec<(String, String)>, &'static str> {
     let mut connection = SqliteConnectOptions::new()
         .filename(path)
@@ -1949,9 +1951,10 @@ async fn feature_flag_rows(path: &Path) -> Result<Vec<(String, String)>, &'stati
             let value: Option<String> = row
                 .try_get("value")
                 .map_err(|_| "invalid legacy feature flag")?;
-            if let Some(value) =
-                value.filter(|_| crate::guardrails::LEGACY_FLAGS.contains(&key.as_str()))
-            {
+            if let Some(value) = value.filter(|_| {
+                crate::guardrails::LEGACY_FLAGS.contains(&key.as_str())
+                    || key == crate::skills::TOOL_LOOP_FLAG
+            }) {
                 flags.push((key, value));
             }
         }
