@@ -1032,13 +1032,6 @@ fn price_per_million(model: &Value) -> Option<(Option<f64>, Option<f64>)> {
     (input.is_some() || output.is_some()).then_some((input, output))
 }
 
-fn total_price(price: Option<(Option<f64>, Option<f64>)>) -> Option<f64> {
-    let (Some(input), Some(output)) = price? else {
-        return None;
-    };
-    Some(input + output)
-}
-
 fn context_length(model: &Value) -> f64 {
     model
         .get("context_length")
@@ -2349,7 +2342,8 @@ mod tests {
 
     #[test]
     fn messages_follow_the_legacy_rpc_schema() {
-        let parsed = parse_message(&json!({"jsonrpc":"2.0","id":7,"method":"ping","extra":1}));
+        let message = json!({"jsonrpc":"2.0","id":7,"method":"ping","extra":1});
+        let parsed = parse_message(&message);
         assert_eq!(
             parsed.map(|(id, method, _)| (id.cloned(), method)),
             Some((Some(json!(7)), "ping"))
