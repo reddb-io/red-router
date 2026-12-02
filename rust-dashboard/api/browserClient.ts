@@ -36,6 +36,8 @@ export interface RustClientKey {
   allowed_models: string[];
   blocked_models: string[];
   allowed_provider_ids: string[];
+  /** Key groups matched by guardrail `by_group` assignments, in order. */
+  groups?: string[];
   max_concurrent_requests: number | null;
   max_requests_per_minute: number | null;
   max_requests_per_day: number | null;
@@ -921,6 +923,7 @@ function isRustClientKey(value: unknown): value is RustClientKey {
     isStringArray(key.allowed_models) &&
     isStringArray(key.blocked_models) &&
     isStringArray(key.allowed_provider_ids) &&
+    (key.groups === undefined || isStringArray(key.groups)) &&
     isOptionalNumber(key.max_concurrent_requests) &&
     isOptionalNumber(key.max_requests_per_minute) &&
     isOptionalNumber(key.max_requests_per_day) &&

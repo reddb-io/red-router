@@ -23,6 +23,8 @@ describe("Rust SPA route compatibility", () => {
     ["/proxy/keys/routing", "keys"],
     ["/observe/costs/quota-share", "quota-share"],
     ["/dashboard/costs/budget", "budgets"],
+    ["/dashboard/costs/pricing", "pricing"],
+    ["/dashboard/settings/pricing", "pricing"],
     ["/observe/log-export", "usage-sinks"],
     ["/observe/webhooks", "webhooks"],
     ["/dashboard/webhooks", "webhooks"],

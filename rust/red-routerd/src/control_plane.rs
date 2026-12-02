@@ -61,6 +61,8 @@ pub mod log_export;
 pub mod managed_model_aliases;
 #[path = "memories.rs"]
 pub mod memories;
+#[path = "pricing.rs"]
+pub mod pricing;
 #[path = "proxy_health.rs"]
 pub mod proxy_health;
 #[path = "proxy_registry.rs"]
@@ -1034,6 +1036,9 @@ pub struct ClientKeyInput {
     /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
     /// beyond the minute and the day).
     pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
+    /// Omitted keeps the key groups (ids, in resolution order) that guardrail
+    /// `by_group` assignments match.
+    pub groups: Option<Vec<String>>,
     /// Omitted keeps the daily spend limit in USD (03:00 UTC days); 0
     /// removes it.
     pub daily_spend_limit_usd: Option<f64>,
@@ -1090,6 +1095,9 @@ pub struct ClientKeyIssueInput {
     /// Omitted keeps the custom rate windows (legacy `rate_limits` rules
     /// beyond the minute and the day).
     pub rate_windows: Option<Vec<crate::client_key_limits::RateWindow>>,
+    /// Omitted keeps the key groups (ids, in resolution order) that guardrail
+    /// `by_group` assignments match.
+    pub groups: Option<Vec<String>>,
     /// Omitted keeps the daily spend limit in USD (03:00 UTC days); 0
     /// removes it.
     pub daily_spend_limit_usd: Option<f64>,
@@ -1255,6 +1263,7 @@ impl ClientKeyIssueInput {
             response_cache_bypass: self.response_cache_bypass,
             compression_disabled: self.compression_disabled,
             rate_windows: self.rate_windows,
+            groups: self.groups,
             daily_spend_limit_usd: self.daily_spend_limit_usd,
             weekly_spend_limit_usd: self.weekly_spend_limit_usd,
             enabled: self.enabled,
@@ -1296,6 +1305,8 @@ pub struct ClientKeyView {
     pub compression_disabled: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rate_windows: Vec<crate::client_key_limits::RateWindow>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daily_spend_limit_usd: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -5238,23 +5249,33 @@ impl ControlPlane {
         provider: &str,
         model: &str,
     ) -> Result<Option<crate::accounting::TokenPrices>, &'static str> {
-        let Some(metadata) = self.effective_model(tenant, provider, model).await? else {
+        let mut record = serde_json::Map::new();
+        if let Some(cost) = self
+            .effective_model(tenant, provider, model)
+            .await?
+            .and_then(|metadata| metadata.cost)
+        {
+            for (field, price) in [
+                ("input", cost.input),
+                ("output", cost.output),
+                ("cached", cost.cache_read),
+                ("cache_creation", cost.cache_write),
+                ("reasoning", cost.reasoning),
+            ] {
+                if let Some(price) = price {
+                    record.insert(field.to_owned(), serde_json::json!(price));
+                }
+            }
+        }
+        // Legacy pricing precedence: the operator's override record wins
+        // field by field over the synchronized catalog price.
+        if let Some(overrides) = self.operator_model_pricing(provider, model).await? {
+            record.extend(pricing::token_fields(&overrides));
+        }
+        if !record.contains_key("input") || !record.contains_key("output") {
             return Ok(None);
-        };
-        let Some(cost) = metadata.cost else {
-            return Ok(None);
-        };
-        let (Some(input), Some(output)) = (cost.input, cost.output) else {
-            return Ok(None);
-        };
-        crate::accounting::TokenPrices::from_record(&serde_json::json!({
-            "input": input,
-            "output": output,
-            "cached": cost.cache_read,
-            "cache_creation": cost.cache_write,
-            "reasoning": cost.reasoning,
-        }))
-        .map(Some)
+        }
+        crate::accounting::TokenPrices::from_record(&serde_json::Value::Object(record)).map(Some)
     }
 
     /// Legacy calculateModalCost: the provider's pricing record for the model
@@ -9495,6 +9516,9 @@ impl ControlPlane {
                 }
                 if let Some(windows) = input.rate_windows.clone() {
                     limits.rate_windows = windows;
+                }
+                if let Some(groups) = input.groups.clone() {
+                    limits.groups = groups;
                 }
                 if let Some(usd) = input.daily_spend_limit_usd {
                     limits.daily_spend_limit_microusd = crate::spend_windows::limit_micros(usd)?;
@@ -14119,6 +14143,7 @@ fn client_view(record: &StoredClientKey) -> Result<ClientKeyView, &'static str> 
         response_cache_bypass: limits.response_cache_bypass,
         compression_disabled: limits.compression_disabled,
         rate_windows: limits.rate_windows.clone(),
+        groups: limits.groups.clone(),
         daily_spend_limit_usd: limits
             .daily_spend_limit_microusd
             .map(|micros| micros as f64 / 1_000_000.0),
