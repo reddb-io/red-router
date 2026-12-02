@@ -392,6 +392,9 @@ pub(crate) enum CueSource {
     Client,
     #[serde(rename = "audio-bridge")]
     AudioBridge,
+    // Only a trusted channel labels a cue embedded; none does yet (the
+    // subtitle probe has no production caller).
+    #[cfg_attr(not(test), allow(dead_code))]
     #[serde(rename = "embedded")]
     Embedded,
 }

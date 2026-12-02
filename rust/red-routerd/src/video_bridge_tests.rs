@@ -714,7 +714,7 @@ async fn the_guardrail_describes_caches_and_stubs_videos() {
         downloads: AtomicUsize::new(0),
     };
     let catalog = catalog("video-bridge-guardrail-test");
-    let settings = settings(json!({}));
+    let settings = settings(json!({"modalityBridgeVideoMaxVideos": 2}));
     let video = format!(
         "data:video/mp4;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(b"track-mm guardrail clip")
