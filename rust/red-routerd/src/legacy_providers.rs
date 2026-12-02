@@ -507,6 +507,17 @@ pub async fn adopt_muse_code(
     adopt_oauth(destination, id, storage_key, legacy_key, "muse-code").await
 }
 
+/// Preserve a staged Kimi Coding OAuth session (provider `kimi-coding`) or
+/// Kimi Coding API key (`kimi-coding-apikey`) without contacting the provider.
+pub async fn adopt_kimi_coding(
+    destination: &Path,
+    id: &str,
+    storage_key: &str,
+    legacy_key: &str,
+) -> Result<ProviderImport, &'static str> {
+    adopt_oauth(destination, id, storage_key, legacy_key, "kimi-coding").await
+}
+
 /// Adopt GitHub sessions only when the GitHub token can refresh Copilot directly.
 pub async fn adopt_github(
     destination: &Path,
@@ -562,7 +573,9 @@ async fn adopt_oauth(
         let staged_provider = text("provider")?;
         // A Cursor user API key connection is the legacy `cursor-api` provider.
         let cursor_api_key = provider == "cursor" && staged_provider == Some("cursor-api");
-        let provider_matches = staged_provider == Some(provider) || (provider == "agy" && staged_provider == Some("antigravity")) || cursor_api_key;
+        // A Kimi Coding API key connection is the legacy `kimi-coding-apikey` provider.
+        let kimi_api_key = provider == "kimi-coding" && staged_provider == Some(crate::kimi_coding::API_KEY_PROVIDER);
+        let provider_matches = staged_provider == Some(provider) || (provider == "agy" && staged_provider == Some("antigravity")) || cursor_api_key || kimi_api_key;
         let ide_profile = provider == "agy" && staged_provider == Some("antigravity");
         // A Kiro API key login (legacy /api/oauth/kiro/api-key) is stored as an API key
         // connection, or as an OAuth one by older imports, with authMethod "api_key".
@@ -572,7 +585,7 @@ async fn adopt_oauth(
                 .is_some_and(|data| data.get("authMethod").and_then(serde_json::Value::as_str) == Some("api_key"));
         // A Muse Code connection is a device login (oauth) or a pasted META_API_KEY (apikey).
         let muse_api_key = provider == "muse-code" && text("auth_type")? == Some("apikey");
-        let auth_type_matches = if cursor_api_key { text("auth_type")? == Some("apikey") } else { text("auth_type")? == Some("oauth") || (kiro_api_key && text("auth_type")? == Some("apikey")) || muse_api_key };
+        let auth_type_matches = if cursor_api_key || kimi_api_key { text("auth_type")? == Some("apikey") } else { text("auth_type")? == Some("oauth") || (kiro_api_key && text("auth_type")? == Some("apikey")) || muse_api_key };
         if text("id")? != Some(id) || !provider_matches || !auth_type_matches { return Err("staged provider is not the expected OAuth session"); }
         let active = match object.get("is_active").and_then(serde_json::Value::as_i64) { Some(0) => false, Some(1) => true, _ => return Err("invalid staged provider status") };
         let priority = match object.get("priority") {
@@ -617,7 +630,7 @@ async fn adopt_oauth(
         // A transient cooldown (rate_limited_until) and the last error's
         // diagnostics are runtime health, not configuration: the adopted
         // connection starts with fresh availability state.
-        if !kiro_api_key && !cursor_api_key && !muse_api_key && text("api_key")?.is_some_and(|value| !value.trim().is_empty()) { return Err("legacy provider configuration requires migration"); }
+        if !kiro_api_key && !cursor_api_key && !kimi_api_key && !muse_api_key && text("api_key")?.is_some_and(|value| !value.trim().is_empty()) { return Err("legacy provider configuration requires migration"); }
         // The account group is a label with no routing effect (provider_groups).
         let group = legacy_group(text("group")?)?;
         let terminal = terminal_status_code(text("test_status")?)?;
@@ -639,6 +652,9 @@ async fn adopt_oauth(
         // (legacy `exchangeCursorApiKey`): the key is the refresh credential.
         let access = if cursor_api_key {
             let stored = text("api_key")?.filter(|value| !value.is_empty()).ok_or("legacy Cursor API key is missing")?;
+            crate::product::decrypt(stored, Some(legacy_key))?
+        } else if kimi_api_key {
+            let stored = text("api_key")?.filter(|value| !value.is_empty()).ok_or("legacy Kimi Coding API key is missing")?;
             crate::product::decrypt(stored, Some(legacy_key))?
         } else if kiro_api_key {
             match text("api_key")?.filter(|value| !value.is_empty()) {
@@ -667,7 +683,7 @@ async fn adopt_oauth(
         let cursor_bearer_only = provider == "cursor" && !cursor_api_key && text("refresh_token")?.filter(|value| !value.is_empty()).is_none();
         let refresh = if provider == "github" {
             Zeroizing::new(access.to_string())
-        } else if kiro_api_key {
+        } else if kiro_api_key || kimi_api_key {
             Zeroizing::new(String::new())
         } else if cursor_api_key {
             Zeroizing::new(access.to_string())
@@ -952,6 +968,24 @@ async fn adopt_oauth(
             muse_upstream = Some(endpoint);
             muse_static = dca.is_none();
             (access, refresh, session, expiry, email, crate::muse_code::PROVIDER_URL)
+        } else if provider == "kimi-coding" {
+            // Legacy Kimi Coding mapTokens keeps the Kimi Code device identity its refresh and
+            // every request send; an API key connection carries no session data and never
+            // refreshes.
+            if specific.keys().any(|key| kimi_api_key || !matches!(key.as_str(), "deviceId" | "deviceName" | "deviceModel" | "osVersion")) { return Err("legacy Kimi Coding configuration requires migration"); }
+            if specific.values().any(|value| !value.is_null() && !value.as_str().is_some_and(|value| value.len() <= 512 && !value.chars().any(char::is_control))) { return Err("invalid legacy Kimi Coding metadata"); }
+            if text("project_id")?.is_some_and(|value| !value.trim().is_empty()) || text("id_token")?.is_some_and(|value| !value.is_empty()) { return Err("legacy Kimi Coding identity requires migration"); }
+            if !(1..=8192).contains(&access.len()) || !(kimi_api_key || (1..=8192).contains(&refresh.len())) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
+            let expiry = if kimi_api_key {
+                1
+            } else {
+                let expiry = text("token_expires_at")?.filter(|value| !value.is_empty()).or(text("expires_at")?.filter(|value| !value.is_empty())).ok_or("legacy OAuth expiry is missing")?;
+                let expiry = time::OffsetDateTime::parse(expiry, &time::format_description::well_known::Rfc3339).map_err(|_| "invalid legacy OAuth expiry")?.unix_timestamp();
+                u64::try_from(expiry).map_err(|_| "invalid legacy OAuth expiry")?
+            };
+            let session = Zeroizing::new(serde_json::json!({"kimiCoding":specific}).to_string());
+            if session.len() > 65_536 { return Err("legacy Kimi Coding identity is too large"); }
+            (access, refresh, session, expiry, None, crate::kimi_coding::MESSAGES_URL)
         } else if matches!(provider, "xai-oauth" | "openference") {
             if !(1..=8192).contains(&access.len()) || !(1..=8192).contains(&refresh.len()) || reqwest::header::HeaderValue::from_str(access.as_str()).is_err() { return Err("invalid legacy OAuth credentials"); }
             if specific.keys().any(|key| !matches!(key.as_str(), "scope" | "tokenType")) { return Err("legacy OAuth configuration requires migration"); }
@@ -1022,7 +1056,7 @@ async fn adopt_oauth(
         let mut expires = i64::try_from(parsed_expiry).map_err(|_| "invalid legacy OAuth expiry")?;
         if expires <= 0 { return Err("invalid legacy OAuth expiry"); }
         for field in ["expires_at", "token_expires_at"] {
-            if kiro_api_key || cursor_api_key || muse_static { break; }
+            if kiro_api_key || cursor_api_key || kimi_api_key || muse_static { break; }
             if let Some(value) = text(field)?.filter(|value| !value.trim().is_empty()) {
                 let parsed = time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).map_err(|_| "invalid legacy OAuth expiry")?;
                 let candidate = parsed.unix_timestamp();
@@ -1031,7 +1065,8 @@ async fn adopt_oauth(
             }
         }
         // A Kiro API key's bearer never expires (0) and has no refresh token.
-        if kiro_api_key || muse_static { expires = 0; }
+        // A Kimi Coding API key does not expire either and has no refresh token.
+        if kiro_api_key || muse_static || kimi_api_key { expires = 0; }
         let label = text("display_name")?.filter(|value| !value.trim().is_empty()).or(text("name")?.filter(|value| !value.trim().is_empty())).unwrap_or(id).trim();
         let email = text("email")?.filter(|value| !value.trim().is_empty()).or(parsed_email.as_deref()).unwrap_or("").trim();
         if crate::control_plane::validate_provider_label(label).is_err() || email.len() > 320 || email.chars().any(char::is_control) { return Err("invalid legacy provider identity"); }
@@ -1041,11 +1076,17 @@ async fn adopt_oauth(
         sqlx::query("CREATE TABLE IF NOT EXISTS redrouter_legacy_provider_migration (provider_id TEXT PRIMARY KEY,source_enabled BIGINT NOT NULL)").execute(&mut db).await.map_err(|_| "cannot initialize provider migration state")?;
         sqlx::query("INSERT INTO redrouter_legacy_provider_migration VALUES (?,?)").bind(id).bind(i64::from(active)).execute(&mut db).await.map_err(|_| "provider migration state already exists")?;
         let upstream = kiro_upstream.as_deref().or(muse_upstream.as_deref()).unwrap_or(upstream);
-        sqlx::query("INSERT INTO redrouter_control_providers VALUES (?,?,?,?,0,1)").bind(id).bind(provider).bind(upstream).bind(access_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth provider")?;
+        let native_provider = if kimi_api_key { crate::kimi_coding::API_KEY_PROVIDER } else { provider };
+        sqlx::query("INSERT INTO redrouter_control_providers VALUES (?,?,?,?,0,1)").bind(id).bind(native_provider).bind(upstream).bind(access_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth provider")?;
         if matches!(provider, "kiro" | "cursor") {
             // generateAssistantResponse and the Cursor API host are not OpenAI paths: the chat
             // protocol is explicit.
             sqlx::query("INSERT INTO redrouter_control_provider_protocols (record_id,provider_id,protocol,revision) VALUES (?,?,'openai',1)").bind(format!("{id}:1")).bind(id).execute(&mut db).await.map_err(|_| "cannot write provider protocol")?;
+        }
+        if provider == "kimi-coding" {
+            // The legacy Kimi registry format is Claude: Messages requests pass through and chat
+            // requests are translated (`KimiExecutor` Claude protocol).
+            sqlx::query("INSERT INTO redrouter_control_provider_protocols (record_id,provider_id,protocol,revision) VALUES (?,?,'anthropic',1)").bind(format!("{id}:1")).bind(id).execute(&mut db).await.map_err(|_| "cannot write provider protocol")?;
         }
         record_imported_availability(&mut db, id, terminal, cooldown_until, backoff_level).await?;
         record_imported_concurrency(&mut db, id, max_concurrent).await?;
@@ -1068,10 +1109,12 @@ async fn adopt_oauth(
                 .bind(id).bind(tenant).bind(json).execute(&mut db).await.map_err(|_| "cannot preserve legacy model exclusions")?;
         }
         sqlx::query("INSERT INTO redrouter_control_provider_auth VALUES (?,?,'bearer',?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(label).bind(email).bind(expires).execute(&mut db).await.map_err(|_| "cannot write provider identity")?;
-        if !kiro_api_key && !muse_static && !cursor_bearer_only {
+        if !kiro_api_key && !kimi_api_key && !muse_static && !cursor_bearer_only {
             sqlx::query("INSERT INTO redrouter_control_provider_oauth VALUES (?,?,?,0,1)").bind(id).bind(provider).bind(refresh_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth refresh token")?;
         }
-        sqlx::query("INSERT INTO redrouter_control_provider_sessions VALUES (?,?,?,1)").bind(id).bind(provider).bind(session_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth session")?;
+        if !kimi_api_key {
+            sqlx::query("INSERT INTO redrouter_control_provider_sessions VALUES (?,?,?,1)").bind(id).bind(provider).bind(session_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth session")?;
+        }
         let scope = if matches!(provider, "github" | "xai-oauth" | "openference" | "cline" | "kiro" | "cursor" | "muse-code" | "codebuddy-cn" | "codebuddy-intl") { "model" } else { "connection" };
         sqlx::query("INSERT INTO redrouter_provider_resilience VALUES (?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(scope).execute(&mut db).await.map_err(|_| "cannot write provider resilience")?;
         Ok(ProviderImport { imported: 1, enabled: false, source_enabled: active })

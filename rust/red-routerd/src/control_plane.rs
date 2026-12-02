@@ -57,6 +57,8 @@ pub mod files_api;
 mod github_token_renewal;
 #[path = "guardrail_events.rs"]
 pub mod guardrail_events;
+#[path = "kimi_coding_refresh.rs"]
+mod kimi_coding_refresh;
 #[path = "kiro_refresh.rs"]
 mod kiro_refresh;
 #[path = "learned_queue_limits.rs"]
@@ -3803,6 +3805,13 @@ impl ControlPlane {
                 }
                 Err(failure) => (Err(failure), None),
             }
+        } else if oauth.oauth_provider == "kimi-coding" {
+            // The refresh names the session's Kimi Code device.
+            (
+                self.exchange_kimi_coding_token(&provider, refresh_token.as_str())
+                    .await,
+                None,
+            )
         } else {
             (
                 self.exchange_oauth_token(
@@ -7860,6 +7869,7 @@ impl ControlPlane {
                         | "codebuddy-cn"
                         | "codebuddy-intl"
                         | "muse-code"
+                        | "kimi-coding"
                 ) {
                     return Err("unsupported OAuth provider");
                 }
@@ -12452,6 +12462,7 @@ impl ControlPlane {
                         | "codebuddy-cn"
                         | "codebuddy-intl"
                         | "muse-code"
+                        | "kimi-coding"
                 ) || record.generation < 0
                     || record.refresh_token_ciphertext.is_empty()
                 {
@@ -16016,6 +16027,7 @@ fn oauth_rotation_group(provider: &str, provider_id: &str) -> Result<String, &'s
         "codebuddy-cn" => "codebuddy-cn",
         "codebuddy-intl" => "codebuddy-intl",
         "muse-code" => "muse-code-dca",
+        "kimi-coding" => "kimi-coding",
         _ => return Err("unsupported OAuth provider"),
     }
     .to_owned())
@@ -16560,6 +16572,7 @@ fn oauth_terminal_error(provider: &str, status: u16, code: &str) -> bool {
         // Legacy refreshCodebuddy*Token returns a retryable null on every failure.
         "codebuddy-cn" | "codebuddy-intl" => false,
         "muse-code" => crate::muse_code::terminal_mint_status(status),
+        "kimi-coding" => crate::kimi_coding::terminal_refresh_error(code),
         "kiro" => matches!(
             code,
             "InvalidGrantException" | "ExpiredTokenException" | "invalid_grant" | "invalid_client"

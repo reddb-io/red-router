@@ -75,6 +75,7 @@ mod in_flight;
 pub mod ip_utils;
 pub mod json_hash;
 mod kafka_export;
+mod kimi_coding;
 mod kiro;
 mod kiro_eventstream;
 mod kiro_stream;
@@ -2328,6 +2329,24 @@ impl ProxyState {
                 upstream.set_path(&path);
                 protocol = ProviderProtocol::OpenAiToResponses;
             }
+        }
+        // Legacy KimiExecutor.buildUrl and buildHeaders: the Claude format posts
+        // to `/messages?beta=true` with x-api-key, the OpenAI format to chat
+        // completions with a bearer.
+        if kimi_coding::is_kimi_coding(provider.provider_name.as_deref())
+            && matches!(
+                protocol,
+                ProviderProtocol::OpenAi
+                    | ProviderProtocol::Anthropic
+                    | ProviderProtocol::OpenAiToAnthropic
+            )
+        {
+            kimi_coding::transport(
+                &mut upstream,
+                protocol != ProviderProtocol::OpenAi,
+                &mut auth_scheme,
+                &mut provider_key,
+            );
         }
         // An image request to a chat provider goes to its sibling images endpoint.
         // Antigravity generates images with its non-streaming call.
@@ -10381,7 +10400,13 @@ async fn proxy_attempts(
         .iter()
         .find(|target| target.protocol == ProviderProtocol::OpenAiToAnthropic);
     let _translated_validation = if let Some(target) = translation_target {
-        match translation::request(&parsed, &target.model) {
+        // A Kimi account maps the thinking fields the translator refuses.
+        let kimi_body = kimi_coding::is_kimi_coding(target.provider_name.as_deref()).then(|| {
+            let mut body = parsed.clone();
+            kimi_coding::take_translated_thinking(&mut body, target.provider_name.as_deref());
+            body
+        });
+        match translation::request(kimi_body.as_ref().unwrap_or(&parsed), &target.model) {
             Ok(value) => Some(value),
             Err(_) => {
                 return error(
@@ -11512,8 +11537,18 @@ async fn proxy_attempts(
                     );
                     serde_json::to_vec(&value).map_err(|_| ())
                 } else if translate_anthropic {
+                    // Legacy applyKimiCodingThinking: a Kimi account maps the
+                    // client's thinking fields onto the Messages body.
+                    let kimi_thinking = kimi_coding::take_translated_thinking(
+                        &mut attempt_parsed,
+                        target.provider_name.as_deref(),
+                    );
                     translation::request_capped(&attempt_parsed, &target.model, budget_output_cap)
                         .and_then(|mut value| {
+                            kimi_coding::apply_translated_thinking(
+                                &mut value,
+                                kimi_thinking.as_ref(),
+                            );
                             claude_adaptive_thinking::normalize_attempt_body(
                                 &mut value,
                                 &target.model,
@@ -11914,6 +11949,32 @@ async fn proxy_attempts(
                 Ok(turn) => cursor_turn = Some(turn),
                 Err(message) => return error(StatusCode::BAD_REQUEST, message),
             }
+        }
+        // Legacy KimiExecutor.transformRequest: the tool message names and the
+        // thinking policy of the protocol the Kimi account is reached with.
+        let kimi_attempt = matches!(
+            attempt_protocol,
+            ProviderProtocol::OpenAi
+                | ProviderProtocol::Anthropic
+                | ProviderProtocol::OpenAiToAnthropic
+        ) && kimi_coding::is_kimi_coding(
+            target
+                .and_then(|target| target.provider_name.as_deref())
+                .or_else(|| {
+                    live_provider
+                        .as_ref()
+                        .and_then(|provider| provider.provider_name.as_deref())
+                }),
+        );
+        if kimi_attempt {
+            payload = match kimi_coding::shape_payload(
+                &payload,
+                attempt_protocol == ProviderProtocol::OpenAi,
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            ) {
+                Ok(payload) => payload,
+                Err(()) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
+            };
         }
         let kiro_headers = if kiro_attempt {
             match request_uuid_v4() {
