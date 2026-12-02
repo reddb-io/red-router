@@ -617,3 +617,329 @@ async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
     );
     gateway_task.abort();
 }
+
+// Legacy grouped management MCP tools (tools/skillTools.ts,
+// agentSkillTools.ts, githubSkillTools.ts and pluginTools.ts): the skill
+// tools act on the calling key's skills, the agent skill catalog and the
+// GitHub collector scan and install plans answer in process, and the plugin
+// tools manage plugins through the admin plugin routes.
+#[tokio::test]
+async fn the_management_mcp_server_serves_skill_and_plugin_tools() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("mcp-skills.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    control.set_plugin_host(red_routerd::control_plane::plugins_api::PluginHost {
+        node: None,
+        dir: directory.path().join("plugins"),
+        hook_timeout: Duration::from_secs(10),
+    });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    const SKILL_KEY: &str = "mcp-skills-connect-key-1234567890";
+    let admin = |method: reqwest::Method, path: &str, body: serde_json::Value| {
+        client
+            .request(method, format!("{base}{path}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&body)
+            .send()
+    };
+    assert_eq!(
+        admin(
+            reqwest::Method::PUT,
+            "/api/admin/client-keys/mcp-skills",
+            serde_json::json!({"label": "mcp-skills", "api_key": SKILL_KEY, "enabled": true, "scopes": ["mcp:connect"]}),
+        )
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::OK
+    );
+    let mut skill_ids = Vec::new();
+    for (name, owner) in [("lint", "mcp-skills"), ("fmt", "other-key")] {
+        let installed: serde_json::Value = admin(
+            reqwest::Method::POST,
+            "/api/admin/skills/install",
+            serde_json::json!({
+                "name": name,
+                "description": "A tool skill",
+                "schema": {"input": {"path": {"type": "string"}}},
+                "handlerCode": "lint-handler",
+                "apiKeyId": owner
+            }),
+        )
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        skill_ids.push(installed["id"].as_str().unwrap().to_owned());
+    }
+    // The stdio route serves the tools whatever the transport settings say;
+    // the bridge session matches the stdio case so concurrent tests agree.
+    let call = |key: &'static str, name: &str, arguments: serde_json::Value| {
+        let request = client
+            .post(format!("{base}/api/mcp/stdio"))
+            .bearer_auth(key)
+            .header("x-mcp-stdio-session", "bridge-1")
+            .header("x-mcp-stdio-pid", "4242")
+            .json(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments}
+            }));
+        async move {
+            let reply: serde_json::Value = request.send().await.unwrap().json().await.unwrap();
+            let text = reply["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let failed = reply["result"]["isError"] == true;
+            (failed, text)
+        }
+    };
+    let parsed = |text: &str| -> serde_json::Value { serde_json::from_str(text).unwrap() };
+
+    // Skills: a key sees and switches its own skills only.
+    let (failed, text) = call(SKILL_KEY, "omniroute_skills_list", serde_json::json!({})).await;
+    assert!(!failed, "{text}");
+    let listed = parsed(&text);
+    assert_eq!(listed["count"], 1);
+    assert_eq!(listed["skills"][0]["name"], "lint");
+    assert_eq!(listed["skills"][0]["enabled"], true);
+    let (_, text) = call(ADMIN_KEY, "omniroute_skills_list", serde_json::json!({})).await;
+    assert_eq!(parsed(&text)["count"], 2);
+    let (_, text) = call(
+        ADMIN_KEY,
+        "omniroute_skills_list",
+        serde_json::json!({"apiKeyId": "other-key", "enabled": true}),
+    )
+    .await;
+    assert_eq!(parsed(&text)["skills"][0]["name"], "fmt");
+    let (_, text) = call(
+        SKILL_KEY,
+        "omniroute_skills_enable",
+        serde_json::json!({"apiKeyId": "other-key", "skillId": skill_ids[1], "enabled": false}),
+    )
+    .await;
+    assert_eq!(text, format!("Error: Skill not found: {}", skill_ids[1]));
+    let (_, text) = call(
+        SKILL_KEY,
+        "omniroute_skills_enable",
+        serde_json::json!({"apiKeyId": "ignored", "skillId": skill_ids[0], "enabled": false}),
+    )
+    .await;
+    assert_eq!(
+        parsed(&text),
+        serde_json::json!({"success": true, "skillId": skill_ids[0], "enabled": false})
+    );
+    let execute =
+        serde_json::json!({"apiKeyId": "ignored", "skillName": "lint", "input": {"path": "a"}});
+    let (failed, text) = call(SKILL_KEY, "omniroute_skills_execute", execute.clone()).await;
+    assert!(failed);
+    assert_eq!(text, "Error: Skill is disabled: lint");
+    call(
+        SKILL_KEY,
+        "omniroute_skills_enable",
+        serde_json::json!({"apiKeyId": "ignored", "skillId": skill_ids[0], "enabled": true}),
+    )
+    .await;
+    let (_, text) = call(SKILL_KEY, "omniroute_skills_execute", execute).await;
+    assert_eq!(text, "Error: Handler not found: lint-handler");
+    let (_, text) = call(
+        SKILL_KEY,
+        "omniroute_skills_executions",
+        serde_json::json!({}),
+    )
+    .await;
+    let history = parsed(&text);
+    assert_eq!(history["count"], 1);
+    assert_eq!(history["executions"][0]["skillId"], skill_ids[0].as_str());
+    assert_eq!(history["executions"][0]["status"], "error");
+    assert_eq!(
+        history["executions"][0]["error"],
+        "Handler not found: lint-handler"
+    );
+    let (failed, text) = call(
+        SKILL_KEY,
+        "omniroute_skills_executions",
+        serde_json::json!({"limit": 0}),
+    )
+    .await;
+    assert!(failed);
+    assert!(text.contains("Input validation error"), "{text}");
+
+    // The agent skill catalog and the GitHub collector.
+    let (_, text) = call(
+        SKILL_KEY,
+        "omniroute_agent_skills_list",
+        serde_json::json!({"category": "config"}),
+    )
+    .await;
+    let catalog = parsed(&text);
+    assert_eq!(catalog["count"], 1);
+    assert_eq!(catalog["skills"][0]["id"], "config-codex-cli");
+    assert_eq!(catalog["coverage"]["api"]["total"], 23);
+    let (_, text) = call(
+        SKILL_KEY,
+        "omniroute_agent_skills_get",
+        serde_json::json!({"id": "nope"}),
+    )
+    .await;
+    assert_eq!(text, "Error: Skill not found: nope");
+    let (_, text) = call(
+        SKILL_KEY,
+        "omniroute_github_skills_scan",
+        serde_json::json!({"repoName": "a/b", "content": "os.system(x)"}),
+    )
+    .await;
+    let scan = parsed(&text);
+    assert_eq!(scan["clean"], false);
+    assert_eq!(
+        scan["findings"][0]["pattern"],
+        "os.system() — shell injection risk"
+    );
+    let (_, text) = call(
+        SKILL_KEY,
+        "omniroute_github_skills_install",
+        serde_json::json!({"repoName": "u/docker-kit", "targets": ["claude"]}),
+    )
+    .await;
+    let plan = parsed(&text);
+    assert_eq!(plan["skillName"], "docker-kit");
+    assert_eq!(plan["allOk"], true);
+    assert_eq!(plan["results"][0]["action"], "planned");
+    assert!(plan["results"][0]["destDir"]
+        .as_str()
+        .unwrap()
+        .ends_with(".claude/skills/devops"));
+
+    // Plugins go through the admin plugin routes.
+    let (failed, text) = call(SKILL_KEY, "plugin_list", serde_json::json!({})).await;
+    assert!(failed && text.starts_with("Error: "), "{text}");
+    let source = directory.path().join("source").join("guard");
+    write_plugin(
+        &source,
+        serde_json::json!({
+            "name":"guard","version":"1.0.0","description":"Guards requests","main":"index.mjs",
+            "hooks":{"onRequest":true},
+            "configSchema":{"limit":{"type":"number","min":1,"max":5}}
+        }),
+        "export default {};\n",
+    );
+    let (failed, text) = call(
+        ADMIN_KEY,
+        "plugin_install",
+        serde_json::json!({"path": "relative/guard"}),
+    )
+    .await;
+    assert!(failed);
+    assert_eq!(text, "Error: Path must be absolute");
+    let (_, text) = call(
+        ADMIN_KEY,
+        "plugin_install",
+        serde_json::json!({"path": source.display().to_string()}),
+    )
+    .await;
+    assert_eq!(
+        parsed(&text),
+        serde_json::json!({"success": true, "plugin": {"name": "guard", "version": "1.0.0", "status": "installed"}})
+    );
+    let (_, text) = call(ADMIN_KEY, "plugin_list", serde_json::json!({})).await;
+    let plugins = parsed(&text);
+    assert_eq!(plugins["plugins"][0]["name"], "guard");
+    assert_eq!(
+        plugins["plugins"][0]["hooks"],
+        serde_json::json!(["onRequest"])
+    );
+    let (_, text) = call(
+        ADMIN_KEY,
+        "plugin_activate",
+        serde_json::json!({"name": "guard"}),
+    )
+    .await;
+    let activated = parsed(&text);
+    assert_eq!(activated["success"], false);
+    assert!(activated["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("PLUGIN_HOST_UNAVAILABLE"));
+    let (_, text) = call(
+        ADMIN_KEY,
+        "plugin_configure",
+        serde_json::json!({"name": "guard", "config": {"limit": 9}}),
+    )
+    .await;
+    assert_eq!(
+        parsed(&text),
+        serde_json::json!({"success": false, "error": "Config validation failed: one or more values are invalid"})
+    );
+    let (_, text) = call(
+        ADMIN_KEY,
+        "plugin_configure",
+        serde_json::json!({"name": "guard", "config": {"limit": 3}}),
+    )
+    .await;
+    assert_eq!(
+        parsed(&text),
+        serde_json::json!({"success": true, "config": {"limit": 3}})
+    );
+    let (_, text) = call(
+        ADMIN_KEY,
+        "plugin_configure",
+        serde_json::json!({"name": "guard"}),
+    )
+    .await;
+    let configured = parsed(&text);
+    assert_eq!(configured["config"], serde_json::json!({"limit": 3}));
+    assert_eq!(configured["configSchema"]["limit"]["max"], 5);
+    let (_, text) = call(
+        ADMIN_KEY,
+        "plugin_configure",
+        serde_json::json!({"name": "nope"}),
+    )
+    .await;
+    assert_eq!(
+        parsed(&text),
+        serde_json::json!({"success": false, "error": "Plugin 'nope' not found"})
+    );
+    let (_, text) = call(ADMIN_KEY, "plugin_executions", serde_json::json!({})).await;
+    assert_eq!(
+        parsed(&text),
+        serde_json::json!({"metrics": [{"totalCalls": 0, "successCount": 0, "failureCount": 0, "avgDurationMs": 0}]})
+    );
+    let (_, text) = call(ADMIN_KEY, "plugin_scan", serde_json::json!({})).await;
+    assert!(parsed(&text)["discovered"].is_number());
+    let (_, text) = call(
+        ADMIN_KEY,
+        "plugin_uninstall",
+        serde_json::json!({"name": "guard"}),
+    )
+    .await;
+    assert_eq!(
+        parsed(&text),
+        serde_json::json!({"success": true, "message": "Plugin 'guard' uninstalled"})
+    );
+    // Pool tools stay absent; refused families answer with their reason.
+    let reply: serde_json::Value = client
+        .post(format!("{base}/api/mcp/stdio"))
+        .bearer_auth(ADMIN_KEY)
+        .header("x-mcp-stdio-session", "bridge-1")
+        .header("x-mcp-stdio-pid", "4242")
+        .json(&serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"omniroute_pool_status","arguments":{}}}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        reply["error"]["message"],
+        "MCP error -32602: Tool omniroute_pool_status not found"
+    );
+    gateway_task.abort();
+}

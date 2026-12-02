@@ -42,6 +42,8 @@ use std::time::Duration;
 
 #[path = "mcp_catalog_ops.rs"]
 mod ops;
+#[path = "mcp_catalog_skills.rs"]
+mod skills;
 
 /// Legacy `apiFetch` timeout of the advanced tools.
 const ADVANCED_TIMEOUT: Duration = Duration::from_secs(30);
@@ -1707,14 +1709,18 @@ pub(super) async fn execute(name: &str, context: &ToolContext, args: &Args) -> O
         "omniroute_set_compression_engine" => set_compression_engine(context, args).await,
         "omniroute_list_compression_combos" => list_compression_combos(context).await,
         "omniroute_compression_combo_stats" => compression_combo_stats(context, args).await,
+        _ if skills::serves(name) => skills::execute(name, context, args).await,
         _ => ops::execute(name, context, args).await,
     }
 }
 
-/// Every catalog tool: the server.ts and advanced tools, then the ported
-/// tools of `ops`.
+/// Every catalog tool: the server.ts and advanced tools, the ported tools
+/// of `ops`, then the skill and plugin tools of `skills`.
 pub(super) fn tools() -> impl Iterator<Item = &'static Tool> {
-    TOOLS.iter().chain(ops::TOOLS.iter())
+    TOOLS
+        .iter()
+        .chain(ops::TOOLS.iter())
+        .chain(skills::TOOLS.iter())
 }
 
 fn enum_valid(args: &Args, key: &str, values: &[&str], required: bool) -> bool {
