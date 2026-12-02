@@ -1,6 +1,7 @@
 //! RedRouter's Rust proxy and production-backend migration target.
 mod a2a;
 mod account_health;
+mod acp;
 pub mod account_rotation;
 pub mod accounting;
 mod anthropic_stream;
@@ -3787,6 +3788,13 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/admin/settings/a2a",
             get(control_plane::a2a_tasks::get_settings).put(control_plane::a2a_tasks::put_settings),
+        )
+        // The ACP CLI agent registry.
+        .route(
+            "/api/acp/agents",
+            get(control_plane::acp_agents::list)
+                .post(control_plane::acp_agents::add)
+                .delete(control_plane::acp_agents::remove),
         )
         .route(
             "/api/memory",

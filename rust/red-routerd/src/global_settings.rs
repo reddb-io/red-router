@@ -93,6 +93,8 @@
 //!   as the instance admin.
 //! - `a2a_enabled`: the legacy `a2aEnabled` (off by default), which opens the
 //!   A2A JSON-RPC endpoint (`a2a`).
+//! - `acp_custom_agents`: the legacy `customAgents`, the operator's ACP CLI
+//!   agents (`acp`).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -139,6 +141,7 @@ pub(crate) const CONTEXT_WINDOW_CHECKS_DISABLED: &str = "context_window_checks_d
 pub(crate) const REQUIRE_LOGIN: &str = "require_login";
 pub(crate) const OIDC_JIT_ADMIN: &str = "oidc_jit_admin";
 pub(crate) const A2A_ENABLED: &str = "a2a_enabled";
+pub(crate) const ACP_CUSTOM_AGENTS: &str = "acp_custom_agents";
 
 /// The `response_cache` setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -308,6 +311,7 @@ pub(crate) struct Snapshot {
     login_not_required: bool,
     oidc_jit_admin: bool,
     a2a_enabled: bool,
+    acp_custom_agents: Vec<crate::acp::AgentDef>,
 }
 
 impl Snapshot {
@@ -461,6 +465,11 @@ impl Snapshot {
     /// Whether the A2A endpoints run tasks (legacy `a2aEnabled`).
     pub(crate) fn a2a_enabled(&self) -> bool {
         self.a2a_enabled
+    }
+
+    /// The operator's ACP CLI agents (legacy `customAgents`).
+    pub(crate) fn acp_custom_agents(&self) -> &[crate::acp::AgentDef] {
+        &self.acp_custom_agents
     }
 
     /// Whether the credential masker guardrail is on.
@@ -646,6 +655,7 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_boolean()
             .then_some(value)
             .ok_or("invalid A2A switch"),
+        ACP_CUSTOM_AGENTS => crate::acp::validate_setting(value),
         STRIP_MODEL_PREFIX => value
             .is_boolean()
             .then_some(value)
@@ -857,6 +867,10 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             A2A_ENABLED => {
                 snapshot.a2a_enabled = value == Value::Bool(true);
+            }
+            ACP_CUSTOM_AGENTS => {
+                snapshot.acp_custom_agents =
+                    serde_json::from_value(value).map_err(|_| "invalid custom agents")?;
             }
             STRIP_MODEL_PREFIX => {
                 snapshot.strip_model_prefix = value == Value::Bool(true);

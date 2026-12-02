@@ -55,6 +55,7 @@ const ORACLES = {
   "responses-input-sanitizer": { script: "responses-sanitizer-oracle", arg: "module-url:open-sse/services/responsesInputSanitizer.ts", hooks: [], out: `${src}/responses_input_sanitizer_oracle.json` },
   "guardrail-pii": { script: "pii-oracle", arg: "root-url", hooks: FULL, out: `${src}/guardrail_pii_oracle.json` },
   "guardrail-filters": { script: "guardrail-filters-oracle", arg: "root-url", hooks: FULL, out: `${src}/guardrail_filters_oracle.json` },
+  "acp": { script: "acp-oracle", arg: "root-path", hooks: [], out: `${src}/acp_oracle.json` },
   "a2a": { script: "a2a-oracle", arg: "root-path", hooks: [], out: `${src}/a2a_oracle.json` },
   "memory": { script: "memory-oracle", arg: "root-path", hooks: [], out: `${src}/memory_oracle.json` },
   "stream-recovery": { script: "stream-recovery-oracle", arg: "source:open-sse/services", hooks: [], out: `${src}/stream_recovery_oracle.json` },

@@ -20,6 +20,7 @@ export type SpaPageId =
   | "guardrails"
   | "memory"
   | "a2a"
+  | "acp-agents"
   | "oidc"
   | "access-tokens"
   | "proxies"
@@ -200,6 +201,12 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     id: "a2a",
     path: "/dashboard/a2a",
     label: "A2A",
+  },
+  {
+    id: "acp-agents",
+    path: "/dashboard/acp-agents",
+    label: "ACP agents",
+    aliases: ["/agents/acp-agents"],
   },
   {
     id: "oidc",

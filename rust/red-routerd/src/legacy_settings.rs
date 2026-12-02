@@ -623,6 +623,18 @@ fn legacy_body_size_mb(raw: &str) -> Option<u64> {
     (1.0..=500.0).contains(&floored).then_some(floored as u64)
 }
 
+/// A legacy `customAgents` row as the `acp_custom_agents` setting: `None`
+/// for an empty list; refused unless every agent passes the native checks.
+fn legacy_custom_agents(raw: &str) -> Result<Option<Value>, &'static str> {
+    match parse_value(raw) {
+        Value::Array(agents) if agents.is_empty() => Ok(None),
+        Value::Null => Ok(None),
+        agents => crate::acp::validate_setting(agents)
+            .map(Some)
+            .map_err(|_| "legacy custom ACP agents do not pass the native checks"),
+    }
+}
+
 /// Legacy `resolveIdempotencyWindowMs`: a positive finite number, rounded up.
 fn legacy_idempotency_window_ms(raw: &str) -> Option<u64> {
     let value = parse_value(raw).as_f64()?;
@@ -1105,6 +1117,14 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
                 SettingClass::AtDefault
             };
         }
+        // The ACP custom agents (the `acp_custom_agents` global setting).
+        "customAgents" => {
+            return match legacy_custom_agents(raw) {
+                Ok(None) => SettingClass::AtDefault,
+                Ok(Some(_)) => SettingClass::Imported,
+                Err(reason) => SettingClass::Refused { reason },
+            };
+        }
         // The A2A endpoints (the `a2a_enabled` global setting).
         "a2aEnabled" => {
             return if parse_value(raw) == Value::Bool(true) {
@@ -1563,6 +1583,15 @@ pub async fn import(
         .any(|(key, raw)| key == "a2aEnabled" && parse_value(raw) == Value::Bool(true))
     {
         global.push((crate::global_settings::A2A_ENABLED, Value::Bool(true)));
+    }
+    if let Some(agents) = rows
+        .iter()
+        .find(|(key, _)| key == "customAgents")
+        .map(|(_, raw)| legacy_custom_agents(raw))
+        .transpose()?
+        .flatten()
+    {
+        global.push((crate::global_settings::ACP_CUSTOM_AGENTS, agents));
     }
     let setting = |name: &str| {
         rows.iter()
@@ -2062,6 +2091,21 @@ mod tests {
             SettingClass::AtDefault
         );
         assert_eq!(classify("a2aEnabled", "true"), SettingClass::Imported);
+        assert_eq!(classify("customAgents", "[]"), SettingClass::AtDefault);
+        assert_eq!(
+            classify(
+                "customAgents",
+                r#"[{"id":"mine","name":"Mine","binary":"mine","versionCommand":"mine --version","providerAlias":"mine","spawnArgs":[],"protocol":"stdio"}]"#
+            ),
+            SettingClass::Imported
+        );
+        assert!(matches!(
+            classify(
+                "customAgents",
+                r#"[{"id":"mine","name":"Mine","binary":"node","versionCommand":"node -e x","providerAlias":"mine","spawnArgs":[],"protocol":"stdio"}]"#
+            ),
+            SettingClass::Refused { .. }
+        ));
         assert_eq!(classify("a2aEnabled", "false"), SettingClass::AtDefault);
         assert_eq!(classify("theme", "\"dark\""), SettingClass::Dashboard);
         assert_eq!(classify("debugMode", "true"), SettingClass::Dashboard);

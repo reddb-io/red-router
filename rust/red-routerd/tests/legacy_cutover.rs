@@ -1045,6 +1045,7 @@ async fn legacy_a2a_tasks_import_with_their_events() {
     sqlx::raw_sql(
         r#"PRAGMA foreign_keys = OFF;
         INSERT INTO key_value VALUES ('settings', 'a2aEnabled', 'true');
+        INSERT INTO key_value VALUES ('settings', 'customAgents', '[{"id":"mine","name":"Mine","binary":"mine","versionCommand":"mine --version","providerAlias":"mine","spawnArgs":[],"protocol":"stdio"}]');
         INSERT INTO a2a_tasks (id, state, skill_id, input_json, output_json, api_key_id, created_at, updated_at, completed_at, expires_at)
           VALUES ('task-done', 'completed', 'smart-routing', '{"skill":"smart-routing","messages":[{"role":"user","content":"hi"}]}', '[{"type":"text","content":"hello"}]', 'abc123', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:02.000Z', '2026-01-01T00:00:02.000Z', '2026-01-01T00:05:00.000Z');
         INSERT INTO a2a_tasks (id, state, skill_id, input_json, created_at, updated_at)
@@ -1137,5 +1138,12 @@ async fn legacy_a2a_tasks_import_with_their_events() {
     .await
     .unwrap();
     assert_eq!(enabled, "true");
+    let agents: String = sqlx::query_scalar(
+        "SELECT value_json FROM redrouter_control_global_settings WHERE setting_key = 'acp_custom_agents'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert!(agents.contains("\"versionCommand\":\"mine --version\""));
     saved.close().await.unwrap();
 }
