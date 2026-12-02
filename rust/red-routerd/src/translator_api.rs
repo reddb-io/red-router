@@ -257,7 +257,8 @@ mod tests {
             translate(&input("request", "openai", "responses", None, json!([1]))),
             Err("The body must be a JSON object")
         );
-        let unsupported = json!({"messages":[{"role":"user","content":"hello"}],"logit_bias":{}});
+        // The Anthropic translator refuses what the legacy handler refuses.
+        let unsupported = json!({"messages":[]});
         assert!(translate(&input(
             "request",
             "openai",
