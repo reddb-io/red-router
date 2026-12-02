@@ -16,7 +16,7 @@ use percent_encoding::utf8_percent_encode;
 use serde_json::{json, Map, Value};
 
 #[path = "video_media.rs"]
-mod media;
+pub(crate) mod media;
 
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_video_jobs (id TEXT PRIMARY KEY, owner_hash TEXT NOT NULL, idempotency_hash TEXT, request_hash TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('generations', 'edits', 'extensions')), provider TEXT NOT NULL, model TEXT NOT NULL, connection_id TEXT NOT NULL, upstream_request_id TEXT, state TEXT NOT NULL CHECK (state IN ('reserved', 'submitted', 'uncertain', 'failed')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (owner_hash, idempotency_hash))";
 pub(crate) const CREATE_OWNER_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_video_jobs_owner ON redrouter_video_jobs (owner_hash, created_at)";

@@ -6409,6 +6409,16 @@ async fn audio_speech_handler(State(state): State<ProxyState>, request: Request)
         Ok(json) => json,
         Err(message) => return error(StatusCode::BAD_REQUEST, message),
     };
+    let mut parts = parts;
+    // Speech providers without a native credential are refused by name
+    // after the key policy, where the legacy handler finds no credentials.
+    if let Some(message) = body
+        .get("model")
+        .and_then(serde_json::Value::as_str)
+        .and_then(audio_speech::unserved_provider)
+    {
+        parts.extensions.insert(DeferredRouteRefusal(message));
+    }
     proxy_json_body(state, parts, json, ProviderProtocol::OpenAiSpeech).await
 }
 
@@ -12933,8 +12943,11 @@ async fn proxy_attempts(
                 .and_then(|provider| speech_providers::flow(provider, &payload, routed, key, url));
             match shaped {
                 Some(Ok(shaped)) => speech_flow = Some(shaped),
-                Some(Err(message)) => {
-                    return legacy_error_response(StatusCode::BAD_REQUEST, &message)
+                Some(Err((status, message))) => {
+                    return legacy_error_response(
+                        StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_REQUEST),
+                        &message,
+                    )
                 }
                 None => {}
             }
@@ -15324,6 +15337,21 @@ async fn proxy_attempts(
     // N") in the public error body, with the upstream status.
     if !response.status().is_success() && protocol == ProviderProtocol::CohereRerank {
         return rerank_upstream_failure(response).await;
+    }
+    // Legacy shaped speech handlers: their own errorResponse (a MiniMax
+    // envelope error, a failed Kie task), else upstreamErrorResponse.
+    if !response.status().is_success()
+        && protocol == ProviderProtocol::OpenAiSpeech
+        && final_provider_name
+            .as_deref()
+            .is_some_and(speech_providers::shapes)
+        && response
+            .headers()
+            .contains_key(transcription_providers::LOCAL_ERROR_HEADER)
+    {
+        let status = response.status();
+        let text = provider_error_text(response).await;
+        return legacy_error_response(status, &transcription_providers::local_error_message(&text));
     }
     if !response.status().is_success()
         && matches!(

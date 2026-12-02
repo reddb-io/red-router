@@ -7,7 +7,13 @@
 //! chat protocol and client checks for it, the single active provider skips
 //! it, and the direct pools keep it under its provider name, where a chat
 //! request finds no usable protocol. The media routes read the account's key
-//! and base themselves.
+//! and base themselves. A Kie account also speaks through the proxy path
+//! ([`proxy_protocol`]), where an attempt runs the legacy `kie-audio` handler.
+
+use serde_json::{Map, Value};
+
+/// The legacy fallback when no Kie callback URL is configured.
+const KIE_CALLBACK_FALLBACK: &str = "https://omniroute.local/api/kie/callback";
 
 /// The public API base of a media-only provider (the legacy registry's).
 pub(crate) fn default_base_url(provider: &str) -> Option<&'static str> {
@@ -32,6 +38,64 @@ pub(crate) fn is_media_only(provider: &str) -> bool {
     default_base_url(provider).is_some()
 }
 
+/// The protocol an account presents to the proxy path: a Kie media account
+/// (`auto` at its API base) serves the speech route there, every other
+/// account keeps its configured protocol.
+pub(crate) fn proxy_protocol<'a>(provider: &str, configured: &'a str) -> &'a str {
+    if provider == "kie" && configured == "auto" {
+        "openai-speech"
+    } else {
+        configured
+    }
+}
+
+/// Legacy `callbackUrlFromBaseUrl`: the callback path at a public base.
+fn callback_from_base(base: Option<String>) -> Option<String> {
+    let base = base?;
+    if base.trim().is_empty() {
+        return None;
+    }
+    let mut url = reqwest::Url::parse(&base).ok()?;
+    url.set_path("/api/kie/callback");
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url.to_string())
+}
+
+/// Legacy `getConfiguredKieCallbackUrl`.
+fn configured_kie_callback() -> String {
+    let explicit = ["KIE_CALLBACK_URL", "OMNIROUTE_KIE_CALLBACK_URL"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .map(|value| crate::audio_speech::js_trim(&value).to_owned())
+        .find(|value| !value.is_empty());
+    if let Some(explicit) = explicit {
+        return explicit;
+    }
+    [
+        "OMNIROUTE_PUBLIC_URL",
+        "NEXT_PUBLIC_APP_URL",
+        "APP_URL",
+        "PUBLIC_URL",
+    ]
+    .into_iter()
+    .find_map(|name| callback_from_base(std::env::var(name).ok()))
+    .unwrap_or_else(|| KIE_CALLBACK_FALLBACK.to_owned())
+}
+
+/// Legacy `getKieCallbackUrl`: the request's `callBackUrl ?? callback_url ??
+/// callbackUrl` when it is a non-blank string, otherwise the configured one.
+pub(crate) fn kie_callback(body: &Map<String, Value>) -> String {
+    let requested = ["callBackUrl", "callback_url", "callbackUrl"]
+        .into_iter()
+        .filter_map(|key| body.get(key))
+        .find(|value| !value.is_null());
+    match requested {
+        Some(Value::String(url)) if !crate::audio_speech::js_trim(url).is_empty() => url.clone(),
+        _ => configured_kie_callback(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -47,5 +111,12 @@ mod tests {
         assert!(!is_media_only("novita"));
         assert!(!is_media_only("openai"));
         assert!(!is_media_only("firecrawl"));
+        assert_eq!(proxy_protocol("kie", "auto"), "openai-speech");
+        assert_eq!(proxy_protocol("runwayml", "auto"), "auto");
+        assert_eq!(
+            callback_from_base(Some("https://router.example/app?x=1#y".to_owned())).as_deref(),
+            Some("https://router.example/api/kie/callback")
+        );
+        assert_eq!(callback_from_base(Some(" ".to_owned())), None);
     }
 }

@@ -409,6 +409,1419 @@
         "type": "application/json",
         "body": "{\"error\":{\"message\":\"bad voice\",\"code\":400}}"
       }
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-2.5-flash-preview-tts",
+      "base": "https://generativelanguage.googleapis.com/v1beta/models",
+      "body": {
+        "input": "Hello",
+        "voice": " Puck "
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"},{\"inlineData\":{\"data\":\"UENNREFUQSE=\",\"mimeType\":\"audio/L16;codec=pcm;rate=16000\"}}]}}]}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+          "headers": {
+            "content-type": "application/json",
+            "x-goog-api-key": "secret"
+          },
+          "body": "{\"contents\":[{\"parts\":[{\"text\":\"Hello\"}]}],\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"Puck\"}}}}}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/wav",
+        "body": "UklGRiwAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQgAAABQQ01EQVRBIQ=="
+      }
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-2.5-flash-preview-tts",
+      "base": "https://generativelanguage.googleapis.com/v1beta/models",
+      "body": {
+        "input": "Hello",
+        "voice": "  "
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"x\"},{\"inlineData\":{\"data\":\"UENN\"}}]}}]}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+          "headers": {
+            "content-type": "application/json",
+            "x-goog-api-key": "secret"
+          },
+          "body": "{\"contents\":[{\"parts\":[{\"text\":\"Hello\"}]}],\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"Kore\"}}}}}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/wav",
+        "body": "UklGRicAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQMAAABQQ00="
+      }
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-2.5-pro-preview-tts",
+      "base": "https://generativelanguage.googleapis.com/v1beta/models",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"no audio\"}]}}]}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro-preview-tts:generateContent",
+          "headers": {
+            "content-type": "application/json",
+            "x-goog-api-key": "secret"
+          },
+          "body": "{\"contents\":[{\"parts\":[{\"text\":\"Hello\"}]}],\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"Kore\"}}}}}"
+        }
+      ],
+      "result": {
+        "status": 500,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Speech request failed: Gemini TTS response did not contain audio data\",\"type\":\"server_error\",\"code\":\"internal_server_error\"}}"
+      }
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-2.5-flash-preview-tts",
+      "base": "https://generativelanguage.googleapis.com/v1beta/models",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 429,
+          "body": "{\"error\":{\"message\":\"quota\"}}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+          "headers": {
+            "content-type": "application/json",
+            "x-goog-api-key": "secret"
+          },
+          "body": "{\"contents\":[{\"parts\":[{\"text\":\"Hello\"}]}],\"generationConfig\":{\"responseModalities\":[\"AUDIO\"],\"speechConfig\":{\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"Kore\"}}}}}"
+        }
+      ],
+      "result": {
+        "status": 429,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"quota\",\"code\":429}}"
+      }
+    },
+    {
+      "provider": "minimax",
+      "model": "speech-2.8-hd",
+      "base": "https://api.minimax.io/v1/t2a_v2",
+      "body": {
+        "input": "Hello",
+        "voice": "Calm_Woman",
+        "speed": 1.25
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"audio\":\"4944332d6d696e696d6178\"},\"base_resp\":{\"status_code\":0,\"status_msg\":\"success\"}}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/t2a_v2",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"speech-2.8-hd\",\"text\":\"Hello\",\"stream\":false,\"language_boost\":\"auto\",\"output_format\":\"hex\",\"voice_setting\":{\"voice_id\":\"Calm_Woman\",\"speed\":1.25,\"vol\":1,\"pitch\":0},\"audio_setting\":{\"sample_rate\":32000,\"bitrate\":128000,\"format\":\"mp3\",\"channel\":1}}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLW1pbmltYXg="
+      }
+    },
+    {
+      "provider": "minimax",
+      "model": "speech-2.8-hd",
+      "base": "https://api.minimax.io/v1/t2a_v2",
+      "body": {
+        "input": "Hello",
+        "speed": "fast"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"audio\":\"\"},\"base_resp\":{\"status_code\":0}}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/t2a_v2",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"speech-2.8-hd\",\"text\":\"Hello\",\"stream\":false,\"language_boost\":\"auto\",\"output_format\":\"hex\",\"voice_setting\":{\"voice_id\":\"English_expressive_narrator\",\"speed\":1,\"vol\":1,\"pitch\":0},\"audio_setting\":{\"sample_rate\":32000,\"bitrate\":128000,\"format\":\"mp3\",\"channel\":1}}"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"MiniMax TTS: MiniMax TTS returned no audio\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "minimax",
+      "model": "speech-2.8-hd",
+      "base": "https://api.minimax.io/v1/t2a_v2",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"audio\":\"abc\"}}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/t2a_v2",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"speech-2.8-hd\",\"text\":\"Hello\",\"stream\":false,\"language_boost\":\"auto\",\"output_format\":\"hex\",\"voice_setting\":{\"voice_id\":\"English_expressive_narrator\",\"speed\":1,\"vol\":1,\"pitch\":0},\"audio_setting\":{\"sample_rate\":32000,\"bitrate\":128000,\"format\":\"mp3\",\"channel\":1}}"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"MiniMax TTS: MiniMax TTS returned invalid audio\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "minimax",
+      "model": "speech-2.8-hd",
+      "base": "https://api.minimax.io/v1/t2a_v2",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"audio\":\"zz\"}}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/t2a_v2",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"speech-2.8-hd\",\"text\":\"Hello\",\"stream\":false,\"language_boost\":\"auto\",\"output_format\":\"hex\",\"voice_setting\":{\"voice_id\":\"English_expressive_narrator\",\"speed\":1,\"vol\":1,\"pitch\":0},\"audio_setting\":{\"sample_rate\":32000,\"bitrate\":128000,\"format\":\"mp3\",\"channel\":1}}"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"MiniMax TTS: MiniMax TTS returned invalid audio\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "minimax",
+      "model": "speech-2.8-hd",
+      "base": "https://api.minimax.io/v1/t2a_v2",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"baseResp\":{\"statusCode\":\"1004\",\"statusMsg\":\"auth failed\"}}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/t2a_v2",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"speech-2.8-hd\",\"text\":\"Hello\",\"stream\":false,\"language_boost\":\"auto\",\"output_format\":\"hex\",\"voice_setting\":{\"voice_id\":\"English_expressive_narrator\",\"speed\":1,\"vol\":1,\"pitch\":0},\"audio_setting\":{\"sample_rate\":32000,\"bitrate\":128000,\"format\":\"mp3\",\"channel\":1}}"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"MiniMax TTS: auth failed\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "minimax",
+      "model": "speech-2.8-hd",
+      "base": "https://api.minimax.io/v1/t2a_v2",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"base_resp\":{\"status_code\":2013},\"message\":\"bad params\"}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/t2a_v2",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"speech-2.8-hd\",\"text\":\"Hello\",\"stream\":false,\"language_boost\":\"auto\",\"output_format\":\"hex\",\"voice_setting\":{\"voice_id\":\"English_expressive_narrator\",\"speed\":1,\"vol\":1,\"pitch\":0},\"audio_setting\":{\"sample_rate\":32000,\"bitrate\":128000,\"format\":\"mp3\",\"channel\":1}}"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"MiniMax TTS: bad params\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "minimax",
+      "model": "speech-2.8-hd",
+      "base": "https://api.minimax.io/v1/t2a_v2",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"base_resp\":{\"status_code\":1}}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/t2a_v2",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"speech-2.8-hd\",\"text\":\"Hello\",\"stream\":false,\"language_boost\":\"auto\",\"output_format\":\"hex\",\"voice_setting\":{\"voice_id\":\"English_expressive_narrator\",\"speed\":1,\"vol\":1,\"pitch\":0},\"audio_setting\":{\"sample_rate\":32000,\"bitrate\":128000,\"format\":\"mp3\",\"channel\":1}}"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"MiniMax TTS: upstream error\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "minimax",
+      "model": "speech-2.8-hd",
+      "base": "https://api.minimax.io/v1/t2a_v2",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "not json",
+          "type": "text/plain"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/t2a_v2",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"speech-2.8-hd\",\"text\":\"Hello\",\"stream\":false,\"language_boost\":\"auto\",\"output_format\":\"hex\",\"voice_setting\":{\"voice_id\":\"English_expressive_narrator\",\"speed\":1,\"vol\":1,\"pitch\":0},\"audio_setting\":{\"sample_rate\":32000,\"bitrate\":128000,\"format\":\"mp3\",\"channel\":1}}"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"MiniMax TTS: MiniMax TTS returned no audio\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "minimax",
+      "model": "speech-2.8-hd",
+      "base": "https://api.minimax.io/v1/t2a_v2",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 401,
+          "body": "{\"base_resp\":{\"status_code\":1004},\"message\":\"unauthorized\"}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.minimax.io/v1/t2a_v2",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"speech-2.8-hd\",\"text\":\"Hello\",\"stream\":false,\"language_boost\":\"auto\",\"output_format\":\"hex\",\"voice_setting\":{\"voice_id\":\"English_expressive_narrator\",\"speed\":1,\"vol\":1,\"pitch\":0},\"audio_setting\":{\"sample_rate\":32000,\"bitrate\":128000,\"format\":\"mp3\",\"channel\":1}}"
+        }
+      ],
+      "result": {
+        "status": 401,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"unauthorized\",\"code\":401}}"
+      }
+    },
+    {
+      "provider": "xiaomi-mimo",
+      "model": "mimo-v2.5-tts",
+      "base": "https://api.xiaomimimo.com/v1/chat/completions",
+      "body": {
+        "input": "Hello",
+        "voice": "default_en"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"choices\":[{\"message\":{\"audio\":{\"data\":\"SUQzLW1pbW8=\"}}}]}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.xiaomimimo.com/v1/chat/completions",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"mimo-v2.5-tts\",\"messages\":[{\"role\":\"assistant\",\"content\":\"Hello\"}],\"audio\":{\"format\":\"audio/mpeg\",\"voice\":\"default_en\"}}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLW1pbW8="
+      }
+    },
+    {
+      "provider": "xiaomi-mimo",
+      "model": "mimo-v2.5-tts",
+      "base": "https://api.xiaomimimo.com/v1/chat/completions",
+      "body": {
+        "input": "Hello",
+        "response_format": "WAV"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "RIFF-mimo",
+          "type": "audio/x-wav"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.xiaomimimo.com/v1/chat/completions",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"mimo-v2.5-tts\",\"messages\":[{\"role\":\"assistant\",\"content\":\"Hello\"}],\"audio\":{\"format\":\"audio/wav\",\"voice\":\"mimo_default\"}}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/x-wav",
+        "body": "UklGRi1taW1v"
+      }
+    },
+    {
+      "provider": "xiaomi-mimo",
+      "model": "mimo-v2.5-tts",
+      "base": "https://api.xiaomimimo.com/v1/chat/completions",
+      "body": {
+        "input": "Hello",
+        "response_format": "audio/mpeg"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":[{\"b64_json\":\"SUQzLWRhdGE=\"}]}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.xiaomimimo.com/v1/chat/completions",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"mimo-v2.5-tts\",\"messages\":[{\"role\":\"assistant\",\"content\":\"Hello\"}],\"audio\":{\"format\":\"audio/mpeg\",\"voice\":\"mimo_default\"}}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLWRhdGE="
+      }
+    },
+    {
+      "provider": "xiaomi-mimo",
+      "model": "mimo-v2.5-tts",
+      "base": "https://api.xiaomimimo.com/v1/chat/completions",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"audio_content\":\" SUQzLWNvbnRlbnQ= \"}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.xiaomimimo.com/v1/chat/completions",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"mimo-v2.5-tts\",\"messages\":[{\"role\":\"assistant\",\"content\":\"Hello\"}],\"audio\":{\"format\":\"audio/mpeg\",\"voice\":\"mimo_default\"}}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLWNvbnRlbnQ="
+      }
+    },
+    {
+      "provider": "xiaomi-mimo",
+      "model": "mimo-v2.5-tts",
+      "base": "https://api.xiaomimimo.com/v1/chat/completions",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"choices\":[{\"message\":{\"content\":\"no audio\"}}]}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.xiaomimimo.com/v1/chat/completions",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"mimo-v2.5-tts\",\"messages\":[{\"role\":\"assistant\",\"content\":\"Hello\"}],\"audio\":{\"format\":\"audio/mpeg\",\"voice\":\"mimo_default\"}}"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Xiaomi MiMo TTS response did not contain audio data\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "xiaomi-mimo",
+      "model": "mimo-v2.5-tts",
+      "base": "https://api.xiaomimimo.com/v1/chat/completions",
+      "body": {
+        "input": "Hello",
+        "response_format": "flac"
+      },
+      "responses": [],
+      "requests": [],
+      "result": {
+        "status": 400,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Xiaomi MiMo TTS supports response_format mp3 or wav only\",\"type\":\"invalid_request_error\",\"code\":\"bad_request\"}}"
+      }
+    },
+    {
+      "provider": "xiaomi-mimo",
+      "model": "mimo-v2.5-tts",
+      "base": "https://api.xiaomimimo.com/v1/chat/completions",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 500,
+          "body": "{\"error\":{\"message\":\"busy\"}}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.xiaomimimo.com/v1/chat/completions",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"mimo-v2.5-tts\",\"messages\":[{\"role\":\"assistant\",\"content\":\"Hello\"}],\"audio\":{\"format\":\"audio/mpeg\",\"voice\":\"mimo_default\"}}"
+        }
+      ],
+      "result": {
+        "status": 500,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"busy\",\"code\":500}}"
+      }
+    },
+    {
+      "provider": "xiaomi-mimo-token-plan",
+      "model": "mimo-v2-tts",
+      "base": "https://token-plan-sgp.xiaomimimo.com/v1/chat/completions",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"output_audio\":{\"b64_json\":\"SUQzLXRw\"}}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://token-plan-sgp.xiaomimimo.com/v1/chat/completions",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"mimo-v2-tts\",\"messages\":[{\"role\":\"assistant\",\"content\":\"Hello\"}],\"audio\":{\"format\":\"audio/mpeg\",\"voice\":\"mimo_default\"}}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLXRw"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/text-to-speech-multilingual-v2",
+      "base": "https://api.kie.ai",
+      "body": {
+        "input": "Hello",
+        "voice": "nova",
+        "stability": 0.25,
+        "timestamps": true,
+        "previous_text": "Before",
+        "language_code": "en"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"code\":200,\"data\":{\"taskId\":\"task-1\"}}",
+          "type": "application/json"
+        },
+        {
+          "status": 200,
+          "body": "{\"code\":200,\"data\":{\"state\":\"waiting\"}}",
+          "type": "application/json"
+        },
+        {
+          "status": 200,
+          "body": "{\"code\":200,\"data\":{\"state\":\"success\",\"resultJson\":\"{\\\"resultUrls\\\":[\\\"https://cdn.kie.example/a.png\\\",\\\"https://cdn.kie.example/a.mp3\\\"]}\"}}",
+          "type": "application/json"
+        },
+        {
+          "status": 200,
+          "body": "ID3-kie",
+          "type": "audio/mpeg"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/text-to-speech-multilingual-v2\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\",\"input\":{\"text\":\"Hello\",\"voice\":\"Bella\",\"stability\":0.25,\"similarity_boost\":0.75,\"style\":0,\"speed\":1,\"timestamps\":true,\"previous_text\":\"Before\",\"next_text\":\"\",\"language_code\":\"en\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=task-1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=task-1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://cdn.kie.example/a.mp3",
+          "headers": {},
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLWtpZQ=="
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/text-to-speech-turbo-2-5",
+      "base": "https://api.kie.ai",
+      "body": {
+        "input": "Hello",
+        "voice": " Adam ",
+        "callBackUrl": "https://hooks.example/kie",
+        "speed": 1.5
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"taskId\":42}",
+          "type": "application/json"
+        },
+        {
+          "status": 200,
+          "body": "{\"code\":200,\"data\":{\"successFlag\":1,\"response\":{\"audio_url\":\"https://cdn.kie.example/b.wav\"}}}",
+          "type": "application/json"
+        },
+        {
+          "status": 200,
+          "body": "RIFF-kie",
+          "type": null
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/text-to-speech-turbo-2-5\",\"callBackUrl\":\"https://hooks.example/kie\",\"input\":{\"text\":\"Hello\",\"voice\":\"Adam\",\"stability\":0.5,\"similarity_boost\":0.75,\"style\":0,\"speed\":1.5,\"timestamps\":false,\"previous_text\":\"\",\"next_text\":\"\",\"language_code\":\"\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=42",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://cdn.kie.example/b.wav",
+          "headers": {},
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "UklGRi1raWU="
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/sound-effect-v2",
+      "base": "https://api.kie.ai",
+      "body": {
+        "input": "Boom"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"audioUrl\":\"https://cdn.kie.example/c.mp3\"}}",
+          "type": "application/json"
+        },
+        {
+          "status": 200,
+          "body": "ID3-direct",
+          "type": "audio/ogg"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/sound-effect-v2\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\",\"input\":{\"text\":\"Boom\",\"voice\":\"Rachel\",\"stability\":0.5,\"similarity_boost\":0.75,\"style\":0,\"speed\":1,\"timestamps\":false,\"previous_text\":\"\",\"next_text\":\"\",\"language_code\":\"\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://cdn.kie.example/c.mp3",
+          "headers": {},
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/ogg",
+        "body": "SUQzLWRpcmVjdA=="
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/sound-effect-v2",
+      "base": "https://api.kie.ai",
+      "body": {
+        "input": "Boom"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"msg\":\"quota exceeded\"}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/sound-effect-v2\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\",\"input\":{\"text\":\"Boom\",\"voice\":\"Rachel\",\"stability\":0.5,\"similarity_boost\":0.75,\"style\":0,\"speed\":1,\"timestamps\":false,\"previous_text\":\"\",\"next_text\":\"\",\"language_code\":\"\"}}"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"quota exceeded\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/sound-effect-v2",
+      "base": "https://api.kie.ai",
+      "body": {
+        "input": "Boom"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/sound-effect-v2\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\",\"input\":{\"text\":\"Boom\",\"voice\":\"Rachel\",\"stability\":0.5,\"similarity_boost\":0.75,\"style\":0,\"speed\":1,\"timestamps\":false,\"previous_text\":\"\",\"next_text\":\"\",\"language_code\":\"\"}}"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Kie audio generation did not return taskId or audio URL\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/text-to-speech-multilingual-v2",
+      "base": "https://api.kie.ai",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 401,
+          "body": "Invalid API key",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/text-to-speech-multilingual-v2\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\",\"input\":{\"text\":\"Hello\",\"voice\":\"Rachel\",\"stability\":0.5,\"similarity_boost\":0.75,\"style\":0,\"speed\":1,\"timestamps\":false,\"previous_text\":\"\",\"next_text\":\"\",\"language_code\":\"\"}}"
+        }
+      ],
+      "result": {
+        "status": 401,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Invalid API key\",\"code\":401}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/text-to-speech-multilingual-v2",
+      "base": "https://api.kie.ai",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 500,
+          "body": "",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/text-to-speech-multilingual-v2\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\",\"input\":{\"text\":\"Hello\",\"voice\":\"Rachel\",\"stability\":0.5,\"similarity_boost\":0.75,\"style\":0,\"speed\":1,\"timestamps\":false,\"previous_text\":\"\",\"next_text\":\"\",\"language_code\":\"\"}}"
+        }
+      ],
+      "result": {
+        "status": 500,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Kie createTask failed with status 500\",\"code\":500}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/text-to-speech-multilingual-v2",
+      "base": "https://api.kie.ai",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "",
+          "type": null,
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/text-to-speech-multilingual-v2\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\",\"input\":{\"text\":\"Hello\",\"voice\":\"Rachel\",\"stability\":0.5,\"similarity_boost\":0.75,\"style\":0,\"speed\":1,\"timestamps\":false,\"previous_text\":\"\",\"next_text\":\"\",\"language_code\":\"\"}}"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"fetch failed\",\"code\":502}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/text-to-speech-multilingual-v2",
+      "base": "https://api.kie.ai",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t3\"}}",
+          "type": "application/json"
+        },
+        {
+          "status": 200,
+          "body": "{\"code\":200,\"data\":{\"state\":\"fail\",\"failMsg\":\"bad text\"}}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/text-to-speech-multilingual-v2\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\",\"input\":{\"text\":\"Hello\",\"voice\":\"Rachel\",\"stability\":0.5,\"similarity_boost\":0.75,\"style\":0,\"speed\":1,\"timestamps\":false,\"previous_text\":\"\",\"next_text\":\"\",\"language_code\":\"\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t3",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 504,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Kie audio generation timed out or failed\",\"type\":\"server_error\",\"code\":\"gateway_timeout\"}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/text-to-speech-multilingual-v2",
+      "base": "https://api.kie.ai",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t4\"}}",
+          "type": "application/json"
+        },
+        {
+          "status": 200,
+          "body": "{\"code\":200,\"data\":{\"status\":\"SUCCESS\",\"resultJson\":{\"resultUrls\":[\"https://cdn.kie.example/x.jpg\"]}}}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/text-to-speech-multilingual-v2\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\",\"input\":{\"text\":\"Hello\",\"voice\":\"Rachel\",\"stability\":0.5,\"similarity_boost\":0.75,\"style\":0,\"speed\":1,\"timestamps\":false,\"previous_text\":\"\",\"next_text\":\"\",\"language_code\":\"\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t4",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 502,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Kie audio task completed without audio URL\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/text-to-speech-multilingual-v2",
+      "base": "https://api.kie.ai",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t5\"}}",
+          "type": "application/json"
+        },
+        {
+          "status": 403,
+          "body": "{\"msg\":\"forbidden\"}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/text-to-speech-multilingual-v2\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\",\"input\":{\"text\":\"Hello\",\"voice\":\"Rachel\",\"stability\":0.5,\"similarity_boost\":0.75,\"style\":0,\"speed\":1,\"timestamps\":false,\"previous_text\":\"\",\"next_text\":\"\",\"language_code\":\"\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t5",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 403,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"{\\\"msg\\\":\\\"forbidden\\\"}\",\"type\":\"permission_error\",\"code\":\"permission_denied\"}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/text-to-speech-multilingual-v2",
+      "base": "https://api.kie.ai",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t6\"}}",
+          "type": "application/json"
+        },
+        {
+          "status": 200,
+          "body": "",
+          "type": null,
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/text-to-speech-multilingual-v2\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\",\"input\":{\"text\":\"Hello\",\"voice\":\"Rachel\",\"stability\":0.5,\"similarity_boost\":0.75,\"style\":0,\"speed\":1,\"timestamps\":false,\"previous_text\":\"\",\"next_text\":\"\",\"language_code\":\"\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 504,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"fetch failed\",\"type\":\"server_error\",\"code\":\"gateway_timeout\"}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/text-to-speech-multilingual-v2",
+      "base": "https://api.kie.ai",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"t7\"}}",
+          "type": "application/json"
+        },
+        {
+          "status": 200,
+          "body": "{\"code\":200,\"data\":{\"state\":\"success\",\"resultJson\":\"{bad\",\"response\":[{\"stream_audio_url\":\"https://cdn.kie.example/s.mp3\"}]}}",
+          "type": "application/json"
+        },
+        {
+          "status": 404,
+          "body": "gone",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/text-to-speech-multilingual-v2\",\"callBackUrl\":\"https://omniroute.local/api/kie/callback\",\"input\":{\"text\":\"Hello\",\"voice\":\"Rachel\",\"stability\":0.5,\"similarity_boost\":0.75,\"style\":0,\"speed\":1,\"timestamps\":false,\"previous_text\":\"\",\"next_text\":\"\",\"language_code\":\"\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://cdn.kie.example/s.mp3",
+          "headers": {},
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "application/json",
+        "body": "Z29uZQ=="
+      }
+    },
+    {
+      "provider": "aws-polly",
+      "model": "neural",
+      "base": "https://polly.us-east-1.amazonaws.com",
+      "key": "AKIDEXAMPLE:secret",
+      "now": 1796206830,
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "ID3-polly",
+          "type": "audio/mpeg"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://polly.us-east-1.amazonaws.com/v1/speech",
+          "headers": {
+            "content-type": "application/json",
+            "host": "polly.us-east-1.amazonaws.com",
+            "x-amz-content-sha256": "6b8b04a80fca35952acc9f3a58b96bde2705103575737e6351a5670d6bf1f7cd",
+            "x-amz-date": "20261202T102030Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261202/us-east-1/polly/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=b6fa82377a972b8dd2a529044188d1c8ebd53998fe3b730fd56f238e1f146cc0"
+          },
+          "body": "{\"Engine\":\"neural\",\"OutputFormat\":\"mp3\",\"Text\":\"Hello\",\"TextType\":\"text\",\"VoiceId\":\"Joanna\"}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLXBvbGx5"
+      }
+    },
+    {
+      "provider": "aws-polly",
+      "model": "generative",
+      "base": "https://polly.eu-west-1.amazonaws.com",
+      "key": "AKIDEXAMPLE:secret:TOKEN",
+      "now": 1796206830,
+      "body": {
+        "input": " <speak>Hi</speak>",
+        "voice": "Matthew",
+        "response_format": "wav",
+        "language_code": "en-US"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "PCM-polly",
+          "type": null
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://polly.eu-west-1.amazonaws.com/v1/speech",
+          "headers": {
+            "content-type": "application/json",
+            "host": "polly.eu-west-1.amazonaws.com",
+            "x-amz-content-sha256": "69c20a85ed64cc69899c758caa0a4e55c22d0b4cf153f858a7d2a36b6a2dbbd0",
+            "x-amz-date": "20261202T102030Z",
+            "x-amz-security-token": "TOKEN",
+            "authorization": "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261202/eu-west-1/polly/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token, Signature=3baca6f8cb83141f2a58d247867a3b11c454589964740d7d7b14857b054b8486"
+          },
+          "body": "{\"Engine\":\"generative\",\"OutputFormat\":\"pcm\",\"Text\":\" <speak>Hi</speak>\",\"TextType\":\"ssml\",\"VoiceId\":\"Matthew\",\"LanguageCode\":\"en-US\",\"SampleRate\":\"16000\"}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/pcm",
+        "body": "UENNLXBvbGx5"
+      }
+    },
+    {
+      "provider": "aws-polly",
+      "model": "unknown-engine",
+      "base": "https://polly.us-east-1.amazonaws.com",
+      "key": "AKIDEXAMPLE:secret",
+      "now": 1796206830,
+      "body": {
+        "input": "<speak>x</speak>",
+        "text_type": "TEXT",
+        "response_format": "opus",
+        "sample_rate": "24000"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "OGG",
+          "type": "audio/ogg"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://polly.us-east-1.amazonaws.com/v1/speech",
+          "headers": {
+            "content-type": "application/json",
+            "host": "polly.us-east-1.amazonaws.com",
+            "x-amz-content-sha256": "e6326a08fcef8276ed66aa7def78503d059bc53263c71b197bcaa2e47d1126f7",
+            "x-amz-date": "20261202T102030Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261202/us-east-1/polly/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=830d3ec399940591df9121e6c9db030cc8beefa5917fe4851cf36f059acebe2f"
+          },
+          "body": "{\"Engine\":\"standard\",\"OutputFormat\":\"ogg_opus\",\"Text\":\"<speak>x</speak>\",\"TextType\":\"text\",\"VoiceId\":\"Joanna\",\"SampleRate\":\"24000\"}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/ogg",
+        "body": "T0dH"
+      }
+    },
+    {
+      "provider": "aws-polly",
+      "model": "standard",
+      "base": "https://polly.us-east-1.amazonaws.com",
+      "key": "AKIDEXAMPLE:secret",
+      "now": 1796206830,
+      "body": {
+        "input": "Hello",
+        "response_format": "ogg",
+        "sampleRate": 8000,
+        "textType": "ssml"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "OGG",
+          "type": null
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://polly.us-east-1.amazonaws.com/v1/speech",
+          "headers": {
+            "content-type": "application/json",
+            "host": "polly.us-east-1.amazonaws.com",
+            "x-amz-content-sha256": "970f0eddc6e60c186fd3548b59b62fe20acef674dc57d423c8ce8ad78ea44ad8",
+            "x-amz-date": "20261202T102030Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261202/us-east-1/polly/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=534b4bd08d7b247a83ac70efe92157d798d28f1db23578c5e912d631a6d86949"
+          },
+          "body": "{\"Engine\":\"standard\",\"OutputFormat\":\"ogg_vorbis\",\"Text\":\"Hello\",\"TextType\":\"ssml\",\"VoiceId\":\"Joanna\"}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "T0dH"
+      }
+    },
+    {
+      "provider": "aws-polly",
+      "model": "long-form",
+      "base": "https://polly.us-east-1.amazonaws.com",
+      "key": "AKIDEXAMPLE:secret",
+      "now": 1796206830,
+      "body": {
+        "input": "Hello",
+        "response_format": "json"
+      },
+      "responses": [
+        {
+          "status": 400,
+          "body": "{\"message\":\"Unsupported engine\"}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://polly.us-east-1.amazonaws.com/v1/speech",
+          "headers": {
+            "content-type": "application/json",
+            "host": "polly.us-east-1.amazonaws.com",
+            "x-amz-content-sha256": "7bafa5309696c9217c80e4fddd9b3b93592d821fe8f6de99bc61d46bba10b309",
+            "x-amz-date": "20261202T102030Z",
+            "authorization": "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20261202/us-east-1/polly/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=7b05e696faaf3a8a39198ae1c97fcc43be2c5ea3cbf56512a41c57b07ecc0b71"
+          },
+          "body": "{\"Engine\":\"long-form\",\"OutputFormat\":\"json\",\"Text\":\"Hello\",\"TextType\":\"text\",\"VoiceId\":\"Joanna\"}"
+        }
+      ],
+      "result": {
+        "status": 400,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Unsupported engine\",\"code\":400}}"
+      }
+    },
+    {
+      "provider": "aws-polly",
+      "model": "neural",
+      "base": "https://polly.us-east-1.amazonaws.com",
+      "key": "secret",
+      "now": 1796206830,
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [],
+      "requests": [],
+      "result": {
+        "status": 400,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"AWS Polly requires providerSpecificData.accessKeyId\",\"type\":\"invalid_request_error\",\"code\":\"bad_request\"}}"
+      }
     }
   ]
 }

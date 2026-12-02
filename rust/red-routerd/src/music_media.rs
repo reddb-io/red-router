@@ -14,8 +14,6 @@ use super::*;
 
 const MUSIC_CATEGORY: &str = "music";
 const MUSIC_FALLBACK: &str = "Music generation provider error";
-/// The legacy fallback when no callback URL is configured.
-const KIE_CALLBACK_FALLBACK: &str = "https://omniroute.local/api/kie/callback";
 const MINIMAX_ENDPOINT: &str = "https://api.minimax.io/v1/music_generation";
 /// The regional deployment, the only host accepting `aigc_watermark`.
 const MINIMAX_REGIONAL_HOST: &str = "api.minimaxi.com";
@@ -276,53 +274,6 @@ fn kie_suno_model(model: &str) -> &str {
     }
 }
 
-/// Legacy `callbackUrlFromBaseUrl`: the callback path at a public base.
-fn callback_from_base(base: Option<String>) -> Option<String> {
-    let base = base?;
-    if base.trim().is_empty() {
-        return None;
-    }
-    let mut url = reqwest::Url::parse(&base).ok()?;
-    url.set_path("/api/kie/callback");
-    url.set_query(None);
-    url.set_fragment(None);
-    Some(url.to_string())
-}
-
-/// Legacy `getConfiguredKieCallbackUrl`.
-fn configured_kie_callback() -> String {
-    let explicit = ["KIE_CALLBACK_URL", "OMNIROUTE_KIE_CALLBACK_URL"]
-        .into_iter()
-        .filter_map(|name| std::env::var(name).ok())
-        .map(|value| crate::audio_speech::js_trim(&value).to_owned())
-        .find(|value| !value.is_empty());
-    if let Some(explicit) = explicit {
-        return explicit;
-    }
-    [
-        "OMNIROUTE_PUBLIC_URL",
-        "NEXT_PUBLIC_APP_URL",
-        "APP_URL",
-        "PUBLIC_URL",
-    ]
-    .into_iter()
-    .find_map(|name| callback_from_base(std::env::var(name).ok()))
-    .unwrap_or_else(|| KIE_CALLBACK_FALLBACK.to_owned())
-}
-
-/// Legacy `getKieCallbackUrl`: the request's `callBackUrl ?? callback_url ??
-/// callbackUrl` when it is a non-blank string, otherwise the configured one.
-fn kie_callback(body: &Map<String, Value>) -> String {
-    let requested = ["callBackUrl", "callback_url", "callbackUrl"]
-        .into_iter()
-        .filter_map(|key| body.get(key))
-        .find(|value| !value.is_null());
-    match requested {
-        Some(Value::String(url)) if !crate::audio_speech::js_trim(url).is_empty() => url.clone(),
-        _ => configured_kie_callback(),
-    }
-}
-
 /// The URL of a track (`audioUrl`, `audio_url`, then `url`, the first that
 /// is a string).
 fn track_url(track: &Value) -> Option<String> {
@@ -404,7 +355,7 @@ async fn kie<T: Transport>(
         return Err((401, "KIE API key is required".to_owned()));
     }
     let prompt = Value::from(input.prompt.as_deref().unwrap_or_default());
-    let callback = Value::from(kie_callback(body));
+    let callback = Value::from(crate::media_providers::kie_callback(body));
     let market = model.contains('/');
     let (create_url, payload, status_url) = if market {
         (
@@ -909,10 +860,5 @@ mod tests {
         assert_eq!(hex_to_base64("48656C6c6f").as_deref(), Some("SGVsbG8="));
         assert_eq!(hex_to_base64("abc"), None);
         assert_eq!(hex_to_base64("zz"), None);
-        assert_eq!(
-            callback_from_base(Some("https://router.example/app?x=1#y".to_owned())).as_deref(),
-            Some("https://router.example/api/kie/callback")
-        );
-        assert_eq!(callback_from_base(Some(" ".to_owned())), None);
     }
 }

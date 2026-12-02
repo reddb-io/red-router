@@ -5815,7 +5815,7 @@ impl ControlPlane {
                     self.0.allow_private,
                     auth_scheme,
                     account.auth.expires_at_unix,
-                    &provider.protocol,
+                    crate::media_providers::proxy_protocol(&provider.provider, &provider.protocol),
                     provider.node_id.is_some(),
                 )
                 .await?;
@@ -6069,11 +6069,19 @@ impl ControlPlane {
         {
             return Err("invalid provider model");
         }
-        // Legacy parseSpeechModel also reads the `fish-audio/` spelling.
+        // Legacy parseSpeechModel also reads the `fish-audio/` spelling, and
+        // Gemini TTS (`google/`) runs on the gemini account's key.
+        let speech = request_protocol == ProviderProtocol::OpenAiSpeech;
         let registered = crate::model_permissions::legacy_provider_id(prefix).or_else(|| {
-            (request_protocol == ProviderProtocol::OpenAiSpeech
-                && prefix == crate::fish_audio::SPEECH_ALIAS)
-                .then_some(crate::fish_audio::PROVIDER)
+            if !speech {
+                None
+            } else if prefix == crate::fish_audio::SPEECH_ALIAS {
+                Some(crate::fish_audio::PROVIDER)
+            } else if prefix == crate::speech_providers::GEMINI_SPEECH_ALIAS {
+                Some("gemini")
+            } else {
+                None
+            }
         });
         // A legacy `cua/` (`cursor-api`) route names the native Cursor
         // accounts: a Cursor API key adopts as one `cursor` provider.
@@ -6151,7 +6159,10 @@ impl ControlPlane {
                 let model = account_model(bare_request, &account, model);
                 let configured = ProviderProtocol::from_configuration(
                     &account.record.upstream_url,
-                    &account.record.protocol,
+                    crate::media_providers::proxy_protocol(
+                        &account.record.provider,
+                        &account.record.protocol,
+                    ),
                 )
                 .ok()?;
                 let protocol = match (request_protocol, configured) {
@@ -6199,12 +6210,14 @@ impl ControlPlane {
                         ProviderProtocol::OpenAiTranscriptions
                     }
                     // Legacy audioRegistry speech formats: the Hyperbolic,
-                    // NVIDIA and Hugging Face chat accounts also speak.
-                    (ProviderProtocol::OpenAiSpeech, ProviderProtocol::OpenAi)
-                        if crate::speech_providers::chat_account_speaks(
-                            &account.record.provider,
-                        ) =>
-                    {
+                    // NVIDIA, Hugging Face, Gemini, MiniMax and Xiaomi MiMo
+                    // chat accounts also speak.
+                    (
+                        ProviderProtocol::OpenAiSpeech,
+                        ProviderProtocol::OpenAi
+                        | ProviderProtocol::Anthropic
+                        | ProviderProtocol::Gemini,
+                    ) if crate::speech_providers::chat_account_speaks(&account.record.provider) => {
                         ProviderProtocol::OpenAiSpeech
                     }
                     // Legacy audio and moderation registries: the OpenAI-format

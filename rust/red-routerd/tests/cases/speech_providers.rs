@@ -241,3 +241,153 @@ async fn an_inworld_account_answers_its_decoded_audio() {
     provider_task.abort();
     database.close().await.unwrap();
 }
+
+// Legacy handleKieAudioSpeech: a Kie media account serves the speech route
+// through the proxy path (create the task, poll its record, download the
+// audio); Vertex and UC speech are refused by name after the key policy.
+#[tokio::test]
+async fn a_kie_account_speaks_through_its_task_and_vertex_is_refused() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("kie-speech.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    // (method, path and query, authorization, body)
+    type Seen = Arc<Mutex<Vec<(String, String, Option<String>, serde_json::Value)>>>;
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let recorder = seen.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = Router::new().fallback(
+        move |method: axum::http::Method, uri: axum::http::Uri, headers: HeaderMap, body: Bytes| {
+            let seen = recorder.clone();
+            async move {
+                seen.lock().unwrap().push((
+                    method.to_string(),
+                    uri.to_string(),
+                    headers
+                        .get(header::AUTHORIZATION)
+                        .map(|value| value.to_str().unwrap().to_owned()),
+                    serde_json::from_slice(&body).unwrap_or_default(),
+                ));
+                let (kind, answer) = match uri.path() {
+                    "/api/v1/jobs/createTask" => (
+                        "application/json",
+                        r#"{"code":200,"data":{"taskId":"task-1"}}"#.to_owned(),
+                    ),
+                    "/api/v1/jobs/recordInfo" => (
+                        "application/json",
+                        serde_json::json!({"data": {
+                            "state": "success",
+                            "resultJson": serde_json::json!({
+                                "resultUrls": [format!("http://{address}/audio.mp3")]
+                            })
+                            .to_string(),
+                        }})
+                        .to_string(),
+                    ),
+                    _ => ("audio/mpeg", "ID3-kie".to_owned()),
+                };
+                (StatusCode::OK, [(header::CONTENT_TYPE, kind)], answer)
+            }
+        },
+    );
+    let provider_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/providers/kie-media"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "provider":"kie",
+                "upstream_url":format!("http://{address}"),
+                "api_key":"kie-secret"
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let key = "kie-speech-client-key-12345678901234567890123";
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/client-keys/kie-speech-client"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":"Kie speech client","api_key":key,
+                "scopes":["inference:audio"],
+                "allowed_endpoints":["audio"]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let speech = client
+        .post(format!("{base}/v1/audio/speech"))
+        .bearer_auth(key)
+        .json(&serde_json::json!({
+            "model":"kie/elevenlabs/text-to-speech-multilingual-v2",
+            "input":"Hello",
+            "voice":"nova",
+            "callBackUrl":"https://hooks.example/kie"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(speech.status(), StatusCode::OK);
+    assert_eq!(
+        speech.headers()[header::CONTENT_TYPE].to_str().unwrap(),
+        "audio/mpeg"
+    );
+    assert_eq!(speech.bytes().await.unwrap().as_ref(), b"ID3-kie");
+    let refused = client
+        .post(format!("{base}/v1/audio/speech"))
+        .bearer_auth(key)
+        .json(&serde_json::json!({"model":"vertex/gemini-2.5-flash-preview-tts","input":"Hello"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        refused.json::<serde_json::Value>().await.unwrap()["error"]["message"],
+        "Speech provider vertex is not served by the native router: it needs a Vertex service-account credential"
+    );
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 3, "{seen:?}");
+    assert_eq!(seen[0].0, "POST");
+    assert_eq!(seen[0].1, "/api/v1/jobs/createTask");
+    assert_eq!(seen[0].2.as_deref(), Some("Bearer kie-secret"));
+    assert_eq!(
+        seen[0].3,
+        serde_json::json!({
+            "model":"elevenlabs/text-to-speech-multilingual-v2",
+            "callBackUrl":"https://hooks.example/kie",
+            "input":{
+                "text":"Hello","voice":"Bella","stability":0.5,"similarity_boost":0.75,
+                "style":0,"speed":1,"timestamps":false,"previous_text":"","next_text":"",
+                "language_code":""
+            }
+        })
+    );
+    assert_eq!(
+        (seen[1].0.as_str(), seen[1].1.as_str(), seen[1].2.as_deref()),
+        (
+            "GET",
+            "/api/v1/jobs/recordInfo?taskId=task-1",
+            Some("Bearer kie-secret")
+        )
+    );
+    assert_eq!(
+        (seen[2].0.as_str(), seen[2].1.as_str(), seen[2].2.as_deref()),
+        ("GET", "/audio.mp3", None)
+    );
+    gateway_task.abort();
+    provider_task.abort();
+    database.close().await.unwrap();
+}

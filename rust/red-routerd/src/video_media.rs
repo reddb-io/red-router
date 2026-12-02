@@ -382,14 +382,14 @@ fn kie_task_id(created: &Value) -> Option<String> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum KieState {
+pub(crate) enum KieState {
     Success,
     Failed,
     Pending,
 }
 
 /// Legacy `normalizeKieTaskState`.
-fn kie_state(record: &Value) -> KieState {
+pub(crate) fn kie_state(record: &Value) -> KieState {
     let data = object_field(record, "data");
     let field = |key: &str| data.and_then(|data| data.get(key));
     let state = [
@@ -420,7 +420,7 @@ fn kie_state(record: &Value) -> KieState {
 }
 
 /// Legacy `parseKieResultJson`.
-fn kie_result_json(record: &Value) -> Value {
+pub(crate) fn kie_result_json(record: &Value) -> Value {
     let result = object_field(record, "data").and_then(|data| data.get("resultJson"));
     let parsed = match result {
         Some(Value::String(text)) => serde_json::from_str::<Value>(text).ok(),

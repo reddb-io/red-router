@@ -1452,6 +1452,15 @@ pub async fn import(
         if let Some(url) = speech_url {
             fixed_url = Some(url.to_owned());
         }
+        // An AWS Polly account keeps its regional endpoint and joins the
+        // access key id and session token of the provider data to the secret.
+        let mut polly = None;
+        if provider == crate::speech_providers::AWS_POLLY {
+            let value: serde_json::Value = serde_json::from_str(specific_data.as_deref().filter(|raw| !raw.trim().is_empty()).unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
+            let (base, access, token) = crate::speech_providers::legacy_polly(&value).ok_or("legacy AWS Polly configuration requires migration")?;
+            fixed_url = Some(base);
+            polly = Some((access, token));
+        }
         // A transcription-only account keeps the legacy registry's API base
         // under the transcription protocol.
         let transcription_url = crate::transcription_providers::transcription_only_url(&provider);
@@ -1590,6 +1599,13 @@ pub async fn import(
         let stored = Zeroizing::new(text("api_key")?.ok_or("legacy provider credential is missing")?);
         let credential = crate::product::decrypt(&stored, Some(storage_key))?;
         let credential = if muse_spark { Zeroizing::new(crate::muse_spark_web::adopted_credential(&credential, muse_authorization.as_deref().map(String::as_str), &muse_extra)) } else { credential };
+        let credential = match &polly {
+            Some((access, token)) => Zeroizing::new(match token {
+                Some(token) => format!("{access}:{}:{token}", credential.trim()),
+                None => format!("{access}:{}", credential.trim()),
+            }),
+            None => credential,
+        };
         if credential.is_empty() || credential.len() > 8192 { return Err("invalid legacy provider credential"); }
         let encrypted = crate::control_plane::encrypt(&credential, id, storage_key)?;
         sqlx::query("CREATE TABLE IF NOT EXISTS redrouter_legacy_provider_migration (provider_id TEXT PRIMARY KEY,source_enabled BIGINT NOT NULL)").execute(&mut *target).await.map_err(|_| "cannot initialize provider migration state")?;
