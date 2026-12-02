@@ -12,7 +12,8 @@ async fn nanogpt_chat_accounts_generate_openai_format_videos() {
     let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
         .await
         .unwrap();
-    let seen: Arc<Mutex<Vec<(Option<String>, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    type Seen = Arc<Mutex<Vec<(Option<String>, String)>>>;
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
     let recorded = seen.clone();
     let app = Router::new().route(
         "/api/v1/video/generations",
