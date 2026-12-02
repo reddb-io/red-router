@@ -1467,6 +1467,14 @@ pub async fn import(
         if let Some(url) = transcription_url {
             fixed_url = Some(url.to_owned());
         }
+        // A self-hosted STT connection names its server's full transcriptions
+        // URL in the provider data (`baseUrl`), else the registry placeholder.
+        if provider == crate::audio_transcription::SELF_HOSTED_STT {
+            let value: serde_json::Value = serde_json::from_str(specific_data.as_deref().filter(|raw| !raw.trim().is_empty()).unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
+            if let Some(base) = value.get("baseUrl").and_then(serde_json::Value::as_str).map(str::trim).filter(|base| !base.is_empty()) {
+                fixed_url = Some(crate::search_providers::normalize_base_url(base).map_err(|_| "invalid legacy provider base URL")?);
+            }
+        }
         // A web fetch or search account keeps its provider's API base; a
         // self-hosted Firecrawl base (`providerSpecificData.baseUrl`) carries
         // over, as the legacy firecrawl executor reads it.

@@ -1,6 +1,6 @@
 //! Transcription provider formats (legacy `handleAudioTranscription` branches
 //! `deepgram`, `assemblyai`, `gladia`, `soniox`, `nvidia-asr`,
-//! `huggingface-asr`, `rev-ai` and `speechmatics`).
+//! `huggingface-asr`, `kie-audio`, `rev-ai` and `speechmatics`).
 //!
 //! The route keeps the upload beside the request (`audio_transcription`), so
 //! a transcription travels the ordinary proxy path (key policy, model routing,
@@ -18,7 +18,11 @@
 //! API base under the `openai-transcriptions` protocol); the speech-only
 //! Deepgram and Soniox accounts and the NVIDIA and Hugging Face chat accounts
 //! also transcribe, at the legacy registry's endpoint (a Deepgram account's
-//! `/v1/listen` beside its `/v1/speak`).
+//! `/v1/listen` beside its `/v1/speak`), and a Kie media account at its own
+//! API base (a task with the upload as base64, polled at `recordInfo`). A
+//! self-hosted STT account (`selfhosted-stt`) is transcription-only too: it
+//! keeps the full transcriptions URL of its server and takes the default
+//! multipart upload (`audio_transcription`).
 //!
 //! Each handler is written against a small [`Transport`], so the legacy
 //! handlers' requests and answers replay exactly in the unit tests (oracle
@@ -52,6 +56,7 @@ fn registry_url(provider: &str) -> Option<&'static str> {
         "huggingface" => "https://api-inference.huggingface.co/models",
         "rev-ai" => "https://api.rev.ai/speechtotext/v1",
         "speechmatics" => "https://asr.api.speechmatics.com/v2/jobs",
+        "kie" => "https://api.kie.ai",
         _ => return None,
     })
 }
@@ -61,13 +66,31 @@ fn registry_url(provider: &str) -> Option<&'static str> {
 pub(crate) fn transcription_only_url(provider: &str) -> Option<&'static str> {
     match provider {
         "assemblyai" | "gladia" | "rev-ai" | "speechmatics" => registry_url(provider),
+        // The legacy registry's placeholder; the server's URL replaces it.
+        crate::audio_transcription::SELF_HOSTED_STT => {
+            Some("http://127.0.0.1:8080/v1/audio/transcriptions")
+        }
         _ => None,
     }
 }
 
-/// Whether a speech-only or chat account of the provider also transcribes.
+/// Whether a speech-only, chat or media account of the provider also
+/// transcribes.
 pub(crate) fn account_transcribes(provider: &str) -> bool {
-    matches!(provider, "deepgram" | "soniox" | "nvidia" | "huggingface")
+    matches!(
+        provider,
+        "deepgram" | "soniox" | "nvidia" | "huggingface" | "kie"
+    )
+}
+
+/// The refusal of a transcription model whose provider has no native
+/// credential: Vertex transcription needs a Google service-account
+/// credential, which a native account does not hold.
+pub(crate) fn unserved_provider(model: &str) -> Option<String> {
+    let (prefix, _) = js_trim(model).split_once('/')?;
+    (prefix == "vertex").then(|| {
+        "Transcription provider vertex is not served by the native router: it needs a Vertex service-account credential".to_owned()
+    })
 }
 
 /// Whether an attempt on the provider runs its legacy transcription handler.
@@ -80,7 +103,7 @@ pub(crate) fn serves(provider: &str) -> bool {
 /// registry's.
 pub(crate) fn base_url(provider: &str, upstream: &reqwest::Url) -> Option<String> {
     let registry = registry_url(provider)?;
-    if transcription_only_url(provider).is_some() {
+    if transcription_only_url(provider).is_some() || provider == "kie" {
         return Some(upstream.as_str().trim_end_matches('/').to_owned());
     }
     if provider == "deepgram" {
@@ -360,6 +383,7 @@ async fn run<T: Transport>(
         "huggingface" => huggingface(transport, base, bearer(), model, upload).await,
         "rev-ai" => rev_ai(transport, base, bearer(), model, upload, boundary).await,
         "speechmatics" => speechmatics(transport, base, bearer(), model, upload, boundary).await,
+        "kie" => kie(transport, base, key, model, upload).await,
         _ => Ok(Outcome::Local(
             400,
             format!("No transcription provider found for model \"{provider}/{model}\""),
@@ -993,6 +1017,148 @@ async fn huggingface<T: Transport>(
 
 /// Legacy `handleRevAiTranscription`: the job with its media, poll, the plain
 /// text transcript.
+/// Legacy `normalizeKieTranscriptionText`: the first string of the
+/// response text, the result text, the data text and the record text.
+fn kie_text(record: &Value) -> String {
+    let data = record.get("data").filter(|data| data.is_object());
+    let response = data
+        .and_then(|data| data.get("response"))
+        .filter(|response| response.is_object());
+    [
+        response.and_then(|response| response.get("text")),
+        data.and_then(|data| data.get("resultText")),
+        data.and_then(|data| data.get("text")),
+        record.get("text"),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(Value::as_str)
+    .unwrap_or_default()
+    .to_owned()
+}
+
+/// The `{error: {message, code}}` answer of a failed Kie `createTask`.
+fn kie_create_failure(status: u16, message: &str) -> Outcome {
+    Outcome::Upstream(
+        status,
+        serde_json::json!({"error": {"message": message, "code": status}}).to_string(),
+    )
+}
+
+/// Legacy `handleKieAudioTranscription` with `kieExecutor`: a task with the
+/// upload as base64, then `pollKieTranscriptionResult` (the record polled
+/// every two seconds for at most 120 seconds).
+async fn kie<T: Transport>(
+    transport: &mut T,
+    base: &str,
+    key: &str,
+    model: &str,
+    upload: &Upload,
+) -> Flow {
+    use crate::control_plane::video_jobs::media::{kie_state, KieState};
+    let base = base.strip_suffix('/').unwrap_or(base);
+    let authorization = format!("Bearer {key}");
+    let task = object(&[
+        ("model", Some(json_text(model))),
+        (
+            "input",
+            Some(object(&[
+                (
+                    "file_name",
+                    Some(json_text(&crate::audio_translation::upload_name(
+                        &upload.name,
+                    ))),
+                ),
+                (
+                    "file_base64",
+                    Some(json_text(
+                        &base64::engine::general_purpose::STANDARD.encode(&upload.bytes),
+                    )),
+                ),
+            ])),
+        ),
+    ]);
+    let created = match transport
+        .send(Exchange::post(
+            format!("{base}/api/v1/jobs/createTask"),
+            vec![
+                ("authorization", authorization.clone()),
+                ("content-type", JSON_TYPE.to_owned()),
+            ],
+            task.into_bytes(),
+        ))
+        .await
+    {
+        Ok(created) => created,
+        Err(Thrown) => return Ok(kie_create_failure(502, "fetch failed")),
+    };
+    if !created.ok() {
+        let text = created.text();
+        let message = if text.is_empty() {
+            format!("Kie createTask failed with status {}", created.status)
+        } else {
+            text
+        };
+        return Ok(kie_create_failure(created.status, &message));
+    }
+    let data = created.json()?;
+    let task_id = [data["data"].get("taskId"), data.get("taskId")]
+        .into_iter()
+        .flatten()
+        .find(|value| truthy(value))
+        .map(js_string);
+    let Some(task_id) = task_id else {
+        return Ok(text_answer(
+            [data["data"].get("text"), data.get("text")]
+                .into_iter()
+                .flatten()
+                .find(|value| truthy(value)),
+        ));
+    };
+    let mut url =
+        reqwest::Url::parse(&format!("{base}/api/v1/jobs/recordInfo")).map_err(|_| Thrown)?;
+    url.query_pairs_mut().append_pair("taskId", &task_id);
+    let start = transport.elapsed();
+    while transport.elapsed().saturating_sub(start) < POLL_DEADLINE {
+        let polled = match transport
+            .send(Exchange::get(
+                url.to_string(),
+                vec![("authorization", authorization.clone())],
+            ))
+            .await
+        {
+            Ok(polled) => polled,
+            Err(Thrown) => return Ok(Outcome::Local(504, "fetch failed".to_owned())),
+        };
+        if !polled.ok() {
+            let text = polled.text();
+            let message = if text.is_empty() {
+                format!("Kie poll failed with status {}", polled.status)
+            } else {
+                text
+            };
+            return Ok(Outcome::Local(polled.status, message));
+        }
+        let record = polled.json()?;
+        match kie_state(&record) {
+            KieState::Success => {
+                return Ok(Outcome::Transcript(object(&[(
+                    "text",
+                    Some(json_text(&kie_text(&record))),
+                )])))
+            }
+            KieState::Failed => {
+                return Ok(Outcome::Local(
+                    504,
+                    "Kie transcription generation timed out or failed".to_owned(),
+                ))
+            }
+            KieState::Pending => transport.sleep(POLL_INTERVAL).await,
+        }
+    }
+    Ok(Outcome::Local(504, "Kie task timed out".to_owned()))
+}
+
 async fn rev_ai<T: Transport>(
     transport: &mut T,
     base: &str,
@@ -1309,6 +1475,20 @@ mod tests {
         assert!(transcription_only_url("deepgram").is_none());
         assert!(account_transcribes("nvidia") && serves("nvidia"));
         assert!(!serves("openai"));
+        let kie = reqwest::Url::parse("http://127.0.0.1:9/kie/").unwrap();
+        assert_eq!(
+            base_url("kie", &kie).as_deref(),
+            Some("http://127.0.0.1:9/kie")
+        );
+        assert!(account_transcribes("kie"));
+        let own = crate::audio_transcription::SELF_HOSTED_STT;
+        assert!(transcription_only_url(own).is_some() && !serves(own));
+        assert!(unserved_provider("vertex/gemini-2.5-flash").is_some());
+        assert_eq!(unserved_provider("openai/whisper-1"), None);
+        assert_eq!(
+            kie_text(&serde_json::json!({"text": "top", "data": {"response": {"text": 5}}})),
+            "top"
+        );
     }
 
     #[tokio::test]

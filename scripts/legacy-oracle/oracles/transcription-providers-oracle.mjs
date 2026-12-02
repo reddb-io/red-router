@@ -1,7 +1,7 @@
 // Legacy transcription handlers of the provider formats other than the
 // OpenAI-compatible default and OpenRouter (`handleAudioTranscription`
 // branches `deepgram`, `assemblyai`, `gladia`, `soniox`, `nvidia-asr`,
-// `huggingface-asr`, `rev-ai` and `speechmatics`), run end to end against
+// `huggingface-asr`, `kie-audio`, `rev-ai` and `speechmatics`), run end to end against
 // scripted provider answers: each case records the requests the handler sent
 // (method, URL, headers, body with the multipart boundary replaced by
 // `BOUNDARY`) and the response it returned. Timers advance a virtual clock, so
@@ -140,6 +140,21 @@ const cases = [
   ["speechmatics", "enhanced", [], MP3, [status(400, { error: "Bad Request", detail: "bad config" })]],
   ["speechmatics", "enhanced", [], MP3, [ok({ id: "sm6" }), ...times(60, ok({ job: { status: "running" } }))]],
   ["speechmatics", "enhanced", [], MP3, [ok({ id: "sm7" }), ok({ job: { status: "done" } }), text("")]],
+  // Kie (createTask with the upload as base64, recordInfo polling)
+  ["kie", "elevenlabs/speech-to-text", [], MP3, [ok({ code: 200, data: { taskId: "k1" } }), ok({ data: { state: "generating" } }), ok({ data: { state: "success", response: { text: "hello kie" } } })]],
+  ["kie", "elevenlabs/speech-to-text", [], WAV, [ok({ taskId: 7 }), ok({ data: { successFlag: 1, resultText: "from result", text: "later" } })]],
+  ["kie", "elevenlabs/speech-to-text", [], MP3, [ok({ data: { taskId: "k3" } }), ok({ code: 200, text: "top", msg: "success", data: { response: "x" } })]],
+  ["kie", "elevenlabs/speech-to-text", [], MP3, [ok({ data: { taskId: "k4" } }), ok({ data: { state: "success", response: { text: 5 } } })]],
+  ["kie", "elevenlabs/speech-to-text", [], MP3, [ok({ data: { text: "direct" } })]],
+  ["kie", "elevenlabs/speech-to-text", [], MP3, [ok({ data: { taskId: "" }, text: "" })]],
+  ["kie", "elevenlabs/speech-to-text", [], MP3, [status(401, "Invalid API key")]],
+  ["kie", "elevenlabs/speech-to-text", [], MP3, [status(500, "")]],
+  ["kie", "elevenlabs/speech-to-text", [], MP3, [{ throw: true }]],
+  ["kie", "elevenlabs/speech-to-text", [], MP3, [ok({ data: { taskId: "k5" } }), ok({ data: { state: "fail", failMsg: "bad audio" } })]],
+  ["kie", "elevenlabs/speech-to-text", [], MP3, [ok({ data: { taskId: "k6" } }), status(403, "denied")]],
+  ["kie", "elevenlabs/speech-to-text", [], MP3, [ok({ data: { taskId: "k7" } }), status(502, "")]],
+  ["kie", "elevenlabs/speech-to-text", [], MP3, [ok({ data: { taskId: "k8" } }), { throw: true }]],
+  ["kie", "elevenlabs/audio-isolation", [], MP3, [ok({ data: { taskId: "k9" } }), ...times(60, ok({ data: { state: "queuing" } }))]],
 ];
 
 const results = [];

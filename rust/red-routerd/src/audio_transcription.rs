@@ -280,12 +280,16 @@ const MULTIPART_FIELDS: [&str; 5] = [
 /// API, see [`COHERE_TRANSCRIPTIONS_PATH`]).
 pub(crate) fn serves_multipart(provider: &str) -> bool {
     // Pollinations transcribes at `gen.pollinations.ai/v1/audio/transcriptions`,
-    // beside its chat endpoint.
+    // beside its chat endpoint; a self-hosted STT account at its server's URL.
     matches!(
         provider,
-        "openai" | "groq" | "together" | "nanogpt" | "pollinations" | "cohere"
+        "openai" | "groq" | "together" | "nanogpt" | "pollinations" | "cohere" | SELF_HOSTED_STT
     )
 }
+
+/// The legacy `selfhosted-stt` provider: an OpenAI-compatible transcription
+/// server at the full URL its connection names.
+pub(crate) const SELF_HOSTED_STT: &str = "selfhosted-stt";
 
 /// Legacy `audioRegistry` `cohere`: `https://api.cohere.com/v2/audio/transcriptions`
 /// on the host of the account's compatibility chat endpoint.

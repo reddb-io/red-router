@@ -6192,6 +6192,18 @@ async fn audio_transcriptions(State(state): State<ProxyState>, request: Request)
         Ok(json) => json,
         Err(message) => return error(StatusCode::BAD_REQUEST, message),
     };
+    // Vertex transcription has no native credential: refused by name after
+    // the key policy, where the legacy handler finds no credentials.
+    if let Some(message) = serde_json::from_slice::<serde_json::Value>(&json)
+        .ok()
+        .and_then(|body| {
+            body.get("model")
+                .and_then(serde_json::Value::as_str)
+                .and_then(transcription_providers::unserved_provider)
+        })
+    {
+        parts.extensions.insert(DeferredRouteRefusal(message));
+    }
     parts.headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),

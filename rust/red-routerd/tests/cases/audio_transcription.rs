@@ -417,3 +417,160 @@ async fn an_openai_account_transcribes_an_upload_as_multipart() {
     provider_task.abort();
     database.close().await.unwrap();
 }
+
+// Legacy handleKieAudioTranscription and the self-hosted STT default branch:
+// a Kie media account transcribes through its task, a self-hosted STT account
+// receives the multipart upload at its server's URL, and Vertex is refused by
+// name after the key policy.
+#[tokio::test]
+async fn kie_and_self_hosted_accounts_transcribe_and_vertex_is_refused() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("stt-kie.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    // (path and query, authorization, body)
+    type Seen = Arc<Mutex<Vec<(String, Option<String>, Vec<u8>)>>>;
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let recorder = seen.clone();
+    let app = Router::new().fallback(
+        move |uri: axum::http::Uri, headers: HeaderMap, body: Bytes| {
+            let seen = recorder.clone();
+            async move {
+                seen.lock().unwrap().push((
+                    uri.to_string(),
+                    headers
+                        .get(header::AUTHORIZATION)
+                        .map(|value| value.to_str().unwrap().to_owned()),
+                    body.to_vec(),
+                ));
+                let answer = match uri.path() {
+                    "/kie/api/v1/jobs/createTask" => r#"{"code":200,"data":{"taskId":"t1"}}"#,
+                    "/kie/api/v1/jobs/recordInfo" => {
+                        r#"{"data":{"state":"success","response":{"text":"from kie"}}}"#
+                    }
+                    _ => r#"{"text":"local"}"#,
+                };
+                (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, "application/json")],
+                    answer,
+                )
+            }
+        },
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for (id, provider, upstream, secret) in [
+        (
+            "kie-stt",
+            "kie",
+            format!("http://{address}/kie"),
+            "kie-secret",
+        ),
+        (
+            "own-stt",
+            "selfhosted-stt",
+            format!("http://{address}/stt/v1/audio/transcriptions"),
+            "own-secret",
+        ),
+    ] {
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/providers/{id}"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&serde_json::json!({
+                    "provider":provider,
+                    "upstream_url":upstream,
+                    "api_key":secret
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK,
+            "{provider}"
+        );
+    }
+    let key = "kie-stt-client-key-1234567890123456789012345";
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/client-keys/kie-stt-client"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":"Kie STT client","api_key":key,
+                "scopes":["inference:audio"],
+                "allowed_endpoints":["audio"]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let form = |model: &str| {
+        let mut form = Vec::new();
+        form.extend_from_slice(
+            format!("--st\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{model}\r\n")
+                .as_bytes(),
+        );
+        form.extend_from_slice(
+            b"--st\r\nContent-Disposition: form-data; name=\"file\"; filename=\"clip.mp3\"\r\nContent-Type: audio/mpeg\r\n\r\nID3audio\r\n--st--\r\n",
+        );
+        form
+    };
+    let transcribe = |model: &'static str| {
+        client
+            .post(format!("{base}/v1/audio/transcriptions"))
+            .bearer_auth(key)
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=st")
+            .body(form(model))
+            .send()
+    };
+    let kie = transcribe("kie/elevenlabs/speech-to-text").await.unwrap();
+    assert_eq!(kie.status(), StatusCode::OK);
+    assert_eq!(
+        kie.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({"text":"from kie"})
+    );
+    let own = transcribe("selfhosted-stt/whisper-1").await.unwrap();
+    assert_eq!(own.status(), StatusCode::OK);
+    assert_eq!(
+        own.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({"text":"local"})
+    );
+    let refused = transcribe("vertex/gemini-2.5-flash").await.unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        refused.json::<serde_json::Value>().await.unwrap()["error"]["message"],
+        "Transcription provider vertex is not served by the native router: it needs a Vertex service-account credential"
+    );
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 3, "{seen:?}");
+    assert_eq!(seen[0].0, "/kie/api/v1/jobs/createTask");
+    assert_eq!(seen[0].1.as_deref(), Some("Bearer kie-secret"));
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&seen[0].2).unwrap(),
+        serde_json::json!({
+            "model":"elevenlabs/speech-to-text",
+            "input":{"file_name":"clip.mp3","file_base64":"SUQzYXVkaW8="}
+        })
+    );
+    assert_eq!(seen[1].0, "/kie/api/v1/jobs/recordInfo?taskId=t1");
+    assert_eq!(seen[2].0, "/stt/v1/audio/transcriptions");
+    assert_eq!(seen[2].1.as_deref(), Some("Bearer own-secret"));
+    let upload = String::from_utf8(seen[2].2.clone()).unwrap();
+    assert!(
+        upload.contains("name=\"model\"\r\n\r\nwhisper-1\r\n")
+            && upload.contains("filename=\"clip.mp3\""),
+        "{upload}"
+    );
+    gateway_task.abort();
+    provider_task.abort();
+    database.close().await.unwrap();
+}

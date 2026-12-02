@@ -7,8 +7,9 @@
 //! chat protocol and client checks for it, the single active provider skips
 //! it, and the direct pools keep it under its provider name, where a chat
 //! request finds no usable protocol. The media routes read the account's key
-//! and base themselves. A Kie account also speaks through the proxy path
-//! ([`proxy_protocol`]), where an attempt runs the legacy `kie-audio` handler.
+//! and base themselves. A Kie account also speaks and transcribes through
+//! the proxy path ([`proxy_protocol`]), where an attempt runs the legacy
+//! `kie-audio` handler.
 
 use serde_json::{Map, Value};
 
@@ -39,7 +40,8 @@ pub(crate) fn is_media_only(provider: &str) -> bool {
 }
 
 /// The protocol an account presents to the proxy path: a Kie media account
-/// (`auto` at its API base) serves the speech route there, every other
+/// (`auto` at its API base) serves the speech and transcription routes
+/// there, every other
 /// account keeps its configured protocol.
 pub(crate) fn proxy_protocol<'a>(provider: &str, configured: &'a str) -> &'a str {
     if provider == "kie" && configured == "auto" {

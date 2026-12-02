@@ -6033,6 +6033,1280 @@
         "status": 200,
         "body": "{\"text\":\"\"}"
       }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/speech-to-text",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"code\":200,\"data\":{\"taskId\":\"k1\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"generating\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"success\",\"response\":{\"text\":\"hello kie\"}}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/speech-to-text\",\"input\":{\"file_name\":\"a.MP3\",\"file_base64\":\"SUQzLUFVRElP\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k1",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"hello kie\"}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/speech-to-text",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "voice.opus",
+        "type": "audio/wav",
+        "data": "RIFF-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"taskId\":7}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"successFlag\":1,\"resultText\":\"from result\",\"text\":\"later\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/speech-to-text\",\"input\":{\"file_name\":\"voice.ogg\",\"file_base64\":\"UklGRi1BVURJTw==\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"from result\"}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/speech-to-text",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"k3\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"code\":200,\"text\":\"top\",\"msg\":\"success\",\"data\":{\"response\":\"x\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/speech-to-text\",\"input\":{\"file_name\":\"a.MP3\",\"file_base64\":\"SUQzLUFVRElP\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k3",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"top\"}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/speech-to-text",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"k4\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"success\",\"response\":{\"text\":5}}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/speech-to-text\",\"input\":{\"file_name\":\"a.MP3\",\"file_base64\":\"SUQzLUFVRElP\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k4",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"\"}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/speech-to-text",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"text\":\"direct\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/speech-to-text\",\"input\":{\"file_name\":\"a.MP3\",\"file_base64\":\"SUQzLUFVRElP\"}}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"direct\"}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/speech-to-text",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"\"},\"text\":\"\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/speech-to-text\",\"input\":{\"file_name\":\"a.MP3\",\"file_base64\":\"SUQzLUFVRElP\"}}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "body": "{\"text\":\"\"}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/speech-to-text",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 401,
+          "body": "Invalid API key"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/speech-to-text\",\"input\":{\"file_name\":\"a.MP3\",\"file_base64\":\"SUQzLUFVRElP\"}}"
+        }
+      ],
+      "result": {
+        "status": 401,
+        "body": "{\"error\":{\"message\":\"Invalid API key\",\"code\":401}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/speech-to-text",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 500,
+          "body": ""
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/speech-to-text\",\"input\":{\"file_name\":\"a.MP3\",\"file_base64\":\"SUQzLUFVRElP\"}}"
+        }
+      ],
+      "result": {
+        "status": 500,
+        "body": "{\"error\":{\"message\":\"Kie createTask failed with status 500\",\"code\":500}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/speech-to-text",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/speech-to-text\",\"input\":{\"file_name\":\"a.MP3\",\"file_base64\":\"SUQzLUFVRElP\"}}"
+        }
+      ],
+      "result": {
+        "status": 502,
+        "body": "{\"error\":{\"message\":\"fetch failed\",\"code\":502}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/speech-to-text",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"k5\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"fail\",\"failMsg\":\"bad audio\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/speech-to-text\",\"input\":{\"file_name\":\"a.MP3\",\"file_base64\":\"SUQzLUFVRElP\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k5",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 504,
+        "body": "{\"error\":{\"message\":\"Kie transcription generation timed out or failed\",\"type\":\"server_error\",\"code\":\"gateway_timeout\"}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/speech-to-text",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"k6\"}}"
+        },
+        {
+          "status": 403,
+          "body": "denied"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/speech-to-text\",\"input\":{\"file_name\":\"a.MP3\",\"file_base64\":\"SUQzLUFVRElP\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k6",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 403,
+        "body": "{\"error\":{\"message\":\"denied\",\"type\":\"permission_error\",\"code\":\"permission_denied\"}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/speech-to-text",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"k7\"}}"
+        },
+        {
+          "status": 502,
+          "body": ""
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/speech-to-text\",\"input\":{\"file_name\":\"a.MP3\",\"file_base64\":\"SUQzLUFVRElP\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k7",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 502,
+        "body": "{\"error\":{\"message\":\"Kie poll failed with status 502\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/speech-to-text",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"k8\"}}"
+        },
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/speech-to-text\",\"input\":{\"file_name\":\"a.MP3\",\"file_base64\":\"SUQzLUFVRElP\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k8",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 504,
+        "body": "{\"error\":{\"message\":\"fetch failed\",\"type\":\"server_error\",\"code\":\"gateway_timeout\"}}"
+      }
+    },
+    {
+      "provider": "kie",
+      "model": "elevenlabs/audio-isolation",
+      "base": "https://api.kie.ai",
+      "fields": [],
+      "file": {
+        "name": "a.MP3",
+        "type": "",
+        "data": "ID3-AUDIO"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":{\"taskId\":\"k9\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        },
+        {
+          "status": 200,
+          "body": "{\"data\":{\"state\":\"queuing\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.kie.ai/api/v1/jobs/createTask",
+          "headers": {
+            "authorization": "Bearer secret",
+            "content-type": "application/json"
+          },
+          "body": "{\"model\":\"elevenlabs/audio-isolation\",\"input\":{\"file_name\":\"a.MP3\",\"file_base64\":\"SUQzLUFVRElP\"}}"
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=k9",
+          "headers": {
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "status": 504,
+        "body": "{\"error\":{\"message\":\"Kie task timed out\",\"type\":\"server_error\",\"code\":\"gateway_timeout\"}}"
+      }
     }
   ]
 }
