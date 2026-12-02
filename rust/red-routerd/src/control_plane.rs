@@ -8240,6 +8240,18 @@ impl ControlPlane {
         if enforced_tenant.is_some_and(|tenant| tenant != provider.tenant_id) {
             return Err("provider tenant is unavailable");
         }
+        // Legacy `testSingleConnection`: the test is deferred while an
+        // exclusive session lease holds the account.
+        if self.leased_connections().await?.contains(&provider.id) {
+            return Ok(ProviderDiagnosticView {
+                provider_id: provider.id,
+                model: input.model,
+                ok: false,
+                category: "exclusive_lease_active",
+                upstream_status: None,
+                latency_ms: 0,
+            });
+        }
         let auth = self
             .auth_settings()
             .await?
