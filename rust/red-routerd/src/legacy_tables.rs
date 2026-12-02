@@ -421,7 +421,8 @@ const NAMESPACES: &[(&str, NamespaceClass)] = &[
         "ccDiscoveryAliases",
         NamespaceClass::Refused("Claude Code discovery aliases"),
     ),
-    ("conductor", NamespaceClass::Refused("the Conductor bridge")),
+    // The bridge cursor imports onto the native bridge state (legacy_a2a).
+    ("conductor", NamespaceClass::Handled),
     (
         "functionalGatewayMirrors",
         NamespaceClass::Refused("functional gateway mirrors"),

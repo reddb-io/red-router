@@ -14,7 +14,14 @@
 //! legacy writer never filled are refused when populated. Events of a task
 //! that no longer exists (a purge without cascade) are dropped and counted.
 //! The destination tables must be empty.
-use crate::control_plane::{a2a_tasks, memories};
+//!
+//! The Conductor bridge cursor (`key_value` namespace `conductor`, key
+//! `last_event_id`, a JSON string, `src/lib/db/conductorBridge.ts`) imports
+//! onto `redrouter_conductor_state` so the native bridge resumes the hub
+//! feed where the legacy one stopped; any other key or value refuses.
+//! Imported unfinished `conductor` tasks keep following the hub: the
+//! restart sweep leaves mirrored tasks alone.
+use crate::control_plane::{a2a_tasks, conductor_api, memories};
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
 use std::collections::HashSet;
 use std::path::Path;
@@ -24,6 +31,7 @@ pub struct A2aImport {
     pub tasks: usize,
     pub events: usize,
     pub orphan_events_dropped: usize,
+    pub conductor_cursor: bool,
 }
 
 pub async fn import(source: &Path, destination: &Path) -> Result<A2aImport, &'static str> {
@@ -45,10 +53,84 @@ pub async fn import(source: &Path, destination: &Path) -> Result<A2aImport, &'st
     )
     .await
     .map_err(|_| "cannot open destination database")?;
-    let result = copy(&mut input, &mut output).await;
+    let result = match copy(&mut input, &mut output).await {
+        Ok(mut report) => import_conductor_cursor(&mut input, &mut output)
+            .await
+            .map(|imported| {
+                report.conductor_cursor = imported;
+                report
+            }),
+        Err(error) => Err(error),
+    };
     let _ = input.close().await;
     let _ = output.close().await;
     result
+}
+
+/// The legacy Conductor cursor, `None` when there is none.
+async fn legacy_conductor_cursor(
+    input: &mut SqliteConnection,
+) -> Result<Option<String>, &'static str> {
+    if columns(input, "key_value").await?.is_empty() {
+        return Ok(None);
+    }
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT key, value FROM key_value WHERE namespace = 'conductor' ORDER BY key",
+    )
+    .fetch_all(&mut *input)
+    .await
+    .map_err(|_| "cannot read the legacy Conductor cursor")?;
+    let mut cursor = None;
+    for (key, value) in rows {
+        if key != conductor_api::CURSOR {
+            return Err("legacy Conductor settings have no native field");
+        }
+        let value = value
+            .as_deref()
+            .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok())
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .filter(|value| valid_text(value, 1024) && !value.chars().any(char::is_control))
+            .ok_or("invalid legacy Conductor cursor")?;
+        cursor = Some(value);
+    }
+    Ok(cursor)
+}
+
+async fn import_conductor_cursor(
+    input: &mut SqliteConnection,
+    output: &mut SqliteConnection,
+) -> Result<bool, &'static str> {
+    let Some(cursor) = legacy_conductor_cursor(input).await? else {
+        return Ok(false);
+    };
+    let mut target = output
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(|_| "cannot start Conductor cursor import")?;
+    sqlx::query(conductor_api::CREATE_STATE)
+        .execute(&mut *target)
+        .await
+        .map_err(|_| "cannot initialize destination Conductor state")?;
+    let existing: Option<String> =
+        sqlx::query_scalar("SELECT value FROM redrouter_conductor_state WHERE name = ?")
+            .bind(conductor_api::CURSOR)
+            .fetch_optional(&mut *target)
+            .await
+            .map_err(|_| "destination Conductor state unavailable")?;
+    if existing.is_some() {
+        return Err("destination Conductor cursor is already in use");
+    }
+    sqlx::query("INSERT INTO redrouter_conductor_state (name, value) VALUES (?, ?)")
+        .bind(conductor_api::CURSOR)
+        .bind(&cursor)
+        .execute(&mut *target)
+        .await
+        .map_err(|_| "cannot write destination Conductor cursor")?;
+    target
+        .commit()
+        .await
+        .map_err(|_| "cannot commit Conductor cursor import")?;
+    Ok(true)
 }
 
 /// A legacy timestamp as an ISO 8601 instant.

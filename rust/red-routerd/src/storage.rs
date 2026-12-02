@@ -1275,6 +1275,7 @@ impl Database {
                         crate::control_plane::a2a_tasks::CREATE_TASKS_STATE_INDEX,
                         crate::control_plane::a2a_tasks::CREATE_EVENTS,
                         crate::control_plane::a2a_tasks::CREATE_EVENTS_INDEX,
+                        crate::control_plane::conductor_api::CREATE_STATE,
                         crate::control_plane::skill_registry::CREATE,
                         crate::control_plane::skill_registry::CREATE_KEY_INDEX,
                         crate::control_plane::skill_registry::CREATE_EXECUTIONS,

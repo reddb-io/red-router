@@ -1,0 +1,1682 @@
+{
+ "states": [
+  [
+   "task.created",
+   "submitted"
+  ],
+  [
+   "task.scheduled",
+   "working"
+  ],
+  [
+   "task.input_required",
+   "working"
+  ],
+  [
+   "task.completed",
+   "completed"
+  ],
+  [
+   "task.failed",
+   "failed"
+  ],
+  [
+   "task.canceled",
+   "cancelled"
+  ],
+  [
+   "task.cancelled",
+   null
+  ],
+  [
+   "runner.online",
+   null
+  ],
+  [
+   "council.vote",
+   null
+  ],
+  [
+   "",
+   null
+  ],
+  [
+   "TASK.CREATED",
+   null
+  ]
+ ],
+ "sse": [
+  [
+   [
+    "id: 1\nevent: task.created\ndata: {\"payload\":{}}\n\n"
+   ],
+   [
+    [
+     {
+      "data": "{\"payload\":{}}",
+      "id": "1",
+      "event": "task.created"
+     }
+    ]
+   ]
+  ],
+  [
+   [
+    "id: 1\nev",
+    "ent: a\ndata: x\n",
+    "\nid: 2\n",
+    "data: y\n\n"
+   ],
+   [
+    [],
+    [],
+    [
+     {
+      "data": "x",
+      "id": "1",
+      "event": "a"
+     }
+    ],
+    [
+     {
+      "data": "y",
+      "id": "2"
+     }
+    ]
+   ]
+  ],
+  [
+   [
+    ": ping\n\n",
+    "id:3\nevent:b\ndata:  spaced\ndata: two\n\n"
+   ],
+   [
+    [],
+    [
+     {
+      "data": "spaced\ntwo",
+      "id": "3",
+      "event": "b"
+     }
+    ]
+   ]
+  ],
+  [
+   [
+    "data: only\n\n",
+    ": c\nid: 4\n\n"
+   ],
+   [
+    [
+     {
+      "data": "only"
+     }
+    ],
+    [
+     {
+      "data": "",
+      "id": "4"
+     }
+    ]
+   ]
+  ],
+  [
+   [
+    "id: 5\r\nevent: c\r\ndata: z\r\n\r\n",
+    "\n\n"
+   ],
+   [
+    [],
+    [
+     {
+      "data": "z\r",
+      "id": "5",
+      "event": "c"
+     }
+    ]
+   ]
+  ],
+  [
+   [
+    "idx: 6\nevent : d\ndata:\n\n"
+   ],
+   [
+    [
+     {
+      "data": ""
+     }
+    ]
+   ]
+  ],
+  [
+   [
+    "",
+    "id: 7\n",
+    "\n"
+   ],
+   [
+    [],
+    [],
+    [
+     {
+      "data": "",
+      "id": "7"
+     }
+    ]
+   ]
+  ]
+ ],
+ "mirror": [
+  [
+   [
+    [
+     "task.created",
+     {
+      "task_id": "c1",
+      "mode": "solo",
+      "from": "faro"
+     }
+    ],
+    [
+     "task.scheduled",
+     {
+      "task_id": "c1",
+      "runner_id": "r1"
+     }
+    ],
+    [
+     "task.completed",
+     {
+      "task_id": "c1",
+      "manifest": {
+       "summary": "done",
+       "branch": "b1",
+       "error": 5
+      }
+     }
+    ],
+    [
+     "task.failed",
+     {
+      "task_id": "c1"
+     }
+    ]
+   ],
+   {
+    "c1": {
+     "skill": "conductor",
+     "state": "completed",
+     "content": "Conductor task c1 (solo)",
+     "metadata": {
+      "conductor": {
+       "task_id": "c1",
+       "mode": "solo",
+       "from": "faro",
+       "runner": "r1",
+       "summary": "done",
+       "branch": "b1"
+      }
+     },
+     "states": [
+      "submitted",
+      "working",
+      "completed"
+     ]
+    }
+   }
+  ],
+  [
+   [
+    [
+     "task.completed",
+     {
+      "task_id": "c2",
+      "manifest": {
+       "summary": "s"
+      }
+     }
+    ]
+   ],
+   {
+    "c2": {
+     "skill": "conductor",
+     "state": "completed",
+     "content": "Conductor task c2 (?)",
+     "metadata": {
+      "conductor": {
+       "task_id": "c2",
+       "mode": "?",
+       "summary": "s"
+      }
+     },
+     "states": [
+      "submitted",
+      "working",
+      "completed"
+     ]
+    }
+   }
+  ],
+  [
+   [
+    [
+     "task.input_required",
+     {
+      "task_id": "c3",
+      "mode": 7
+     }
+    ],
+    [
+     "task.scheduled",
+     {
+      "task_id": "c3",
+      "runner_id": 9
+     }
+    ],
+    [
+     "task.canceled",
+     {
+      "task_id": "c3"
+     }
+    ],
+    [
+     "task.completed",
+     {
+      "task_id": "c3"
+     }
+    ]
+   ],
+   {
+    "c3": {
+     "skill": "conductor",
+     "state": "cancelled",
+     "content": "Conductor task c3 (?)",
+     "metadata": {
+      "conductor": {
+       "task_id": "c3",
+       "mode": "?",
+       "input_required": true
+      }
+     },
+     "states": [
+      "submitted",
+      "working",
+      "cancelled"
+     ]
+    }
+   }
+  ],
+  [
+   [
+    [
+     "task.created",
+     {
+      "task_id": "c4"
+     }
+    ],
+    [
+     "task.created",
+     {
+      "task_id": "c4",
+      "mode": "council"
+     }
+    ],
+    [
+     "task.failed",
+     {
+      "task_id": "c4",
+      "manifest": {
+       "error": "boom",
+       "branch": null
+      }
+     }
+    ]
+   ],
+   {
+    "c4": {
+     "skill": "conductor",
+     "state": "failed",
+     "content": "Conductor task c4 (?)",
+     "metadata": {
+      "conductor": {
+       "task_id": "c4",
+       "mode": "?",
+       "error": "boom"
+      }
+     },
+     "states": [
+      "submitted",
+      "failed"
+     ]
+    }
+   }
+  ],
+  [
+   [
+    [
+     "runner.online",
+     {
+      "task_id": "c5"
+     }
+    ],
+    [
+     "task.scheduled",
+     {
+      "mode": "x"
+     }
+    ],
+    [
+     "task.scheduled",
+     {
+      "task_id": 5
+     }
+    ],
+    [
+     "task.failed",
+     {
+      "task_id": "c6",
+      "manifest": "bad"
+     }
+    ]
+   ],
+   {
+    "c6": {
+     "skill": "conductor",
+     "state": "failed",
+     "content": "Conductor task c6 (?)",
+     "metadata": {
+      "conductor": {
+       "task_id": "c6",
+       "mode": "?"
+      }
+     },
+     "states": [
+      "submitted",
+      "failed"
+     ]
+    }
+   }
+  ]
+ ],
+ "fleetSkills": [
+  [
+   [],
+   [],
+   [
+    [
+     "http://hub.test/v1/runners",
+     {
+      "authorization": "Bearer hub-token"
+     }
+    ]
+   ]
+  ],
+  [
+   [
+    {
+     "online": true,
+     "capabilities": {
+      "clis": [
+       {
+        "profile": "codex",
+        "models": [
+         {
+          "id": "gpt-5"
+         },
+         {
+          "id": "o3"
+         }
+        ]
+       }
+      ],
+      "skills": [
+       "review",
+       "code"
+      ]
+     }
+    },
+    {
+     "capabilities": {
+      "clis": [
+       {
+        "profile": "claude"
+       },
+       {
+        "profile": "codex",
+        "models": [
+         {
+          "id": "gpt-5"
+         }
+        ]
+       }
+      ],
+      "skills": [
+       "code"
+      ]
+     }
+    },
+    {
+     "online": false,
+     "capabilities": {
+      "clis": [
+       {
+        "profile": "gemini"
+       }
+      ],
+      "skills": [
+       "hidden"
+      ]
+     }
+    }
+   ],
+   [
+    {
+     "id": "conductor-cli-claude",
+     "name": "Conductor fleet: claude CLI",
+     "description": "Delegate coding tasks to the Conductor fleet's claude CLI (1 runner(s) online). Tasks run in disposable git worktrees; results come back as branches with graduated manifests.",
+     "tags": [
+      "conductor",
+      "fleet",
+      "cli",
+      "claude"
+     ]
+    },
+    {
+     "id": "conductor-cli-codex",
+     "name": "Conductor fleet: codex CLI",
+     "description": "Delegate coding tasks to the Conductor fleet's codex CLI (2 runner(s) online; models: gpt-5, o3). Tasks run in disposable git worktrees; results come back as branches with graduated manifests.",
+     "tags": [
+      "conductor",
+      "fleet",
+      "cli",
+      "codex"
+     ]
+    },
+    {
+     "id": "conductor-skill-code",
+     "name": "Conductor fleet skill: code",
+     "description": "OASF skill \"code\" declared by online runners of the Conductor fleet.",
+     "tags": [
+      "conductor",
+      "fleet",
+      "skill"
+     ]
+    },
+    {
+     "id": "conductor-skill-review",
+     "name": "Conductor fleet skill: review",
+     "description": "OASF skill \"review\" declared by online runners of the Conductor fleet.",
+     "tags": [
+      "conductor",
+      "fleet",
+      "skill"
+     ]
+    }
+   ],
+   [
+    [
+     "http://hub.test/v1/runners",
+     {
+      "authorization": "Bearer hub-token"
+     }
+    ]
+   ]
+  ],
+  [
+   [
+    {
+     "capabilities": {
+      "clis": [
+       {
+        "profile": "b",
+        "models": [
+         {
+          "id": "m9"
+         },
+         {
+          "id": "m8"
+         },
+         {
+          "id": "m7"
+         },
+         {
+          "id": "m6"
+         },
+         {
+          "id": "m5"
+         },
+         {
+          "id": "m4"
+         },
+         {
+          "id": "m3"
+         },
+         {
+          "id": "m2"
+         },
+         {
+          "id": "m1"
+         },
+         {
+          "id": "m0"
+         }
+        ]
+       },
+       {
+        "profile": "a"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    {
+     "id": "conductor-cli-a",
+     "name": "Conductor fleet: a CLI",
+     "description": "Delegate coding tasks to the Conductor fleet's a CLI (1 runner(s) online). Tasks run in disposable git worktrees; results come back as branches with graduated manifests.",
+     "tags": [
+      "conductor",
+      "fleet",
+      "cli",
+      "a"
+     ]
+    },
+    {
+     "id": "conductor-cli-b",
+     "name": "Conductor fleet: b CLI",
+     "description": "Delegate coding tasks to the Conductor fleet's b CLI (1 runner(s) online; models: m9, m8, m7, m6, m5, m4, m3, m2). Tasks run in disposable git worktrees; results come back as branches with graduated manifests.",
+     "tags": [
+      "conductor",
+      "fleet",
+      "cli",
+      "b"
+     ]
+    }
+   ],
+   [
+    [
+     "http://hub.test/v1/runners",
+     {
+      "authorization": "Bearer hub-token"
+     }
+    ]
+   ]
+  ],
+  [
+   [
+    {
+     "capabilities": {}
+    }
+   ],
+   [],
+   [
+    [
+     "http://hub.test/v1/runners",
+     {
+      "authorization": "Bearer hub-token"
+     }
+    ]
+   ]
+  ],
+  [
+   [
+    {
+     "online": "yes",
+     "capabilities": {}
+    }
+   ],
+   [],
+   [
+    [
+     "http://hub.test/v1/runners",
+     {
+      "authorization": "Bearer hub-token"
+     }
+    ]
+   ]
+  ],
+  [
+   {
+    "not": "an array"
+   },
+   [],
+   [
+    [
+     "http://hub.test/v1/runners",
+     {
+      "authorization": "Bearer hub-token"
+     }
+    ]
+   ]
+  ],
+  [
+   [
+    {
+     "capabilities": {
+      "clis": [
+       {
+        "profile": "Zeta"
+       },
+       {
+        "profile": "alpha"
+       },
+       {
+        "profile": "Beta"
+       }
+      ]
+     }
+    }
+   ],
+   [
+    {
+     "id": "conductor-cli-alpha",
+     "name": "Conductor fleet: alpha CLI",
+     "description": "Delegate coding tasks to the Conductor fleet's alpha CLI (1 runner(s) online). Tasks run in disposable git worktrees; results come back as branches with graduated manifests.",
+     "tags": [
+      "conductor",
+      "fleet",
+      "cli",
+      "alpha"
+     ]
+    },
+    {
+     "id": "conductor-cli-Beta",
+     "name": "Conductor fleet: Beta CLI",
+     "description": "Delegate coding tasks to the Conductor fleet's Beta CLI (1 runner(s) online). Tasks run in disposable git worktrees; results come back as branches with graduated manifests.",
+     "tags": [
+      "conductor",
+      "fleet",
+      "cli",
+      "Beta"
+     ]
+    },
+    {
+     "id": "conductor-cli-Zeta",
+     "name": "Conductor fleet: Zeta CLI",
+     "description": "Delegate coding tasks to the Conductor fleet's Zeta CLI (1 runner(s) online). Tasks run in disposable git worktrees; results come back as branches with graduated manifests.",
+     "tags": [
+      "conductor",
+      "fleet",
+      "cli",
+      "Zeta"
+     ]
+    }
+   ],
+   [
+    [
+     "http://hub.test/v1/runners",
+     {
+      "authorization": "Bearer hub-token"
+     }
+    ]
+   ]
+  ],
+  [
+   "500",
+   [],
+   []
+  ],
+  [
+   "offline",
+   [],
+   []
+  ],
+  [
+   "not json",
+   [],
+   []
+  ]
+ ],
+ "snapshots": [
+  [
+   "ok",
+   {
+    "offline": false,
+    "runners": [
+     {
+      "id": "r1",
+      "name": "box",
+      "clis": [
+       "codex",
+       "claude"
+      ],
+      "online": true,
+      "draining": true
+     },
+     {
+      "id": "r2",
+      "name": "?",
+      "clis": [],
+      "online": true,
+      "draining": false
+     },
+     {
+      "id": "r3",
+      "name": "?",
+      "clis": [],
+      "online": false,
+      "draining": false
+     }
+    ],
+    "tasks": [
+     {
+      "id": "t1",
+      "status": "running",
+      "mode": "council",
+      "repo": "https://g/r",
+      "runner": "r1",
+      "summary": "s",
+      "branch": "b",
+      "error": null,
+      "updated_at": "2026-01-02T00:00:00Z"
+     },
+     {
+      "id": "t2",
+      "status": "queued",
+      "mode": "solo",
+      "repo": null,
+      "runner": null,
+      "summary": null,
+      "branch": null,
+      "error": null,
+      "updated_at": null
+     },
+     {
+      "id": "t3",
+      "status": "done",
+      "mode": "solo",
+      "repo": null,
+      "runner": null,
+      "summary": null,
+      "branch": null,
+      "error": null,
+      "updated_at": null
+     },
+     {
+      "id": "t4",
+      "status": "done",
+      "mode": "solo",
+      "repo": null,
+      "runner": null,
+      "summary": null,
+      "branch": null,
+      "error": null,
+      "updated_at": null
+     }
+    ]
+   }
+  ],
+  [
+   "runners-down",
+   {
+    "offline": true,
+    "runners": [],
+    "tasks": []
+   }
+  ],
+  [
+   "bad-shape",
+   {
+    "offline": true,
+    "runners": [],
+    "tasks": []
+   }
+  ],
+  [
+   "bad-task",
+   {
+    "offline": true,
+    "runners": [],
+    "tasks": []
+   }
+  ],
+  [
+   "throws",
+   {
+    "offline": true,
+    "runners": [],
+    "tasks": []
+   }
+  ]
+ ],
+ "details": [
+  [
+   {
+    "id": "t1",
+    "status": "running",
+    "mode": "council",
+    "repo": {
+     "url": "https://g/r",
+     "base_ref": "dev"
+    },
+    "spec": {
+     "prompt": "p"
+    },
+    "assigned_runner": "r1",
+    "manifest": {
+     "summary": "s",
+     "branch": "b",
+     "error": null,
+     "tests": {
+      "passed": 3
+     }
+    },
+    "requirements": {
+     "cli": "codex",
+     "model": "gpt-5"
+    },
+    "council": {
+     "votes": 2
+    },
+    "created_at": "2026-01-01T00:00:00Z",
+    "updated_at": "2026-01-02T00:00:00Z",
+    "extra": "dropped"
+   },
+   {
+    "id": "t1",
+    "status": "running",
+    "mode": "council",
+    "repo": "https://g/r",
+    "runner": "r1",
+    "summary": "s",
+    "branch": "b",
+    "error": null,
+    "updated_at": "2026-01-02T00:00:00Z",
+    "prompt": "p",
+    "base_ref": "dev",
+    "tests": {
+     "passed": 3
+    },
+    "council": {
+     "votes": 2
+    },
+    "created_at": "2026-01-01T00:00:00Z",
+    "cli": "codex",
+    "model": "gpt-5"
+   },
+   [
+    "http://hub.test/v1/tasks/t1%2Fx%20y"
+   ]
+  ],
+  [
+   {
+    "id": "t2",
+    "status": "queued"
+   },
+   {
+    "id": "t2",
+    "status": "queued",
+    "mode": "solo",
+    "repo": null,
+    "runner": null,
+    "summary": null,
+    "branch": null,
+    "error": null,
+    "updated_at": null,
+    "prompt": null,
+    "base_ref": null,
+    "tests": null,
+    "council": null,
+    "created_at": null,
+    "cli": null,
+    "model": null
+   },
+   [
+    "http://hub.test/v1/tasks/t2%2Fx%20y"
+   ]
+  ],
+  [
+   {
+    "id": "t3",
+    "status": "done",
+    "repo": null,
+    "manifest": null,
+    "requirements": "odd",
+    "assigned_runner": null
+   },
+   {
+    "id": "t3",
+    "status": "done",
+    "mode": "solo",
+    "repo": null,
+    "runner": null,
+    "summary": null,
+    "branch": null,
+    "error": null,
+    "updated_at": null,
+    "prompt": null,
+    "base_ref": null,
+    "tests": null,
+    "council": null,
+    "created_at": null,
+    "cli": null,
+    "model": null
+   },
+   [
+    "http://hub.test/v1/tasks/t3%2Fx%20y"
+   ]
+  ],
+  [
+   {
+    "id": "t4",
+    "status": "done",
+    "requirements": {
+     "cli": 5
+    }
+   },
+   {
+    "id": "t4",
+    "status": "done",
+    "mode": "solo",
+    "repo": null,
+    "runner": null,
+    "summary": null,
+    "branch": null,
+    "error": null,
+    "updated_at": null,
+    "prompt": null,
+    "base_ref": null,
+    "tests": null,
+    "council": null,
+    "created_at": null,
+    "cli": null,
+    "model": null
+   },
+   [
+    "http://hub.test/v1/tasks/t4%2Fx%20y"
+   ]
+  ],
+  [
+   {
+    "id": "bad"
+   },
+   null,
+   [
+    "http://hub.test/v1/tasks/bad%2Fx%20y"
+   ]
+  ],
+  [
+   "404",
+   null,
+   []
+  ]
+ ],
+ "creates": [
+  [
+   null,
+   {
+    "status": 201,
+    "body": {
+     "id": "new-1",
+     "extra": 1
+    }
+   },
+   {
+    "repoUrl": "https://g/r",
+    "prompt": "fix it"
+   },
+   {
+    "ok": true,
+    "status": 201,
+    "task_id": "new-1"
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer hub-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "https://g/r",
+       "base_ref": "main"
+      },
+      "spec": {
+       "prompt": "fix it"
+      },
+      "mode": "solo"
+     }
+    ]
+   ]
+  ],
+  [
+   null,
+   {
+    "status": 201,
+    "body": {
+     "id": "new-1",
+     "extra": 1
+    }
+   },
+   {
+    "repoUrl": "https://g/r",
+    "prompt": "p",
+    "baseRef": "  dev ",
+    "mode": " council ",
+    "cli": " codex ",
+    "model": " gpt-5 "
+   },
+   {
+    "ok": true,
+    "status": 201,
+    "task_id": "new-1"
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer hub-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "https://g/r",
+       "base_ref": "dev"
+      },
+      "spec": {
+       "prompt": "p"
+      },
+      "mode": "council",
+      "requirements": {
+       "cli": "codex",
+       "model": "gpt-5"
+      }
+     }
+    ]
+   ]
+  ],
+  [
+   null,
+   {
+    "status": 201,
+    "body": {
+     "id": "new-1",
+     "extra": 1
+    }
+   },
+   {
+    "repoUrl": "u",
+    "prompt": "p",
+    "baseRef": "   ",
+    "mode": "",
+    "cli": "  ",
+    "model": ""
+   },
+   {
+    "ok": true,
+    "status": 201,
+    "task_id": "new-1"
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer hub-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "u",
+       "base_ref": "main"
+      },
+      "spec": {
+       "prompt": "p"
+      },
+      "mode": "solo"
+     }
+    ]
+   ]
+  ],
+  [
+   "orch-token",
+   {
+    "status": 200,
+    "body": {
+     "id": "new-2"
+    }
+   },
+   {
+    "repoUrl": "https://g/r",
+    "prompt": "fix it"
+   },
+   {
+    "ok": true,
+    "status": 200,
+    "task_id": "new-2"
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer orch-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "https://g/r",
+       "base_ref": "main"
+      },
+      "spec": {
+       "prompt": "fix it"
+      },
+      "mode": "solo"
+     }
+    ]
+   ]
+  ],
+  [
+   "orch-token",
+   {
+    "status": 200,
+    "body": {
+     "id": "new-2"
+    }
+   },
+   {
+    "repoUrl": "https://g/r",
+    "prompt": "p",
+    "baseRef": "  dev ",
+    "mode": " council ",
+    "cli": " codex ",
+    "model": " gpt-5 "
+   },
+   {
+    "ok": true,
+    "status": 200,
+    "task_id": "new-2"
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer orch-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "https://g/r",
+       "base_ref": "dev"
+      },
+      "spec": {
+       "prompt": "p"
+      },
+      "mode": "council",
+      "requirements": {
+       "cli": "codex",
+       "model": "gpt-5"
+      }
+     }
+    ]
+   ]
+  ],
+  [
+   "orch-token",
+   {
+    "status": 200,
+    "body": {
+     "id": "new-2"
+    }
+   },
+   {
+    "repoUrl": "u",
+    "prompt": "p",
+    "baseRef": "   ",
+    "mode": "",
+    "cli": "  ",
+    "model": ""
+   },
+   {
+    "ok": true,
+    "status": 200,
+    "task_id": "new-2"
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer orch-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "u",
+       "base_ref": "main"
+      },
+      "spec": {
+       "prompt": "p"
+      },
+      "mode": "solo"
+     }
+    ]
+   ]
+  ],
+  [
+   null,
+   {
+    "status": 409,
+    "body": {
+     "error": "secret"
+    }
+   },
+   {
+    "repoUrl": "https://g/r",
+    "prompt": "fix it"
+   },
+   {
+    "ok": false,
+    "status": 409
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer hub-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "https://g/r",
+       "base_ref": "main"
+      },
+      "spec": {
+       "prompt": "fix it"
+      },
+      "mode": "solo"
+     }
+    ]
+   ]
+  ],
+  [
+   null,
+   {
+    "status": 409,
+    "body": {
+     "error": "secret"
+    }
+   },
+   {
+    "repoUrl": "https://g/r",
+    "prompt": "p",
+    "baseRef": "  dev ",
+    "mode": " council ",
+    "cli": " codex ",
+    "model": " gpt-5 "
+   },
+   {
+    "ok": false,
+    "status": 409
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer hub-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "https://g/r",
+       "base_ref": "dev"
+      },
+      "spec": {
+       "prompt": "p"
+      },
+      "mode": "council",
+      "requirements": {
+       "cli": "codex",
+       "model": "gpt-5"
+      }
+     }
+    ]
+   ]
+  ],
+  [
+   null,
+   {
+    "status": 409,
+    "body": {
+     "error": "secret"
+    }
+   },
+   {
+    "repoUrl": "u",
+    "prompt": "p",
+    "baseRef": "   ",
+    "mode": "",
+    "cli": "  ",
+    "model": ""
+   },
+   {
+    "ok": false,
+    "status": 409
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer hub-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "u",
+       "base_ref": "main"
+      },
+      "spec": {
+       "prompt": "p"
+      },
+      "mode": "solo"
+     }
+    ]
+   ]
+  ],
+  [
+   null,
+   {
+    "status": 201,
+    "body": {
+     "nope": 1
+    }
+   },
+   {
+    "repoUrl": "https://g/r",
+    "prompt": "fix it"
+   },
+   {
+    "ok": false,
+    "status": 503
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer hub-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "https://g/r",
+       "base_ref": "main"
+      },
+      "spec": {
+       "prompt": "fix it"
+      },
+      "mode": "solo"
+     }
+    ]
+   ]
+  ],
+  [
+   null,
+   {
+    "status": 201,
+    "body": {
+     "nope": 1
+    }
+   },
+   {
+    "repoUrl": "https://g/r",
+    "prompt": "p",
+    "baseRef": "  dev ",
+    "mode": " council ",
+    "cli": " codex ",
+    "model": " gpt-5 "
+   },
+   {
+    "ok": false,
+    "status": 503
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer hub-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "https://g/r",
+       "base_ref": "dev"
+      },
+      "spec": {
+       "prompt": "p"
+      },
+      "mode": "council",
+      "requirements": {
+       "cli": "codex",
+       "model": "gpt-5"
+      }
+     }
+    ]
+   ]
+  ],
+  [
+   null,
+   {
+    "status": 201,
+    "body": {
+     "nope": 1
+    }
+   },
+   {
+    "repoUrl": "u",
+    "prompt": "p",
+    "baseRef": "   ",
+    "mode": "",
+    "cli": "  ",
+    "model": ""
+   },
+   {
+    "ok": false,
+    "status": 503
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer hub-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "u",
+       "base_ref": "main"
+      },
+      "spec": {
+       "prompt": "p"
+      },
+      "mode": "solo"
+     }
+    ]
+   ]
+  ],
+  [
+   null,
+   null,
+   {
+    "repoUrl": "https://g/r",
+    "prompt": "fix it"
+   },
+   {
+    "ok": false,
+    "status": 503
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer hub-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "https://g/r",
+       "base_ref": "main"
+      },
+      "spec": {
+       "prompt": "fix it"
+      },
+      "mode": "solo"
+     }
+    ]
+   ]
+  ],
+  [
+   null,
+   null,
+   {
+    "repoUrl": "https://g/r",
+    "prompt": "p",
+    "baseRef": "  dev ",
+    "mode": " council ",
+    "cli": " codex ",
+    "model": " gpt-5 "
+   },
+   {
+    "ok": false,
+    "status": 503
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer hub-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "https://g/r",
+       "base_ref": "dev"
+      },
+      "spec": {
+       "prompt": "p"
+      },
+      "mode": "council",
+      "requirements": {
+       "cli": "codex",
+       "model": "gpt-5"
+      }
+     }
+    ]
+   ]
+  ],
+  [
+   null,
+   null,
+   {
+    "repoUrl": "u",
+    "prompt": "p",
+    "baseRef": "   ",
+    "mode": "",
+    "cli": "  ",
+    "model": ""
+   },
+   {
+    "ok": false,
+    "status": 503
+   },
+   [
+    [
+     "http://hub.test/v1/tasks",
+     "POST",
+     {
+      "authorization": "Bearer hub-token",
+      "content-type": "application/json"
+     },
+     {
+      "repo": {
+       "url": "u",
+       "base_ref": "main"
+      },
+      "spec": {
+       "prompt": "p"
+      },
+      "mode": "solo"
+     }
+    ]
+   ]
+  ]
+ ],
+ "cancels": [
+  [
+   200,
+   {
+    "ok": true,
+    "status": 200
+   },
+   [
+    [
+     "http://hub.test/v1/tasks/a%2Fb/cancel",
+     "POST",
+     {
+      "authorization": "Bearer hub-token"
+     }
+    ]
+   ]
+  ],
+  [
+   404,
+   {
+    "ok": false,
+    "status": 404
+   },
+   [
+    [
+     "http://hub.test/v1/tasks/a%2Fb/cancel",
+     "POST",
+     {
+      "authorization": "Bearer hub-token"
+     }
+    ]
+   ]
+  ],
+  [
+   null,
+   {
+    "ok": false,
+    "status": 503
+   },
+   [
+    [
+     "http://hub.test/v1/tasks/a%2Fb/cancel",
+     "POST",
+     {
+      "authorization": "Bearer hub-token"
+     }
+    ]
+   ]
+  ]
+ ],
+ "unconfigured": {
+  "create": {
+   "ok": false,
+   "status": 503
+  },
+  "cancel": {
+   "ok": false,
+   "status": 503
+  },
+  "snapshot": {
+   "offline": true,
+   "runners": [],
+   "tasks": []
+  },
+  "detail": null,
+  "skills": []
+ }
+}

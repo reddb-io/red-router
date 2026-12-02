@@ -44,6 +44,7 @@ mod compression_relevance;
 mod compression_rtk;
 mod compression_stats;
 mod compression_ultra;
+mod conductor;
 mod context_compaction;
 pub mod control_plane;
 mod cooldown_retry;
@@ -3888,6 +3889,27 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/admin/settings/a2a",
             get(control_plane::a2a_tasks::get_settings).put(control_plane::a2a_tasks::put_settings),
+        )
+        // The Conductor fleet (legacy src/app/api/conductor).
+        .route(
+            "/api/conductor/fleet",
+            get(control_plane::conductor_api::fleet),
+        )
+        .route(
+            "/api/conductor/tasks",
+            post(control_plane::conductor_api::create_task),
+        )
+        .route(
+            "/api/conductor/tasks/{id}",
+            get(control_plane::conductor_api::task),
+        )
+        .route(
+            "/api/conductor/tasks/{id}/cancel",
+            post(control_plane::conductor_api::cancel_task),
+        )
+        .route(
+            "/api/conductor/ask",
+            post(control_plane::conductor_api::ask),
         )
         // The ACP CLI agent registry.
         .route(

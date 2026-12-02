@@ -1062,7 +1062,8 @@ async fn legacy_compression_settings_import_onto_the_native_setting() {
 
 /// Legacy A2A task history (`a2a_tasks`, `a2a_task_events`) and the
 /// `a2aEnabled` switch import onto the native task store and setting; events
-/// of a purged task are dropped and counted.
+/// of a purged task are dropped and counted. The Conductor bridge cursor
+/// imports onto the native bridge state.
 #[tokio::test]
 async fn legacy_a2a_tasks_import_with_their_events() {
     let directory = tempdir().unwrap();
@@ -1083,6 +1084,7 @@ async fn legacy_a2a_tasks_import_with_their_events() {
     sqlx::raw_sql(
         r#"PRAGMA foreign_keys = OFF;
         INSERT INTO key_value VALUES ('settings', 'a2aEnabled', 'true');
+        INSERT INTO key_value VALUES ('conductor', 'last_event_id', '"evt-42"');
         INSERT INTO key_value VALUES ('settings', 'customAgents', '[{"id":"mine","name":"Mine","binary":"mine","versionCommand":"mine --version","providerAlias":"mine","spawnArgs":[],"protocol":"stdio"}]');
         INSERT INTO a2a_tasks (id, state, skill_id, input_json, output_json, api_key_id, created_at, updated_at, completed_at, expires_at)
           VALUES ('task-done', 'completed', 'smart-routing', '{"skill":"smart-routing","messages":[{"role":"user","content":"hi"}]}', '[{"type":"text","content":"hello"}]', 'abc123', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:02.000Z', '2026-01-01T00:00:02.000Z', '2026-01-01T00:05:00.000Z');
@@ -1123,6 +1125,7 @@ async fn legacy_a2a_tasks_import_with_their_events() {
         ),
         (2, 3, 1)
     );
+    assert!(report.a2a_tasks.conductor_cursor);
     let mut saved =
         SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
             .await
@@ -1169,6 +1172,13 @@ async fn legacy_a2a_tasks_import_with_their_events() {
             "2026-01-01T00:00:02.000Z"
         ]
     );
+    let cursor: String = sqlx::query_scalar(
+        "SELECT value FROM redrouter_conductor_state WHERE name = 'last_event_id'",
+    )
+    .fetch_one(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(cursor, "evt-42");
     let enabled: String = sqlx::query_scalar(
         "SELECT value_json FROM redrouter_control_global_settings WHERE setting_key = 'a2a_enabled'",
     )

@@ -49,6 +49,8 @@ pub mod batches_api;
 pub mod cli_tokens;
 #[path = "compression_analytics.rs"]
 pub mod compression_analytics;
+#[path = "conductor_api.rs"]
+pub mod conductor_api;
 #[path = "fallback_chains.rs"]
 pub mod fallback_chains;
 #[path = "files_api.rs"]
@@ -343,6 +345,8 @@ struct Inner {
     admin_hash: [u8; 32],
     encryption_key: Zeroizing<String>,
     allow_private: bool,
+    /// The Conductor hub configuration, caches and bridge switch.
+    conductor: conductor_api::Bridge,
 }
 
 #[derive(Clone)]
@@ -2804,6 +2808,7 @@ impl ControlPlane {
             admin_hash: Sha256::digest(admin_key.as_bytes()).into(),
             encryption_key: Zeroizing::new(encryption_key.to_owned()),
             allow_private,
+            conductor: conductor_api::Bridge::from_env(),
         }));
         plane.refresh().await?;
         plane.refresh_clients().await?;
