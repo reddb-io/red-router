@@ -1455,6 +1455,7 @@ impl ControlPlane {
             };
             return health::agy_quota_probe(
                 self.fetch_agy_quota_value(
+                    &self.0.oauth_refresh_client,
                     &self.0.oauth_refresh.agy_quota_endpoints,
                     token.as_str(),
                     &project,

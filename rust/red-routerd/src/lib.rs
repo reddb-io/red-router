@@ -139,6 +139,7 @@ mod provider_cooldown;
 pub mod provider_error_rules;
 mod provider_inference;
 mod provider_quota;
+mod provider_routes;
 pub mod proxy_echo_target;
 pub mod proxy_family;
 pub mod public_error;
@@ -188,6 +189,7 @@ pub mod stream_terminal;
 mod strict_system_hoist;
 mod strip_model_prefix;
 mod text_completion;
+mod token_count;
 mod tool_call_ids;
 mod tool_schemas;
 mod translation;
@@ -3952,6 +3954,23 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/moderations", post(moderations_handler))
         .route("/v1/rerank", post(rerank))
         .route("/v1/messages", post(messages))
+        .route(
+            "/v1/providers/{provider}/chat/completions",
+            post(provider_routes::provider_chat),
+        )
+        .route(
+            "/v1/providers/{provider}/embeddings",
+            post(provider_routes::provider_embeddings),
+        )
+        .route("/v1/api/chat", post(provider_routes::ollama_chat))
+        .route(
+            "/v1/messages/count_tokens",
+            post(token_count::messages_count_tokens),
+        )
+        .route(
+            "/v1/responses/input_tokens",
+            post(token_count::responses_input_tokens),
+        )
         .route("/v1/me/status", get(self_service::me_status))
         .route("/v1/antigravity", post(antigravity))
         .route("/v1beta/models/{model_action}", post(gemini))
