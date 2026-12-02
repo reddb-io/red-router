@@ -160,6 +160,64 @@ async fn the_credential_masker_redacts_requests_and_answers() {
         .as_str()
         .unwrap()
         .contains(&leaked));
+    // Legacy key groups: a group override applies to the keys listing the
+    // group, and the key's own override wins over it.
+    let save_groups = |groups: serde_json::Value| {
+        client
+            .put(format!("{base}/api/admin/client-keys/masked-client"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"label":"Masked", "api_key":RUST_CLIENT_KEY, "enabled":true, "groups":groups}))
+            .send()
+    };
+    assert_eq!(
+        save_groups(serde_json::json!(["team", "team"]))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let saved = save_groups(serde_json::json!(["team"])).await.unwrap();
+    assert_eq!(saved.status(), StatusCode::OK);
+    let saved: serde_json::Value = saved.json().await.unwrap();
+    assert_eq!(saved["client_key"]["groups"], serde_json::json!(["team"]));
+    let assign = |assignments: serde_json::Value| {
+        client
+            .put(format!("{base}/api/admin/global-settings/guardrails"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"assignments": assignments}))
+            .send()
+    };
+    assert_eq!(
+        assign(serde_json::json!({
+            "global": [{"id": "credential-masker", "enabled": true, "priority": 95}],
+            "by_group": {"team": {"disabled": ["credential-masker"], "enabled": []}}
+        }))
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::OK
+    );
+    let grouped: serde_json::Value = ask().await.unwrap().json().await.unwrap();
+    assert!(grouped["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap()
+        .contains(&leaked));
+    assert_eq!(
+        assign(serde_json::json!({
+            "global": [{"id": "credential-masker", "enabled": true, "priority": 95}],
+            "by_group": {"team": {"disabled": ["credential-masker"], "enabled": []}},
+            "by_key": {"masked-client": {"disabled": [], "enabled": ["credential-masker"]}}
+        }))
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::OK
+    );
+    let keyed: serde_json::Value = ask().await.unwrap().json().await.unwrap();
+    assert_eq!(
+        keyed["choices"][0]["message"]["content"],
+        "here: [REDACTED:openai]"
+    );
     assert_eq!(
         client
             .put(format!("{base}/api/admin/global-settings/guardrails"))

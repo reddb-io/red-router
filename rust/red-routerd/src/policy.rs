@@ -720,6 +720,11 @@ impl ClientPolicy {
         self.limits.clone()
     }
 
+    /// The key groups the key belongs to, in resolution order.
+    pub(crate) fn key_groups(&self) -> &[String] {
+        &self.limits.groups
+    }
+
     /// The key's daily and weekly spend limits.
     pub(crate) fn spend_limits(&self) -> crate::spend_windows::SpendLimits {
         self.limits.spend_limits()
