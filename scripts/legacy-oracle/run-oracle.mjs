@@ -63,6 +63,7 @@ const ORACLES = {
   "acp": { script: "acp-oracle", arg: "root-path", hooks: [], out: `${src}/acp_oracle.json` },
   "a2a-skills": { script: "a2a-skills-oracle", arg: "root-url", hooks: FULL, out: `${src}/a2a_skills_oracle.json` },
   "a2a": { script: "a2a-oracle", arg: "root-path", hooks: [], out: `${src}/a2a_oracle.json` },
+  "conductor": { script: "conductor-oracle", arg: "root-url", hooks: FULL, out: `${src}/conductor_oracle.json` },
   "memory": { script: "memory-oracle", arg: "root-path", hooks: [], out: `${src}/memory_oracle.json` },
   "skills": { script: "skills-oracle", arg: "root-path", hooks: [], out: `${src}/skills_oracle.json` },
   "skill-builtins": { script: "skill-builtins-oracle", arg: "root-path", hooks: FULL, out: `${src}/skill_builtins_oracle.json` },

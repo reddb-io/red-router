@@ -370,7 +370,8 @@ async fn a2a_tasks_run_through_the_chat_path_and_stay_owner_scoped() {
         .send()
         .await
         .unwrap();
-    assert_eq!(delegated.status(), StatusCode::NOT_IMPLEMENTED);
+    // A delegation names the git repository the fleet works on.
+    assert_eq!(delegated.status(), StatusCode::BAD_REQUEST);
     let (_, status_body) = json(
         client
             .get(format!("{base}/api/a2a/status"))

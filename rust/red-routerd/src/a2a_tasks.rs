@@ -25,7 +25,9 @@
 //! `ControlPlane::create_a2a_task`, `transition_a2a_task` and `a2a_task`
 //! drive a task by id, and every transition is broadcast as an
 //! `agent.task.updated` event (`GET /api/a2a/tasks/updates`, server-sent
-//! events, instance admins).
+//! events, instance admins). The Conductor bridge (`conductor_api`) mirrors
+//! hub tasks as `conductor` tasks, which the lifetime and the restart sweep
+//! leave alone, and serves the delegation of `POST /api/a2a/tasks`.
 use super::*;
 use crate::a2a::{self, Message, SkillResult};
 use axum::body::{Body, Bytes};
@@ -190,15 +192,22 @@ impl Task {
         view
     }
 
+    /// Mirrored Conductor tasks never expire: the hub owns their lifecycle.
     fn expired(&self, now_ms: i64) -> bool {
-        !a2a::is_terminal(&self.state)
+        self.skill != crate::conductor::SKILL
+            && !a2a::is_terminal(&self.state)
             && memories::js_date_ms(&self.expires_at).is_some_and(|at| at < now_ms)
     }
 }
 
 fn broadcast(task_id: &str, state: &str) {
+    broadcast_update("a2a", task_id, state);
+}
+
+/// An `agent.task.updated` event of `source` (`a2a`, `conductor`).
+pub(crate) fn broadcast_update(source: &str, task_id: &str, state: &str) {
     let _ = UPDATES.send(json!({
-        "source": "a2a",
+        "source": source,
         "taskId": task_id,
         "state": state,
         "timestamp": memories::now_ms(),
@@ -385,6 +394,25 @@ impl ControlPlane {
         .transpose()
     }
 
+    /// The mirror of a Conductor hub task (legacy `ensureMirrored` index):
+    /// the newest `conductor` task whose metadata (or, for an imported
+    /// legacy task, input metadata) carries the hub id.
+    pub(crate) async fn conductor_mirror_task(
+        &self,
+        conductor_id: &str,
+    ) -> Result<Option<Task>, &'static str> {
+        sqlx::query(&format!(
+            "SELECT {COLUMNS} FROM redrouter_a2a_tasks WHERE skill_id = 'conductor' AND COALESCE(CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.conductor.task_id') END, CASE WHEN json_valid(input_json) THEN json_extract(input_json, '$.metadata.conductor.task_id') END) = ? ORDER BY created_at DESC LIMIT 1"
+        ))
+        .bind(conductor_id)
+        .fetch_optional(self.a2a_pool().await?)
+        .await
+        .map_err(|_| "cannot read A2A task")?
+        .as_ref()
+        .map(read_row)
+        .transpose()
+    }
+
     /// Legacy `updateTask`: move a task along the state machine, appending
     /// artifacts and recording the event.
     pub(crate) async fn transition_a2a_task(
@@ -446,7 +474,7 @@ impl ControlPlane {
         Ok(task)
     }
 
-    async fn store_a2a_metadata(&self, task: &Task) -> Result<(), &'static str> {
+    pub(crate) async fn store_a2a_metadata(&self, task: &Task) -> Result<(), &'static str> {
         sqlx::query("UPDATE redrouter_a2a_tasks SET metadata_json = ? WHERE id = ?")
             .bind(task.metadata.to_string())
             .bind(&task.id)
@@ -556,7 +584,7 @@ impl ControlPlane {
             return;
         };
         let Ok(ids) = sqlx::query_scalar::<_, String>(&format!(
-            "SELECT id FROM redrouter_a2a_tasks WHERE state IN ('submitted', 'working') AND {clause}"
+            "SELECT id FROM redrouter_a2a_tasks WHERE state IN ('submitted', 'working') AND skill_id <> 'conductor' AND {clause}"
         ))
         .bind(bound)
         .fetch_all(pool)
@@ -1177,22 +1205,35 @@ fn card_response(card: Value) -> Response {
     response
 }
 
+/// A card with the Conductor fleet skills appended (legacy RF2).
+async fn with_fleet_skills(state: &ProxyState, mut card: Value) -> Response {
+    if let Some(control) = &state.control_plane {
+        let fleet = control.conductor_fleet_skills().await;
+        if let Some(skills) = card["skills"].as_array_mut() {
+            skills.extend(fleet);
+        }
+    }
+    card_response(card)
+}
+
 /// `GET /.well-known/agent.json` (A2A 0.3).
-pub async fn agent_card(headers: HeaderMap) -> Response {
-    card_response(a2a::agent_card(
+pub async fn agent_card(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
+    let card = a2a::agent_card(
         &base_url(&headers),
         env!("CARGO_PKG_VERSION"),
         &served_skill,
-    ))
+    );
+    with_fleet_skills(&state, card).await
 }
 
 /// `GET /.well-known/agent-card.json` (A2A 1.0).
-pub async fn agent_card_v1(headers: HeaderMap) -> Response {
-    card_response(a2a::agent_card_v1(
+pub async fn agent_card_v1(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
+    let card = a2a::agent_card_v1(
         &base_url(&headers),
         env!("CARGO_PKG_VERSION"),
         &served_skill,
-    ))
+    );
+    with_fleet_skills(&state, card).await
 }
 
 fn storage_error(error: &str) -> Response {
@@ -1339,9 +1380,13 @@ pub async fn list_tasks(
     Json(json!({"tasks": views, "total": total, "limit": limit, "offset": offset})).into_response()
 }
 
-/// `POST /api/a2a/tasks`: the legacy delegation to the Conductor fleet,
-/// refused until the Conductor bridge is ported.
-pub async fn delegate_task(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
+/// `POST /api/a2a/tasks`: the legacy delegation to the Conductor fleet
+/// (`conductor` or `conductor-cli-<profile>` skills on a git repo).
+pub async fn delegate_task(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     let control = match rest_caller(&state, &headers).await {
         Ok((control, _)) => control,
         Err((status, message)) => return api_error(status, message),
@@ -1353,11 +1398,7 @@ pub async fn delegate_task(State(state): State<ProxyState>, headers: HeaderMap) 
         )
             .into_response();
     }
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(json!({"error": "Conductor delegation is not available in the native gateway"})),
-    )
-        .into_response()
+    conductor_api::delegate(&control, &body).await
 }
 
 #[derive(Default, Deserialize)]
