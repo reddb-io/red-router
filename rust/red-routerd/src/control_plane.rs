@@ -6142,6 +6142,15 @@ impl ControlPlane {
                     {
                         ProviderProtocol::OpenAiTranscriptions
                     }
+                    // Legacy audioRegistry speech formats: the Hyperbolic,
+                    // NVIDIA and Hugging Face chat accounts also speak.
+                    (ProviderProtocol::OpenAiSpeech, ProviderProtocol::OpenAi)
+                        if crate::speech_providers::chat_account_speaks(
+                            &account.record.provider,
+                        ) =>
+                    {
+                        ProviderProtocol::OpenAiSpeech
+                    }
                     // Legacy audio and moderation registries: the OpenAI-format
                     // providers serve these beside chat.
                     (ProviderProtocol::OpenAiSpeech, ProviderProtocol::OpenAi)
