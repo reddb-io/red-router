@@ -1349,11 +1349,10 @@ async fn set_compression_engine(context: &ToolContext, args: &Args) -> Outcome {
                     .cloned()
                     .unwrap_or_else(|| json!({}));
                 toggle["enabled"] = json!(id == engine);
-                match (id.as_str(), caveman, rtk) {
-                    ("caveman", Some(level), _) | ("rtk", _, Some(level)) => {
-                        toggle["level"] = json!(level);
-                    }
-                    _ => {}
+                if let ("caveman", Some(level), _) | ("rtk", _, Some(level)) =
+                    (id.as_str(), caveman, rtk)
+                {
+                    toggle["level"] = json!(level);
                 }
                 engines.insert(id, toggle);
             }
