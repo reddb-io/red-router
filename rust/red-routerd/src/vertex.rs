@@ -1157,7 +1157,7 @@ mod media_tests {
             .expect("request");
             let sent = &case["sent"];
             assert_eq!(url, sent["url"].as_str().expect("url"), "{name}");
-            let legacy_headers: Vec<(String, String)> = sent["headers"]
+            let mut legacy_headers: Vec<(String, String)> = sent["headers"]
                 .as_object()
                 .expect("headers")
                 .iter()
@@ -1168,10 +1168,13 @@ mod media_tests {
                     )
                 })
                 .collect();
-            let native_headers: Vec<(String, String)> = headers
+            let mut native_headers: Vec<(String, String)> = headers
                 .into_iter()
                 .map(|(name, value)| (name.to_owned(), value))
                 .collect();
+            // The oracle's header object carries no order.
+            legacy_headers.sort();
+            native_headers.sort();
             assert_eq!(native_headers, legacy_headers, "{name}");
             let body = if case["media"] == "speech" {
                 speech_body(&options["input"], options.get("voice"))
