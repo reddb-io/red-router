@@ -25,10 +25,12 @@
 //! read and write the caller key's memories (an admin names the owner with
 //! `apiKeyId`, else `mcp`). The catalog tools (`mcp_catalog`: health, combos,
 //! quota, cost and session reports, route simulation and explanation, the
-//! budget guard, routing strategy, combo tests, provider metrics and the
-//! compression settings and statistics) read and write native state with
+//! budget guard, routing strategy, combo tests, provider metrics, the
+//! compression settings and statistics, combo metrics and creation, the
+//! models catalog, resilience profiles, the database check, the fastest
+//! model ranking and the 1proxy tools) read and write native state with
 //! the legacy result shapes. The other legacy tools (`UNPORTED_TOOLS`) are
-//! refused by name until their features are ported.
+//! refused by name.
 //!
 //! Per-tool scopes (legacy `mcpScopes.ts` and the inline tool scopes) are
 //! enforced only when `mcp_enforce_scopes` is on (legacy opt-in feature flag
@@ -72,7 +74,7 @@ pub fn mark_process_start() {
 
 /// Every served tool: the proxied, CCR and memory tools, then the catalog.
 fn served_tools() -> impl Iterator<Item = &'static Tool> {
-    TOOLS.iter().chain(catalog::TOOLS.iter())
+    TOOLS.iter().chain(catalog::tools())
 }
 
 /// Legacy `MCP_SCOPE_LIST`: the per-tool scopes a client key can hold.
@@ -146,16 +148,11 @@ pub(crate) const STDIO_PID_HEADER: &str = "x-mcp-stdio-pid";
 pub(crate) const STDIO_HEARTBEAT_MS: i64 = 5_000;
 const STDIO_STALE_MS: i64 = 3 * STDIO_HEARTBEAT_MS;
 
-/// The legacy tools not served yet, refused by name: the in-memory combo
-/// metrics (no native counterpart), the per-connection model catalog, the
-/// resilience profiles (no native profile settings), the database repair
-/// flow, the LiteLLM pricing sync (not ported) and the RTK raw-output
-/// sample mining (raw-output retention is not ported).
-const UNPORTED_TOOLS: [&str; 7] = [
-    "omniroute_get_combo_metrics",
-    "omniroute_list_models_catalog",
-    "omniroute_set_resilience_profile",
-    "omniroute_db_health_check",
+/// The legacy tools not served, refused by name: the LiteLLM pricing sync
+/// (the router has no LiteLLM source; its pricing keeps the imported synced
+/// layer and the operator overrides) and the RTK raw-output sample mining
+/// (raw-output retention is not ported, so there are no samples).
+const UNPORTED_TOOLS: [&str; 3] = [
     "omniroute_sync_pricing",
     "omniroute_rtk_discover",
     "omniroute_rtk_learn",
@@ -3163,7 +3160,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             listed["result"]["tools"].as_array().unwrap().len(),
-            TOOLS.len() + catalog::TOOLS.len()
+            TOOLS.len() + catalog::tools().count()
         );
     }
 
