@@ -1,0 +1,253 @@
+// Image upscaling (legacy `/v1/images/upscale`): Topaz Labs and Stability AI
+// media accounts upscale a multipart or JSON source image with the legacy
+// requests, only the accounts the key's connection grants allow serve it,
+// the legacy checks answer their 400s, and an upscale is charged as one image
+// under native usage accounting.
+#[tokio::test]
+async fn media_accounts_upscale_images_within_the_key_grants() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("upscale.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let pricing = sqlx::SqlitePool::connect(&url).await.unwrap();
+    sqlx::query("INSERT INTO key_value(namespace,key,value) VALUES ('pricing','topaz',?)")
+        .bind(r#"{"topaz-enhance":{"output_cost_per_image":0.08}}"#)
+        .execute(&pricing)
+        .await
+        .unwrap();
+    pricing.close().await;
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    // (route, credential header, body)
+    type Seen = Arc<Mutex<Vec<(String, Option<String>, Vec<u8>)>>>;
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    fn record(seen: &Seen, route: &str, credential: Option<&str>, body: &[u8]) {
+        seen.lock().unwrap().push((
+            route.to_owned(),
+            credential.map(str::to_owned),
+            body.to_vec(),
+        ));
+    }
+    let (s1, s2, s3) = (seen.clone(), seen.clone(), seen.clone());
+    let app = Router::new()
+        .route(
+            "/t1/image/v1/enhance",
+            post(move |headers: HeaderMap, body: Bytes| {
+                let seen = s1.clone();
+                async move {
+                    let key = headers.get("x-api-key").map(|v| v.to_str().unwrap());
+                    record(&seen, "POST topaz-1", key, &body);
+                    ([("content-type", "image/png")], Bytes::from_static(b"one"))
+                }
+            }),
+        )
+        .route(
+            "/t2/image/v1/enhance",
+            post(move |headers: HeaderMap, body: Bytes| {
+                let seen = s2.clone();
+                async move {
+                    let key = headers.get("x-api-key").map(|v| v.to_str().unwrap());
+                    record(&seen, "POST topaz-2", key, &body);
+                    ([("content-type", "image/png")], Bytes::from_static(b"out"))
+                }
+            }),
+        )
+        .route(
+            "/s/v2beta/stable-image/upscale/fast",
+            post(move |headers: HeaderMap, body: Bytes| {
+                let seen = s3.clone();
+                async move {
+                    let key = headers.get("authorization").map(|v| v.to_str().unwrap());
+                    record(&seen, "POST stability fast", key, &body);
+                    Json(serde_json::json!({"image":"QUJD","seed":1,"finish_reason":"SUCCESS"}))
+                }
+            }),
+        );
+    let provider_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for (id, provider, path, key) in [
+        ("topaz-1", "topaz", "t1", "topaz-one"),
+        ("topaz-2", "topaz", "t2", "topaz-two"),
+        ("stab-1", "stability-ai", "s", "stability-secret"),
+    ] {
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/providers/{id}"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&serde_json::json!({
+                    "provider":provider,
+                    "upstream_url":format!("http://{address}/{path}"),
+                    "api_key":key
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK,
+            "{id}"
+        );
+    }
+    let images_key = "upscale-key-12345678901234567890123456";
+    let video_key = "upscale-video-key-1234567890123456789012";
+    for (id, key, endpoint) in [
+        ("upscale", images_key, "images"),
+        ("upscale-video", video_key, "video"),
+    ] {
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/client-keys/{id}"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&serde_json::json!({
+                    "label":id,"api_key":key,
+                    "allowed_endpoints":[endpoint],
+                    "scopes":[format!("inference:{endpoint}")],
+                    "allowed_provider_ids":["topaz-2","stab-1"],
+                    "max_tokens_per_minute":80,
+                    "max_tokens_per_day":100,
+                    "reservation_tokens":10
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+    }
+    let upscale = |key: &'static str, body: serde_json::Value| {
+        let request = client
+            .post(format!("{base}/v1/images/upscale"))
+            .bearer_auth(key)
+            .json(&body);
+        async move {
+            let answer = request.send().await.unwrap();
+            let status = answer.status();
+            (status, answer.json::<serde_json::Value>().await.unwrap())
+        }
+    };
+    // A 100x50 PNG header.
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    png.extend_from_slice(&13_u32.to_be_bytes());
+    png.extend_from_slice(b"IHDR");
+    png.extend_from_slice(&100_u32.to_be_bytes());
+    png.extend_from_slice(&50_u32.to_be_bytes());
+    png.extend_from_slice(&[0; 9]);
+
+    let (status, refused) = upscale(
+        video_key,
+        serde_json::json!({"model":"topaz/topaz-enhance","image":"QUJD"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert_eq!(
+        refused["error"]["message"],
+        "Endpoint category \"images\" is not allowed for this API key"
+    );
+    for (body, message) in [
+        (
+            serde_json::json!({"model":"topaz/topaz-enhance","response_format":"png"}),
+            "Invalid request",
+        ),
+        (
+            serde_json::json!({"model":"mystery","image":"QUJD"}),
+            "Invalid upscale model: mystery. Use format: provider/model (e.g. adobe-firefly/topaz-bloom).",
+        ),
+        (
+            serde_json::json!({"model":"topaz/nope","image":"QUJD"}),
+            "Unsupported upscale model for topaz: nope. Available: topaz-enhance.",
+        ),
+        (
+            serde_json::json!({"model":"topaz/topaz-enhance"}),
+            "A source image is required for upscaling. Send \"image\" or \"image_url\" (data URL, http(s) URL, or a multipart file part).",
+        ),
+        (
+            serde_json::json!({"model":"stability-ai/conservative","image":"QUJD"}),
+            "Upscale model stability-ai/conservative requires a prompt describing the image.",
+        ),
+        (
+            serde_json::json!({"model":"firefly/topaz-bloom","image":"QUJD"}),
+            "No credentials for upscale provider: adobe-firefly",
+        ),
+    ] {
+        let (status, answer) = upscale(images_key, body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert_eq!(answer["error"]["message"], message);
+    }
+
+    // A multipart upload reaches only the granted Topaz account.
+    let boundary = "upscale-boundary";
+    let mut form = Vec::new();
+    form.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ntopaz/topaz-enhance\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"factor\"\r\n\r\n2\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\n").as_bytes(),
+    );
+    form.extend_from_slice(&png);
+    form.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let answer = client
+        .post(format!("{base}/v1/images/upscale"))
+        .bearer_auth(images_key)
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(form)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), StatusCode::OK);
+    let topaz: serde_json::Value = answer.json().await.unwrap();
+    assert_eq!(
+        topaz["data"],
+        serde_json::json!([{"url":"data:image/png;base64,b3V0"}])
+    );
+    assert_eq!(
+        topaz["upscale"],
+        serde_json::json!({"provider":"topaz","model":"topaz-enhance","factor":2,"width":200,"height":100})
+    );
+    let (status, stability) = upscale(
+        images_key,
+        serde_json::json!({"model":"stability-ai/fast","image":"QUJD","response_format":"b64_json"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{stability}");
+    assert_eq!(stability["data"], serde_json::json!([{"b64_json":"QUJD"}]));
+    assert_eq!(stability["upscale"]["seed"], 1);
+
+    let seen = seen.lock().unwrap().clone();
+    let routes: Vec<&str> = seen.iter().map(|(route, _, _)| route.as_str()).collect();
+    assert_eq!(routes, ["POST topaz-2", "POST stability fast"]);
+    assert_eq!(seen[0].1.as_deref(), Some("topaz-two"));
+    let topaz_body = String::from_utf8_lossy(&seen[0].2);
+    for field in [
+        "name=\"output_format\"\r\n\r\npng\r\n",
+        "name=\"output_width\"\r\n\r\n200\r\n",
+        "name=\"output_height\"\r\n\r\n100\r\n",
+        "name=\"image\"; filename=\"image\"\r\nContent-Type: image/png\r\n",
+    ] {
+        assert!(topaz_body.contains(field), "{field}: {topaz_body}");
+    }
+    assert_eq!(seen[1].1.as_deref(), Some("Bearer stability-secret"));
+
+    // The Topaz upscale is charged one image at $0.08; Stability has no price.
+    let audit = sqlx::SqlitePool::connect(&url).await.unwrap();
+    let ledger: Vec<(String, String, i64, i64)> = sqlx::query_as(
+        "SELECT provider, model, search_units, amount_microusd FROM redrouter_usage_ledger WHERE key_id='upscale' AND usage_kind='image' ORDER BY provider",
+    )
+    .fetch_all(&audit)
+    .await
+    .unwrap();
+    assert_eq!(
+        ledger,
+        [
+            ("stability-ai".to_owned(), "fast".to_owned(), 1, 0),
+            ("topaz".to_owned(), "topaz-enhance".to_owned(), 1, 80_000),
+        ]
+    );
+    audit.close().await;
+
+    gateway_task.abort();
+    provider_task.abort();
+    database.close().await.unwrap();
+}

@@ -4337,6 +4337,10 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/images/generations", post(images_generations))
         .route("/v1/images/edits", post(images_edits))
         .route(
+            "/v1/images/upscale",
+            post(control_plane::video_jobs::images_upscale),
+        )
+        .route(
             "/v1/files",
             post(control_plane::files_api::upload_file).get(control_plane::files_api::list_files),
         )

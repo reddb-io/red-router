@@ -17,6 +17,8 @@ use serde_json::{json, Map, Value};
 
 #[path = "video_media.rs"]
 pub(crate) mod media;
+#[path = "image_upscale.rs"]
+mod upscale;
 
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_video_jobs (id TEXT PRIMARY KEY, owner_hash TEXT NOT NULL, idempotency_hash TEXT, request_hash TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('generations', 'edits', 'extensions')), provider TEXT NOT NULL, model TEXT NOT NULL, connection_id TEXT NOT NULL, upstream_request_id TEXT, state TEXT NOT NULL CHECK (state IN ('reserved', 'submitted', 'uncertain', 'failed')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (owner_hash, idempotency_hash))";
 pub(crate) const CREATE_OWNER_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_video_jobs_owner ON redrouter_video_jobs (owner_hash, created_at)";
@@ -925,6 +927,11 @@ pub async fn music_generations(State(state): State<ProxyState>, request: Request
     media::music::generate(state, request).await
 }
 
+/// `POST /v1/images/upscale` (see `image_upscale.rs`).
+pub async fn images_upscale(State(state): State<ProxyState>, request: Request) -> Response {
+    upscale::upscale(state, request).await
+}
+
 /// `POST /v1/videos/edits`.
 pub async fn edits(State(state): State<ProxyState>, request: Request) -> Response {
     create_job(state, request, Action::Edits).await
@@ -1750,6 +1757,18 @@ impl ControlPlane {
         tenant_id: &str,
         provider: &str,
     ) -> Result<Option<MediaAccount>, &'static str> {
+        self.media_account_where(tenant_id, provider, |_| true)
+            .await
+    }
+
+    /// The first usable account of a media-only provider among those the
+    /// filter admits by connection id (a key's connection grants).
+    async fn media_account_where(
+        &self,
+        tenant_id: &str,
+        provider: &str,
+        admitted: impl Fn(&str) -> bool,
+    ) -> Result<Option<MediaAccount>, &'static str> {
         let accounts = {
             let snapshot = self.0.routes.read().await;
             let pools = match &*snapshot {
@@ -1762,7 +1781,10 @@ impl ControlPlane {
                 .unwrap_or_default()
         };
         let now = u64::try_from(unix_time_ms()?).unwrap_or_default();
-        for account in accounts.iter().filter(|account| account.record.enabled) {
+        for account in accounts
+            .iter()
+            .filter(|account| account.record.enabled && admitted(&account.record.id))
+        {
             let status = self
                 .availability_for(&account.record.id)
                 .await
