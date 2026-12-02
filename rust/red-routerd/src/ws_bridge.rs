@@ -17,9 +17,12 @@
 //! `protocol.error` with the legacy codes. The server pings every 25 seconds
 //! and closes a session idle for 90 seconds.
 //!
-//! The legacy `wsAuth` setting defaults to false and the cutover refuses a
-//! store that turned it on, so the handshake always admits the session; the
-//! chat routes still check every request's credentials. Requests run
+//! The legacy `wsAuth` setting (the `ws_auth` global setting, off by
+//! default) decides the handshake: off, every session is admitted and the
+//! chat routes check each request's credentials; on, a handshake or upgrade
+//! without a valid client key answers `401 ws_auth_required` (no
+//! credential) or `403 ws_auth_invalid`. The legacy dashboard session
+//! cookie (`authType: "session"`) has no native counterpart. Requests run
 //! in-process instead of through a loopback HTTP call, with the client
 //! address of the upgrade request.
 use crate::{ProviderProtocol, ProxyState};
@@ -202,13 +205,46 @@ fn no_store(mut response: Response) -> Response {
     response
 }
 
-/// The session's handshake verdict (legacy `authorizeWebSocketHandshake`
-/// with `wsAuth` off).
+/// The session's handshake verdict (legacy `authorizeWebSocketHandshake`).
 struct Handshake {
     authenticated: bool,
+    ws_auth: bool,
+    has_credential: bool,
 }
 
 impl Handshake {
+    fn authorized(&self) -> bool {
+        !self.ws_auth || self.authenticated
+    }
+
+    /// Legacy refusal of an unauthorized handshake.
+    fn refusal(&self) -> Response {
+        let (status, code, message) = if self.has_credential {
+            (
+                StatusCode::FORBIDDEN,
+                "ws_auth_invalid",
+                "Invalid WebSocket credential",
+            )
+        } else {
+            (
+                StatusCode::UNAUTHORIZED,
+                "ws_auth_required",
+                "WebSocket auth required",
+            )
+        };
+        no_store(
+            (
+                status,
+                Json(json!({
+                    "error": {"message": message, "type": "invalid_request", "code": code},
+                    "wsAuth": self.ws_auth,
+                    "path": WS_PATH,
+                })),
+            )
+                .into_response(),
+        )
+    }
+
     fn auth_type(&self) -> &'static str {
         if self.authenticated {
             "api_key"
@@ -228,6 +264,11 @@ pub(crate) async fn ws_route(State(state): State<ProxyState>, request: Request) 
             Some(token) => valid_key(&state, token).await,
             None => false,
         },
+        ws_auth: match &state.control_plane {
+            Some(control) => control.ws_auth().await,
+            None => false,
+        },
+        has_credential: token.is_some(),
     };
     let upgrade = parts
         .headers
@@ -235,6 +276,9 @@ pub(crate) async fn ws_route(State(state): State<ProxyState>, request: Request) 
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.eq_ignore_ascii_case("websocket"));
     if upgrade {
+        if !handshake.authorized() {
+            return handshake.refusal();
+        }
         if parts.headers.get(header::SEC_WEBSOCKET_KEY).is_none() {
             return (
                 StatusCode::BAD_REQUEST,
@@ -259,12 +303,15 @@ pub(crate) async fn ws_route(State(state): State<ProxyState>, request: Request) 
         };
     }
     if query_flag(query.as_deref(), "handshake").as_deref() == Some("1") {
+        if !handshake.authorized() {
+            return handshake.refusal();
+        }
         let public_url = live_public_url();
         return no_store(
             Json(json!({
                 "ok": true,
                 "path": WS_PATH,
-                "wsAuth": false,
+                "wsAuth": handshake.ws_auth,
                 "authenticated": handshake.authenticated,
                 "authType": handshake.auth_type(),
                 "protocol": protocol(),
@@ -291,7 +338,7 @@ pub(crate) async fn ws_route(State(state): State<ProxyState>, request: Request) 
                     "code": "upgrade_required",
                 },
                 "path": WS_PATH,
-                "wsAuth": false,
+                "wsAuth": handshake.ws_auth,
                 "protocol": protocol(),
             })),
         )
@@ -465,7 +512,7 @@ impl Session {
                 "type": "session.ready",
                 "sessionId": session.id,
                 "path": WS_PATH,
-                "wsAuth": false,
+                "wsAuth": handshake.ws_auth,
                 "authenticated": handshake.authenticated,
                 "authType": handshake.auth_type(),
             }),

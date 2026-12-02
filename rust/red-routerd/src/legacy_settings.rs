@@ -1134,6 +1134,14 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
                 Err(reason) => SettingClass::Refused { reason },
             };
         }
+        // The `/v1/ws` credential requirement (the `ws_auth` global setting).
+        "wsAuth" => {
+            return if parse_value(raw) == Value::Bool(true) {
+                SettingClass::Imported
+            } else {
+                SettingClass::AtDefault
+            };
+        }
         // The A2A endpoints (the `a2a_enabled` global setting).
         "a2aEnabled" => {
             return if parse_value(raw) == Value::Bool(true) {
@@ -1605,6 +1613,12 @@ pub async fn import(
         .any(|(key, raw)| key == "a2aEnabled" && parse_value(raw) == Value::Bool(true))
     {
         global.push((crate::global_settings::A2A_ENABLED, Value::Bool(true)));
+    }
+    if rows
+        .iter()
+        .any(|(key, raw)| key == "wsAuth" && parse_value(raw) == Value::Bool(true))
+    {
+        global.push((crate::global_settings::WS_AUTH, Value::Bool(true)));
     }
     if let Some(agents) = rows
         .iter()
@@ -2131,6 +2145,8 @@ mod tests {
             SettingClass::Refused { .. }
         ));
         assert_eq!(classify("a2aEnabled", "false"), SettingClass::AtDefault);
+        assert_eq!(classify("wsAuth", "true"), SettingClass::Imported);
+        assert_eq!(classify("wsAuth", "false"), SettingClass::AtDefault);
         assert_eq!(classify("theme", "\"dark\""), SettingClass::Dashboard);
         assert_eq!(classify("debugMode", "true"), SettingClass::Dashboard);
         assert_eq!(

@@ -240,3 +240,109 @@ async fn websocket_sessions_run_chat_envelopes() {
     gateway_task.abort();
     upstream_task.abort();
 }
+
+// Legacy `wsAuth` on (the `ws_auth` global setting): the handshake and the
+// upgrade refuse without a valid client key, `401 ws_auth_required` with no
+// credential and `403 ws_auth_invalid` with a wrong one.
+#[tokio::test]
+async fn websocket_auth_setting_requires_a_client_key() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("ws-auth.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let handshake: serde_json::Value = client
+        .get(format!("{base}/v1/ws?handshake=1"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(handshake["wsAuth"], false);
+    assert_eq!(handshake["ok"], true);
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/global-settings/ws_auth"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!(true))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let issued: serde_json::Value = client
+        .post(format!("{base}/api/admin/client-keys"))
+        .bearer_auth(ADMIN_KEY)
+        .json(&serde_json::json!({"label":"WebSocket auth","scopes":["inference:chat"]}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let key = issued["key"].as_str().unwrap().to_owned();
+    let response = client
+        .get(format!("{base}/v1/ws?handshake=1"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        response.headers().get(header::CACHE_CONTROL).unwrap(),
+        "no-store"
+    );
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({
+            "error":{"message":"WebSocket auth required","type":"invalid_request","code":"ws_auth_required"},
+            "wsAuth":true,"path":"/v1/ws"
+        })
+    );
+    let response = client
+        .get(format!("{base}/api/v1/ws?handshake=1&token=not-a-key"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let refused: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(refused["error"]["code"], "ws_auth_invalid");
+    assert_eq!(refused["error"]["message"], "Invalid WebSocket credential");
+    let response = client
+        .get(format!("{base}/v1/ws"))
+        .header(header::UPGRADE, "websocket")
+        .header(header::CONNECTION, "Upgrade")
+        .header(header::SEC_WEBSOCKET_KEY, "dGhlIHNhbXBsZSBub25jZQ==")
+        .header(header::SEC_WEBSOCKET_VERSION, "13")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let accepted: serde_json::Value = client
+        .get(format!("{base}/v1/ws?handshake=1"))
+        .bearer_auth(&key)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(accepted["ok"], true);
+    assert_eq!(accepted["wsAuth"], true);
+    assert_eq!(accepted["authType"], "api_key");
+    let upgrade_required: serde_json::Value = client
+        .get(format!("{base}/v1/ws"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(upgrade_required["wsAuth"], true);
+    gateway_task.abort();
+}

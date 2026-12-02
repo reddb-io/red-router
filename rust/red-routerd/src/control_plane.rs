@@ -13303,6 +13303,12 @@ impl ControlPlane {
             .request_admission(provider_id, provider, api_key)
     }
 
+    /// Whether `/v1/ws` sessions require a valid client key (legacy
+    /// `wsAuth`).
+    pub(crate) async fn ws_auth(&self) -> bool {
+        self.0.global_settings.read().await.ws_auth()
+    }
+
     /// Whether combos keep a conversation on its connection (legacy
     /// `disableSessionStickiness`, negated).
     pub(crate) async fn session_stickiness(&self) -> bool {
