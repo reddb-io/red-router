@@ -61,6 +61,8 @@ pub mod log_export;
 pub mod managed_model_aliases;
 #[path = "memories.rs"]
 pub mod memories;
+#[path = "pricing.rs"]
+pub mod pricing;
 #[path = "proxy_health.rs"]
 pub mod proxy_health;
 #[path = "proxy_registry.rs"]
@@ -5213,23 +5215,33 @@ impl ControlPlane {
         provider: &str,
         model: &str,
     ) -> Result<Option<crate::accounting::TokenPrices>, &'static str> {
-        let Some(metadata) = self.effective_model(tenant, provider, model).await? else {
+        let mut record = serde_json::Map::new();
+        if let Some(cost) = self
+            .effective_model(tenant, provider, model)
+            .await?
+            .and_then(|metadata| metadata.cost)
+        {
+            for (field, price) in [
+                ("input", cost.input),
+                ("output", cost.output),
+                ("cached", cost.cache_read),
+                ("cache_creation", cost.cache_write),
+                ("reasoning", cost.reasoning),
+            ] {
+                if let Some(price) = price {
+                    record.insert(field.to_owned(), serde_json::json!(price));
+                }
+            }
+        }
+        // Legacy pricing precedence: the operator's override record wins
+        // field by field over the synchronized catalog price.
+        if let Some(overrides) = self.operator_model_pricing(provider, model).await? {
+            record.extend(pricing::token_fields(&overrides));
+        }
+        if !record.contains_key("input") || !record.contains_key("output") {
             return Ok(None);
-        };
-        let Some(cost) = metadata.cost else {
-            return Ok(None);
-        };
-        let (Some(input), Some(output)) = (cost.input, cost.output) else {
-            return Ok(None);
-        };
-        crate::accounting::TokenPrices::from_record(&serde_json::json!({
-            "input": input,
-            "output": output,
-            "cached": cost.cache_read,
-            "cache_creation": cost.cache_write,
-            "reasoning": cost.reasoning,
-        }))
-        .map(Some)
+        }
+        crate::accounting::TokenPrices::from_record(&serde_json::Value::Object(record)).map(Some)
     }
 
     /// Legacy calculateModalCost: the provider's pricing record for the model
