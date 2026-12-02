@@ -199,6 +199,7 @@ mod usage_outbox;
 mod usage_stream;
 mod webhook_integrations;
 mod wildcard_router;
+mod ws_bridge;
 use axum::{
     body::{to_bytes, Body, Bytes},
     extract::{Path, Request, State},
@@ -3936,6 +3937,9 @@ pub fn router(state: ProxyState) -> Router {
         // its issuance limits), under both the `/v1` and `/api/v1` paths.
         .merge(registered_key_routes())
         .route("/v1/explain/routing", get(routing_events::explain_routing))
+        // Legacy `/v1/ws`: the handshake contract and the WebSocket session.
+        .route("/v1/ws", get(ws_bridge::ws_route))
+        .route("/api/v1/ws", get(ws_bridge::ws_route))
         .route(
             "/api/v1/explain/routing",
             get(routing_events::explain_routing),
