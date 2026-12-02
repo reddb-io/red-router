@@ -714,6 +714,7 @@ mod tests {
                         id: (*id).to_owned(),
                         vision: None,
                         audio: *audio,
+                        video: None,
                         members: None,
                     })
                     .collect(),
