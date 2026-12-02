@@ -27,7 +27,7 @@
 //! on the keyword tier, as embeddings need a client key to run as.
 use super::memories::{self, Memory};
 use super::*;
-use base64::engine::general_purpose::STANDARD;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Value};
 use sqlx::AnyPool;
 use tower::ServiceExt;
