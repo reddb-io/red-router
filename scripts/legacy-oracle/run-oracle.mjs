@@ -60,7 +60,10 @@ const ORACLES = {
   "upstream-error-payload": { script: "upstream-error-oracle", arg: "module-url:src/shared/utils/upstreamError.ts", hooks: [], out: `${src}/upstream_error_payload_oracle.json` },
   "proxy-refusal": { script: "proxy-refusal-oracle", arg: "root-path", hooks: FULL, out: `${src}/proxy_refusal_oracle.json` },
   "proxy-subscription": { script: "proxy-subscription-oracle", arg: "root-path", hooks: FULL, out: `${src}/proxy_subscription_oracle.json` },
+  "token-count": { script: "token-count-oracle", arg: "root-url", hooks: FULL, out: `${src}/token_count_oracle.json` },
   "media-endpoints": { script: "media-endpoints-oracle", arg: "root-url", hooks: FULL, out: `${src}/media_endpoints_oracle.json` },
+  "video-generation": { script: "video-generation-oracle", arg: "root-url", hooks: FULL, out: `${src}/video_generation_oracle.json` },
+  "text-completion": { script: "text-completion-oracle", arg: "root-url", hooks: FULL, out: `${src}/text_completion_oracle.json` },
   "fallback-cooldown": { script: "af-cooldown", arg: "root-url", hooks: FULL, out: `${src}/fallback_cooldown_oracle.json` },
   // The matrix is large; only a subset is committed (see provider-failure).
   "failure-matrix": { script: "af-matrix", arg: "root-url", hooks: FULL, out: join(here, ".cache", "af-matrix.json"), internal: true },

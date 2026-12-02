@@ -1,0 +1,398 @@
+{
+ "async": [
+  {
+   "raw": "{\"prompt\":\"a cat\"}",
+   "valid": true,
+   "forward": "{\"prompt\":\"a cat\",\"model\":\"grok-imagine-video\"}",
+   "video_id": null
+  },
+  {
+   "raw": "{\"model\":\"grok-imagine-video\",\"prompt\":\"a cat\"}",
+   "valid": true,
+   "forward": "{\"model\":\"grok-imagine-video\",\"prompt\":\"a cat\"}",
+   "video_id": null
+  },
+  {
+   "raw": "{ \"model\" : \"grok-imagine-video\", \"prompt\":\"spaced\"   }",
+   "valid": true,
+   "forward": "{ \"model\" : \"grok-imagine-video\", \"prompt\":\"spaced\"   }",
+   "video_id": null
+  },
+  {
+   "raw": "{\"model\":\"xai/grok-imagine-video\",\"prompt\":\"a cat\",\"duration\":5}",
+   "valid": true,
+   "forward": "{\"model\":\"grok-imagine-video\",\"prompt\":\"a cat\",\"duration\":5}",
+   "video_id": null
+  },
+  {
+   "raw": "{\"prompt\":\"a cat\",\"extra\":{\"b\":1,\"a\":2},\"model\":\"xai/grok-imagine-video\",\"duration\":6}",
+   "valid": true,
+   "forward": "{\"model\":\"grok-imagine-video\",\"prompt\":\"a cat\",\"duration\":6,\"extra\":{\"b\":1,\"a\":2}}",
+   "video_id": null
+  },
+  {
+   "raw": "{\"extra\":true,\"prompt\":\"p\",\"resolution\":\"720p\",\"aspect_ratio\":\"16:9\",\"image\":\"data:x\"}",
+   "valid": true,
+   "forward": "{\"prompt\":\"p\",\"image\":\"data:x\",\"aspect_ratio\":\"16:9\",\"resolution\":\"720p\",\"extra\":true,\"model\":\"grok-imagine-video\"}",
+   "video_id": null
+  },
+  {
+   "raw": "{\"video_id\":\"vid_1\",\"prompt\":\"extend\"}",
+   "valid": true,
+   "forward": "{\"prompt\":\"extend\",\"video_id\":\"vid_1\",\"model\":\"grok-imagine-video\"}",
+   "video_id": "vid_1"
+  },
+  {
+   "raw": "{\"video_id\":\"\",\"prompt\":\"x\"}",
+   "valid": false
+  },
+  {
+   "raw": "{\"model\":\"other\",\"prompt\":\"x\"}",
+   "valid": false
+  },
+  {
+   "raw": "{\"model\":null,\"prompt\":\"x\"}",
+   "valid": false
+  },
+  {
+   "raw": "{\"prompt\":5}",
+   "valid": false
+  },
+  {
+   "raw": "{\"duration\":0}",
+   "valid": false
+  },
+  {
+   "raw": "{\"duration\":-1}",
+   "valid": false
+  },
+  {
+   "raw": "{\"duration\":\"5\"}",
+   "valid": false
+  },
+  {
+   "raw": "{\"duration\":2.5}",
+   "valid": true,
+   "forward": "{\"duration\":2.5,\"model\":\"grok-imagine-video\"}",
+   "video_id": null
+  },
+  {
+   "raw": "{\"aspect_ratio\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+   "valid": true,
+   "forward": "{\"aspect_ratio\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"model\":\"grok-imagine-video\"}",
+   "video_id": null
+  },
+  {
+   "raw": "{\"aspect_ratio\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}",
+   "valid": false
+  },
+  {
+   "raw": "{\"resolution\":7}",
+   "valid": false
+  },
+  {
+   "raw": "{\"image\":null}",
+   "valid": false
+  },
+  {
+   "raw": "{}",
+   "valid": true,
+   "forward": "{\"model\":\"grok-imagine-video\"}",
+   "video_id": null
+  },
+  {
+   "raw": "[]",
+   "valid": false
+  },
+  {
+   "raw": "null",
+   "valid": false
+  },
+  {
+   "raw": "\"text\"",
+   "valid": false
+  },
+  {
+   "raw": "{\"prompt\":\"caf\\u00e9 \\ud83d\\ude00\"}",
+   "valid": true,
+   "forward": "{\"prompt\":\"café 😀\",\"model\":\"grok-imagine-video\"}",
+   "video_id": null
+  }
+ ],
+ "sync": [
+  {
+   "body": null,
+   "error": "Invalid request"
+  },
+  {
+   "body": [],
+   "error": "Invalid request"
+  },
+  {
+   "body": {},
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "model": ""
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "  "
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "model": 5
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "xai/grok-imagine-video"
+   },
+   "model": "xai/grok-imagine-video",
+   "provider": "xai",
+   "routed": "grok-imagine-video",
+   "payload": "{\"model\":\"grok-imagine-video\",\"prompt\":\"\"}"
+  },
+  {
+   "body": {
+    "model": "xai/grok-imagine-video",
+    "prompt": ""
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "xai/grok-imagine-video",
+    "prompt": "   "
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "xai/grok-imagine-video",
+    "prompt": 5
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "model": "  xai/grok-imagine-video ",
+    "prompt": "  a red fox  "
+   },
+   "model": "xai/grok-imagine-video",
+   "provider": "xai",
+   "routed": "grok-imagine-video",
+   "payload": "{\"model\":\"grok-imagine-video\",\"prompt\":\"a red fox\"}"
+  },
+  {
+   "body": {
+    "model": "grok-imagine-video",
+    "prompt": "bare"
+   },
+   "model": "grok-imagine-video",
+   "provider": "xai",
+   "routed": "grok-imagine-video",
+   "payload": "{\"model\":\"grok-imagine-video\",\"prompt\":\"bare\"}"
+  },
+  {
+   "body": {
+    "model": "xai/grok-imagine-video",
+    "prompt": "p",
+    "duration": 5,
+    "aspect_ratio": "16:9",
+    "resolution": "720p",
+    "image": "https://x/y.png",
+    "seed": 1
+   },
+   "model": "xai/grok-imagine-video",
+   "provider": "xai",
+   "routed": "grok-imagine-video",
+   "payload": "{\"model\":\"grok-imagine-video\",\"prompt\":\"p\",\"image\":\"https://x/y.png\",\"duration\":5,\"aspect_ratio\":\"16:9\",\"resolution\":\"720p\"}"
+  },
+  {
+   "body": {
+    "model": "xai/grok-imagine-video",
+    "prompt": "p",
+    "duration": "7"
+   },
+   "model": "xai/grok-imagine-video",
+   "provider": "xai",
+   "routed": "grok-imagine-video",
+   "payload": "{\"model\":\"grok-imagine-video\",\"prompt\":\"p\",\"duration\":7}"
+  },
+  {
+   "body": {
+    "model": "xai/grok-imagine-video",
+    "prompt": "p",
+    "duration": "abc"
+   },
+   "model": "xai/grok-imagine-video",
+   "provider": "xai",
+   "routed": "grok-imagine-video",
+   "payload": "{\"model\":\"grok-imagine-video\",\"prompt\":\"p\",\"duration\":null}"
+  },
+  {
+   "body": {
+    "model": "xai/grok-imagine-video",
+    "prompt": "p",
+    "duration": null,
+    "aspect_ratio": 3,
+    "image": 4
+   },
+   "model": "xai/grok-imagine-video",
+   "provider": "xai",
+   "routed": "grok-imagine-video",
+   "payload": "{\"model\":\"grok-imagine-video\",\"prompt\":\"p\"}"
+  },
+  {
+   "body": {
+    "model": "xai/grok-imagine-video",
+    "prompt": "p",
+    "duration": true
+   },
+   "model": "xai/grok-imagine-video",
+   "provider": "xai",
+   "routed": "grok-imagine-video",
+   "payload": "{\"model\":\"grok-imagine-video\",\"prompt\":\"p\",\"duration\":1}"
+  },
+  {
+   "body": {
+    "model": "openai/sora-2",
+    "prompt": "p"
+   },
+   "model": "openai/sora-2",
+   "provider": null,
+   "routed": "openai/sora-2"
+  },
+  {
+   "body": {
+    "model": "unknown/model",
+    "prompt": "p"
+   },
+   "model": "unknown/model",
+   "provider": null,
+   "routed": "unknown/model"
+  },
+  {
+   "body": {
+    "model": "nothing",
+    "prompt": "p"
+   },
+   "model": "nothing",
+   "provider": null,
+   "routed": "nothing"
+  }
+ ],
+ "registry": [
+  [
+   "agnes",
+   null
+  ],
+  [
+   "qwen-cloud-token-plan",
+   "qct"
+  ],
+  [
+   "bailian-coding-plan",
+   "bcp"
+  ],
+  [
+   "vertex",
+   null
+  ],
+  [
+   "fal-ai",
+   null
+  ],
+  [
+   "googleflow",
+   "flow"
+  ],
+  [
+   "kie",
+   null
+  ],
+  [
+   "haiper",
+   null
+  ],
+  [
+   "leonardo",
+   null
+  ],
+  [
+   "pollinations",
+   null
+  ],
+  [
+   "minimax",
+   null
+  ],
+  [
+   "together",
+   null
+  ],
+  [
+   "replicate",
+   null
+  ],
+  [
+   "comfyui",
+   null
+  ],
+  [
+   "sdwebui",
+   null
+  ],
+  [
+   "veoaifree-web",
+   "veo-free"
+  ],
+  [
+   "runwayml",
+   null
+  ],
+  [
+   "deepinfra",
+   null
+  ],
+  [
+   "alibaba",
+   "ali"
+  ],
+  [
+   "qwen-cloud",
+   "qwc"
+  ],
+  [
+   "segmind",
+   null
+  ],
+  [
+   "novita",
+   null
+  ],
+  [
+   "xai",
+   null
+  ],
+  [
+   "uc",
+   null
+  ],
+  [
+   "adobe-firefly",
+   "firefly"
+  ],
+  [
+   "nanogpt",
+   null
+  ]
+ ]
+}
