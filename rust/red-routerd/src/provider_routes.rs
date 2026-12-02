@@ -2,13 +2,14 @@
 //! `/v1/providers/{provider}/chat/completions` and `/embeddings` (the model
 //! prefixed with, or checked against, the provider before the ordinary
 //! routes run) and `/v1/api/chat` (`handleChat` with its event stream turned
-//! into Ollama JSON lines by `transformToOllama`).
+//! into Ollama JSON lines by `transformToOllama`), and
+//! `/v1/providers/{provider}/models` (one provider's catalog rows).
 
 use crate::{ProviderProtocol, ProxyState};
 use axum::{
     body::{Body, Bytes},
     extract::{Path, Request, State},
-    http::{header, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
     response::Response,
 };
 use futures_util::StreamExt;
@@ -161,6 +162,207 @@ pub(crate) async fn provider_embeddings(
     request: Request,
 ) -> Response {
     provider_scoped(state, provider, request, ProviderProtocol::OpenAiEmbeddings).await
+}
+
+/// Legacy `SERVICE_BACKEND_PLUGIN_IDS`: their listing reads the
+/// `serviceModels` namespace, which cutover refuses when populated, so a
+/// native store always lists them empty.
+const SERVICE_BACKEND_PLUGIN_IDS: [&str; 2] = ["9router", "cliproxyapi"];
+
+/// Legacy `isCompatibleProviderConnectionId`: the generated
+/// openai-compatible / anthropic-compatible connection id shapes.
+pub(crate) fn is_compatible_provider_connection_id(provider: &str) -> bool {
+    // `cc-` is itself in `[0-9a-f-]`, so the anthropic shapes share one prefix.
+    let lower = provider.to_ascii_lowercase();
+    [
+        "openai-compatible-chat-",
+        "openai-compatible-responses-",
+        "anthropic-compatible-",
+    ]
+    .iter()
+    .filter_map(|prefix| lower.strip_prefix(prefix))
+    .any(|rest| {
+        !rest.is_empty()
+            && rest
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+    })
+}
+
+/// The ids and prefix a provider-scoped listing accepts as owners.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ListingScope {
+    pub(crate) id: String,
+    pub(crate) alias: String,
+    pub(crate) compatible_prefix: Option<String>,
+}
+
+/// Legacy `toUnprefixedModelId`: the `root` when set, else the id without
+/// the provider alias, id or compatible prefix.
+fn unprefixed_model_id(scope: &ListingScope, model: &serde_json::Map<String, Value>) -> String {
+    if let Some(root) = model
+        .get("root")
+        .and_then(Value::as_str)
+        .filter(|root| !root.trim().is_empty())
+    {
+        return root.to_owned();
+    }
+    let id = model.get("id").and_then(Value::as_str).unwrap_or_default();
+    for prefix in [
+        Some(&scope.alias),
+        Some(&scope.id),
+        scope.compatible_prefix.as_ref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Some(rest) = id
+            .strip_prefix(prefix.as_str())
+            .and_then(|rest| rest.strip_prefix('/'))
+        {
+            return rest.to_owned();
+        }
+    }
+    id.to_owned()
+}
+
+/// Legacy provider listing over the unified catalog payload: the rows the
+/// provider owns, unprefixed, first spelling wins, `parent` nulled.
+pub(crate) fn scope_model_listing(scope: &ListingScope, payload: &Value) -> Option<Value> {
+    let data = payload.get("data")?.as_array()?;
+    let mut seen = std::collections::HashSet::new();
+    let mut listed = Vec::new();
+    for model in data {
+        let Some(object) = model.as_object() else {
+            continue;
+        };
+        let Some(owner) = object.get("owned_by").and_then(Value::as_str) else {
+            continue;
+        };
+        if owner != scope.id
+            && owner != scope.alias
+            && scope.compatible_prefix.as_deref() != Some(owner)
+        {
+            continue;
+        }
+        let id = unprefixed_model_id(scope, object);
+        if id.is_empty() || !seen.insert(id.clone()) {
+            continue;
+        }
+        let mut row = object.clone();
+        row.insert("id".to_owned(), Value::String(id));
+        row.insert("parent".to_owned(), Value::Null);
+        listed.push(Value::Object(row));
+    }
+    let object = payload
+        .get("object")
+        .filter(|object| truthy(object))
+        .cloned()
+        .unwrap_or_else(|| Value::String("list".to_owned()));
+    Some(serde_json::json!({ "object": object, "data": listed }))
+}
+
+fn invalid_provider(raw_provider: &str) -> Response {
+    let body = serde_json::json!({
+        "error": {
+            "message": format!("Unknown provider: {raw_provider}"),
+            "type": "invalid_request_error",
+            "code": "invalid_provider"
+        }
+    });
+    json_response(StatusCode::BAD_REQUEST, &body)
+}
+
+fn json_response(status: StatusCode, body: &Value) -> Response {
+    let mut response = Response::new(Body::from(body.to_string()));
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    response
+}
+
+/// Legacy `OPTIONS /v1/providers/{provider}/models`.
+pub(crate) async fn provider_models_options() -> Response {
+    let mut response = Response::new(Body::empty());
+    let headers = response.headers_mut();
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, OPTIONS"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("*"),
+    );
+    response
+}
+
+/// Legacy `GET /v1/providers/{provider}/models`: one provider's rows of the
+/// unified catalog with unprefixed ids.
+pub(crate) async fn provider_models(
+    State(state): State<ProxyState>,
+    Path(raw_provider): Path<String>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    if SERVICE_BACKEND_PLUGIN_IDS.contains(&raw_provider.as_str()) {
+        return json_response(
+            StatusCode::OK,
+            &serde_json::json!({ "object": "list", "data": [] }),
+        );
+    }
+    let scope = if let Some((id, alias)) = registry_entry(&raw_provider) {
+        ListingScope {
+            id: id.to_owned(),
+            alias: alias.to_owned(),
+            compatible_prefix: None,
+        }
+    } else if is_compatible_provider_connection_id(&raw_provider) {
+        let prefix = match &state.control_plane {
+            Some(control) => control.provider_node_prefix(&raw_provider).await,
+            None => None,
+        };
+        ListingScope {
+            id: raw_provider.clone(),
+            alias: raw_provider.clone(),
+            compatible_prefix: prefix
+                .map(|prefix| prefix.trim().to_owned())
+                .filter(|prefix| !prefix.is_empty()),
+        }
+    } else {
+        return invalid_provider(&raw_provider);
+    };
+    let response = crate::models(State(state), uri, headers).await;
+    if !response.status().is_success() {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
+        return crate::error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Model catalog unavailable",
+        );
+    };
+    let scoped = serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .and_then(|payload| scope_model_listing(&scope, &payload));
+    let Some(scoped) = scoped else {
+        return Response::from_parts(parts, Body::from(bytes));
+    };
+    // The catalog's length and encoding do not describe the smaller body.
+    for name in [
+        header::CONTENT_LENGTH,
+        header::CONTENT_ENCODING,
+        header::TRANSFER_ENCODING,
+    ] {
+        parts.headers.remove(name);
+    }
+    parts.headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    Response::from_parts(parts, Body::from(scoped.to_string()))
 }
 
 /// JavaScript truthiness of a JSON value.
@@ -462,6 +664,74 @@ pub(crate) async fn ollama_chat(State(state): State<ProxyState>, request: Reques
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_listing_keeps_owned_rows_unprefixed_and_first_spelling() {
+        let scope = ListingScope {
+            id: "claude".to_owned(),
+            alias: "cc".to_owned(),
+            compatible_prefix: None,
+        };
+        let payload = serde_json::json!({
+            "object": "list",
+            "has_more": false,
+            "data": [
+                {"id":"cc/sonnet","owned_by":"cc","parent":"x"},
+                {"id":"claude/sonnet","owned_by":"claude"},
+                {"id":"claude/opus","root":"opus-root","owned_by":"claude"},
+                {"id":"gpt-4o","owned_by":"openai"},
+                {"id":"cc/haiku"},
+                {"id":"","owned_by":"cc"}
+            ]
+        });
+        let listed = scope_model_listing(&scope, &payload).unwrap();
+        assert_eq!(
+            listed,
+            serde_json::json!({
+                "object": "list",
+                "data": [
+                    {"id":"sonnet","owned_by":"cc","parent":null},
+                    {"id":"opus-root","root":"opus-root","owned_by":"claude","parent":null}
+                ]
+            })
+        );
+        assert!(scope_model_listing(&scope, &serde_json::json!({"data": {}})).is_none());
+        let compatible = ListingScope {
+            id: "openai-compatible-chat-ab12".to_owned(),
+            alias: "openai-compatible-chat-ab12".to_owned(),
+            compatible_prefix: Some("mine".to_owned()),
+        };
+        let listed = scope_model_listing(
+            &compatible,
+            &serde_json::json!({"object":"","data":[{"id":"mine/m1","owned_by":"mine"}]}),
+        )
+        .unwrap();
+        assert_eq!(
+            listed,
+            serde_json::json!({"object":"list","data":[{"id":"m1","owned_by":"mine","parent":null}]})
+        );
+    }
+
+    #[test]
+    fn compatible_connection_ids_follow_the_legacy_shapes() {
+        for id in [
+            "openai-compatible-chat-0f3a-11",
+            "openai-compatible-responses-abc",
+            "anthropic-compatible-cc-12ab",
+            "Anthropic-Compatible-DEAD-beef",
+        ] {
+            assert!(is_compatible_provider_connection_id(id), "{id}");
+        }
+        for id in [
+            "openai",
+            "openai-compatible-12ab",
+            "custom-compatible-chat-12",
+            "openai-compatible-chat-",
+            "anthropic-compatible-xyz",
+        ] {
+            assert!(!is_compatible_provider_connection_id(id), "{id}");
+        }
+    }
 
     #[test]
     fn provider_scoped_bodies_follow_the_legacy_prefix_rules() {
