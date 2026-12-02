@@ -2026,11 +2026,11 @@ fn alibaba_payload(
     prompt: &str,
     body: &Map<String, Value>,
 ) -> Result<Ordered, String> {
-    match model {
-        "happyhorse-1.1-i2v" | "happyhorse-1.1-t2v" | "happyhorse-1.1-r2v" => {
-            return happyhorse_payload(model, prompt, body)
-        }
-        _ => {}
+    if matches!(
+        model,
+        "happyhorse-1.1-i2v" | "happyhorse-1.1-t2v" | "happyhorse-1.1-r2v"
+    ) {
+        return happyhorse_payload(model, prompt, body);
     }
     let mut input = dashscope_input(prompt, body);
     let media = collect_media(body);
