@@ -36,6 +36,7 @@ mod codex_websocket;
 mod compression_aggressive;
 mod compression_body;
 mod compression_caveman;
+mod compression_ccr;
 mod compression_codex_responses;
 mod compression_headroom;
 mod compression_lossless;
@@ -10335,7 +10336,14 @@ async fn proxy_attempts(
                     compression_plan::request_header(&original_headers).as_deref(),
                 )
             };
-            let outcome = compression_plan::apply_body(&settings, &plan, &mut parsed);
+            // The client key is the CCR store's principal.
+            let principal = policy.identity().map(|identity| identity.id.to_string());
+            let outcome = compression_plan::apply_body_for(
+                &settings,
+                &plan,
+                &mut parsed,
+                principal.as_deref(),
+            );
             // Legacy X-OmniRoute-Compression: the plan of a compressed request.
             if let (Ok(value), Ok(mut headers)) = (
                 HeaderValue::from_str(&outcome.header(&plan)),

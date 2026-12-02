@@ -284,7 +284,8 @@ async fn compression_plans_rewrite_the_client_body_before_it_goes_upstream() {
         prose
     );
     assert_eq!(
-        configure(serde_json::json!({"enabled":true,"engines":{"ccr":{"enabled":true}}})).await,
+        configure(serde_json::json!({"enabled":true,"engines":{"omniglyph":{"enabled":true}}}))
+            .await,
         StatusCode::BAD_REQUEST
     );
     let status = client
