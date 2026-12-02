@@ -172,6 +172,7 @@ mod role_normalizer;
 mod route_explain;
 #[cfg_attr(not(test), allow(dead_code))]
 mod routing_policy;
+mod search_providers;
 pub mod self_service;
 mod session_stickiness;
 pub mod shared_budget;
@@ -3925,6 +3926,11 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/audio/translations", post(audio_translations))
         .route("/v1/moderations", post(moderations_handler))
         .route("/v1/rerank", post(rerank))
+        .route(
+            "/v1/web/fetch",
+            post(control_plane::web_fetch::web_fetch)
+                .options(control_plane::web_fetch::web_fetch_options),
+        )
         .route("/v1/messages", post(messages))
         .route("/v1/me/status", get(self_service::me_status))
         .route("/v1/antigravity", post(antigravity))

@@ -28,6 +28,8 @@ pub mod payload_rules_api;
 pub mod prometheus_metrics;
 #[path = "provider_headers.rs"]
 pub mod provider_headers;
+#[path = "web_fetch.rs"]
+pub mod web_fetch;
 #[path = "webhooks.rs"]
 pub mod webhooks;
 
@@ -7498,6 +7500,20 @@ impl ControlPlane {
             input.protocol = Some(node.protocol);
         }
         validate_provider(&input.provider)?;
+        // A web fetch or search provider keeps its API base, not a chat
+        // endpoint; an empty one takes the provider's public API.
+        let search_only = crate::search_providers::is_search_only(&input.provider);
+        if search_only {
+            if node_id.is_some() || input.credential_type != "static" {
+                return Err("web fetch and search providers take a static API key");
+            }
+            input.upstream_url = match input.upstream_url.trim() {
+                "" => crate::search_providers::default_base_url(&input.provider)
+                    .unwrap_or_default()
+                    .to_owned(),
+                configured => crate::search_providers::normalize_base_url(configured)?,
+            };
+        }
         if input.upstream_url.len() > 2048 {
             return Err("provider upstream URL is too long");
         }
@@ -7543,7 +7559,13 @@ impl ControlPlane {
                 .map(|provider| provider.protocol.clone())
                 .unwrap_or_else(|| "auto".to_owned())
         });
-        ProviderProtocol::from_configuration(&input.upstream_url, &protocol)?;
+        if search_only {
+            if protocol != "auto" {
+                return Err("web fetch and search providers own their API protocol");
+            }
+        } else {
+            ProviderProtocol::from_configuration(&input.upstream_url, &protocol)?;
+        }
         if input.credential_type == "oauth" && protocol != "auto" {
             return Err("OAuth connections own their upstream protocol");
         }
@@ -7718,16 +7740,24 @@ impl ControlPlane {
             return Err("provider credential is already expired");
         }
         // Resolve and pin DNS before changing durable or live configuration.
-        let live = ProxyState::live_provider(
-            &input.upstream_url,
-            api_key.as_str(),
-            self.0.allow_private,
-            auth_scheme,
-            expires_at_unix,
-            &protocol,
-            node_id.is_some(),
-        )
-        .await?;
+        // A web fetch or search account never becomes a chat client; its
+        // host is resolved and checked on each call.
+        let live = if search_only {
+            None
+        } else {
+            Some(
+                ProxyState::live_provider(
+                    &input.upstream_url,
+                    api_key.as_str(),
+                    self.0.allow_private,
+                    auth_scheme,
+                    expires_at_unix,
+                    &protocol,
+                    node_id.is_some(),
+                )
+                .await?,
+            )
+        };
         let tenant_id = input
             .tenant_id
             .as_deref()
@@ -7756,7 +7786,7 @@ impl ControlPlane {
         {
             return Err("provider tenant is unavailable");
         }
-        if input.enabled {
+        if let (true, Some(live)) = (input.enabled, live.as_ref()) {
             self.ensure_provider_protocol_compatible(id, tenant_id, live.protocol)
                 .await?;
         } else {
@@ -15254,6 +15284,7 @@ fn validate_endpoint_list(values: &[String]) -> Result<(), &'static str> {
                     | "rerank"
                     | "files"
                     | "batches"
+                    | "web-fetch"
             )
         })
     {

@@ -12477,6 +12477,7 @@ include!("cases/opencode_go_messages.rs");
 include!("cases/image_generation.rs");
 include!("cases/image_edits.rs");
 include!("cases/files_api.rs");
+include!("cases/web_fetch.rs");
 include!("cases/batches_api.rs");
 include!("cases/audio_transcription.rs");
 include!("cases/media_endpoints.rs");
