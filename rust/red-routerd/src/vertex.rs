@@ -961,3 +961,227 @@ mod chat_tests {
         assert_eq!(checked, 2);
     }
 }
+
+/// Legacy `buildModelRequest` without either credential.
+pub(crate) const MEDIA_NO_CREDENTIAL: &str =
+    "Vertex AI requires a Service Account JSON (with project_id) or a Vertex AI Express API key";
+
+/// Legacy `buildModelRequest` (`vertexMedia.ts`): a service-account bearer
+/// calls the project-scoped publisher model on the regional host
+/// (`{region}-aiplatform.googleapis.com`); an Express key calls the
+/// project-less publisher model with the `key` query, whatever project the
+/// connection names. The scheme, host and port of a non-Google base (a test
+/// server) are kept.
+pub(crate) fn media_request(
+    base: &reqwest::Url,
+    key: &str,
+    query_key: bool,
+    model: &str,
+    action: &str,
+) -> Result<(String, Vec<(&'static str, String)>), &'static str> {
+    let mut headers = vec![("content-type", "application/json".to_owned())];
+    let path = base.path();
+    let mut url = base.clone();
+    url.set_query(None);
+    if query_key {
+        let root = match path.split_once("/projects/") {
+            Some((prefix, _)) => format!("{prefix}/publishers/google/models"),
+            None => path.to_owned(),
+        };
+        url.set_path(&format!("{root}/{model}:{action}"));
+        url.query_pairs_mut().append_pair("key", key);
+        return Ok((url.to_string(), headers));
+    }
+    let region = path
+        .split_once("/locations/")
+        .and_then(|(_, rest)| rest.split('/').next())
+        .filter(|region| path.contains("/projects/") && valid_region(region))
+        .ok_or(MEDIA_NO_CREDENTIAL)?
+        .to_owned();
+    if url.host_str() == Some("aiplatform.googleapis.com") {
+        url.set_host(Some(&format!("{region}-aiplatform.googleapis.com")))
+            .map_err(|_| MEDIA_NO_CREDENTIAL)?;
+    }
+    url.set_path(&format!("{path}/{model}:{action}"));
+    headers.push(("authorization", format!("Bearer {key}")));
+    Ok((url.to_string(), headers))
+}
+
+/// Legacy `vertexError`: the answer's `error.message`, else
+/// `Vertex AI error (status)`, or the first 300 characters of a body that is
+/// not JSON.
+pub(crate) fn media_error_message(status: u16, body: &[u8]) -> String {
+    let fallback = format!("Vertex AI error ({status})");
+    let detail = String::from_utf8_lossy(body);
+    if detail.is_empty() {
+        return fallback;
+    }
+    match serde_json::from_str::<serde_json::Value>(&detail) {
+        Ok(parsed) => parsed["error"]["message"]
+            .as_str()
+            .filter(|message| !message.is_empty())
+            .map_or(fallback, str::to_owned),
+        Err(_) => detail.chars().take(300).collect(),
+    }
+}
+
+/// Legacy `vertexGenerateSpeech` request: the input as one user text part,
+/// audio out, the trimmed voice or Kore.
+pub(crate) fn speech_body(
+    input: &serde_json::Value,
+    voice: Option<&serde_json::Value>,
+) -> serde_json::Value {
+    let voice = voice
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|voice| !voice.is_empty())
+        .unwrap_or("Kore");
+    serde_json::json!({
+        "contents": [{"role": "user", "parts": [{"text": input}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+        },
+    })
+}
+
+/// Legacy `vertexTranscribe` request: the trimmed prompt, else the verbatim
+/// instruction (naming the language when given), and the audio inline.
+pub(crate) fn transcription_body(
+    audio_base64: &str,
+    mime_type: Option<&str>,
+    prompt: Option<&str>,
+    language: Option<&str>,
+) -> serde_json::Value {
+    let instruction = match prompt.map(str::trim).filter(|prompt| !prompt.is_empty()) {
+        Some(prompt) => prompt.to_owned(),
+        None => format!(
+            "Transcribe this audio verbatim. Output only the spoken words{}, with no commentary.",
+            language
+                .filter(|language| !language.is_empty())
+                .map(|language| format!(" (language: {language})"))
+                .unwrap_or_default()
+        ),
+    };
+    serde_json::json!({
+        "contents": [{
+            "role": "user",
+            "parts": [
+                {"text": instruction},
+                {"inlineData": {
+                    "mimeType": mime_type.filter(|mime| !mime.is_empty()).unwrap_or("audio/wav"),
+                    "data": audio_base64,
+                }},
+            ],
+        }],
+    })
+}
+
+/// Legacy `extractText`: the text parts of the first candidate, joined and
+/// trimmed.
+pub(crate) fn transcript_text(data: &serde_json::Value) -> String {
+    data["candidates"][0]["content"]["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part["text"].as_str())
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+#[cfg(test)]
+mod media_tests {
+    use super::*;
+
+    // The legacy requests of vertexGenerateSpeech and vertexTranscribe and
+    // their error messages, for the account bases adoption writes.
+    #[test]
+    fn media_requests_follow_the_legacy() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("vertex_oracle.json")).expect("oracle");
+        let mut checked = 0;
+        for case in cases["cases"]
+            .as_array()
+            .expect("cases")
+            .iter()
+            .filter(|case| case["kind"] == "media")
+        {
+            let name = case["name"].as_str().expect("name");
+            let credentials = &case["credentials"];
+            let api_key = credentials["apiKey"].as_str().expect("key");
+            let express = google_service_account::is_express_api_key(api_key);
+            let (base, key) = if express {
+                (EXPRESS_GEMINI_BASE_URL.to_owned(), api_key.to_owned())
+            } else {
+                let file: serde_json::Value = serde_json::from_str(api_key).expect("key file");
+                let Some(project) = file["project_id"].as_str() else {
+                    // The legacy media path reads the key file's project only;
+                    // adoption refuses a key file without one and no project.
+                    assert_eq!(case["error"], MEDIA_NO_CREDENTIAL, "{name}");
+                    continue;
+                };
+                let region = credentials["providerSpecificData"]["region"]
+                    .as_str()
+                    .unwrap_or(DEFAULT_REGION);
+                (gemini_base_url(project, region), "ya29.minted".to_owned())
+            };
+            let options = &case["options"];
+            let model = options["model"].as_str().expect("model");
+            let (url, headers) = media_request(
+                &reqwest::Url::parse(&base).expect("base"),
+                &key,
+                express,
+                model,
+                "generateContent",
+            )
+            .expect("request");
+            let sent = &case["sent"];
+            assert_eq!(url, sent["url"].as_str().expect("url"), "{name}");
+            let legacy_headers: Vec<(String, String)> = sent["headers"]
+                .as_object()
+                .expect("headers")
+                .iter()
+                .map(|(name, value)| {
+                    (
+                        name.to_ascii_lowercase(),
+                        value.as_str().unwrap_or_default().to_owned(),
+                    )
+                })
+                .collect();
+            let native_headers: Vec<(String, String)> = headers
+                .into_iter()
+                .map(|(name, value)| (name.to_owned(), value))
+                .collect();
+            assert_eq!(native_headers, legacy_headers, "{name}");
+            let body = if case["media"] == "speech" {
+                speech_body(&options["input"], options.get("voice"))
+            } else {
+                transcription_body(
+                    options["audioBase64"].as_str().expect("audio"),
+                    options["mimeType"].as_str(),
+                    options["prompt"].as_str(),
+                    options["language"].as_str(),
+                )
+            };
+            assert_eq!(body, sent["body"], "{name}");
+            let upstream = &case["upstream"];
+            let status = upstream["status"].as_u64().expect("status") as u16;
+            let answer = match &upstream["body"] {
+                serde_json::Value::String(text) => text.clone().into_bytes(),
+                value => value.to_string().into_bytes(),
+            };
+            if !(200..300).contains(&status) {
+                assert_eq!(
+                    media_error_message(status, &answer),
+                    case["error"].as_str().expect("error"),
+                    "{name}"
+                );
+            } else if case["media"] == "transcribe" {
+                assert_eq!(transcript_text(&upstream["body"]), case["value"], "{name}");
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, 11);
+    }
+}

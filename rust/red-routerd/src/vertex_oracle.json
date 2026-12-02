@@ -1652,6 +1652,667 @@
    },
    "answerContentType": "application/json",
    "answer": "{\"ok\":true}"
+  },
+  {
+   "kind": "media",
+   "media": "speech",
+   "name": "speech-sa",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "region": "europe-west4"
+    }
+   },
+   "options": {
+    "model": "gemini-2.5-flash-preview-tts",
+    "input": "Hello",
+    "voice": "  Puck "
+   },
+   "upstream": {
+    "status": 200,
+    "body": {
+     "candidates": [
+      {
+       "content": {
+        "parts": [
+         {
+          "text": "x"
+         },
+         {
+          "inlineData": {
+           "mimeType": "audio/L16;codec=pcm;rate=16000",
+           "data": "AQIDBAUG"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "sent": {
+    "url": "https://europe-west4-aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/google/models/gemini-2.5-flash-preview-tts:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer ya29.minted"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Hello"
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "responseModalities": [
+       "AUDIO"
+      ],
+      "speechConfig": {
+       "voiceConfig": {
+        "prebuiltVoiceConfig": {
+         "voiceName": "Puck"
+        }
+       }
+      }
+     }
+    }
+   },
+   "value": {
+    "audio": "UklGRioAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQYAAAABAgMEBQY=",
+    "contentType": "audio/wav"
+   }
+  },
+  {
+   "kind": "media",
+   "media": "speech",
+   "name": "speech-default-voice",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "region": "europe-west4"
+    }
+   },
+   "options": {
+    "model": "gemini-2.5-pro-preview-tts",
+    "input": {
+     "nested": true
+    }
+   },
+   "upstream": {
+    "status": 200,
+    "body": {
+     "candidates": [
+      {
+       "content": {
+        "parts": [
+         {
+          "inlineData": {
+           "data": "AQIDBAUG"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "sent": {
+    "url": "https://europe-west4-aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/google/models/gemini-2.5-pro-preview-tts:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer ya29.minted"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": {
+          "nested": true
+         }
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "responseModalities": [
+       "AUDIO"
+      ],
+      "speechConfig": {
+       "voiceConfig": {
+        "prebuiltVoiceConfig": {
+         "voiceName": "Kore"
+        }
+       }
+      }
+     }
+    }
+   },
+   "value": {
+    "audio": "UklGRioAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQYAAAABAgMEBQY=",
+    "contentType": "audio/wav"
+   }
+  },
+  {
+   "kind": "media",
+   "media": "speech",
+   "name": "speech-express",
+   "credentials": {
+    "apiKey": "AIza/Express+Key="
+   },
+   "options": {
+    "model": "gemini-2.5-flash-preview-tts",
+    "input": "Hi",
+    "voice": ""
+   },
+   "upstream": {
+    "status": 200,
+    "body": {
+     "candidates": [
+      {
+       "content": {
+        "parts": [
+         {
+          "inlineData": {
+           "data": "AQIDBAUG"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "sent": {
+    "url": "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash-preview-tts:generateContent?key=AIza%2FExpress%2BKey%3D",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Hi"
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "responseModalities": [
+       "AUDIO"
+      ],
+      "speechConfig": {
+       "voiceConfig": {
+        "prebuiltVoiceConfig": {
+         "voiceName": "Kore"
+        }
+       }
+      }
+     }
+    }
+   },
+   "value": {
+    "audio": "UklGRioAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQYAAAABAgMEBQY=",
+    "contentType": "audio/wav"
+   }
+  },
+  {
+   "kind": "media",
+   "media": "speech",
+   "name": "speech-no-audio",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "region": "europe-west4"
+    }
+   },
+   "options": {
+    "model": "m",
+    "input": "Hi"
+   },
+   "upstream": {
+    "status": 200,
+    "body": {
+     "candidates": []
+    }
+   },
+   "sent": {
+    "url": "https://europe-west4-aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/google/models/m:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer ya29.minted"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Hi"
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "responseModalities": [
+       "AUDIO"
+      ],
+      "speechConfig": {
+       "voiceConfig": {
+        "prebuiltVoiceConfig": {
+         "voiceName": "Kore"
+        }
+       }
+      }
+     }
+    }
+   },
+   "error": "Vertex TTS returned no audio content"
+  },
+  {
+   "kind": "media",
+   "media": "speech",
+   "name": "speech-error-json",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "region": "europe-west4"
+    }
+   },
+   "options": {
+    "model": "m",
+    "input": "Hi"
+   },
+   "upstream": {
+    "status": 400,
+    "body": {
+     "error": {
+      "message": "Invalid voice",
+      "code": 400
+     }
+    }
+   },
+   "sent": {
+    "url": "https://europe-west4-aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/google/models/m:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer ya29.minted"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Hi"
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "responseModalities": [
+       "AUDIO"
+      ],
+      "speechConfig": {
+       "voiceConfig": {
+        "prebuiltVoiceConfig": {
+         "voiceName": "Kore"
+        }
+       }
+      }
+     }
+    }
+   },
+   "error": "Invalid voice"
+  },
+  {
+   "kind": "media",
+   "media": "speech",
+   "name": "speech-error-text",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "region": "europe-west4"
+    }
+   },
+   "options": {
+    "model": "m",
+    "input": "Hi"
+   },
+   "upstream": {
+    "status": 503,
+    "body": "upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable "
+   },
+   "sent": {
+    "url": "https://europe-west4-aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/google/models/m:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer ya29.minted"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Hi"
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "responseModalities": [
+       "AUDIO"
+      ],
+      "speechConfig": {
+       "voiceConfig": {
+        "prebuiltVoiceConfig": {
+         "voiceName": "Kore"
+        }
+       }
+      }
+     }
+    }
+   },
+   "error": "upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstream unavailable upstre"
+  },
+  {
+   "kind": "media",
+   "media": "speech",
+   "name": "speech-error-empty",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "region": "europe-west4"
+    }
+   },
+   "options": {
+    "model": "m",
+    "input": "Hi"
+   },
+   "upstream": {
+    "status": 403,
+    "body": ""
+   },
+   "sent": {
+    "url": "https://europe-west4-aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/google/models/m:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer ya29.minted"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Hi"
+        }
+       ]
+      }
+     ],
+     "generationConfig": {
+      "responseModalities": [
+       "AUDIO"
+      ],
+      "speechConfig": {
+       "voiceConfig": {
+        "prebuiltVoiceConfig": {
+         "voiceName": "Kore"
+        }
+       }
+      }
+     }
+    }
+   },
+   "error": "Vertex AI error (403)"
+  },
+  {
+   "kind": "media",
+   "media": "speech",
+   "name": "speech-no-project",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "options": {
+    "model": "m",
+    "input": "Hi"
+   },
+   "upstream": null,
+   "sent": null,
+   "error": "Vertex AI requires a Service Account JSON (with project_id) or a Vertex AI Express API key"
+  },
+  {
+   "kind": "media",
+   "media": "transcribe",
+   "name": "transcribe-prompt",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "region": "europe-west4"
+    }
+   },
+   "options": {
+    "model": "gemini-2.5-flash",
+    "audioBase64": "QUJD",
+    "mimeType": "audio/mpeg",
+    "prompt": "  Transcribe in French  ",
+    "language": "fr"
+   },
+   "upstream": {
+    "status": 200,
+    "body": {
+     "candidates": [
+      {
+       "content": {
+        "parts": [
+         {
+          "text": " Bonjour "
+         },
+         {
+          "text": "tout le monde \n"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "sent": {
+    "url": "https://europe-west4-aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/google/models/gemini-2.5-flash:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer ya29.minted"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Transcribe in French"
+        },
+        {
+         "inlineData": {
+          "mimeType": "audio/mpeg",
+          "data": "QUJD"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "value": "Bonjour tout le monde"
+  },
+  {
+   "kind": "media",
+   "media": "transcribe",
+   "name": "transcribe-language",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "region": "europe-west4"
+    }
+   },
+   "options": {
+    "model": "gemini-2.5-pro",
+    "audioBase64": "QUJD",
+    "language": "de"
+   },
+   "upstream": {
+    "status": 200,
+    "body": {
+     "candidates": [
+      {
+       "content": {
+        "parts": [
+         {
+          "text": "Hallo"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "sent": {
+    "url": "https://europe-west4-aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/google/models/gemini-2.5-pro:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer ya29.minted"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Transcribe this audio verbatim. Output only the spoken words (language: de), with no commentary."
+        },
+        {
+         "inlineData": {
+          "mimeType": "audio/wav",
+          "data": "QUJD"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "value": "Hallo"
+  },
+  {
+   "kind": "media",
+   "media": "transcribe",
+   "name": "transcribe-default",
+   "credentials": {
+    "apiKey": "AIzaKey"
+   },
+   "options": {
+    "model": "gemini-2.5-flash",
+    "audioBase64": "QUJD",
+    "mimeType": "audio/wav",
+    "prompt": "   "
+   },
+   "upstream": {
+    "status": 200,
+    "body": {
+     "candidates": [
+      {
+       "content": {
+        "parts": [
+         {
+          "inlineData": {}
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "sent": {
+    "url": "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=AIzaKey",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Transcribe this audio verbatim. Output only the spoken words, with no commentary."
+        },
+        {
+         "inlineData": {
+          "mimeType": "audio/wav",
+          "data": "QUJD"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "value": ""
+  },
+  {
+   "kind": "media",
+   "media": "transcribe",
+   "name": "transcribe-error",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "region": "europe-west4"
+    }
+   },
+   "options": {
+    "model": "gemini-2.5-flash",
+    "audioBase64": "QUJD"
+   },
+   "upstream": {
+    "status": 429,
+    "body": {
+     "error": {
+      "message": "Quota exceeded"
+     }
+    }
+   },
+   "sent": {
+    "url": "https://europe-west4-aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/google/models/gemini-2.5-flash:generateContent",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer ya29.minted"
+    },
+    "body": {
+     "contents": [
+      {
+       "role": "user",
+       "parts": [
+        {
+         "text": "Transcribe this audio verbatim. Output only the spoken words, with no commentary."
+        },
+        {
+         "inlineData": {
+          "mimeType": "audio/wav",
+          "data": "QUJD"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "error": "Quota exceeded"
   }
  ]
 }

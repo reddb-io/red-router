@@ -214,5 +214,46 @@ for (const entry of executeCases) {
   cases.push({ kind: "execute", name: entry.name, model: entry.model, stream: entry.stream, input: entry.body, sent: received, answerContentType: response.headers.get("content-type"), answer: await response.text() });
 }
 
+// Media (open-sse/executors/vertexMedia.ts): the speech and transcription
+// requests and answers, cut out like vertex.ts and run on the same stand-ins.
+const media = read("open-sse/executors/vertexMedia.ts");
+const mediaUrl = write(
+  "vertexMedia.ts",
+  [
+    'import { Buffer } from "node:buffer";',
+    'import { parseSAFromApiKey, getAccessToken, looksLikeServiceAccountJson, isExpressApiKey } from "./vertex.ts";',
+    "type VertexMediaCredentials = any; type ResolvedVertexAuth = any; type VertexHttpError = any;",
+    cutConst(media, "DEFAULT_REGION"),
+    ...["resolveRegion", "resolveVertexAuth", "buildModelRequest", "vertexError", "pcmToWav", "parsePcmSampleRate", "extractInlineAudio", "extractText", "vertexGenerateSpeech", "vertexTranscribe"].map((name) => cut(media, name)),
+    "export { vertexGenerateSpeech, vertexTranscribe };",
+  ].join("\n")
+);
+const mediaModule = await import(mediaUrl);
+const saMedia = { apiKey: JSON.stringify(account), providerSpecificData: { region: "europe-west4" } };
+const pcm = Buffer.from([1, 2, 3, 4, 5, 6]).toString("base64");
+const mediaRuns = [
+  ["speech", "speech-sa", saMedia, { model: "gemini-2.5-flash-preview-tts", input: "Hello", voice: "  Puck " }, { status: 200, body: { candidates: [{ content: { parts: [{ text: "x" }, { inlineData: { mimeType: "audio/L16;codec=pcm;rate=16000", data: pcm } }] } }] } }],
+  ["speech", "speech-default-voice", saMedia, { model: "gemini-2.5-pro-preview-tts", input: { nested: true } }, { status: 200, body: { candidates: [{ content: { parts: [{ inlineData: { data: pcm } }] } }] } }],
+  ["speech", "speech-express", { apiKey: "AIza/Express+Key=" }, { model: "gemini-2.5-flash-preview-tts", input: "Hi", voice: "" }, { status: 200, body: { candidates: [{ content: { parts: [{ inlineData: { data: pcm } }] } }] } }],
+  ["speech", "speech-no-audio", saMedia, { model: "m", input: "Hi" }, { status: 200, body: { candidates: [] } }],
+  ["speech", "speech-error-json", saMedia, { model: "m", input: "Hi" }, { status: 400, body: { error: { message: "Invalid voice", code: 400 } } }],
+  ["speech", "speech-error-text", saMedia, { model: "m", input: "Hi" }, { status: 503, body: "upstream unavailable ".repeat(30) }],
+  ["speech", "speech-error-empty", saMedia, { model: "m", input: "Hi" }, { status: 403, body: "" }],
+  ["speech", "speech-no-project", { apiKey: JSON.stringify({ ...account, project_id: undefined }) }, { model: "m", input: "Hi" }, null],
+  ["transcribe", "transcribe-prompt", saMedia, { model: "gemini-2.5-flash", audioBase64: "QUJD", mimeType: "audio/mpeg", prompt: "  Transcribe in French  ", language: "fr" }, { status: 200, body: { candidates: [{ content: { parts: [{ text: " Bonjour " }, { text: "tout le monde \n" }] } }] } }],
+  ["transcribe", "transcribe-language", saMedia, { model: "gemini-2.5-pro", audioBase64: "QUJD", language: "de" }, { status: 200, body: { candidates: [{ content: { parts: [{ text: "Hallo" }] } }] } }],
+  ["transcribe", "transcribe-default", { apiKey: "AIzaKey" }, { model: "gemini-2.5-flash", audioBase64: "QUJD", mimeType: "audio/wav", prompt: "   " }, { status: 200, body: { candidates: [{ content: { parts: [{ inlineData: {} }] } }] } }],
+  ["transcribe", "transcribe-error", saMedia, { model: "gemini-2.5-flash", audioBase64: "QUJD" }, { status: 429, body: { error: { message: "Quota exceeded" } } }],
+];
+for (const [kind, name, credentials, options, answer] of mediaRuns) {
+  nextAnswer = answer;
+  const before = fetches.length;
+  const outcome = await caught(async () => kind === "speech" ? mediaModule.vertexGenerateSpeech(credentials, options) : mediaModule.vertexTranscribe(credentials, options));
+  const sent = fetches.slice(before).find((entry) => !entry.url.startsWith("https://oauth2.googleapis.com/"));
+  const value = outcome.value && kind === "speech" ? { audio: Buffer.from(outcome.value.audio).toString("base64"), contentType: outcome.value.contentType } : outcome.value;
+  cases.push({ kind: "media", media: kind, name, credentials, options, upstream: answer, sent: sent ? { url: sent.url, headers: sent.headers, body: JSON.parse(sent.body) } : null, value, error: outcome.error });
+}
+nextAnswer = null;
+
 writeFileSync(process.argv[3], JSON.stringify({ cases }, null, 1) + "\n");
 console.log(`vertex: ${cases.length} cases`);

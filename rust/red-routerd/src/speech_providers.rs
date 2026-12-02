@@ -100,6 +100,8 @@ fn flow_url(provider: &str) -> Option<&'static str> {
         "xiaomi-mimo-token-plan" => "https://token-plan-sgp.xiaomimimo.com/v1/chat/completions",
         "kie" => "https://api.kie.ai",
         AWS_POLLY => "https://polly.us-east-1.amazonaws.com",
+        // Legacy vertexGenerateSpeech: the account's publisher model (vertex_flow).
+        "vertex" => crate::vertex::EXPRESS_GEMINI_BASE_URL,
         _ => return None,
     })
 }
@@ -118,6 +120,7 @@ pub(crate) fn chat_account_speaks(provider: &str) -> bool {
             | "nvidia"
             | "huggingface"
             | "gemini"
+            | "vertex"
             | "minimax"
             | "xiaomi-mimo"
             | "xiaomi-mimo-token-plan"
@@ -135,6 +138,9 @@ enum Shape {
     InworldBase64(&'static str),
     /// Gemini: the inline PCM of a `generateContent` answer, as WAV.
     GeminiPcm,
+    /// Vertex: the inline PCM of a `generateContent` answer as WAV; a failed
+    /// call is the handler's own error (legacy `vertexError`).
+    VertexPcm,
     /// MiniMax: hex audio in a `base_resp` envelope.
     MinimaxHex,
     /// Xiaomi MiMo: audio passed through, or base64 in a chat answer, of
@@ -179,6 +185,30 @@ pub(crate) fn flow(
     Some(build_flow(
         provider, registry, payload, model, key, upstream, now,
     ))
+}
+
+/// Legacy `vertexGenerateSpeech`: the account's publisher model called with
+/// its bearer (on the regional host) or its Express key (in the query).
+pub(crate) fn vertex_flow(
+    payload: &[u8],
+    model: &str,
+    key: &str,
+    query_key: bool,
+    upstream: &reqwest::Url,
+) -> Result<Flow, (u16, String)> {
+    let body = serde_json::from_slice::<Value>(payload).map_err(|_| invalid(INVALID_REQUEST))?;
+    let (url, headers) =
+        crate::vertex::media_request(upstream, key, query_key, model, "generateContent")
+            .map_err(|message| (500, format!("Speech request failed: {message}")))?;
+    let input = body.get("input").cloned().unwrap_or(Value::Null);
+    Ok(Flow {
+        url,
+        headers,
+        body: crate::vertex::speech_body(&input, body.get("voice"))
+            .to_string()
+            .into_bytes(),
+        shape: Shape::VertexPcm,
+    })
 }
 
 fn invalid(message: &str) -> (u16, String) {
@@ -1013,6 +1043,15 @@ async fn run<T: Transport>(transport: &mut T, flow: Flow) -> Ran {
         };
     }
     let answer = sent?;
+    if !answer.ok() && shape == Shape::VertexPcm {
+        return Ok(Outcome::Local(
+            500,
+            format!(
+                "Speech request failed: {}",
+                crate::vertex::media_error_message(answer.status, &answer.body)
+            ),
+        ));
+    }
     if !answer.ok() {
         return Ok(Outcome::Upstream(answer.status, answer.body));
     }
@@ -1046,8 +1085,9 @@ fn shaped(shape: &Shape, answer: Answer) -> Ran {
                 .unwrap_or(fallback);
             Outcome::Audio(mime.to_owned(), audio)
         }
-        // Legacy geminiGenerateSpeech: `extractInlineAudio`, then pcmToWav.
-        Shape::GeminiPcm => {
+        // Legacy geminiGenerateSpeech and vertexGenerateSpeech: `extractInlineAudio`,
+        // then pcmToWav.
+        Shape::GeminiPcm | Shape::VertexPcm => {
             let data = answer.json()?;
             let inline = data["candidates"][0]["content"]["parts"]
                 .as_array()
@@ -1058,8 +1098,12 @@ fn shaped(shape: &Shape, answer: Answer) -> Ran {
             let Some(inline) = inline else {
                 return Ok(Outcome::Local(
                     500,
-                    "Speech request failed: Gemini TTS response did not contain audio data"
-                        .to_owned(),
+                    if *shape == Shape::VertexPcm {
+                        "Speech request failed: Vertex TTS returned no audio content"
+                    } else {
+                        "Speech request failed: Gemini TTS response did not contain audio data"
+                    }
+                    .to_owned(),
                 ));
             };
             let pcm = inline["data"]

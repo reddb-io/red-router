@@ -213,6 +213,7 @@ async fn staged_vertex_service_account_mints_its_bearer_and_serves_gemini() {
                 let observed = on_request.clone();
                 async move {
                     let path = uri.path().to_owned();
+                    let logged = body.clone();
                     observed.lock().unwrap().push((uri.to_string(), headers, body));
                     // rawPredict answers one Messages JSON body even for a stream.
                     if path.ends_with(":rawPredict") {
@@ -222,6 +223,13 @@ async fn staged_vertex_service_account_mints_its_bearer_and_serves_gemini() {
                             "stop_reason":"end_turn","stop_sequence":null,
                             "usage":{"input_tokens":3,"output_tokens":4}
                         }));
+                    }
+                    // Speech asks for audio; transcription sends the upload inline.
+                    if logged["generationConfig"]["responseModalities"][0] == "AUDIO" {
+                        return Json(serde_json::json!({"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"audio/L16;rate=16000","data":"AQIDBA=="}}]}}]}));
+                    }
+                    if logged["contents"][0]["parts"][1]["inlineData"]["data"].is_string() {
+                        return Json(serde_json::json!({"candidates":[{"content":{"parts":[{"text":" Hello there "}]}}]}));
                     }
                     if path.ends_with("/chat/completions") {
                         return Json(serde_json::json!({
@@ -385,8 +393,76 @@ async fn staged_vertex_service_account_mints_its_bearer_and_serves_gemini() {
     let status = response.status();
     let text = response.text().await.unwrap();
     assert_eq!(status, StatusCode::OK, "{text}");
+    // Speech: Gemini TTS on the account's publisher model, PCM answered as WAV.
+    let response = client
+        .post(format!("{base}/v1/audio/speech"))
+        .bearer_auth(CLIENT_KEY)
+        .json(&serde_json::json!({"model":"vertex/gemini-2.5-flash-preview-tts","input":"Hello","voice":" Puck "}))
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let content_type = response.headers()[header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let audio = response.bytes().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{audio:?}");
+    assert_eq!(content_type, "audio/wav");
+    assert_eq!(&audio[..4], b"RIFF");
+    assert_eq!(
+        u32::from_le_bytes(audio[24..28].try_into().unwrap()),
+        16_000
+    );
+    assert_eq!(&audio[44..], &[1, 2, 3, 4]);
+    // Transcription: the upload inline with the verbatim instruction.
+    let boundary = "vertex-boundary";
+    let multipart = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nvertex/gemini-2.5-flash\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\nen\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"clip.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFFaudio\r\n--{boundary}--\r\n"
+    );
+    let response = client
+        .post(format!("{base}/v1/audio/transcriptions"))
+        .bearer_auth(CLIENT_KEY)
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(multipart)
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&text).unwrap(),
+        serde_json::json!({"text":"Hello there"})
+    );
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 4);
+    assert_eq!(requests.len(), 6);
+    let (uri, headers, body) = &requests[4];
+    assert_eq!(
+        uri,
+        "/v1/projects/sa-project/locations/europe-west4/publishers/google/models/gemini-2.5-flash-preview-tts:generateContent"
+    );
+    assert_eq!(headers[header::AUTHORIZATION], "Bearer ya29.minted");
+    assert_eq!(
+        body["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"],
+        "Puck"
+    );
+    let (uri, _, body) = &requests[5];
+    assert_eq!(
+        uri,
+        "/v1/projects/sa-project/locations/europe-west4/publishers/google/models/gemini-2.5-flash:generateContent"
+    );
+    assert_eq!(
+        body["contents"][0]["parts"][0]["text"],
+        "Transcribe this audio verbatim. Output only the spoken words (language: en), with no commentary."
+    );
+    assert_eq!(
+        body["contents"][0]["parts"][1]["inlineData"],
+        serde_json::json!({"mimeType":"audio/wav","data":"UklGRmF1ZGlv"})
+    );
     let (uri, headers, body) = &requests[1];
     assert_eq!(
         uri,

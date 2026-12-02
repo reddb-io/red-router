@@ -6224,18 +6224,6 @@ async fn audio_transcriptions(State(state): State<ProxyState>, request: Request)
         Ok(json) => json,
         Err(message) => return error(StatusCode::BAD_REQUEST, message),
     };
-    // Vertex transcription has no native credential: refused by name after
-    // the key policy, where the legacy handler finds no credentials.
-    if let Some(message) = serde_json::from_slice::<serde_json::Value>(&json)
-        .ok()
-        .and_then(|body| {
-            body.get("model")
-                .and_then(serde_json::Value::as_str)
-                .and_then(transcription_providers::unserved_provider)
-        })
-    {
-        parts.extensions.insert(DeferredRouteRefusal(message));
-    }
     parts.headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),
@@ -12950,12 +12938,18 @@ async fn proxy_attempts(
                     return error(StatusCode::BAD_REQUEST, "Invalid multipart body");
                 };
                 let key = provider_key.to_str().unwrap_or_default();
+                // A Vertex Express account sends its key as the `key` query.
+                let query_key = target
+                    .map(|target| target.auth_scheme)
+                    .or_else(|| live_provider.as_ref().map(|provider| provider.auth_scheme))
+                    == Some(ProviderAuthScheme::QueryKey);
                 transcription_flow = Some(transcription_providers::Request {
                     provider: provider.to_owned(),
                     base_url,
                     key: key.strip_prefix("Bearer ").unwrap_or(key).to_owned(),
                     model: routed.to_owned(),
                     payload: payload.clone(),
+                    query_key,
                 });
             }
             let (body, content_type) =
@@ -13019,8 +13013,20 @@ async fn proxy_attempts(
             let routed = target.map_or(model.as_str(), |target| target.model.as_str());
             let key = provider_key.to_str().unwrap_or_default();
             let key = key.strip_prefix("Bearer ").unwrap_or(key);
-            let shaped = attempt_provider_name
-                .and_then(|provider| speech_providers::flow(provider, &payload, routed, key, url));
+            // A Vertex Express account sends its key as the `key` query.
+            let query_key = target
+                .map(|target| target.auth_scheme)
+                .or_else(|| live_provider.as_ref().map(|provider| provider.auth_scheme))
+                == Some(ProviderAuthScheme::QueryKey);
+            let shaped = attempt_provider_name.and_then(|provider| {
+                if provider == "vertex" {
+                    Some(speech_providers::vertex_flow(
+                        &payload, routed, key, query_key, url,
+                    ))
+                } else {
+                    speech_providers::flow(provider, &payload, routed, key, url)
+                }
+            });
             match shaped {
                 Some(Ok(shaped)) => speech_flow = Some(shaped),
                 Some(Err((status, message))) => {

@@ -6216,7 +6216,9 @@ impl ControlPlane {
                     // and Hugging Face chat accounts also transcribe.
                     (
                         ProviderProtocol::OpenAiTranscriptions,
-                        ProviderProtocol::OpenAiSpeech | ProviderProtocol::OpenAi,
+                        ProviderProtocol::OpenAiSpeech
+                        | ProviderProtocol::OpenAi
+                        | ProviderProtocol::Gemini,
                     ) if crate::transcription_providers::account_transcribes(
                         &account.record.provider,
                     ) =>

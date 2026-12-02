@@ -19,12 +19,10 @@ pub(crate) fn serves_speech(provider: &str) -> bool {
 }
 
 /// The refusal of a speech model whose provider has no native credential:
-/// Vertex TTS needs a Google service-account credential and UC TTS a Clerk
-/// web session, neither of which a native account holds.
+/// UC TTS needs a Clerk web session, which a native account does not hold.
 pub(crate) fn unserved_provider(model: &str) -> Option<String> {
     let (prefix, _) = js_trim(model).split_once('/')?;
     let reason = match prefix {
-        "vertex" => "it needs a Vertex service-account credential",
         "uc" | "ucn" => "UC TTS needs a web-session credential",
         _ => return None,
     };
@@ -212,9 +210,10 @@ mod tests {
         assert!(serves_speech("together"));
         assert!(!serves_speech("openrouter"));
         assert!(!serves_speech("elevenlabs"));
+        // Vertex speech is served by the native Vertex account.
         assert_eq!(
-            unserved_provider(" vertex/gemini-2.5-flash-preview-tts").as_deref(),
-            Some("Speech provider vertex is not served by the native router: it needs a Vertex service-account credential")
+            unserved_provider(" vertex/gemini-2.5-flash-preview-tts"),
+            None
         );
         assert!(unserved_provider("ucn/jade").is_some());
         assert_eq!(
