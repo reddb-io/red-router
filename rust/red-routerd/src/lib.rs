@@ -3711,6 +3711,17 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::response_cache_store::list_response_cache_entries)
                 .delete(control_plane::response_cache_store::delete_response_cache_entries),
         )
+        // The same cache views under the admin prefix the dashboard calls.
+        .route(
+            "/api/admin/cache",
+            get(control_plane::response_cache_store::get_response_cache)
+                .delete(control_plane::response_cache_store::delete_response_cache),
+        )
+        .route(
+            "/api/admin/cache/entries",
+            get(control_plane::response_cache_store::list_response_cache_entries)
+                .delete(control_plane::response_cache_store::delete_response_cache_entries),
+        )
         .route(
             "/api/analytics/compression",
             get(control_plane::compression_analytics::get_compression_analytics),
