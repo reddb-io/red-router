@@ -1068,6 +1068,9 @@ impl RouteStrategy {
     }
 }
 
+/// The largest rawPredict answer a streamed Vertex Claude request replays.
+const VERTEX_CLAUDE_MAX_ANSWER_BYTES: usize = 64 * 1024 * 1024;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProviderProtocol {
     OpenAi,
@@ -1100,6 +1103,8 @@ pub(crate) enum ProviderAuthScheme {
     Bearer,
     XApiKey,
     XGoogApiKey,
+    /// The key as the `key` query parameter (legacy Vertex Express).
+    QueryKey,
 }
 
 #[derive(Clone)]
@@ -2316,9 +2321,9 @@ impl ProxyState {
         let provider_credential = match auth_scheme {
             ProviderAuthScheme::None => String::new(),
             ProviderAuthScheme::Bearer => format!("Bearer {provider_key}"),
-            ProviderAuthScheme::XApiKey | ProviderAuthScheme::XGoogApiKey => {
-                provider_key.to_owned()
-            }
+            ProviderAuthScheme::XApiKey
+            | ProviderAuthScheme::XGoogApiKey
+            | ProviderAuthScheme::QueryKey => provider_key.to_owned(),
             ProviderAuthScheme::Auto => unreachable!("authentication was resolved"),
         };
         let mut provider_key =
@@ -2461,6 +2466,27 @@ impl ProxyState {
                 &mut provider_key,
             );
         }
+        // Legacy VertexExecutor.buildUrl: a Vertex account's Gemini publisher base
+        // serves Gemini models; a Claude model goes to Anthropic rawPredict, a
+        // Mistral model to Mistral rawPredict and a MaaS model to the
+        // OpenAI-compatible endpoint, each under its normalized model id.
+        let mut model = config.model;
+        if vertex::is_vertex(provider.provider_name.as_deref())
+            && protocol == ProviderProtocol::Gemini
+        {
+            let route = vertex::route(&upstream, &model);
+            model = route.model;
+            match route.transport {
+                vertex::Transport::Gemini => {}
+                vertex::Transport::Anthropic => protocol = ProviderProtocol::OpenAiToAnthropic,
+                vertex::Transport::Mistral | vertex::Transport::OpenAi => {
+                    protocol = ProviderProtocol::OpenAi;
+                }
+            }
+            if let Some(url) = route.url {
+                upstream = url;
+            }
+        }
         // An image request to a chat provider goes to its sibling images endpoint.
         // Antigravity generates images with its non-streaming call.
         if protocol == ProviderProtocol::AntigravityImages {
@@ -2477,7 +2503,7 @@ impl ProxyState {
         {
             // Workers AI runs a model at `.../ai/run/<model>`.
             if let Some(prefix) = upstream.path().strip_suffix("/ai/v1/chat/completions") {
-                let path = format!("{prefix}/ai/run/{}", config.model);
+                let path = format!("{prefix}/ai/run/{model}");
                 upstream.set_path(&path);
             }
         } else if protocol == ProviderProtocol::OpenAiImages {
@@ -2516,7 +2542,7 @@ impl ProxyState {
             upstream,
             provider_key,
             custom_headers: provider.custom_headers.clone(),
-            model: config.model,
+            model,
             protocol,
             auth_scheme,
             credential_expires_at_unix: provider.credential_expires_at_unix,
@@ -3149,6 +3175,7 @@ impl ProviderAuthScheme {
             "bearer" => Ok(Self::Bearer),
             "x-api-key" => Ok(Self::XApiKey),
             "x-goog-api-key" => Ok(Self::XGoogApiKey),
+            "query-key" => Ok(Self::QueryKey),
             _ => Err("unsupported provider authentication scheme"),
         }
     }
@@ -3160,6 +3187,7 @@ impl ProviderAuthScheme {
             Self::Bearer => "bearer",
             Self::XApiKey => "x-api-key",
             Self::XGoogApiKey => "x-goog-api-key",
+            Self::QueryKey => "query-key",
         }
     }
 
@@ -3181,6 +3209,7 @@ impl ProviderAuthScheme {
             ) => Err("Antigravity endpoints require bearer authentication"),
             (Self::XGoogApiKey, _) => Err("x-goog-api-key requires a Gemini endpoint"),
             (Self::Bearer, _) => Ok(Self::Bearer),
+            (Self::QueryKey, _) => Ok(Self::QueryKey),
             (Self::XApiKey, ProviderProtocol::Gemini) => {
                 Err("Gemini endpoints require bearer or x-goog-api-key authentication")
             }
@@ -7113,6 +7142,10 @@ async fn generate_context_relay_summary(
             ProviderAuthScheme::XGoogApiKey => {
                 request.header("x-goog-api-key", target.provider_key.clone())
             }
+            // Legacy Vertex Express: the key travels as the `key` query parameter.
+            ProviderAuthScheme::QueryKey => {
+                request.query(&[("key", target.provider_key.to_str().unwrap_or_default())])
+            }
             ProviderAuthScheme::None => request,
             ProviderAuthScheme::Auto => return None,
         };
@@ -8072,6 +8105,10 @@ async fn execute_fusion_panel_target(
             ProviderAuthScheme::XApiKey => request.header("x-api-key", target.provider_key.clone()),
             ProviderAuthScheme::XGoogApiKey => {
                 request.header("x-goog-api-key", target.provider_key.clone())
+            }
+            // Legacy Vertex Express: the key travels as the `key` query parameter.
+            ProviderAuthScheme::QueryKey => {
+                request.query(&[("key", target.provider_key.to_str().unwrap_or_default())])
             }
             ProviderAuthScheme::None => request,
             ProviderAuthScheme::Auto => return None,
@@ -12722,6 +12759,34 @@ async fn proxy_attempts(
                 Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
             };
         }
+        // Legacy VertexExecutor.execute: a Claude model's rawPredict body names
+        // anthropic_version and no model; a streamed request answered with one
+        // JSON body is replayed as the Anthropic event stream.
+        let vertex_claude_attempt = attempt_protocol == ProviderProtocol::OpenAiToAnthropic
+            && vertex::is_vertex(qoder_provider);
+        let mut vertex_claude_stream = false;
+        if vertex_claude_attempt {
+            let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&payload) else {
+                return error(StatusCode::BAD_REQUEST, "Invalid request body");
+            };
+            vertex_claude_stream =
+                value.get("stream").and_then(serde_json::Value::as_bool) == Some(true);
+            vertex::shape_claude_body(
+                &mut value,
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            );
+            payload = match serde_json::to_vec(&value) {
+                Ok(payload) => payload,
+                Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
+            };
+        }
+        // A Vertex Mistral model streams at streamRawPredict.
+        let vertex_stream_attempt = attempt_protocol == ProviderProtocol::OpenAi
+            && vertex::is_vertex(qoder_provider)
+            && serde_json::from_slice::<serde_json::Value>(&payload)
+                .ok()
+                .and_then(|value| value.get("stream").and_then(serde_json::Value::as_bool))
+                == Some(true);
         // Legacy QoderCnExecutor: the chat request becomes one signed,
         // Encode=1 agent-chat payload built from the account's live model
         // config; the envelope stream answers as OpenAI chunks or one
@@ -13077,6 +13142,9 @@ async fn proxy_attempts(
         if attempt_antigravity {
             target_url.set_query(Some("alt=sse"));
         }
+        if vertex_stream_attempt {
+            vertex::apply_stream(&mut target_url, true);
+        }
         // Legacy Kiro candidate endpoints: the branded gateway first where it
         // serves the account, then the account's CodeWhisperer runtime.
         let kiro_fallback = if kiro_attempt {
@@ -13138,6 +13206,10 @@ async fn proxy_attempts(
                     }
                     ProviderAuthScheme::XGoogApiKey => {
                         upstream.header("x-goog-api-key", provider_key.clone())
+                    }
+                    // Legacy Vertex Express: the key travels as the `key` query parameter.
+                    ProviderAuthScheme::QueryKey => {
+                        upstream.query(&[("key", provider_key.to_str().unwrap_or_default())])
                     }
                     ProviderAuthScheme::None => upstream,
                     ProviderAuthScheme::Auto => unreachable!("authentication was resolved"),
@@ -13628,6 +13700,9 @@ async fn proxy_attempts(
                     HEADER_TIMEOUT,
                 )
                 .await)
+            }
+            Ok(response) if vertex_claude_stream && response.status().is_success() => {
+                Ok(vertex::synthesize_stream(response, VERTEX_CLAUDE_MAX_ANSWER_BYTES).await)
             }
             Ok(response) if kiro_attempt && response.status().is_success() => {
                 Ok(kiro_stream::translate_response(

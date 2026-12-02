@@ -83,7 +83,7 @@ pub(crate) fn adopt(
     // Legacy execute trims a pasted credential.
     let credential = credential.trim();
     if google_service_account::is_express_api_key(credential) {
-        return Err("legacy Vertex Express API key requires migration");
+        return Err("legacy Vertex credential is an Express API key");
     }
     let key = google_service_account::parse_key(credential).map_err(|error| match error {
         KeyError::OAuthClient => {
@@ -155,6 +155,488 @@ pub(crate) fn adopt(
         project,
         region,
         client_email: key.client_email,
+    })
+}
+
+/// The Vertex providers (legacy `vertex` and `vertex-partner`).
+pub(crate) fn is_vertex(provider: Option<&str>) -> bool {
+    matches!(provider, Some("vertex" | "vertex-partner"))
+}
+
+/// The project-less Express publisher base (legacy `buildExpressGeminiUrl`).
+pub(crate) const EXPRESS_GEMINI_BASE_URL: &str =
+    "https://aiplatform.googleapis.com/v1/publishers/google/models";
+
+/// Whether an account base is the project-less Express endpoint.
+pub(crate) fn is_express_base(base: &reqwest::Url) -> bool {
+    !base.path().contains("/projects/")
+}
+
+/// Legacy `VertexModelTransport`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Transport {
+    Gemini,
+    Anthropic,
+    Mistral,
+    OpenAi,
+}
+
+const NATIVE_PUBLISHERS: [&str; 3] = ["google", "anthropic", "mistralai"];
+const LEGACY_OPENAI_MAAS_PUBLISHERS: [(&str, &str); 7] = [
+    ("deepseek-", "deepseek-ai"),
+    ("qwen", "qwen"),
+    ("llama-", "meta"),
+    ("glm-", "zai-org"),
+    ("gpt-oss-", "openai"),
+    ("kimi-", "moonshotai"),
+    ("minimax-", "minimaxai"),
+];
+
+fn publisher_model(publisher: &str, model: &str) -> String {
+    let publisher = publisher.to_lowercase();
+    if NATIVE_PUBLISHERS.contains(&publisher.as_str()) {
+        model.to_owned()
+    } else {
+        format!("{publisher}/{model}")
+    }
+}
+
+/// Legacy `normalizeVertexModelId`: Model Garden resource and version names
+/// become the id the inference API takes (a bare id on the native Google,
+/// Anthropic and Mistral endpoints, `publisher/model` on the MaaS endpoint).
+pub(crate) fn normalize_model_id(model: &str) -> String {
+    let trimmed = model.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let trimmed = if lower.starts_with("vertex/") {
+        &trimmed[7..]
+    } else if lower.starts_with("vp/") {
+        &trimmed[3..]
+    } else {
+        trimmed
+    };
+    // `(projects/*/locations/*/)?publishers/{publisher}/models/{id}` or
+    // `{publisher}/models/{id}`.
+    let segments: Vec<&str> = trimmed.splitn(7, '/').collect();
+    let resource = match segments.as_slice() {
+        [projects, _, locations, _, publishers, publisher, rest]
+            if projects.eq_ignore_ascii_case("projects")
+                && locations.eq_ignore_ascii_case("locations")
+                && publishers.eq_ignore_ascii_case("publishers")
+                && !publisher.is_empty() =>
+        {
+            rest.split_once('/')
+                .filter(|(models, id)| models.eq_ignore_ascii_case("models") && !id.is_empty())
+                .map(|(_, id)| (*publisher, id))
+        }
+        _ => None,
+    }
+    .or_else(|| {
+        let mut parts = trimmed.splitn(4, '/');
+        let first = parts.next()?;
+        let second = parts.next()?;
+        if first.eq_ignore_ascii_case("publishers") {
+            let models = parts.next()?;
+            let id = parts.next()?;
+            (!second.is_empty() && models.eq_ignore_ascii_case("models") && !id.is_empty())
+                .then_some((second, id))
+        } else if second.eq_ignore_ascii_case("models") && !first.is_empty() {
+            let rest = trimmed.splitn(3, '/').nth(2)?;
+            (!rest.is_empty()).then_some((first, rest))
+        } else {
+            None
+        }
+    });
+    if let Some((publisher, id)) = resource {
+        return publisher_model(publisher, id);
+    }
+    if let Some((namespace, id)) = trimmed.split_once('/') {
+        if !namespace.is_empty()
+            && !id.is_empty()
+            && NATIVE_PUBLISHERS.contains(&namespace.to_lowercase().as_str())
+        {
+            return id.to_owned();
+        }
+    }
+    let lower = trimmed.to_lowercase();
+    if lower.starts_with("grok-") {
+        return format!("xai/{trimmed}");
+    }
+    if let Some((_, publisher)) = LEGACY_OPENAI_MAAS_PUBLISHERS
+        .iter()
+        .find(|(prefix, _)| lower.starts_with(prefix))
+    {
+        return format!("{publisher}/{trimmed}");
+    }
+    trimmed.to_owned()
+}
+
+/// Legacy `getVertexModelTransport`.
+pub(crate) fn transport(model: &str) -> Transport {
+    let normalized = normalize_model_id(model).to_lowercase();
+    if normalized.starts_with("claude-") {
+        Transport::Anthropic
+    } else if normalized.starts_with("mistral-") {
+        Transport::Mistral
+    } else if normalized.contains('/') {
+        Transport::OpenAi
+    } else {
+        Transport::Gemini
+    }
+}
+
+/// A model id the account can carry: a native-endpoint id is a URL path
+/// segment (a version may follow `@`); a MaaS id travels in the body. An
+/// Express account serves Gemini models only (legacy
+/// `buildExpressGeminiUrl`).
+pub(crate) fn valid_model(model: &str, express: bool) -> bool {
+    let normalized = normalize_model_id(model);
+    let transport = transport(&normalized);
+    if express && transport != Transport::Gemini {
+        return false;
+    }
+    if !(1..=256).contains(&normalized.len()) {
+        return false;
+    }
+    match transport {
+        Transport::OpenAi => !normalized.chars().any(char::is_control),
+        _ => normalized
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'@')),
+    }
+}
+
+/// Where one model goes from an account's Gemini publisher base (legacy
+/// `buildProjectScopedVertexUrl`): the URL (none for a Gemini model, whose
+/// action the Gemini protocol appends), the transport and the model id.
+pub(crate) struct Route {
+    pub(crate) url: Option<reqwest::Url>,
+    pub(crate) transport: Transport,
+    pub(crate) model: String,
+}
+
+pub(crate) fn route(base: &reqwest::Url, model: &str) -> Route {
+    let model = normalize_model_id(model);
+    let transport = transport(&model);
+    let replace = |suffix: String| {
+        let prefix = base.path().strip_suffix("/publishers/google/models")?;
+        let mut url = base.clone();
+        url.set_path(&format!("{prefix}{suffix}"));
+        Some(url)
+    };
+    let url = match transport {
+        Transport::Gemini => None,
+        // rawPredict even for a stream (the legacy found streamRawPredict
+        // answers one JSON body); the stream is synthesized from it.
+        Transport::Anthropic => replace(format!("/publishers/anthropic/models/{model}:rawPredict")),
+        Transport::Mistral => replace(format!("/publishers/mistralai/models/{model}:rawPredict")),
+        // The OpenAI-compatible MaaS endpoint is always in the global location.
+        Transport::OpenAi => base
+            .path()
+            .find("/locations/")
+            .map(|index| base.path()[..index].to_owned())
+            .map(|prefix| {
+                let mut url = base.clone();
+                url.set_path(&format!(
+                    "{prefix}/locations/global/endpoints/openapi/chat/completions"
+                ));
+                url
+            }),
+    };
+    Route {
+        url,
+        transport,
+        model,
+    }
+}
+
+/// A Mistral model streams at `streamRawPredict`.
+pub(crate) fn apply_stream(url: &mut reqwest::Url, stream: bool) {
+    if !stream {
+        return;
+    }
+    if let Some(prefix) = url.path().strip_suffix(":rawPredict") {
+        if url.path().contains("/publishers/mistralai/") {
+            let path = format!("{prefix}:streamRawPredict");
+            url.set_path(&path);
+        }
+    }
+}
+
+/// The legacy Claude models Vertex refuses the one-hour cache TTL for.
+const ONE_HOUR_TTL_UNSUPPORTED: [&str; 4] = [
+    "claude-3-7-sonnet",
+    "claude-3-5-sonnet-v2",
+    "claude-3-5-sonnet",
+    "claude-3-opus",
+];
+
+fn downgrade_ttl(block: &mut serde_json::Value) {
+    let Some(control) = block
+        .get_mut("cache_control")
+        .and_then(serde_json::Value::as_object_mut)
+    else {
+        return;
+    };
+    if control.get("type").and_then(serde_json::Value::as_str) == Some("ephemeral")
+        && control.get("ttl").and_then(serde_json::Value::as_str) == Some("1h")
+    {
+        control.remove("ttl");
+    }
+}
+
+/// Legacy `VertexExecutor.execute` for a Claude model: rawPredict takes
+/// `anthropic_version` in the body (unless the request names one), refuses a
+/// `model` field, and the legacy Claude models keep the cache breakpoint
+/// without the one-hour TTL (`downgradeUnsupportedVertexClaudeTtl`).
+pub(crate) fn shape_claude_body(body: &mut serde_json::Value, model: &str) {
+    let Some(object) = body.as_object_mut() else {
+        return;
+    };
+    if object
+        .get("anthropic_version")
+        .is_none_or(serde_json::Value::is_null)
+    {
+        object.insert(
+            "anthropic_version".to_owned(),
+            serde_json::Value::String("vertex-2023-10-16".to_owned()),
+        );
+    }
+    object.remove("model");
+    let lower = model.to_lowercase();
+    let base = lower.split('@').next().unwrap_or_default();
+    if !ONE_HOUR_TTL_UNSUPPORTED.contains(&base) {
+        return;
+    }
+    if let Some(serde_json::Value::Array(system)) = object.get_mut("system") {
+        system.iter_mut().for_each(downgrade_ttl);
+    }
+    if let Some(serde_json::Value::Array(messages)) = object.get_mut("messages") {
+        for message in messages {
+            if let Some(serde_json::Value::Array(content)) = message.get_mut("content") {
+                content.iter_mut().for_each(downgrade_ttl);
+            }
+        }
+    }
+    if let Some(serde_json::Value::Array(tools)) = object.get_mut("tools") {
+        tools.iter_mut().for_each(downgrade_ttl);
+    }
+}
+
+/// Legacy `synthesizeClaudeSse`: the Anthropic event stream of one
+/// rawPredict JSON answer (`now_ms` names a message without an id).
+pub(crate) fn synthesize_claude_sse(response: &serde_json::Value, now_ms: i64) -> String {
+    use serde_json::{json, Value};
+    let message_id = response
+        .get("id")
+        .and_then(Value::as_str)
+        .map_or_else(|| format!("msg_{now_ms}"), str::to_owned);
+    let model = response.get("model").and_then(Value::as_str).unwrap_or("");
+    let empty = serde_json::Map::new();
+    let usage = response
+        .get("usage")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let truthy_or_zero = |name: &str| match usage.get(name) {
+        Some(Value::Number(number)) if number.as_f64() != Some(0.0) => {
+            Value::Number(number.clone())
+        }
+        Some(value @ Value::String(text)) if !text.is_empty() => value.clone(),
+        Some(Value::Bool(true)) => Value::Bool(true),
+        Some(value @ (Value::Array(_) | Value::Object(_))) => value.clone(),
+        _ => json!(0),
+    };
+    let stop_reason = response
+        .get("stop_reason")
+        .and_then(Value::as_str)
+        .unwrap_or("end_turn");
+    let stop_sequence = match response.get("stop_sequence") {
+        None | Some(Value::Null) => Value::Null,
+        Some(value) => value.clone(),
+    };
+    let mut input_usage = json!({"input_tokens":truthy_or_zero("input_tokens"),"output_tokens":0});
+    for name in ["cache_creation_input_tokens", "cache_read_input_tokens"] {
+        if let Some(value @ Value::Number(_)) = usage.get(name) {
+            input_usage[name] = value.clone();
+        }
+    }
+    let mut events: Vec<(&str, Value)> = vec![(
+        "message_start",
+        json!({"type":"message_start","message":{"id":message_id,"type":"message","role":"assistant","content":[],"model":model,"stop_reason":null,"stop_sequence":null,"usage":input_usage}}),
+    )];
+    let content = response
+        .get("content")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    let truthy_text = |value: Option<&Value>| match value {
+        Some(Value::String(text)) => !text.is_empty(),
+        Some(Value::Null) | None => false,
+        Some(Value::Bool(flag)) => *flag,
+        Some(Value::Number(number)) => number.as_f64() != Some(0.0),
+        Some(_) => true,
+    };
+    for (index, block) in content.iter().enumerate() {
+        let kind = block.get("type").and_then(Value::as_str);
+        let stop = json!({"type":"content_block_stop","index":index});
+        match kind {
+            Some("text") => {
+                events.push(("content_block_start", json!({"type":"content_block_start","index":index,"content_block":{"type":"text","text":""}})));
+                if truthy_text(block.get("text")) {
+                    events.push(("content_block_delta", json!({"type":"content_block_delta","index":index,"delta":{"type":"text_delta","text":block["text"]}})));
+                }
+                events.push(("content_block_stop", stop));
+            }
+            Some("tool_use") => {
+                let input = match block.get("input") {
+                    None | Some(Value::Null) => json!({}),
+                    Some(value) => value.clone(),
+                };
+                let mut start = json!({"type":"tool_use","input":{}});
+                if let Some(id) = block.get("id") {
+                    start["id"] = id.clone();
+                }
+                if let Some(name) = block.get("name") {
+                    start["name"] = name.clone();
+                }
+                events.push((
+                    "content_block_start",
+                    json!({"type":"content_block_start","index":index,"content_block":start}),
+                ));
+                events.push(("content_block_delta", json!({"type":"content_block_delta","index":index,"delta":{"type":"input_json_delta","partial_json":input.to_string()}})));
+                events.push(("content_block_stop", stop));
+            }
+            Some("thinking") => {
+                events.push(("content_block_start", json!({"type":"content_block_start","index":index,"content_block":{"type":"thinking","thinking":""}})));
+                if truthy_text(block.get("thinking")) {
+                    events.push(("content_block_delta", json!({"type":"content_block_delta","index":index,"delta":{"type":"thinking_delta","thinking":block["thinking"]}})));
+                }
+                events.push(("content_block_stop", stop));
+            }
+            _ => {}
+        }
+    }
+    events.push((
+        "message_delta",
+        json!({"type":"message_delta","delta":{"stop_reason":stop_reason,"stop_sequence":stop_sequence},"usage":{"output_tokens":truthy_or_zero("output_tokens")}}),
+    ));
+    events.push(("message_stop", json!({"type":"message_stop"})));
+    events
+        .into_iter()
+        .map(|(event, data)| format!("event: {event}\ndata: {data}\n\n"))
+        .collect()
+}
+
+/// A streamed Claude request answered with one JSON body becomes the
+/// Anthropic event stream the translator reads (legacy `execute`); an
+/// event-stream answer, or a body that is not JSON, passes unchanged.
+pub(crate) async fn synthesize_stream(
+    response: reqwest::Response,
+    limit: usize,
+) -> reqwest::Response {
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_owned();
+    if !content_type.contains("application/json") || content_type.contains("text/event-stream") {
+        return response;
+    }
+    let status = response.status();
+    let mut headers = response.headers().clone();
+    let body = match response.bytes().await {
+        Ok(body) if body.len() <= limit => body,
+        Ok(body) => {
+            let mut rebuilt = axum::http::Response::new(reqwest::Body::from(body));
+            *rebuilt.status_mut() = status;
+            *rebuilt.headers_mut() = headers;
+            return reqwest::Response::from(rebuilt);
+        }
+        Err(_) => bytes::Bytes::new(),
+    };
+    let synthesized = serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .map(|value| synthesize_claude_sse(&value, crate::unix_time_ms()));
+    headers.remove(reqwest::header::CONTENT_LENGTH);
+    let body = match synthesized {
+        Some(events) => {
+            headers.insert(
+                reqwest::header::CONTENT_TYPE,
+                reqwest::header::HeaderValue::from_static("text/event-stream"),
+            );
+            bytes::Bytes::from(events)
+        }
+        None => body,
+    };
+    let mut rebuilt = axum::http::Response::new(reqwest::Body::from(body));
+    *rebuilt.status_mut() = status;
+    *rebuilt.headers_mut() = headers;
+    reqwest::Response::from(rebuilt)
+}
+
+/// An Express-mode API key adopted as itself (legacy `isExpressApiKey`): the
+/// key is sent as the `key` query parameter and never refreshes.
+pub(crate) struct AdoptedExpress {
+    pub(crate) key: Zeroizing<String>,
+    pub(crate) base_url: String,
+    pub(crate) session: serde_json::Value,
+}
+
+/// Legacy `buildUrl` for an Express key: the project-less publisher endpoint,
+/// or the project-scoped one when the connection names a project.
+pub(crate) fn adopt_express(
+    credential: &str,
+    connection_project: Option<&str>,
+    specific: &serde_json::Map<String, serde_json::Value>,
+) -> Result<AdoptedExpress, &'static str> {
+    let key = credential.trim();
+    if !(1..=2048).contains(&key.len()) || key.chars().any(|c| c.is_control() || c == ' ') {
+        return Err("invalid legacy Vertex Express API key");
+    }
+    if specific
+        .keys()
+        .any(|name| !matches!(name.as_str(), "projectId" | "project" | "region"))
+    {
+        return Err("legacy Vertex configuration requires migration");
+    }
+    let optional = |name: &str| -> Result<Option<&str>, &'static str> {
+        match specific.get(name) {
+            None | Some(serde_json::Value::Null) => Ok(None),
+            Some(serde_json::Value::String(value)) => {
+                Ok(Some(value.as_str()).filter(|value| !value.is_empty()))
+            }
+            Some(_) => Err("invalid legacy Vertex configuration"),
+        }
+    };
+    let project = connection_project
+        .filter(|value| !value.is_empty())
+        .or(optional("projectId")?)
+        .or(optional("project")?);
+    let region = optional("region")?
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_REGION);
+    let (base_url, session) = match project {
+        None => (
+            EXPRESS_GEMINI_BASE_URL.to_owned(),
+            serde_json::json!({"vertex":{"express":true}}),
+        ),
+        Some(project) => {
+            if !valid_project(project) {
+                return Err("invalid legacy Vertex project");
+            }
+            if !valid_region(region) {
+                return Err("invalid legacy Vertex region");
+            }
+            (
+                gemini_base_url(project, region),
+                serde_json::json!({"vertex":{"express":true,"projectId":project,"region":region}}),
+            )
+        }
+    };
+    Ok(AdoptedExpress {
+        key: Zeroizing::new(key.to_owned()),
+        base_url,
+        session,
     })
 }
 
@@ -262,7 +744,7 @@ mod tests {
         let file = key_file(&pem, Some("sa-project"));
         assert_eq!(
             adopt("AIzaSyExpress", None, &specific(serde_json::json!({}))).err(),
-            Some("legacy Vertex Express API key requires migration")
+            Some("legacy Vertex credential is an Express API key")
         );
         assert_eq!(
             adopt(
@@ -311,5 +793,171 @@ mod tests {
         let key = crate::google_service_account::parse_key(&adopted.service_account)
             .expect("compact key file");
         assert_eq!(key.private_key.as_str(), pem);
+    }
+}
+
+#[cfg(test)]
+mod chat_tests {
+    use super::*;
+
+    fn oracle(kind: &str) -> Vec<serde_json::Value> {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("vertex_oracle.json")).expect("oracle");
+        cases["cases"]
+            .as_array()
+            .expect("cases")
+            .iter()
+            .filter(|case| case["kind"] == kind)
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn model_ids_and_transports_follow_the_legacy() {
+        for case in oracle("model") {
+            let model = case["model"].as_str().expect("model");
+            assert_eq!(normalize_model_id(model), case["normalized"], "{model}");
+            let expected = match case["transport"].as_str() {
+                Some("gemini") => Transport::Gemini,
+                Some("anthropic") => Transport::Anthropic,
+                Some("mistral") => Transport::Mistral,
+                _ => Transport::OpenAi,
+            };
+            assert_eq!(transport(model), expected, "{model}");
+        }
+    }
+
+    /// The URL a native request reaches: the account base (as adoption
+    /// writes it), the model route, the Gemini action the Gemini protocol
+    /// appends, the Mistral stream operation and the Express key query.
+    fn native_url(base: &str, model: &str, stream: bool, key: Option<&str>) -> String {
+        let base = reqwest::Url::parse(base).expect("base");
+        let route = route(&base, model);
+        let mut url = match route.url {
+            Some(url) => url,
+            None => {
+                let mut url = base.clone();
+                let action = if stream {
+                    "streamGenerateContent"
+                } else {
+                    "generateContent"
+                };
+                url.set_path(&format!("{}/{}:{action}", base.path(), route.model));
+                if stream {
+                    url.set_query(Some("alt=sse"));
+                }
+                url
+            }
+        };
+        apply_stream(&mut url, stream);
+        if let Some(key) = key {
+            url.query_pairs_mut().append_pair("key", key);
+        }
+        url.to_string()
+    }
+
+    // Legacy buildUrl over the service-account and Express sets the native
+    // account kinds cover (an explicit OAuth bearer is not one).
+    #[test]
+    fn request_urls_follow_the_legacy() {
+        let (pem, _) = crate::google_service_account::test_support::test_key_pair();
+        let mut checked = 0;
+        for case in oracle("url") {
+            let set = case["set"].as_str().expect("set");
+            let model = case["model"].as_str().expect("model");
+            let stream = case["stream"] == true;
+            let credentials = &case["credentials"];
+            let data = credentials
+                .get("providerSpecificData")
+                .and_then(serde_json::Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let connection_project = credentials["projectId"].as_str();
+            let api_key = credentials["apiKey"].as_str().unwrap_or_default();
+            let (base, key) = if set == "bearer" || set == "saNothing" {
+                continue;
+            } else if set.starts_with("express") {
+                let adopted =
+                    adopt_express(api_key, connection_project, &data).expect("express adopted");
+                (adopted.base_url, Some(adopted.key.to_string()))
+            } else {
+                let mut file: serde_json::Value = serde_json::from_str(api_key).expect("key file");
+                file["private_key"] = serde_json::json!(pem);
+                let adopted = adopt(&file.to_string(), connection_project, &data).expect("adopted");
+                (gemini_base_url(&adopted.project, &adopted.region), None)
+            };
+            let parsed = reqwest::Url::parse(&base).expect("base");
+            let express = key.is_some() && is_express_base(&parsed);
+            match case["url"].as_str() {
+                Some(url) => {
+                    assert!(valid_model(model, express), "{set} {model}");
+                    assert_eq!(
+                        native_url(&base, model, stream, key.as_deref()),
+                        url,
+                        "{set} {model} {stream}"
+                    );
+                }
+                None => assert!(!valid_model(model, express), "{set} {model}"),
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, 60);
+    }
+
+    #[test]
+    fn claude_bodies_follow_the_legacy_execute() {
+        for case in oracle("execute") {
+            let name = case["name"].as_str().expect("name");
+            if !name.starts_with("claude-") || name == "claude-gemini-shaped" {
+                // The native translator always sends Messages to a Claude
+                // model, so the legacy Gemini-shaped fallback never applies.
+                continue;
+            }
+            let mut body = case["input"].clone();
+            shape_claude_body(&mut body, case["sent"]["model"].as_str().expect("model"));
+            assert_eq!(body, case["sent"]["body"], "{name}");
+        }
+    }
+
+    fn events(stream: &str) -> Vec<(String, serde_json::Value)> {
+        stream
+            .split("\n\n")
+            .filter(|frame| !frame.is_empty())
+            .map(|frame| {
+                let (event, data) = frame.split_once('\n').expect("frame");
+                let mut data: serde_json::Value =
+                    serde_json::from_str(data.strip_prefix("data: ").expect("data")).expect("json");
+                // Compare a tool input by value: the key order differs.
+                if let Some(partial) = data["delta"]["partial_json"].as_str() {
+                    data["delta"]["partial_json"] =
+                        serde_json::from_str(partial).expect("partial json");
+                }
+                (event.trim_start_matches("event: ").to_owned(), data)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_rawpredict_answer_replays_as_the_legacy_event_stream() {
+        let mut checked = 0;
+        for case in oracle("execute") {
+            if case["answerContentType"] != "text/event-stream" {
+                continue;
+            }
+            let answer = if case["name"] == "claude-stream-synthesized" {
+                serde_json::json!({"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-4-5","content":[{"type":"thinking","thinking":"hmm"},{"type":"text","text":"Hello"},{"type":"tool_use","id":"toolu_1","name":"get","input":{"q":1}},{"type":"text","text":""}],"stop_reason":"tool_use","stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":2}})
+            } else {
+                serde_json::json!({"content":[]})
+            };
+            let synthesized = synthesize_claude_sse(&answer, 1_800_000_000_000);
+            assert_eq!(
+                events(&synthesized),
+                events(case["answer"].as_str().expect("answer")),
+                "{}",
+                case["name"]
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 2);
     }
 }

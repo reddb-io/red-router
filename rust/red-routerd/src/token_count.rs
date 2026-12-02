@@ -580,6 +580,10 @@ async fn provider_count(
         ProviderAuthScheme::XGoogApiKey => {
             request.header("x-goog-api-key", target.provider_key.clone())
         }
+        // Legacy Vertex Express: the key travels as the `key` query parameter.
+        ProviderAuthScheme::QueryKey => {
+            request.query(&[("key", target.provider_key.to_str().unwrap_or_default())])
+        }
         ProviderAuthScheme::None | ProviderAuthScheme::Auto => request,
     };
     request = match &target.claude_identity {

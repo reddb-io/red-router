@@ -6256,12 +6256,22 @@ impl ControlPlane {
                     (requested, actual) if requested == actual => requested,
                     _ => return None,
                 };
+                // A Vertex account also carries Claude, Mistral and MaaS models;
+                // an Express account serves Gemini models only.
+                let valid_model =
+                    if crate::vertex::is_vertex(Some(account.record.provider.as_str())) {
+                        reqwest::Url::parse(&account.record.upstream_url).is_ok_and(|base| {
+                            crate::vertex::valid_model(model, crate::vertex::is_express_base(&base))
+                        })
+                    } else {
+                        crate::valid_gemini_model(model)
+                    };
                 if matches!(
                     protocol,
                     ProviderProtocol::Gemini
                         | ProviderProtocol::Antigravity
                         | ProviderProtocol::OpenAiToAntigravity
-                ) && !crate::valid_gemini_model(model)
+                ) && !valid_model
                 {
                     return None;
                 }
@@ -14385,6 +14395,10 @@ async fn probe_provider(
         ProviderAuthScheme::XApiKey => request.header("x-api-key", provider.provider_key.clone()),
         ProviderAuthScheme::XGoogApiKey => {
             request.header("x-goog-api-key", provider.provider_key.clone())
+        }
+        // Legacy Vertex Express: the key travels as the `key` query parameter.
+        ProviderAuthScheme::QueryKey => {
+            request.query(&[("key", provider.provider_key.to_str().unwrap_or_default())])
         }
         ProviderAuthScheme::None => request,
         ProviderAuthScheme::Auto => return Err("provider authentication is unresolved"),

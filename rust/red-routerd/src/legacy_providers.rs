@@ -773,6 +773,8 @@ async fn adopt_oauth(
         let mut gitlab_upstream: Option<String> = None;
         // A Vertex account's Gemini endpoint follows its project and region.
         let mut vertex_upstream: Option<String> = None;
+        // A Vertex Express-mode API key authenticates as itself in the query and never refreshes.
+        let mut vertex_express = false;
         let (access, refresh, session, parsed_expiry, parsed_email, upstream) = if provider == "codex" {
             let id_token = token("id_token")?;
             let parsed = crate::control_plane::parse_codex_auth(serde_json::json!({"auth_mode":"chatgpt", "tokens": {"access_token":access.as_str(),"refresh_token":refresh.as_str(),"id_token":id_token.as_str()}}))?;
@@ -942,11 +944,18 @@ async fn adopt_oauth(
             for column in ["access_token", "refresh_token", "id_token"] {
                 if text(column)?.is_some_and(|value| !value.is_empty()) { return Err("legacy Vertex identity requires migration"); }
             }
-            let adopted = crate::vertex::adopt(access.as_str(), text("project_id")?.map(str::trim), specific)?;
-            let session = Zeroizing::new(adopted.session().to_string());
-            vertex_upstream = Some(crate::vertex::gemini_base_url(&adopted.project, &adopted.region));
-            // No bearer yet: it is due for the mint at once.
-            (Zeroizing::new(crate::vertex::PENDING_ACCESS_TOKEN.to_owned()), adopted.service_account, session, 1, Some(adopted.client_email), crate::google_service_account::TOKEN_URI)
+            if crate::google_service_account::is_express_api_key(access.as_str()) {
+                let adopted = crate::vertex::adopt_express(access.as_str(), text("project_id")?.map(str::trim), specific)?;
+                vertex_upstream = Some(adopted.base_url);
+                vertex_express = true;
+                (adopted.key, Zeroizing::new(String::new()), Zeroizing::new(adopted.session.to_string()), 1, None, crate::google_service_account::TOKEN_URI)
+            } else {
+                let adopted = crate::vertex::adopt(access.as_str(), text("project_id")?.map(str::trim), specific)?;
+                let session = Zeroizing::new(adopted.session().to_string());
+                vertex_upstream = Some(crate::vertex::gemini_base_url(&adopted.project, &adopted.region));
+                // No bearer yet: it is due for the mint at once.
+                (Zeroizing::new(crate::vertex::PENDING_ACCESS_TOKEN.to_owned()), adopted.service_account, session, 1, Some(adopted.client_email), crate::google_service_account::TOKEN_URI)
+            }
         } else if provider == "gitlab-duo" {
             // Legacy gitlab-duo mapTokens keeps the instance, the GitLab user and the cached
             // direct-access grant; refreshGitLabDuoToken reads the instance and an optional
@@ -1213,7 +1222,7 @@ async fn adopt_oauth(
         }
         // A Kiro API key's bearer never expires (0) and has no refresh token.
         // A Kimi Coding API key does not expire either and has no refresh token.
-        if kiro_api_key || muse_static || kimi_api_key || gitlab_pat || qoder_family { expires = 0; }
+        if kiro_api_key || muse_static || kimi_api_key || gitlab_pat || qoder_family || vertex_express { expires = 0; }
         let label = text("display_name")?.filter(|value| !value.trim().is_empty()).or(text("name")?.filter(|value| !value.trim().is_empty())).unwrap_or(id).trim();
         let email = text("email")?.filter(|value| !value.trim().is_empty()).or(parsed_email.as_deref()).unwrap_or("").trim();
         if crate::control_plane::validate_provider_label(label).is_err() || email.len() > 320 || email.chars().any(char::is_control) { return Err("invalid legacy provider identity"); }
@@ -1259,8 +1268,10 @@ async fn adopt_oauth(
             sqlx::query("INSERT INTO redrouter_provider_model_rules(provider_id,tenant_id,patterns_json,revision) VALUES (?,?,?,1)")
                 .bind(id).bind(tenant).bind(json).execute(&mut db).await.map_err(|_| "cannot preserve legacy model exclusions")?;
         }
-        sqlx::query("INSERT INTO redrouter_control_provider_auth VALUES (?,?,'bearer',?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(label).bind(email).bind(expires).execute(&mut db).await.map_err(|_| "cannot write provider identity")?;
-        if !kiro_api_key && !qoder_family && !gitlab_pat && !kimi_api_key && !muse_static && !cursor_bearer_only {
+        // Legacy buildUrl: an Express key is the `key` query parameter.
+        let auth_scheme = if vertex_express { "query-key" } else { "bearer" };
+        sqlx::query("INSERT INTO redrouter_control_provider_auth VALUES (?,?,?,?,?,?,1)").bind(format!("{id}:1")).bind(id).bind(auth_scheme).bind(label).bind(email).bind(expires).execute(&mut db).await.map_err(|_| "cannot write provider identity")?;
+        if !kiro_api_key && !qoder_family && !gitlab_pat && !kimi_api_key && !muse_static && !cursor_bearer_only && !vertex_express {
             sqlx::query("INSERT INTO redrouter_control_provider_oauth VALUES (?,?,?,0,1)").bind(id).bind(provider).bind(refresh_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth refresh token")?;
         }
         if !kimi_api_key {
