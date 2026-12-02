@@ -391,3 +391,138 @@ async fn a_kie_account_speaks_through_its_task_and_vertex_is_refused() {
     provider_task.abort();
     database.close().await.unwrap();
 }
+
+// Local speech engines (legacy handleAudioSpeech `coqui`, `local-device` and
+// the default branch for `selfhosted-tts`): a keyless Coqui account and a
+// self-hosted TTS account at a literal loopback address send their legacy
+// requests; a host name needs the private-target setting; the local device
+// needs the operator's setting.
+#[tokio::test]
+async fn local_speech_engines_send_their_legacy_requests() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("local-speech.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    // (path, authorization, body)
+    type Seen = Arc<Mutex<Vec<(String, Option<String>, serde_json::Value)>>>;
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let recorder = seen.clone();
+    let app = Router::new().fallback(
+        move |uri: axum::http::Uri, headers: HeaderMap, body: Bytes| {
+            let seen = recorder.clone();
+            async move {
+                seen.lock().unwrap().push((
+                    uri.to_string(),
+                    headers
+                        .get(header::AUTHORIZATION)
+                        .map(|value| value.to_str().unwrap().to_owned()),
+                    serde_json::from_slice(&body).unwrap_or_default(),
+                ));
+                // No content type: the engine's default applies.
+                axum::http::Response::new(Body::from(b"RIFF-local".to_vec()))
+            }
+        },
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for (id, account) in [
+        (
+            "coqui",
+            serde_json::json!({"provider":"coqui","upstream_url":format!("http://{address}/api/tts"),"auth_scheme":"none","label":"Coqui"}),
+        ),
+        (
+            "kokoro",
+            serde_json::json!({"provider":"selfhosted-tts","upstream_url":format!("http://{address}/v1/audio/speech"),"api_key":"local-secret"}),
+        ),
+        (
+            "device",
+            serde_json::json!({"provider":"local-device","upstream_url":"","auth_scheme":"none","label":"Device"}),
+        ),
+    ] {
+        let saved = client
+            .put(format!("{base}/api/admin/providers/{id}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&account)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(saved.status(), StatusCode::OK, "{id}");
+    }
+    // Plain HTTP at a host name is a private target.
+    let refused = client
+        .put(format!("{base}/api/admin/providers/tortoise"))
+        .bearer_auth(ADMIN_KEY)
+        .json(&serde_json::json!({"provider":"tortoise","upstream_url":format!("http://localhost:{}/api/tts", address.port()),"auth_scheme":"none","label":"Tortoise"}))
+        .send()
+        .await
+        .unwrap();
+    assert!(refused.status().is_client_error(), "{}", refused.status());
+    let key = "local-speech-client-key-123456789012345678901";
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/client-keys/local-speech-client"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":"Local speech client","api_key":key,
+                "scopes":["inference:audio"],
+                "allowed_endpoints":["audio"]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    for (model, voice, content_type) in [
+        ("coqui/tts_models/en/ljspeech/tacotron2-DDC", Some("p225"), "audio/wav"),
+        ("selfhosted-tts/kokoro", None, "audio/mpeg"),
+    ] {
+        let mut body = serde_json::json!({"model":model,"input":"Hello"});
+        if let Some(voice) = voice {
+            body["voice"] = serde_json::json!(voice);
+        }
+        let speech = client
+            .post(format!("{base}/v1/audio/speech"))
+            .bearer_auth(key)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(speech.status(), StatusCode::OK, "{model}");
+        assert_eq!(
+            speech.headers()[header::CONTENT_TYPE].to_str().unwrap(),
+            content_type,
+            "{model}"
+        );
+        assert_eq!(speech.bytes().await.unwrap().as_ref(), b"RIFF-local");
+    }
+    // Without RED_ROUTER_LOCAL_DEVICE_TTS=1 nothing runs on the host.
+    let device = client
+        .post(format!("{base}/v1/audio/speech"))
+        .bearer_auth(key)
+        .json(&serde_json::json!({"model":"local-device/default","input":"Hello"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(device.status(), StatusCode::FORBIDDEN);
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].0, "/api/tts");
+    assert_eq!(seen[0].1, None);
+    assert_eq!(seen[0].2, serde_json::json!({"text":"Hello","speaker_id":"p225"}));
+    assert_eq!(seen[1].0, "/v1/audio/speech");
+    assert_eq!(seen[1].1.as_deref(), Some("Bearer local-secret"));
+    assert_eq!(
+        seen[1].2,
+        serde_json::json!({"model":"kokoro","input":"Hello","voice":"alloy","response_format":"mp3","speed":1})
+    );
+    gateway_task.abort();
+    provider_task.abort();
+    database.close().await.unwrap();
+}

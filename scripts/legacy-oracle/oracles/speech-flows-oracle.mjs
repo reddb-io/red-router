@@ -1,7 +1,8 @@
 // Legacy speech handlers whose request or answer the native router shapes
 // itself (`handleAudioSpeech` branches `hyperbolic`, `nvidia-tts`,
 // `huggingface-tts`, `inworld`, `gemini-tts`, `minimax-tts`,
-// `xiaomi-mimo-tts`, `kie-audio` and `aws-polly`), run end to end against scripted provider
+// `xiaomi-mimo-tts`, `kie-audio` and `aws-polly`, and the local and keyless
+// engines `selfhosted-tts`, `coqui`, `tortoise`, `gtts` and `edge-tts`), run end to end against scripted provider
 // answers: each case records the request the handler sent and the response it
 // returned (status, content type, body bytes as base64). Nothing leaves the
 // process.
@@ -41,9 +42,11 @@ const mockFetch = async (url, init = {}) => {
   seen.push({ method: init.method ?? "GET", url: String(url), headers, body: typeof init.body === "string" ? init.body : null });
   const next = script.shift();
   if (!next || next.throw) throw new TypeError("fetch failed");
+  const responseHeaders = new Headers(next.type ? { "content-type": next.type } : {});
+  for (const cookie of next.cookies ?? []) responseHeaders.append("set-cookie", cookie);
   return new Response(new Uint8Array(Buffer.from(next.text, "latin1")), {
     status: next.status ?? 200,
-    headers: next.type ? { "content-type": next.type } : {},
+    headers: responseHeaders,
   });
 };
 
@@ -68,7 +71,56 @@ const polly = (psd, extra = {}) => ({
   ...extra,
 });
 
+// gTTS batchexecute answers: the audio inside a "wrb.fr" entry for jQ1olc.
+const wrb = (audioText) => ({
+  body: `)]}'\n\n123\n${JSON.stringify([["wrb.fr", "jQ1olc", JSON.stringify([b64(audioText)]), null, null, null, "generic"], ["di", 42]])}\n25\n${JSON.stringify([["e", 4, null, null, 123]])}\n`,
+  type: "application/json; charset=utf-8",
+});
+const LONG = "The quick brown fox jumps over the lazy dog near the riverbank while the sun sets slowly behind the distant hills tonight.";
+// Edge TTS: the Bing translator page, then the synthesized audio (at least 1 KiB).
+const page = (cookies = ["MUID=abc123; path=/; secure", "SRCHD=AF=NOFORM; domain=.bing.com; path=/"]) => ({
+  body: '<html><script>var params_AbusePreventionHelper = [1700000000000,"TOKEN-abc",3600000];</script></html>',
+  type: "text/html",
+  cookies,
+});
+const mp3 = (fill) => audio(`ID3${fill.repeat(1100)}`, "audio/mpeg");
+const KEYLESS = { credentials: null };
+
 const cases = [
+  // Self-hosted OpenAI-compatible TTS (the default body, bearer key)
+  ["selfhosted-tts", "kokoro", { input: "Hello", voice: "af_bella", response_format: "wav", speed: 1.2 }, [audio("RIFF-kokoro", "audio/wav")]],
+  ["selfhosted-tts", "kokoro", { input: "Hello", response_format: "flac" }, [audio("ID3-kokoro", null)]],
+  ["selfhosted-tts", "kokoro", { input: "Hello" }, [status(500, { error: { message: "model not loaded" } })]],
+  // Coqui (no authentication, `speaker_id` when a voice is named)
+  ["coqui", "tts_models/en/ljspeech/tacotron2-DDC", { input: "Hello", voice: "p225" }, [audio("RIFF-coqui", "audio/x-wav")], KEYLESS],
+  ["coqui", "tts_models/en/ljspeech/tacotron2-DDC", { input: "Hello" }, [audio("RIFF-coqui", null)], KEYLESS],
+  ["coqui", "tts_models/en/ljspeech/tacotron2-DDC", { input: "Hello" }, [status(500, "speaker not found")], KEYLESS],
+  // Tortoise (the voice `random` unless named)
+  ["tortoise", "tortoise-v2", { input: "Hello" }, [audio("RIFF-tortoise", null)], KEYLESS],
+  ["tortoise", "tortoise-v2", { input: "Hello", voice: "tom" }, [audio("OGG-tortoise", "audio/ogg")], KEYLESS],
+  ["tortoise", "tortoise-v2", { input: "Hello" }, [status(422, { detail: "bad voice" })], KEYLESS],
+  // gTTS (Google Translate batchexecute, 100-unit chunks)
+  ["gtts", "default", { input: "Hello world" }, [wrb("ID3-g1")], KEYLESS],
+  ["gtts", "default", { input: `  ${LONG} `, voice: "pt-BR" }, [wrb("ID3-a"), wrb("ID3-b")], KEYLESS],
+  ["gtts", "fr", { input: "Bonjour" }, [wrb("ID3-fr")], KEYLESS],
+  ["gtts", "default", { input: "Hi", voice: "INVALID!" }, [wrb("ID3-en")], KEYLESS],
+  ["gtts", "default", { input: "x".repeat(150) }, [wrb("ID3-h1"), wrb("ID3-h2")], KEYLESS],
+  ["gtts", "default", { input: "Hello" }, [{ status: 429, body: "Too many requests", type: "text/html" }], KEYLESS],
+  ["gtts", "default", { input: "Hello" }, [{ status: 503, body: "", type: null }], KEYLESS],
+  ["gtts", "default", { input: "Hello" }, [json({ nothing: true })], KEYLESS],
+  ["gtts", "default", { input: `${LONG} more` }, [wrb("ID3-ok"), { status: 500, body: "later failure", type: "text/plain" }], KEYLESS],
+  ["gtts", "default", { input: "Hello" }, [{ throw: true, body: "" }], KEYLESS],
+  ["gtts", "default", { input: "   " }, [], KEYLESS],
+  // Edge TTS (Bing token page, SSML, one retry on 429/403)
+  ["edge-tts", "default", { input: "Hello <b>&", voice: " en-US-AvaNeural " }, [page(), mp3("a")], { ...KEYLESS, clock: true }],
+  ["edge-tts", "default", { input: "Xin chao" }, [page([]), mp3("b")], { ...KEYLESS, clock: true }],
+  ["edge-tts", "default", { input: "Hi", voice: "en-US-JennyFemaleNeural" }, [page(), status(429, "slow down"), page(["MUID=fresh"]), mp3("c")], { ...KEYLESS, clock: true }],
+  ["edge-tts", "default", { input: "Hi", voice: "en-GB-RyanNeural" }, [page(), status(403, "no"), page(), { status: 403, body: "x".repeat(300), type: "text/plain" }], { ...KEYLESS, clock: true }],
+  ["edge-tts", "default", { input: "Hi" }, [{ status: 500, body: "down", type: "text/html" }], { ...KEYLESS, clock: true }],
+  ["edge-tts", "default", { input: "Hi" }, [{ body: "<html>no token</html>", type: "text/html" }], { ...KEYLESS, clock: true }],
+  ["edge-tts", "default", { input: "Hi" }, [page(), audio("ID3-short", "audio/mpeg")], { ...KEYLESS, clock: true }],
+  ["edge-tts", "default", { input: "Hi" }, [page(), { status: 400, body: "", type: null }], { ...KEYLESS, clock: true }],
+  ["edge-tts", "default", { input: "Hi" }, [page(), { throw: true, body: "" }], { ...KEYLESS, clock: true }],
   // Hyperbolic
   ["hyperbolic", "melo-tts", { input: "Hello", voice: "nova" }, [json({ audio: b64("ID3-hyperbolic") })]],
   ["hyperbolic", "melo-tts", { input: "Hello" }, [status(401, { error: { message: "bad key" } })]],
@@ -135,6 +187,7 @@ const cases = [
 ];
 
 const results = [];
+let tick = 0;
 const RealDate = Date;
 class FixedDate extends RealDate {
   constructor(...args) {
@@ -150,11 +203,21 @@ for (const [provider, model, fields, responses, options = {}] of cases) {
   const registry = AUDIO_SPEECH_PROVIDERS[options.registry ?? provider];
   const body = { model: `${options.registry ?? provider}/${model}`, ...fields };
   if (options.now) globalThis.Date = FixedDate;
+  // The Edge TTS token cache lasts five minutes: each case starts an hour on.
+  if (options.clock) {
+    tick += 1;
+    const at = FIXED_NOW + tick * 3_600_000;
+    globalThis.Date = class extends RealDate {
+      static now() {
+        return at;
+      }
+    };
+  }
   let response;
   try {
     response = await handleAudioSpeech({
       body,
-      credentials: options.credentials ?? { apiKey: "secret" },
+      credentials: options.credentials === undefined ? { apiKey: "secret" } : options.credentials,
       resolvedProvider: registry,
       resolvedModel: model,
     });
@@ -169,7 +232,7 @@ for (const [provider, model, fields, responses, options = {}] of cases) {
     ...(options.key ? { key: options.key } : {}),
     ...(options.now ? { now: options.now / 1000 } : {}),
     body: fields,
-    responses: responses.map((response) => ({ status: response.status ?? 200, body: response.body, type: response.type ?? null, ...(response.throw ? { throw: true } : {}) })),
+    responses: responses.map((response) => ({ status: response.status ?? 200, body: response.body, type: response.type ?? null, ...(response.cookies ? { cookies: response.cookies } : {}), ...(response.throw ? { throw: true } : {}) })),
     requests: seen,
     result: {
       status: response.status,
