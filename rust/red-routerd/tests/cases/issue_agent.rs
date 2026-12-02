@@ -159,7 +159,7 @@ async fn issue_agent_runs_are_audited_and_reports_reach_github() {
     let (_, body) = call(reqwest::Method::POST, "/api/issue-agent/runs", Some(live)).await;
     assert_eq!(body["runner"], "omniroute-chat-completions", "{body}");
     assert!(body["completion"].is_object(), "{body}");
-    assert_eq!(std::fs::read_to_string(&audit).unwrap().lines().count(), 2);
+    assert_eq!(std::fs::read_to_string(audit).unwrap().lines().count(), 2);
 
     // Reports are logged only without a GitHub repository.
     let report = serde_json::json!({
@@ -183,7 +183,7 @@ async fn issue_agent_runs_are_audited_and_reports_reach_github() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
     // With a repository and token the report opens a GitHub issue.
-    control_handle.set_issue_agent(config(true, Some(github_url.clone())));
+    control_handle.set_issue_agent(config(true, Some(github_url)));
     let (status, body) = call(
         reqwest::Method::POST,
         "/api/v1/issues/report",

@@ -1000,10 +1000,10 @@ mod tests {
             ("SystemRoot", "C:\\Windows"),
         ]);
         assert_eq!(
-            filtered_env(&[], false, &lookup),
+            filtered_env(&[], false, lookup),
             vec![("PATH".to_owned(), "/bin".to_owned())]
         );
-        let extended = filtered_env(&["env".to_owned()], true, &lookup);
+        let extended = filtered_env(&["env".to_owned()], true, lookup);
         assert_eq!(
             extended,
             vec![

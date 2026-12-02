@@ -223,7 +223,10 @@ struct Discovered {
 
 /// Legacy `scanPluginDir`: the valid plugins of a directory's visible
 /// subdirectories and why the others were skipped.
-fn scan_dir(dir: &Path) -> Result<(Vec<Discovered>, Vec<(String, String)>), String> {
+/// The plugins a scan found and the skipped directories with their reason.
+type Scan = (Vec<Discovered>, Vec<(String, String)>);
+
+fn scan_dir(dir: &Path) -> Result<Scan, String> {
     let mut found = Vec::new();
     let mut errors = Vec::new();
     let entries = match std::fs::read_dir(dir) {
