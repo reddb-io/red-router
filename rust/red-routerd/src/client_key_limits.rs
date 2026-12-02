@@ -28,6 +28,12 @@ pub(crate) const MAX_RATE_WINDOW_LIMIT: u32 = 10_000_000;
 pub(crate) const MAX_KEY_GROUPS: usize = 64;
 /// The longest key group id.
 const MAX_KEY_GROUP_ID: usize = 128;
+/// Legacy `MAX_TAGS`: the most tags a key carries.
+const MAX_KEY_TAGS: usize = 20;
+/// Legacy `MAX_TAG_LENGTH`, in UTF-16 code units.
+const MAX_KEY_TAG_UNITS: usize = 32;
+/// The longest creation timestamp a key keeps.
+const MAX_CREATED_AT: usize = 64;
 
 /// A legacy custom rate rule (`api_keys.rate_limits`, `{limit, window}`) on
 /// a window other than the minute and the day, which are the key's
@@ -75,6 +81,16 @@ pub struct KeyRuntimeLimits {
     /// (legacy `resolveGuardrails`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<String>,
+    /// Legacy API key tags (the `api_key_tags` key-value namespace),
+    /// normalized like `snapshotApiKeyTags`. Labels only; nothing on the
+    /// request path reads them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// When the key was created (legacy `api_keys.created_at`, an ISO
+    /// timestamp, kept verbatim on import); none for a native key created
+    /// before the time was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
 }
 
 impl KeyRuntimeLimits {
@@ -107,6 +123,12 @@ impl KeyRuntimeLimits {
             || self.groups.iter().enumerate().any(|(index, group)| {
                 !valid_group_id(group) || self.groups[..index].contains(group)
             })
+            || normalize_tags(self.tags.iter().map(String::as_str)) != self.tags
+            || self.created_at.as_deref().is_some_and(|created| {
+                created.is_empty()
+                    || created.len() > MAX_CREATED_AT
+                    || created.chars().any(char::is_control)
+            })
         {
             return Err("invalid client key runtime limits");
         }
@@ -133,6 +155,37 @@ pub(crate) fn valid_group_id(group: &str) -> bool {
         && group.len() <= MAX_KEY_GROUP_ID
         && group.trim() == group
         && !group.chars().any(char::is_control)
+}
+
+/// Legacy `snapshotApiKeyTags`: each tag trimmed and cut to 32 UTF-16
+/// units (never splitting a pair), empty and case-insensitively repeated
+/// tags dropped, at most 20.
+pub(crate) fn normalize_tags<'a>(tags: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut normalized: Vec<String> = Vec::new();
+    for raw in tags {
+        let trimmed = crate::cursor_proto::js_trim(raw);
+        let mut used = 0;
+        let end = trimmed
+            .char_indices()
+            .find(|(_, character)| {
+                used += character.len_utf16();
+                used > MAX_KEY_TAG_UNITS
+            })
+            .map_or(trimmed.len(), |(index, _)| index);
+        let tag = &trimmed[..end];
+        if tag.is_empty()
+            || normalized
+                .iter()
+                .any(|seen| seen.to_lowercase() == tag.to_lowercase())
+        {
+            continue;
+        }
+        normalized.push(tag.to_owned());
+        if normalized.len() >= MAX_KEY_TAGS {
+            break;
+        }
+    }
+    normalized
 }
 
 /// Legacy `extractExternalSessionId`, else `generateSessionId(body)`: the
@@ -291,6 +344,8 @@ mod tests {
             daily_spend_limit_microusd: Some(5_000_000),
             weekly_spend_limit_microusd: Some(20_000_000),
             groups: vec!["team-b".to_owned(), "team-a".to_owned()],
+            tags: vec!["prod".to_owned(), "Team".to_owned()],
+            created_at: Some("2026-01-02T03:04:05.678Z".to_owned()),
         };
         assert_eq!(KeyRuntimeLimits::decode(&limits.encode()).unwrap(), limits);
         assert!(KeyRuntimeLimits::decode(r#"{"groups":["a","a"]}"#).is_err());
@@ -315,6 +370,23 @@ mod tests {
         );
         assert!(KeyRuntimeLimits::decode(r#"{"max_sessions":10001}"#).is_err());
         assert!(KeyRuntimeLimits::decode(r#"{"other":1}"#).is_err());
+        assert!(KeyRuntimeLimits::decode(r#"{"tags":["a","A"]}"#).is_err());
+        assert!(KeyRuntimeLimits::decode(r#"{"tags":[" a"]}"#).is_err());
+        assert!(KeyRuntimeLimits::decode(r#"{"created_at":""}"#).is_err());
+    }
+
+    #[test]
+    fn tags_normalize_like_the_legacy_snapshot() {
+        let long = "x".repeat(40);
+        assert_eq!(
+            normalize_tags([" a ", "A", "", "  ", "b", long.as_str()]),
+            vec!["a".to_owned(), "b".to_owned(), "x".repeat(32)]
+        );
+        // A pair straddling unit 32 is dropped whole.
+        let emoji = format!("{}\u{1F600}", "y".repeat(31));
+        assert_eq!(normalize_tags([emoji.as_str()]), vec!["y".repeat(31)]);
+        let many: Vec<String> = (0..30).map(|index| format!("t{index}")).collect();
+        assert_eq!(normalize_tags(many.iter().map(String::as_str)).len(), 20);
     }
 
     #[test]

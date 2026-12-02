@@ -1043,6 +1043,9 @@ pub struct ProviderDiagnosticView {
 pub struct ClientKeyInput {
     pub label: String,
     pub api_key: Option<String>,
+    /// Omitted keeps the key's tags; normalized like the legacy
+    /// `snapshotApiKeyTags`.
+    pub tags: Option<Vec<String>>,
     pub tenant_id: Option<String>,
     pub model_id_format: Option<String>,
     pub model_access_mode: Option<String>,
@@ -1102,6 +1105,8 @@ pub struct ClientKeyInput {
 #[serde(deny_unknown_fields)]
 pub struct ClientKeyIssueInput {
     pub label: String,
+    /// The key's tags; normalized like the legacy `snapshotApiKeyTags`.
+    pub tags: Option<Vec<String>>,
     pub tenant_id: Option<String>,
     pub model_id_format: Option<String>,
     pub model_access_mode: Option<String>,
@@ -1280,6 +1285,7 @@ impl ClientKeyIssueInput {
         ClientKeyInput {
             label: self.label,
             api_key: Some(api_key),
+            tags: self.tags,
             tenant_id: self.tenant_id,
             model_id_format: self.model_id_format,
             model_access_mode: self.model_access_mode,
@@ -1336,6 +1342,11 @@ pub struct ClientKeyView {
     pub rate_windows: Vec<crate::client_key_limits::RateWindow>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<String>,
+    /// The key's tags (legacy API key tags).
+    pub tags: Vec<String>,
+    /// When the key was created, as an ISO timestamp; none for a key created
+    /// before the time was recorded.
+    pub created_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daily_spend_limit_usd: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -9734,6 +9745,18 @@ impl ControlPlane {
                 if let Some(groups) = input.groups.clone() {
                     limits.groups = groups;
                 }
+                if let Some(tags) = &input.tags {
+                    limits.tags =
+                        crate::client_key_limits::normalize_tags(tags.iter().map(String::as_str));
+                }
+                if existing.is_none() {
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map_err(|_| "system clock is before the Unix epoch")?;
+                    limits.created_at = Some(crate::proxy_registry::iso(
+                        i64::try_from(now.as_millis()).map_err(|_| "system clock overflow")?,
+                    ));
+                }
                 if let Some(usd) = input.daily_spend_limit_usd {
                     limits.daily_spend_limit_microusd = crate::spend_windows::limit_micros(usd)?;
                 }
@@ -14363,6 +14386,8 @@ fn client_view(record: &StoredClientKey) -> Result<ClientKeyView, &'static str> 
         compression_disabled: limits.compression_disabled,
         rate_windows: limits.rate_windows.clone(),
         groups: limits.groups.clone(),
+        tags: limits.tags.clone(),
+        created_at: limits.created_at.clone(),
         daily_spend_limit_usd: limits
             .daily_spend_limit_microusd
             .map(|micros| micros as f64 / 1_000_000.0),

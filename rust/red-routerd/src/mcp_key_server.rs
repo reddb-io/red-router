@@ -2192,16 +2192,16 @@ async fn key_view(
 }
 
 /// Legacy `publicLegacyKey`: never a spread of the record, which holds the
-/// credential. The native store keeps no key tags or creation time.
+/// credential.
 fn public_key(key: &ClientKeyView) -> Value {
     json!({
         "id": key.id,
         "name": key.label,
         "role": if key.scopes.iter().any(|scope| scope == "manage") { "admin" } else { "standard" },
-        "tags": [],
+        "tags": key.tags,
         "id_format": key.model_id_format,
         "is_active": key.enabled,
-        "created_at": null,
+        "created_at": key.created_at,
         "limits": {
             "rpm": key.max_requests_per_minute,
             "tokensPerDay": key.max_tokens_per_day,
@@ -2234,28 +2234,17 @@ fn public_key(key: &ClientKeyView) -> Value {
 /// Legacy `snapshotApiKeyTags`: trimmed, 32 units, case-insensitively unique,
 /// at most 20.
 fn normalize_tags(tags: &[Value]) -> Vec<String> {
-    let mut normalized: Vec<String> = Vec::new();
-    for tag in tags.iter().filter_map(Value::as_str) {
-        let tag = utf16_prefix(js_trim(tag), 32);
-        if tag.is_empty()
-            || normalized
-                .iter()
-                .any(|seen| seen.to_lowercase() == tag.to_lowercase())
-        {
-            continue;
-        }
-        normalized.push(tag.to_owned());
-        if normalized.len() >= 20 {
-            break;
-        }
-    }
-    normalized
+    crate::client_key_limits::normalize_tags(tags.iter().filter_map(Value::as_str))
 }
 
 /// The native key a create call issues: a standard key with the requested
 /// limits. A legacy limit is checked after the fact, so a token or spend cap
 /// reserves the smallest unit per request instead of an estimate.
-fn issue_input(args: &Args, tenant: &str) -> Result<ClientKeyIssueInput, ToolError> {
+fn issue_input(
+    args: &Args,
+    tenant: &str,
+    tags: &[String],
+) -> Result<ClientKeyIssueInput, ToolError> {
     let limits = args.get("limits").and_then(Value::as_object);
     let limit = |key: &str| limits.and_then(|limits| limits.get(key)).cloned();
     let whole = |key: &str| {
@@ -2265,6 +2254,7 @@ fn issue_input(args: &Args, tenant: &str) -> Result<ClientKeyIssueInput, ToolErr
     };
     let mut input = json!({
         "label": args.get("name").and_then(Value::as_str).unwrap_or_default(),
+        "tags": tags,
         "tenant_id": tenant,
         "model_id_format": args.get("id_format").and_then(Value::as_str).unwrap_or("prefixed"),
     });
@@ -2298,13 +2288,7 @@ async fn create_api_key(
         .and_then(Value::as_array)
         .map(|tags| normalize_tags(tags))
         .unwrap_or_default();
-    if !tags.is_empty() {
-        return Err(tool_error(
-            "unsupported_tags",
-            "API key tags are not supported by this router",
-        ));
-    }
-    let input = issue_input(args, &caller.tenant_id)?;
+    let input = issue_input(args, &caller.tenant_id, &tags)?;
     let actor = format!("mcp:{}", caller.key_id);
     let (view, secret) = control
         .issue_client_key_as(input, &actor, Some(caller.tenant_id.as_str()))
@@ -2315,7 +2299,6 @@ async fn create_api_key(
         .rev()
         .nth(3)
         .map_or(0, |(index, _)| index);
-    let now = unix_ms()?;
     Ok(json!({
         "api_key": {
             "id": view.id,
@@ -2328,7 +2311,7 @@ async fn create_api_key(
             "model_access": null,
             "bound_accounts": null,
             "role": "standard",
-            "created_at": iso(now)
+            "created_at": view.created_at
         },
         "key": secret.as_str(),
         "note": "Give this key to the client that needs it. It is also shown in Endpoint & Keys."

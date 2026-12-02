@@ -743,3 +743,36 @@ async fn key_groups_import_in_legacy_order_only_when_they_leave_models_allowed()
     assert!(limits("second").get("groups").is_none());
     db.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn key_tags_and_creation_times_import_with_the_keys() {
+    let (_dir, source, dest, url) = fixture().await;
+    let mut input = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        r#"
+        UPDATE api_keys SET created_at='2025-03-04T05:06:07.890Z' WHERE id='first';
+        INSERT INTO key_value VALUES ('api_key_tags','first','[" prod ","Prod","ci",""]'), ('api_key_tags','second','not json');
+        "#,
+    )
+    .execute(&mut input)
+    .await
+    .unwrap();
+    input.close().await.unwrap();
+    legacy_keys::import(&source, &dest).await.unwrap();
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    let keys = db.client_keys().await.unwrap();
+    let limits = |id: &str| {
+        let key = keys.iter().find(|key| key.id == id).unwrap();
+        serde_json::from_str::<serde_json::Value>(&key.limits_json).unwrap()
+    };
+    // Tags normalize like the legacy snapshot; created_at imports verbatim.
+    assert_eq!(limits("first")["tags"], serde_json::json!(["prod", "ci"]));
+    assert_eq!(limits("first")["created_at"], "2025-03-04T05:06:07.890Z");
+    // A stored list that does not parse reads as no tags, as the legacy
+    // getApiKeyTags does.
+    assert!(limits("second").get("tags").is_none());
+    assert!(limits("second").get("created_at").is_none());
+    db.close().await.unwrap();
+}

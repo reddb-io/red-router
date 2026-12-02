@@ -161,9 +161,9 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
         if unsupported_token_limits != 0 {
             return Err("provider or global token limits require migration; no keys imported");
         }
-        let settings: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM key_value WHERE (namespace='settings' AND ((key IN ('disabledModels','modelVisibilityAllowlist','modelVisibilityDenylist') AND COALESCE(trim(value),'') NOT IN ('[]','null')) OR (key IN ('hidePaidModels','excludeTosAvoid','hideAutoCombos') AND COALESCE(trim(value),'') NOT IN ('false','null')) OR (key='freeAccessPolicy' AND COALESCE(trim(value),'') NOT IN ('\"off\"','null')))) OR (namespace='api_key_tags')")
+        let settings: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM key_value WHERE (namespace='settings' AND ((key IN ('disabledModels','modelVisibilityAllowlist','modelVisibilityDenylist') AND COALESCE(trim(value),'') NOT IN ('[]','null')) OR (key IN ('hidePaidModels','excludeTosAvoid','hideAutoCombos') AND COALESCE(trim(value),'') NOT IN ('false','null')) OR (key='freeAccessPolicy' AND COALESCE(trim(value),'') NOT IN ('\"off\"','null'))))")
             .fetch_one(&mut *snapshot).await.map_err(|_| "cannot inspect legacy settings")?;
-        if settings != 0 { return Err("legacy model policy or key tags require migration; no keys imported"); }
+        if settings != 0 { return Err("legacy model policy requires migration; no keys imported"); }
         let prefer_claude: Option<String> = sqlx::query_scalar("SELECT value FROM key_value WHERE namespace='settings' AND key='preferClaudeCodeForUnprefixedClaudeModels'")
             .fetch_optional(&mut *snapshot).await.map_err(|_| "cannot inspect legacy Claude routing setting")?;
         let prefer_claude_code = match prefer_claude.as_deref() {
@@ -178,7 +178,7 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                 .fetch_one(&mut *target).await.map_err(|_| "destination key schema unavailable")?;
             if count != 0 { return Err("destination key tables must be empty; no keys imported"); }
         }
-        let rows = sqlx::query("SELECT k.*, unixepoch(k.expires_at) AS __expiry, (SELECT value FROM key_value WHERE namespace='api_key_id_format' AND key=k.id) AS __format, (SELECT value FROM key_value WHERE namespace='api_key_usage_attributes' AND key=k.id) AS __attributes FROM api_keys k ORDER BY k.id LIMIT 10001")
+        let rows = sqlx::query("SELECT k.*, unixepoch(k.expires_at) AS __expiry, (SELECT value FROM key_value WHERE namespace='api_key_id_format' AND key=k.id) AS __format, (SELECT value FROM key_value WHERE namespace='api_key_usage_attributes' AND key=k.id) AS __attributes, (SELECT value FROM key_value WHERE namespace='api_key_tags' AND key=k.id) AS __tags FROM api_keys k ORDER BY k.id LIMIT 10001")
             .fetch_all(&mut *snapshot).await.map_err(|_| "cannot read legacy keys")?;
         if rows.len() > 10_000 { return Err("too many legacy keys; no keys imported"); }
         sqlx::query("CREATE TABLE IF NOT EXISTS redrouter_legacy_key_migration (key_id TEXT PRIMARY KEY, source_is_active BIGINT NOT NULL, source_is_banned BIGINT NOT NULL, source_revoked_at TEXT)")
@@ -230,6 +230,8 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                 daily_spend_limit_microusd: None,
                 weekly_spend_limit_microusd: None,
                 groups: Vec::new(),
+                tags: Vec::new(),
+                created_at: None,
             };
             if number("chaos_mode_enabled")?.unwrap_or(0) != 0 { return Err("legacy key policy is unsupported; no keys imported"); }
             let usage_limit_enabled = match number("usage_limit_enabled")?.unwrap_or(0) {
@@ -270,6 +272,15 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                 daily_spend_limit_microusd: spend_limit("daily_usage_limit_usd")?,
                 weekly_spend_limit_microusd: spend_limit("weekly_usage_limit_usd")?,
                 groups,
+                // Legacy getApiKeyTags: a stored list that does not parse
+                // reads as no tags.
+                tags: get("__tags")?
+                    .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+                    .map(|tags| crate::client_key_limits::normalize_tags(tags.iter().map(String::as_str)))
+                    .unwrap_or_default(),
+                // The legacy timestamp is display metadata; it imports
+                // verbatim when present.
+                created_at: get("created_at")?.filter(|created| !created.is_empty()),
                 ..limits
             };
             limits.validate().map_err(|_| "unsupported legacy key limits; no keys imported")?;
