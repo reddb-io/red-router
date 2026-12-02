@@ -11,8 +11,8 @@ async fn mistral_chat_accounts_serve_document_ocr() {
     let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
         .await
         .unwrap();
-    let seen: Arc<Mutex<Vec<(Option<String>, serde_json::Value)>>> =
-        Arc::new(Mutex::new(Vec::new()));
+    type Seen = Arc<Mutex<Vec<(Option<String>, serde_json::Value)>>>;
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
     let recorded = seen.clone();
     let app = Router::new().route(
         "/v1/ocr",
