@@ -1,0 +1,388 @@
+{
+ "requests": [
+  {
+   "base": "https://res.cognitiveservices.azure.com",
+   "document": {
+    "type": "document_url",
+    "document_url": "https://docs.example/a.pdf"
+   },
+   "url": "https://res.cognitiveservices.azure.com/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"urlSource\":\"https://docs.example/a.pdf\"}"
+  },
+  {
+   "base": "https://res.cognitiveservices.azure.com",
+   "document": {
+    "type": "image_url",
+    "image_url": "https://img.example/b.png"
+   },
+   "url": "https://res.cognitiveservices.azure.com/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"urlSource\":\"https://img.example/b.png\"}"
+  },
+  {
+   "base": "https://res.cognitiveservices.azure.com",
+   "document": {
+    "document_url": "data:application/pdf;base64,QUJD"
+   },
+   "url": "https://res.cognitiveservices.azure.com/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"base64Source\":\"QUJD\"}"
+  },
+  {
+   "base": "https://res.cognitiveservices.azure.com",
+   "document": {
+    "image_url": "data:image/png;base64"
+   },
+   "url": "https://res.cognitiveservices.azure.com/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"base64Source\":\"\"}"
+  },
+  {
+   "base": "https://res.cognitiveservices.azure.com",
+   "document": {
+    "document_url": "",
+    "image_url": "https://img.example/c.png"
+   },
+   "url": "https://res.cognitiveservices.azure.com/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{}"
+  },
+  {
+   "base": "https://res.cognitiveservices.azure.com",
+   "document": {
+    "document_url": null,
+    "image_url": "https://img.example/d.png"
+   },
+   "url": "https://res.cognitiveservices.azure.com/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"urlSource\":\"https://img.example/d.png\"}"
+  },
+  {
+   "base": "https://res.cognitiveservices.azure.com",
+   "document": {
+    "image_url": {
+     "url": "https://img.example/e.png"
+    }
+   },
+   "url": "https://res.cognitiveservices.azure.com/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"urlSource\":\"[object Object]\"}"
+  },
+  {
+   "base": "https://res.cognitiveservices.azure.com",
+   "document": {
+    "document_url": 42
+   },
+   "url": "https://res.cognitiveservices.azure.com/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"urlSource\":\"42\"}"
+  },
+  {
+   "base": "https://res.cognitiveservices.azure.com",
+   "document": {},
+   "url": "https://res.cognitiveservices.azure.com/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{}"
+  },
+  {
+   "base": "https://res.example/sub///",
+   "document": {
+    "type": "document_url",
+    "document_url": "https://docs.example/a.pdf"
+   },
+   "url": "https://res.example/sub/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"urlSource\":\"https://docs.example/a.pdf\"}"
+  },
+  {
+   "base": "https://res.example/sub///",
+   "document": {
+    "type": "image_url",
+    "image_url": "https://img.example/b.png"
+   },
+   "url": "https://res.example/sub/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"urlSource\":\"https://img.example/b.png\"}"
+  },
+  {
+   "base": "https://res.example/sub///",
+   "document": {
+    "document_url": "data:application/pdf;base64,QUJD"
+   },
+   "url": "https://res.example/sub/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"base64Source\":\"QUJD\"}"
+  },
+  {
+   "base": "https://res.example/sub///",
+   "document": {
+    "image_url": "data:image/png;base64"
+   },
+   "url": "https://res.example/sub/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"base64Source\":\"\"}"
+  },
+  {
+   "base": "https://res.example/sub///",
+   "document": {
+    "document_url": "",
+    "image_url": "https://img.example/c.png"
+   },
+   "url": "https://res.example/sub/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{}"
+  },
+  {
+   "base": "https://res.example/sub///",
+   "document": {
+    "document_url": null,
+    "image_url": "https://img.example/d.png"
+   },
+   "url": "https://res.example/sub/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"urlSource\":\"https://img.example/d.png\"}"
+  },
+  {
+   "base": "https://res.example/sub///",
+   "document": {
+    "image_url": {
+     "url": "https://img.example/e.png"
+    }
+   },
+   "url": "https://res.example/sub/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"urlSource\":\"[object Object]\"}"
+  },
+  {
+   "base": "https://res.example/sub///",
+   "document": {
+    "document_url": 42
+   },
+   "url": "https://res.example/sub/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{\"urlSource\":\"42\"}"
+  },
+  {
+   "base": "https://res.example/sub///",
+   "document": {},
+   "url": "https://res.example/sub/documentintelligence/documentModels/prebuilt-read:analyze?api-version=2024-11-30&outputContentFormat=markdown",
+   "headers": {
+    "Content-Type": "application/json",
+    "Ocp-Apim-Subscription-Key": "azure-key"
+   },
+   "body": "{}"
+  }
+ ],
+ "parsed": [
+  {
+   "answer": {
+    "status": "succeeded",
+    "analyzeResult": {
+     "content": "# Title\nbody",
+     "pages": [
+      {},
+      {},
+      {}
+     ]
+    }
+   },
+   "result": {
+    "pages": [
+     {
+      "index": 0,
+      "markdown": "# Title\nbody"
+     }
+    ],
+    "model": "prebuilt-read",
+    "usage_info": {
+     "pages_processed": 3
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": "succeeded",
+    "analyzeResult": {
+     "content": "x"
+    }
+   },
+   "result": {
+    "pages": [
+     {
+      "index": 0,
+      "markdown": "x"
+     }
+    ],
+    "model": "prebuilt-read",
+    "usage_info": {
+     "pages_processed": 1
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": "succeeded",
+    "analyzeResult": {
+     "pages": []
+    }
+   },
+   "result": {
+    "pages": [
+     {
+      "index": 0,
+      "markdown": ""
+     }
+    ],
+    "model": "prebuilt-read",
+    "usage_info": {
+     "pages_processed": 0
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": "succeeded",
+    "analyzeResult": {
+     "content": null,
+     "pages": "ab"
+    }
+   },
+   "result": {
+    "pages": [
+     {
+      "index": 0,
+      "markdown": ""
+     }
+    ],
+    "model": "prebuilt-read",
+    "usage_info": {
+     "pages_processed": 2
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": "succeeded",
+    "analyzeResult": {
+     "content": 7,
+     "pages": {}
+    }
+   },
+   "result": {
+    "pages": [
+     {
+      "index": 0,
+      "markdown": 7
+     }
+    ],
+    "model": "prebuilt-read",
+    "usage_info": {
+     "pages_processed": 1
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": "succeeded"
+   },
+   "result": {
+    "pages": [
+     {
+      "index": 0,
+      "markdown": ""
+     }
+    ],
+    "model": "prebuilt-read",
+    "usage_info": {
+     "pages_processed": 1
+    }
+   }
+  },
+  {
+   "answer": {},
+   "result": {
+    "pages": [
+     {
+      "index": 0,
+      "markdown": ""
+     }
+    ],
+    "model": "prebuilt-read",
+    "usage_info": {
+     "pages_processed": 1
+    }
+   }
+  },
+  {
+   "answer": [],
+   "result": {
+    "pages": [
+     {
+      "index": 0,
+      "markdown": ""
+     }
+    ],
+    "model": "prebuilt-read",
+    "usage_info": {
+     "pages_processed": 1
+    }
+   }
+  },
+  {
+   "answer": null,
+   "thrown": true
+  }
+ ]
+}

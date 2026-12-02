@@ -13,6 +13,9 @@
 
 use serde_json::{Map, Value};
 
+/// The Azure Document Intelligence OCR provider (legacy `ocrRegistry`).
+pub(crate) const AZURE_DOCUMENT_INTELLIGENCE: &str = "azure-document-intelligence";
+
 /// The legacy fallback when no Kie callback URL is configured.
 const KIE_CALLBACK_FALLBACK: &str = "https://omniroute.local/api/kie/callback";
 
@@ -37,6 +40,9 @@ pub(crate) fn default_base_url(provider: &str) -> Option<&'static str> {
         // UC's metered uc-direct REST API (a `uai_` key); its persona web
         // session has no native credential.
         "uc" => Some("https://api.uncensored.com/api/v1"),
+        // Azure Document Intelligence OCR: the account names its resource
+        // endpoint (the legacy registry has no base).
+        AZURE_DOCUMENT_INTELLIGENCE => Some(""),
         // The local engines (`authType: "none"`): an operator configures the
         // base, reached only when private targets are allowed (a literal
         // loopback address always is).

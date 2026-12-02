@@ -7875,6 +7875,10 @@ impl ControlPlane {
                 return Err("UC accounts take a uc-direct API key (uai_...)");
             }
             input.upstream_url = match input.upstream_url.trim() {
+                // An Azure Document Intelligence account has no public base.
+                "" if default_base.is_empty() => {
+                    return Err("Azure Document Intelligence accounts take their resource endpoint")
+                }
                 "" => default_base.to_owned(),
                 configured => crate::search_providers::normalize_base_url(configured)?,
             };

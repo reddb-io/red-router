@@ -1492,6 +1492,15 @@ pub async fn import(
         if let Some(base) = crate::media_providers::default_base_url(&provider) {
             fixed_url = Some(base.to_owned());
         }
+        // An Azure Document Intelligence connection keeps its resource
+        // endpoint in the provider data (`baseUrl`, legacy withOcrBaseUrl).
+        if provider == crate::media_providers::AZURE_DOCUMENT_INTELLIGENCE {
+            let mut value: serde_json::Value = serde_json::from_str(specific_data.as_deref().filter(|raw| !raw.trim().is_empty()).unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
+            let base = value.as_object_mut().and_then(|object| object.remove("baseUrl"));
+            let base = base.as_ref().and_then(serde_json::Value::as_str).map(str::trim).filter(|base| !base.is_empty()).ok_or("legacy Azure Document Intelligence endpoint is missing")?;
+            fixed_url = Some(crate::search_providers::normalize_base_url(base).map_err(|_| "invalid legacy provider base URL")?);
+            specific_data = Some(value.to_string());
+        }
         // A Jina AI account keeps the legacy embeddings endpoint, beside
         // which it reranks, classifies and segments (the legacy routes use
         // the public API whatever the connection holds).
