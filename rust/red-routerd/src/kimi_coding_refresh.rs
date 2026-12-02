@@ -68,22 +68,6 @@ impl ControlPlane {
         headers
     }
 
-    /// The refresh endpoint: the real one, or the test server's
-    /// `/kimi-coding-refresh` path (the test base every Kiro refresh uses).
-    fn kimi_coding_refresh_endpoint(&self) -> Result<reqwest::Url, OAuthExchangeFailure> {
-        match self.0.oauth_refresh.kiro_test_endpoint.as_ref() {
-            Some(base) => {
-                let mut url = base.clone();
-                url.set_path("/kimi-coding-refresh");
-                url.set_query(None);
-                url.set_fragment(None);
-                Ok(url)
-            }
-            None => reqwest::Url::parse(crate::kimi_coding::REFRESH_URL)
-                .map_err(|_| transient("oauth_client_unconfigured", None)),
-        }
-    }
-
     /// Legacy `refreshKimiCodingToken`: the form grant with the session's
     /// device identity; `invalid_grant` and `invalid_request` need
     /// re-authentication.
@@ -94,11 +78,10 @@ impl ControlPlane {
     ) -> Result<OAuthTokenPair, OAuthExchangeFailure> {
         let refresh_token = validate_oauth_token(refresh_token)?;
         let identity = self.kimi_coding_identity(provider).await;
-        let endpoint = self.kimi_coding_refresh_endpoint()?;
         let response = self
             .0
             .oauth_refresh_client
-            .post(endpoint)
+            .post(self.0.oauth_refresh.kimi_coding_endpoint.clone())
             .headers(crate::kimi_coding::refresh_headers(
                 &identity,
                 &refresh_token,

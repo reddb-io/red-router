@@ -369,6 +369,7 @@ struct OAuthRefreshConfig {
     codebuddy_cn_endpoint: reqwest::Url,
     codebuddy_intl_endpoint: reqwest::Url,
     muse_code_endpoint: reqwest::Url,
+    kimi_coding_endpoint: reqwest::Url,
     /// The test server standing in for every Kiro refresh endpoint.
     kiro_test_endpoint: Option<reqwest::Url>,
     xai_endpoint: reqwest::Url,
@@ -2237,6 +2238,8 @@ impl OAuthRefreshConfig {
             .map_err(|_| "invalid CodeBuddy international refresh URL")?,
             muse_code_endpoint: reqwest::Url::parse(crate::muse_code::MINT_URL)
                 .map_err(|_| "invalid Muse Code key mint URL")?,
+            kimi_coding_endpoint: reqwest::Url::parse(crate::kimi_coding::REFRESH_URL)
+                .map_err(|_| "invalid Kimi Coding refresh URL")?,
             kiro_test_endpoint: None,
             xai_endpoint: reqwest::Url::parse(XAI_OAUTH_TOKEN_URL)
                 .map_err(|_| "invalid xAI OAuth token URL")?,
@@ -2358,6 +2361,10 @@ impl OAuthRefreshConfig {
         muse_code_endpoint.set_path("/muse-code-key");
         muse_code_endpoint.set_query(None);
         muse_code_endpoint.set_fragment(None);
+        let mut kimi_coding_endpoint = codex_endpoint.clone();
+        kimi_coding_endpoint.set_path("/kimi-coding-refresh");
+        kimi_coding_endpoint.set_query(None);
+        kimi_coding_endpoint.set_fragment(None);
         let mut xai_endpoint = codex_endpoint.clone();
         xai_endpoint.set_path("/xai-token");
         xai_endpoint.set_query(None);
@@ -2399,6 +2406,7 @@ impl OAuthRefreshConfig {
             codebuddy_cn_endpoint,
             codebuddy_intl_endpoint,
             muse_code_endpoint,
+            kimi_coding_endpoint,
             kiro_test_endpoint,
             xai_endpoint,
             xai_client_id: "test-xai-client".to_owned(),

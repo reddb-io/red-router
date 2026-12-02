@@ -10,14 +10,25 @@
 //! external id, status, prompt, source, options, result, activities and
 //! error; its timestamps become ISO 8601 instants. The destination tables
 //! must be empty.
+//!
+//! The legacy task routes read an agent's key from its active provider
+//! connection instead (`getCloudAgentCredentials` in
+//! `src/lib/cloudAgent/api.ts`: the first active `provider_connections` row
+//! named after the agent, by priority then most recent update, with a
+//! non-empty `api_key`, else `access_token`). An agent without a
+//! `cloud_agent_credentials` row imports that key, re-encrypted, so an install
+//! that kept its keys only on provider connections keeps working.
 use crate::cloud_agents;
 use crate::control_plane::{cloud_agents_api, memories};
 use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
 use std::path::Path;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Default, serde::Serialize)]
 pub struct CloudAgentImport {
     pub credentials: usize,
+    /// Of `credentials`, the keys read from active provider connections.
+    pub connection_credentials: usize,
     pub tasks: usize,
 }
 
@@ -75,6 +86,62 @@ fn instant(text: &str) -> Option<String> {
     memories::js_date_ms(text).and_then(memories::iso)
 }
 
+/// The key a legacy task route would use for an agent: the first active
+/// provider connection named after it (priority, then most recent update)
+/// with a non-empty trimmed `api_key`, else `access_token`, and that
+/// connection's update instant (now when it has none).
+async fn connection_key(
+    input: &mut SqliteConnection,
+    provider: &str,
+    storage_key: &str,
+) -> Result<Option<(Zeroizing<String>, String)>, &'static str> {
+    let columns: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM pragma_table_info('provider_connections')")
+            .fetch_all(&mut *input)
+            .await
+            .map_err(|_| "cannot inspect legacy provider connections")?;
+    let has = |name: &str| columns.iter().any(|column| column == name);
+    if !has("provider") || !has("is_active") || !(has("api_key") || has("access_token")) {
+        return Ok(None);
+    }
+    let column = |name: &'static str| if has(name) { name } else { "NULL" };
+    let statement = format!(
+        "SELECT {} AS api_key, {} AS access_token, {} AS updated_at FROM provider_connections WHERE provider = ? AND is_active = 1 ORDER BY {} ASC, {} DESC",
+        column("api_key"),
+        column("access_token"),
+        column("updated_at"),
+        column("priority"),
+        column("updated_at"),
+    );
+    let rows = sqlx::query(&statement)
+        .bind(provider)
+        .fetch_all(&mut *input)
+        .await
+        .map_err(|_| "cannot read legacy provider connections")?;
+    for row in &rows {
+        let invalid = |_| "invalid legacy provider connection key";
+        for field in ["api_key", "access_token"] {
+            let Some(stored) = row.try_get::<Option<String>, _>(field).map_err(invalid)? else {
+                continue;
+            };
+            let key = crate::product::decrypt(&stored, Some(storage_key))
+                .map_err(|_| "cannot decrypt legacy provider connection key")?;
+            let key = key.trim();
+            if key.is_empty() {
+                continue;
+            }
+            let updated_at: Option<String> = row.try_get("updated_at").unwrap_or(None);
+            let updated = updated_at
+                .as_deref()
+                .and_then(instant)
+                .or_else(|| memories::iso(memories::now_ms()))
+                .ok_or("invalid legacy provider connection key")?;
+            return Ok(Some((Zeroizing::new(key.to_owned()), updated)));
+        }
+    }
+    Ok(None)
+}
+
 fn json_text(text: Option<String>, fallback: &str) -> String {
     text.filter(|text| serde_json::from_str::<serde_json::Value>(text).is_ok())
         .unwrap_or_else(|| fallback.to_owned())
@@ -108,7 +175,21 @@ async fn copy(
     } else {
         Vec::new()
     };
-    if credentials.is_empty() && tasks.is_empty() {
+    let mut fallback = Vec::new();
+    if has_table(input, "provider_connections").await? {
+        for (provider, _) in cloud_agents::PROVIDERS {
+            let stored = credentials.iter().any(|row| {
+                row.try_get::<String, _>("provider_id").ok().as_deref() == Some(provider)
+            });
+            if stored {
+                continue;
+            }
+            if let Some((key, updated)) = connection_key(input, provider, storage_key).await? {
+                fallback.push((provider, key, updated));
+            }
+        }
+    }
+    if credentials.is_empty() && tasks.is_empty() && fallback.is_empty() {
         return Ok(report);
     }
     let mut target = output
@@ -173,6 +254,22 @@ async fn copy(
             .map_err(|_| "cannot write destination cloud agent credential")?;
         report.credentials += 1;
     }
+    for (provider, key, updated) in &fallback {
+        let encrypted = crate::control_plane::encrypt(
+            key,
+            &cloud_agents_api::credential_aad(provider),
+            storage_key,
+        )?;
+        sqlx::query("INSERT INTO redrouter_cloud_agent_credentials (provider_id, api_key_encrypted, base_url, updated_at) VALUES (?, ?, NULL, ?)")
+            .bind(*provider)
+            .bind(&encrypted)
+            .bind(updated)
+            .execute(&mut *target)
+            .await
+            .map_err(|_| "cannot write destination cloud agent credential")?;
+        report.credentials += 1;
+        report.connection_credentials += 1;
+    }
     for row in &tasks {
         let invalid = |_| "invalid legacy cloud agent task";
         let id: String = row.try_get("id").map_err(invalid)?;
@@ -231,4 +328,99 @@ async fn copy(
         .await
         .map_err(|_| "cannot commit cloud agent import")?;
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY: &str = "0123456789abcdef0123456789abcdef";
+
+    #[tokio::test]
+    async fn agents_without_a_stored_key_import_their_provider_connection_key() {
+        let mut input = SqliteConnection::connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(
+            r#"CREATE TABLE cloud_agent_credentials (provider_id TEXT PRIMARY KEY, api_key_encrypted TEXT NOT NULL, base_url TEXT, updated_at TEXT NOT NULL);
+            INSERT INTO cloud_agent_credentials VALUES ('jules', 'store-jules', NULL, '2026-01-01 00:00:00');
+            CREATE TABLE provider_connections (id TEXT PRIMARY KEY, provider TEXT NOT NULL, priority INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1, access_token TEXT, api_key TEXT, updated_at TEXT);
+            INSERT INTO provider_connections VALUES
+              ('c1', 'jules', 1, 1, NULL, 'connection-jules', '2026-02-01 00:00:00'),
+              ('c2', 'devin', 0, 0, NULL, 'inactive-devin', '2026-02-01 00:00:00'),
+              ('c3', 'devin', 2, 1, NULL, 'second-devin', '2026-02-03 00:00:00'),
+              ('c4', 'devin', 1, 1, ' devin-token ', '  ', '2026-02-02 00:00:00'),
+              ('c5', 'cursor-cloud', 1, 1, NULL, '', '2026-02-02 00:00:00'),
+              ('c6', 'openai', 1, 1, NULL, 'not-an-agent', '2026-02-02 00:00:00');"#,
+        )
+        .execute(&mut input)
+        .await
+        .unwrap();
+        let mut output = SqliteConnection::connect("sqlite::memory:").await.unwrap();
+        let report = copy(&mut input, &mut output, KEY).await.unwrap();
+        assert_eq!(
+            (
+                report.credentials,
+                report.connection_credentials,
+                report.tasks
+            ),
+            (2, 1, 0)
+        );
+        let rows = sqlx::query(
+            "SELECT provider_id, api_key_encrypted, base_url, updated_at FROM redrouter_cloud_agent_credentials ORDER BY provider_id",
+        )
+        .fetch_all(&mut output)
+        .await
+        .unwrap();
+        let stored: Vec<(String, String, Option<String>, String)> = rows
+            .iter()
+            .map(|row| {
+                let provider: String = row.get("provider_id");
+                let key = crate::control_plane::decrypt(
+                    &row.get::<String, _>("api_key_encrypted"),
+                    &cloud_agents_api::credential_aad(&provider),
+                    KEY,
+                )
+                .unwrap();
+                (
+                    provider,
+                    key.as_str().to_owned(),
+                    row.get("base_url"),
+                    row.get("updated_at"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            stored,
+            [
+                (
+                    "devin".to_owned(),
+                    "devin-token".to_owned(),
+                    None,
+                    "2026-02-02T00:00:00.000Z".to_owned()
+                ),
+                (
+                    "jules".to_owned(),
+                    "store-jules".to_owned(),
+                    None,
+                    "2026-01-01T00:00:00.000Z".to_owned()
+                ),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_undecryptable_provider_connection_key_refuses() {
+        let mut input = SqliteConnection::connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(
+            r#"CREATE TABLE provider_connections (id TEXT PRIMARY KEY, provider TEXT NOT NULL, priority INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1, access_token TEXT, api_key TEXT, updated_at TEXT);
+            INSERT INTO provider_connections VALUES ('c1', 'codex-cloud', 1, 1, NULL, 'enc:v1:00:00:00', '2026-02-01 00:00:00');"#,
+        )
+        .execute(&mut input)
+        .await
+        .unwrap();
+        let mut output = SqliteConnection::connect("sqlite::memory:").await.unwrap();
+        assert_eq!(
+            copy(&mut input, &mut output, KEY).await.unwrap_err(),
+            "cannot decrypt legacy provider connection key"
+        );
+    }
 }
