@@ -33,7 +33,8 @@ async fn media_accounts_upscale_images_within_the_key_grants() {
         ));
     }
     let (s1, s2, s3) = (seen.clone(), seen.clone(), seen.clone());
-    let fal_seen: Arc<Mutex<Vec<(Option<String>, String)>>> = Arc::new(Mutex::new(Vec::new()));
+    type FalSeen = Arc<Mutex<Vec<(Option<String>, String)>>>;
+    let fal_seen: FalSeen = Arc::new(Mutex::new(Vec::new()));
     let s4 = fal_seen.clone();
     let app = Router::new()
         .route(
