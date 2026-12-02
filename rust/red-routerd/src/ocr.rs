@@ -145,9 +145,9 @@ async fn azure_poll(
     url: &str,
     credential: &HeaderValue,
     allow_private: bool,
-) -> Result<Value, Response> {
-    let failed = || fail(500, "OCR request failed");
-    let analysis_failed = || fail(502, "OCR analysis failed");
+) -> Result<Value, Box<Response>> {
+    let failed = || Box::new(fail(500, "OCR request failed"));
+    let analysis_failed = || Box::new(fail(502, "OCR analysis failed"));
     let url = reqwest::Url::parse(url).map_err(|_| failed())?;
     let client = crate::control_plane::search::direct_client(&url, allow_private)
         .await
@@ -175,7 +175,7 @@ async fn azure_poll(
             _ => {}
         }
     }
-    Err(fail(504, "OCR analysis timed out"))
+    Err(Box::new(fail(504, "OCR analysis timed out")))
 }
 
 /// Legacy `handleOcr` with `AZURE_DI_TRANSFORMATION` on an Azure Document
@@ -222,7 +222,7 @@ async fn azure_ocr(account: &MediaAccount, model: &str, body: &Map<String, Value
     let data = match poll {
         Some(poll) => match azure_poll(&poll, &credential, account.allow_private).await {
             Ok(data) => data,
-            Err(refusal) => return refusal,
+            Err(refusal) => return *refusal,
         },
         None => match serde_json::from_slice::<Value>(&answer) {
             Ok(data) => data,
