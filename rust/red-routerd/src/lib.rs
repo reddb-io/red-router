@@ -4015,6 +4015,14 @@ pub fn router(state: ProxyState) -> Router {
                 .post(control_plane::memories::create_memory),
         )
         .route(
+            "/api/memory/retrieve-preview",
+            post(control_plane::memory_vectors::retrieve_preview),
+        )
+        .route(
+            "/api/admin/memory/retrieve-preview",
+            post(control_plane::memory_vectors::retrieve_preview),
+        )
+        .route(
             "/api/memory/{id}",
             get(control_plane::memories::get_memory)
                 .put(control_plane::memories::update_memory)
@@ -10294,7 +10302,10 @@ async fn proxy_attempts(
                     | ProviderProtocol::OpenAiResponses
             ) && !memory::no_memory_requested(&original_headers) =>
         {
-            match control.request_memory(identity.id.as_ref(), &parsed).await {
+            match control
+                .request_memory(&state, identity.id.as_ref(), &parsed)
+                .await
+            {
                 Some(request) => {
                     // Legacy pipelineSessionId: the caller's session, else a
                     // fresh request id.

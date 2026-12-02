@@ -47,6 +47,12 @@ pub(crate) struct MemorySettings {
     pub(crate) max_tokens: u32,
     pub(crate) retention_days: u32,
     pub(crate) strategy: Strategy,
+    /// Legacy `memoryEmbeddingProviderModel` under a remote or automatic
+    /// `memoryEmbeddingSource`: the embeddings model, as a client key
+    /// addresses it, that the semantic and hybrid tiers embed with. None
+    /// keeps them on the keyword tier.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) embedding_provider_model: Option<String>,
 }
 
 impl Default for MemorySettings {
@@ -56,13 +62,25 @@ impl Default for MemorySettings {
             max_tokens: 2_000,
             retention_days: 30,
             strategy: Strategy::Hybrid,
+            embedding_provider_model: None,
         }
     }
 }
 
 impl MemorySettings {
     pub(crate) fn validate(&self) -> Result<(), &'static str> {
-        if self.max_tokens > MAX_TOKENS || !RETENTION_DAYS.contains(&self.retention_days) {
+        if self.max_tokens > MAX_TOKENS
+            || !RETENTION_DAYS.contains(&self.retention_days)
+            || self
+                .embedding_provider_model
+                .as_deref()
+                .is_some_and(|model| {
+                    model.is_empty()
+                        || model.len() > 256
+                        || model.trim() != model
+                        || model.chars().any(char::is_control)
+                })
+        {
             return Err("invalid memory settings");
         }
         Ok(())
@@ -120,15 +138,27 @@ pub(crate) fn legacy_settings(rows: &Map<String, Value>) -> MemorySettings {
             Some("hybrid") => Strategy::Hybrid,
             _ => defaults.strategy,
         },
+        // Legacy `resolveEmbeddingSource`: a remote or automatic source embeds
+        // with the configured model (an unknown source normalizes to auto).
+        embedding_provider_model: match rows.get("memoryEmbeddingSource").and_then(Value::as_str) {
+            Some("static" | "transformers") => None,
+            _ => rows
+                .get("memoryEmbeddingProviderModel")
+                .and_then(Value::as_str)
+                .filter(|model| !model.is_empty())
+                .map(str::to_owned),
+        },
     }
 }
 
 /// The legacy settings rows `legacy_settings` reads.
-pub(crate) const LEGACY_KEYS: [&str; 4] = [
+pub(crate) const LEGACY_KEYS: [&str; 6] = [
     "memoryEnabled",
     "memoryMaxTokens",
     "memoryRetentionDays",
     "memoryStrategy",
+    "memoryEmbeddingSource",
+    "memoryEmbeddingProviderModel",
 ];
 
 /// The cutover class of one legacy memory settings row.
@@ -139,10 +169,9 @@ pub(crate) enum LegacySetting {
     Refused(&'static str),
 }
 
-const EMBEDDINGS_GAP: &str = "legacy memory embeddings are not ported";
+const EMBEDDINGS_GAP: &str = "custom memory embedding endpoints are a declared gap";
 const LOCAL_EMBEDDINGS_GAP: &str = "local memory embeddings are a declared gap";
 const RERANK_GAP: &str = "legacy memory reranking is not ported";
-const VECTOR_STORE_GAP: &str = "legacy memory vector stores are not ported";
 const BACKENDS_GAP: &str = "pluggable memory backends (Obsidian, Notion, HTTP) are a declared gap";
 const QDRANT_GAP: &str = "the Qdrant memory backend is a declared gap";
 
@@ -162,6 +191,9 @@ pub(crate) fn classify_legacy_setting(key: &str, value: &Value) -> Option<Legacy
         }
     };
     Some(match key {
+        "memoryEmbeddingSource" if matches!(value.as_str(), Some("static" | "transformers")) => {
+            LegacySetting::Refused(LOCAL_EMBEDDINGS_GAP)
+        }
         _ if LEGACY_KEYS.contains(&key) => {
             let mut rows = Map::new();
             rows.insert(key.to_owned(), value.clone());
@@ -171,11 +203,6 @@ pub(crate) fn classify_legacy_setting(key: &str, value: &Value) -> Option<Legacy
                 LegacySetting::Imported
             }
         }
-        "memoryEmbeddingSource" => refused_unless(
-            !matches!(value.as_str(), Some("remote" | "static" | "transformers")),
-            EMBEDDINGS_GAP,
-        ),
-        "memoryEmbeddingProviderModel" => refused_unless(!configured_string(value), EMBEDDINGS_GAP),
         "memoryEmbeddingCustomBaseUrl" | "memoryEmbeddingCustomModelId" => refused_unless(
             value.as_str().is_none_or(|text| text.trim().is_empty()),
             EMBEDDINGS_GAP,
@@ -185,10 +212,8 @@ pub(crate) fn classify_legacy_setting(key: &str, value: &Value) -> Option<Legacy
         }
         "memoryRerankEnabled" => refused_unless(value.as_bool() != Some(true), RERANK_GAP),
         "memoryRerankProviderModel" => refused_unless(!configured_string(value), RERANK_GAP),
-        "memoryVectorStore" => refused_unless(
-            !matches!(value.as_str(), Some("sqlite-vec" | "qdrant")),
-            VECTOR_STORE_GAP,
-        ),
+        // The native SQLite vectors serve the sqlite-vec store.
+        "memoryVectorStore" => refused_unless(value.as_str() != Some("qdrant"), QDRANT_GAP),
         "memoryPrimaryBackend" => refused_unless(
             value.as_str().is_none_or(|backend| backend == "sqlite"),
             BACKENDS_GAP,
@@ -1049,6 +1074,23 @@ mod tests {
         assert!(validate_setting(serde_json::json!({"retentionDays": 0})).is_err());
         assert!(validate_setting(serde_json::json!({"strategy": "exact"})).is_err());
         assert!(validate_setting(serde_json::json!({"skillsEnabled": true})).is_err());
+        assert!(validate_setting(serde_json::json!({"embeddingProviderModel": " x"})).is_err());
+        assert_eq!(
+            validate_setting(serde_json::json!({"embeddingProviderModel": "memory-embed"}))
+                .unwrap()["embeddingProviderModel"],
+            "memory-embed"
+        );
+        let mut rows = Map::new();
+        rows.insert(
+            "memoryEmbeddingProviderModel".into(),
+            serde_json::json!("openai/te3"),
+        );
+        assert_eq!(
+            legacy_settings(&rows).embedding_provider_model.as_deref(),
+            Some("openai/te3")
+        );
+        rows.insert("memoryEmbeddingSource".into(), serde_json::json!("static"));
+        assert_eq!(legacy_settings(&rows).embedding_provider_model, None);
     }
 
     #[test]
@@ -1080,7 +1122,30 @@ mod tests {
         );
         assert_eq!(
             classify_legacy_setting("memoryEmbeddingSource", &json!("remote")),
+            Some(LegacySetting::AtDefault)
+        );
+        assert_eq!(
+            classify_legacy_setting("memoryEmbeddingSource", &json!("transformers")),
+            Some(LegacySetting::Refused(LOCAL_EMBEDDINGS_GAP))
+        );
+        assert_eq!(
+            classify_legacy_setting(
+                "memoryEmbeddingProviderModel",
+                &json!("openai/text-embedding-3-small")
+            ),
+            Some(LegacySetting::Imported)
+        );
+        assert_eq!(
+            classify_legacy_setting("memoryEmbeddingProviderModel", &json!("")),
+            Some(LegacySetting::AtDefault)
+        );
+        assert_eq!(
+            classify_legacy_setting("memoryEmbeddingCustomModelId", &json!("bge")),
             Some(LegacySetting::Refused(EMBEDDINGS_GAP))
+        );
+        assert_eq!(
+            classify_legacy_setting("memoryVectorStore", &json!("sqlite-vec")),
+            Some(LegacySetting::AtDefault)
         );
         assert_eq!(
             classify_legacy_setting("memoryEmbeddingCustomBaseUrl", &json!("  ")),
@@ -1092,7 +1157,7 @@ mod tests {
         );
         assert_eq!(
             classify_legacy_setting("memoryVectorStore", &json!("qdrant")),
-            Some(LegacySetting::Refused(VECTOR_STORE_GAP))
+            Some(LegacySetting::Refused(QDRANT_GAP))
         );
         assert_eq!(
             classify_legacy_setting("memoryFallbackBackends", &json!([1])),

@@ -83,6 +83,8 @@ pub mod managed_model_aliases;
 pub mod mcp_key_server;
 #[path = "memories.rs"]
 pub mod memories;
+#[path = "memory_vectors.rs"]
+pub mod memory_vectors;
 #[path = "muse_code_refresh.rs"]
 mod muse_code_refresh;
 #[path = "pricing.rs"]
