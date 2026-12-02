@@ -11,19 +11,20 @@
 //! and the compression analytics directly, as the legacy tools wrote its
 //! database directly.
 //!
-//! Legacy observable output is kept where the legacy handler read a field
-//! its source route never returned: the health tool's circuit breakers and
-//! rate limits (`/api/resilience` and `/api/rate-limits` have no such
-//! arrays) are empty, a combo's metrics are `null` (`/api/combos/metrics`
-//! answers `{metrics}`, never keyed by combo), simulated and provider
-//! breaker states are `CLOSED` (the health route's `circuitBreakers` is a
-//! count object), and the analytics totals the cost report, session
-//! snapshot, budget guard and provider metrics read at the top level are
-//! zero or their defaults (the analytics route nests them under `summary`);
-//! the per-provider and per-model rows the legacy analytics route did
-//! return at the top level come from the native usage breakdown, without
-//! the latency, success-rate and last-used columns the native ledger does
-//! not keep.
+//! Where the legacy handler read a field its source route never returned
+//! (so it always answered empty, `null`, `CLOSED` or zero), the tool reports
+//! the native value under the legacy field name instead: the health tool's
+//! circuit breakers are the native provider breakers (one per connection,
+//! from `/api/admin/provider-health`) and its rate limits the connections in
+//! a cooldown or with a model lockout; a combo's metrics are aggregated from
+//! the request log (`ops`); the simulated and provider breaker states are
+//! the worst breaker state of the provider family's connections; the cost
+//! report, session snapshot and budget guard read the analytics `summary`
+//! totals (the snapshot and the guard over the legacy default 30-day range,
+//! which the legacy `period=session` never changed), and the snapshot's
+//! errors and fallbacks come from the request log summary; the provider
+//! metrics come from the request log's latency rows of the last 30 days.
+//! The per-provider and per-model rows come from the native usage breakdown.
 //!
 //! Native mappings: a combo's name is its id, a target's provider is its
 //! connection's provider family (a nested combo is `combo`), quota entries
@@ -38,6 +39,9 @@
 
 use super::*;
 use std::time::Duration;
+
+#[path = "mcp_catalog_ops.rs"]
+mod ops;
 
 /// Legacy `apiFetch` timeout of the advanced tools.
 const ADVANCED_TIMEOUT: Duration = Duration::from_secs(30);
@@ -538,20 +542,168 @@ async fn usage_rows(context: &ToolContext, by: &str, days: i64, advanced: bool) 
         .collect()
 }
 
+/// The usage analytics totals of a range (the native analytics route's
+/// `summary`, which the legacy handlers read at the top level).
+async fn usage_totals(context: &ToolContext, range: &str, advanced: bool) -> Result<Value, String> {
+    let raw = get(
+        context,
+        &format!("/api/usage/analytics?range={range}"),
+        advanced,
+    )
+    .await?;
+    Ok(record(&raw["summary"]).clone())
+}
+
+/// Each provider connection's breaker and availability
+/// (`/api/admin/provider-health`).
+async fn provider_health(context: &ToolContext, advanced: bool) -> Vec<Value> {
+    get(context, "/api/admin/provider-health", advanced)
+        .await
+        .ok()
+        .and_then(|raw| raw["provider_health"].as_array().cloned())
+        .unwrap_or_default()
+}
+
+/// The legacy breaker `STATE` name of a native breaker state.
+fn breaker_state(state: &str) -> &'static str {
+    match state {
+        "open" => "OPEN",
+        "half_open" => "HALF_OPEN",
+        "degraded" => "DEGRADED",
+        _ => "CLOSED",
+    }
+}
+
+fn state_rank(state: &str) -> u8 {
+    match state {
+        "OPEN" => 3,
+        "HALF_OPEN" => 2,
+        "DEGRADED" => 1,
+        _ => 0,
+    }
+}
+
+/// The worst breaker state among a provider family's connections
+/// (`CLOSED` when none has a breaker).
+fn family_state(
+    health: &[Value],
+    families: &HashMap<String, String>,
+    family: &str,
+) -> &'static str {
+    health
+        .iter()
+        .filter(|entry| {
+            entry["provider_id"]
+                .as_str()
+                .and_then(|id| families.get(id))
+                .is_some_and(|owner| owner == family)
+        })
+        .map(|entry| breaker_state(entry["state"].as_str().unwrap_or_default()))
+        .max_by_key(|state| state_rank(state))
+        .unwrap_or("CLOSED")
+}
+
+fn family_of<'a>(families: &'a HashMap<String, String>, connection: &'a str) -> &'a str {
+    families.get(connection).map_or(connection, String::as_str)
+}
+
+/// The health tool's circuit breakers: one per provider connection, with
+/// the legacy breaker status field names.
+fn circuit_breakers(health: &[Value], families: &HashMap<String, String>) -> Vec<Value> {
+    health
+        .iter()
+        .map(|entry| {
+            let id = entry["provider_id"].as_str().unwrap_or_default();
+            json!({
+                "name": id,
+                "provider": family_of(families, id),
+                "state": breaker_state(entry["state"].as_str().unwrap_or_default()),
+                "failureCount": entry["failure_count"],
+                "retryAfterMs": entry["retry_after_ms"],
+                "openCycleCount": entry["open_cycle_count"],
+                "failureThreshold": entry["failure_threshold"],
+                "degradationThreshold": entry["degradation_threshold"],
+                "effectiveResetTimeout": entry["reset_timeout_ms"],
+            })
+        })
+        .collect()
+}
+
+/// The health tool's rate limits: the connections in a cooldown or with a
+/// model lockout in force.
+fn rate_limits(health: &[Value], families: &HashMap<String, String>, now: i64) -> Vec<Value> {
+    health
+        .iter()
+        .filter_map(|entry| {
+            let id = entry["provider_id"].as_str().unwrap_or_default();
+            let until = entry["connection_cooldown_until_unix_ms"]
+                .as_i64()
+                .unwrap_or(0);
+            let lockouts: Vec<Value> = entry["model_lockouts"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|lock| {
+                    let until = lock["until_unix_ms"].as_i64().filter(|until| *until > now)?;
+                    Some(json!({
+                        "model": lock["model"],
+                        "status": lock["status"],
+                        "until": iso(until),
+                        "retryAfterMs": lock["retry_after_ms"],
+                        "backoffLevel": lock["backoff_level"],
+                    }))
+                })
+                .collect();
+            let cooling = until > now;
+            if !cooling && lockouts.is_empty() {
+                return None;
+            }
+            Some(json!({
+                "connectionId": id,
+                "provider": family_of(families, id),
+                "rateLimitedUntil": if cooling { json!(iso(until)) } else { Value::Null },
+                "retryAfterMs": if cooling { entry["connection_retry_after_ms"].clone() } else { json!(0) },
+                "backoffLevel": entry["connection_backoff_level"],
+                "lastStatus": entry["connection_last_status"],
+                "terminalStatus": entry["terminal_status"],
+                "modelLockouts": lockouts,
+            }))
+        })
+        .collect()
+}
+
+/// The request-log latency rows (`/api/usage/model-latency-stats`) of the
+/// last 30 days, optionally of one provider family.
+async fn latency_rows(context: &ToolContext, provider: Option<&str>) -> Vec<Value> {
+    let mut path = "/api/usage/model-latency-stats?windowHours=720".to_owned();
+    if let Some(provider) = provider {
+        path.push_str("&provider=");
+        path.push_str(&encode(provider));
+    }
+    get(context, &path, true)
+        .await
+        .ok()
+        .and_then(|raw| raw["entries"].as_array().cloned())
+        .unwrap_or_default()
+}
+
 // ---------------------------------------------------------------------------
 // server.ts handlers
 // ---------------------------------------------------------------------------
 
-/// Legacy `handleGetHealth`.
-async fn get_health() -> Outcome {
+/// Legacy `handleGetHealth`, with the native breakers and cooldowns.
+async fn get_health(context: &ToolContext) -> Outcome {
     let uptime_ms = PROCESS_STARTED.elapsed().as_millis() as f64;
     let uptime = num(uptime_ms / 1000.0).to_string();
+    let health = provider_health(context, false).await;
+    let families = provider_families(context).await;
     let result = json!({
         "uptime": uptime,
         "version": env!("CARGO_PKG_VERSION"),
         "memoryUsage": {"heapUsed": 0, "heapTotal": 0},
-        "circuitBreakers": [],
-        "rateLimits": [],
+        "circuitBreakers": circuit_breakers(&health, &families),
+        "rateLimits": rate_limits(&health, &families, now_ms()),
     });
     Outcome::ok(result).audit_input(json!({}))
 }
@@ -563,6 +715,11 @@ async fn list_combos(context: &ToolContext, args: &Args) -> Outcome {
         Err(message) => return proxied(Err(message)),
     };
     let include_metrics = args.get("includeMetrics").and_then(Value::as_bool) == Some(true);
+    let metrics = if include_metrics {
+        ops::combo_metrics(context, &combos, None, false).await
+    } else {
+        HashMap::new()
+    };
     let families = provider_families(context).await;
     let listed: Vec<Value> = combos
         .iter()
@@ -587,7 +744,7 @@ async fn list_combos(context: &ToolContext, args: &Args) -> Outcome {
                 "enabled": combo["enabled"].as_bool() != Some(false),
             });
             if include_metrics {
-                entry["metrics"] = Value::Null;
+                entry["metrics"] = metrics.get(id).cloned().unwrap_or(Value::Null);
             }
             entry
         })
@@ -639,7 +796,7 @@ async fn cost_report(context: &ToolContext, args: &Args) -> Outcome {
         Err(message) => return proxied(Err(message)).audit_input(Value::Object(audit_input)),
     };
     let raw = record(&raw);
-    let tokens = record(&raw["tokenCount"]);
+    let totals = record(&raw["summary"]);
     let budget = record(&raw["budget"]);
     let present = |value: &Value| {
         if value.is_null() {
@@ -650,11 +807,11 @@ async fn cost_report(context: &ToolContext, args: &Args) -> Outcome {
     };
     let result = json!({
         "period": period,
-        "totalCost": num(number_or_zero(&raw["totalCost"])),
-        "requestCount": num(number_or_zero(&raw["requestCount"])),
+        "totalCost": num(number_or_zero(&totals["totalCost"])),
+        "requestCount": num(number_or_zero(&totals["totalRequests"])),
         "tokenCount": {
-            "prompt": num(number_or_zero(&tokens["prompt"])),
-            "completion": num(number_or_zero(&tokens["completion"])),
+            "prompt": num(number_or_zero(&totals["promptTokens"])),
+            "completion": num(number_or_zero(&totals["completionTokens"])),
         },
         "byProvider": usage_rows(context, "provider", days, false).await,
         "byModel": usage_rows(context, "model", days, false).await,
@@ -691,6 +848,7 @@ async fn simulate_route(context: &ToolContext, args: &Args) -> Outcome {
         return plain_error(json!({"error": "No matching combo found"}));
     };
     let families = provider_families(context).await;
+    let health = provider_health(context, true).await;
     let models = combo_models(target, &families);
     let tokens = number(args.get("promptTokenEstimate").unwrap_or(&Value::Null), 0.0);
     let fallback_model = text(args, "model").unwrap_or_default();
@@ -707,7 +865,7 @@ async fn simulate_route(context: &ToolContext, args: &Args) -> Outcome {
                 "model": if model.model.is_empty() { fallback_model } else { model.model.as_str() },
                 "probability": num(if index == 0 { 0.85 } else { spread }),
                 "estimatedCost": num(cost),
-                "healthStatus": "CLOSED",
+                "healthStatus": family_state(&health, &families, &model.provider),
                 "quotaAvailable": available,
             });
             (model.provider.clone(), cost, step)
@@ -728,12 +886,15 @@ async fn simulate_route(context: &ToolContext, args: &Args) -> Outcome {
     Outcome::ok(result)
 }
 
-/// Legacy `handleSetBudgetGuard`. The spent amount is the analytics
-/// route's top-level `totalCost`, which it never sets, so zero.
-fn set_budget_guard(args: &Args) -> Outcome {
+/// Legacy `handleSetBudgetGuard`. The spent amount is the analytics total
+/// cost of the legacy default range (30 days; the legacy `period=session`
+/// was never read), zero when analytics are unavailable.
+async fn set_budget_guard(context: &ToolContext, args: &Args) -> Outcome {
     let max_cost = number(args.get("maxCost").unwrap_or(&Value::Null), 0.0);
     let action = text(args, "action").unwrap_or("alert").to_owned();
-    let spent = 0.0;
+    let spent = usage_totals(context, "30d", true)
+        .await
+        .map_or(0.0, |totals| number_or_zero(&totals["totalCost"]));
     let session_id = format!("budget_{}", now_ms());
     if let Ok(mut guard) = BUDGET_GUARD.lock() {
         *guard = Some(BudgetGuard {
@@ -911,10 +1072,77 @@ async fn test_combo(context: &ToolContext, args: &Args) -> Outcome {
         .audit_output(summary)
 }
 
-/// Legacy `handleGetProviderMetrics`. The analytics route has none of the
-/// top-level rates the legacy read, so they are its defaults.
+/// The newest failed attempt's error label among a provider family's
+/// connections (`http_<status>` when unlabelled).
+async fn last_error(context: &ToolContext, connections: &[&str]) -> Value {
+    let mut newest: Option<(i64, String)> = None;
+    for connection in connections {
+        let path = format!(
+            "/api/admin/request-log?provider_id={}&outcome=error&limit=1",
+            encode(connection)
+        );
+        let Ok(page) = get(context, &path, true).await else {
+            continue;
+        };
+        let Some(entry) = page["requests"].get(0) else {
+            continue;
+        };
+        let at = entry["created_at_unix_ms"].as_i64().unwrap_or(0);
+        if newest.as_ref().is_some_and(|(seen, _)| *seen >= at) {
+            continue;
+        }
+        let label = entry["error"]
+            .as_str()
+            .filter(|label| !label.is_empty())
+            .map_or_else(|| format!("http_{}", entry["status"]), str::to_owned);
+        newest = Some((at, label));
+    }
+    newest.map_or(Value::Null, |(_, label)| json!(label))
+}
+
+/// Legacy `handleGetProviderMetrics` over the request log of the last 30
+/// days (the legacy analytics default range): the request count, success
+/// and error rates and the request-weighted mean latency of the family's
+/// models, their slowest p50/p95/p99, the newest error label and the worst
+/// breaker state of the family's connections.
 async fn get_provider_metrics(context: &ToolContext, args: &Args) -> Outcome {
     let provider = text(args, "provider").unwrap_or_default();
+    let rows = latency_rows(context, Some(provider)).await;
+    let field = |row: &Value, key: &str| number(&row[key], 0.0);
+    let requests: f64 = rows.iter().map(|row| field(row, "totalRequests")).sum();
+    let successes: f64 = rows
+        .iter()
+        .map(|row| field(row, "successfulRequests"))
+        .sum();
+    let weighted: f64 = rows
+        .iter()
+        .map(|row| field(row, "avgLatencyMs") * field(row, "totalRequests"))
+        .sum();
+    let slowest = |key: &str| rows.iter().map(|row| field(row, key)).fold(0.0, f64::max);
+    let success_rate = if requests > 0.0 {
+        round4(successes / requests)
+    } else {
+        1.0
+    };
+    let error_rate = if requests > 0.0 {
+        round4(1.0 - successes / requests)
+    } else {
+        0.0
+    };
+    let average = if requests > 0.0 {
+        (weighted / requests).round()
+    } else {
+        0.0
+    };
+    let families = provider_families(context).await;
+    let connections: Vec<&str> = families
+        .iter()
+        .filter(|(_, family)| family.as_str() == provider)
+        .map(|(id, _)| id.as_str())
+        .collect();
+    let health = provider_health(context, true).await;
+    let breaker = family_state(&health, &families, provider);
+    let latest_error = last_error(context, &connections).await;
     let quota = quota(context, Some(provider), None, true)
         .await
         .unwrap_or_else(|_| json!({"providers": []}));
@@ -928,15 +1156,15 @@ async fn get_provider_metrics(context: &ToolContext, args: &Args) -> Outcome {
     };
     Outcome::ok(json!({
         "provider": provider,
-        "successRate": 1,
-        "requestCount": 0,
-        "avgLatencyMs": 0,
-        "p50LatencyMs": 0,
-        "p95LatencyMs": 0,
-        "p99LatencyMs": 0,
-        "errorRate": 0,
-        "lastError": null,
-        "circuitBreakerState": "CLOSED",
+        "successRate": num(success_rate),
+        "requestCount": num(requests),
+        "avgLatencyMs": num(average),
+        "p50LatencyMs": num(slowest("p50LatencyMs")),
+        "p95LatencyMs": num(slowest("p95LatencyMs")),
+        "p99LatencyMs": num(slowest("p99LatencyMs")),
+        "errorRate": num(error_rate),
+        "lastError": latest_error,
+        "circuitBreakerState": breaker,
         "quotaInfo": quota_info,
     }))
 }
@@ -1083,9 +1311,10 @@ fn default_factors() -> Value {
     ])
 }
 
-/// Legacy `handleGetSessionSnapshot`: the analytics route's top-level
-/// totals are unset (zero); its 30-day model and provider rows are the
-/// native breakdown, and a provider row has no `name` (`unknown`).
+/// Legacy `handleGetSessionSnapshot` over the legacy default analytics
+/// range (30 days): the usage totals, the native breakdown's model and
+/// provider rows, and the request log's failed attempts and fallback
+/// requests.
 async fn get_session_snapshot(context: &ToolContext) -> Outcome {
     let top = |rows: Vec<Value>, key: &str, label: &str| -> Vec<Value> {
         rows.iter()
@@ -1105,7 +1334,7 @@ async fn get_session_snapshot(context: &ToolContext) -> Outcome {
     );
     let providers = top(
         usage_rows(context, "provider", 30, true).await,
-        "name",
+        "provider",
         "provider",
     );
     let guard = BUDGET_GUARD.lock().ok().and_then(|guard| {
@@ -1117,21 +1346,47 @@ async fn get_session_snapshot(context: &ToolContext) -> Outcome {
             })
         })
     });
+    let totals = usage_totals(context, "30d", true)
+        .await
+        .unwrap_or_else(|_| json!({}));
+    let now = now_ms();
+    let logged = get(
+        context,
+        &format!(
+            "/api/admin/request-log/summary?from={}",
+            now - 30 * 24 * 60 * 60 * 1000
+        ),
+        true,
+    )
+    .await
+    .unwrap_or_else(|_| json!({}));
+    let logged = record(&logged["summary"]);
+    let errors: f64 = logged["errors"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|error| number(&error["count"], 0.0))
+        .sum();
+    let request_count = num(number_or_zero(&totals["totalRequests"]));
     let result = json!({
-        "sessionStart": iso(now_ms()),
+        "sessionStart": iso(now),
         "duration": "unknown",
-        "requestCount": 0,
-        "costTotal": 0,
-        "tokenCount": {"prompt": 0, "completion": 0},
+        "requestCount": request_count,
+        "costTotal": num(number_or_zero(&totals["totalCost"])),
+        "tokenCount": {
+            "prompt": num(number_or_zero(&totals["promptTokens"])),
+            "completion": num(number_or_zero(&totals["completionTokens"])),
+        },
         "topModels": models,
         "topProviders": providers,
-        "errors": 0,
-        "fallbacks": 0,
+        "errors": num(errors),
+        "fallbacks": num(number_or_zero(&logged["fallback_requests"])),
         "budgetGuard": guard,
     });
     Outcome::ok(result)
         .audit_input(json!({}))
-        .audit_output(json!({"requestCount": 0}))
+        .audit_output(json!({"requestCount": request_count}))
 }
 
 // ---------------------------------------------------------------------------
@@ -1434,13 +1689,13 @@ async fn compression_combo_stats(context: &ToolContext, args: &Args) -> Outcome 
 /// Run a catalog tool.
 pub(super) async fn execute(name: &str, context: &ToolContext, args: &Args) -> Outcome {
     match name {
-        "omniroute_get_health" => get_health().await,
+        "omniroute_get_health" => get_health(context).await,
         "omniroute_list_combos" => list_combos(context, args).await,
         "omniroute_switch_combo" => switch_combo(context, args).await,
         "omniroute_check_quota" => check_quota(context, args).await,
         "omniroute_cost_report" => cost_report(context, args).await,
         "omniroute_simulate_route" => simulate_route(context, args).await,
-        "omniroute_set_budget_guard" => set_budget_guard(args),
+        "omniroute_set_budget_guard" => set_budget_guard(context, args).await,
         "omniroute_set_routing_strategy" => set_routing_strategy(context, args).await,
         "omniroute_test_combo" => test_combo(context, args).await,
         "omniroute_get_provider_metrics" => get_provider_metrics(context, args).await,
@@ -1452,8 +1707,14 @@ pub(super) async fn execute(name: &str, context: &ToolContext, args: &Args) -> O
         "omniroute_set_compression_engine" => set_compression_engine(context, args).await,
         "omniroute_list_compression_combos" => list_compression_combos(context).await,
         "omniroute_compression_combo_stats" => compression_combo_stats(context, args).await,
-        _ => proxied(Err(format!("Tool {name} is not available"))),
+        _ => ops::execute(name, context, args).await,
     }
+}
+
+/// Every catalog tool: the server.ts and advanced tools, then the ported
+/// tools of `ops`.
+pub(super) fn tools() -> impl Iterator<Item = &'static Tool> {
+    TOOLS.iter().chain(ops::TOOLS.iter())
 }
 
 fn enum_valid(args: &Args, key: &str, values: &[&str], required: bool) -> bool {

@@ -409,6 +409,39 @@ async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
     // compression combo list and the early simulation refusal are not
     // audited.
     assert_eq!(audited["total"], 7, "{audited}");
+    // The ported catalog tools report native state.
+    let health = call(40, "omniroute_get_health", serde_json::json!({})).await;
+    assert!(text_of(&health)["circuitBreakers"].is_array(), "{health}");
+    assert!(text_of(&health)["rateLimits"].is_array());
+    let metrics = call(
+        41,
+        "omniroute_get_combo_metrics",
+        serde_json::json!({"comboId": "no-such-combo"}),
+    )
+    .await;
+    assert_eq!(
+        text_of(&metrics),
+        serde_json::json!({"metrics": null, "message": "No metrics for this combo yet"})
+    );
+    let checked = call(42, "omniroute_db_health_check", serde_json::json!({})).await;
+    assert!(checked["result"].get("isError").is_none(), "{checked}");
+    assert_eq!(text_of(&checked)["driver"]["name"], "sqlite");
+    assert_eq!(text_of(&checked)["repairedCount"], 0);
+    let repair = call(
+        43,
+        "omniroute_db_health_check",
+        serde_json::json!({"autoRepair": true}),
+    )
+    .await;
+    assert_eq!(repair["result"]["isError"], true);
+    let catalog = call(
+        44,
+        "omniroute_list_models_catalog",
+        serde_json::json!({"provider": "no-such-provider"}),
+    )
+    .await;
+    assert_eq!(text_of(&catalog)["source"], "provider_connections");
+    assert_eq!(text_of(&catalog)["models"], serde_json::json!([]));
 
     // With enforcement on, a tool needs its scopes.
     assert_eq!(
