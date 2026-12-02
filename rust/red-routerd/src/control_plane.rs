@@ -55,6 +55,8 @@ pub mod fallback_chains;
 pub mod files_api;
 #[path = "github_token_renewal.rs"]
 mod github_token_renewal;
+#[path = "gitlab_duo_refresh.rs"]
+mod gitlab_duo_refresh;
 #[path = "guardrail_events.rs"]
 pub mod guardrail_events;
 #[path = "kimi_coding_refresh.rs"]
@@ -3809,6 +3811,13 @@ impl ControlPlane {
             // The refresh names the session's Kimi Code device.
             (
                 self.exchange_kimi_coding_token(&provider, refresh_token.as_str())
+                    .await,
+                None,
+            )
+        } else if oauth.oauth_provider == "gitlab-duo" {
+            // The token endpoint and client id come from the session (the account's instance).
+            (
+                self.exchange_gitlab_duo_token(&provider, refresh_token.as_str())
                     .await,
                 None,
             )
@@ -7870,6 +7879,7 @@ impl ControlPlane {
                         | "codebuddy-intl"
                         | "muse-code"
                         | "kimi-coding"
+                        | "gitlab-duo"
                 ) {
                     return Err("unsupported OAuth provider");
                 }
@@ -12463,6 +12473,7 @@ impl ControlPlane {
                         | "codebuddy-intl"
                         | "muse-code"
                         | "kimi-coding"
+                        | "gitlab-duo"
                 ) || record.generation < 0
                     || record.refresh_token_ciphertext.is_empty()
                 {
@@ -16028,6 +16039,7 @@ fn oauth_rotation_group(provider: &str, provider_id: &str) -> Result<String, &'s
         "codebuddy-intl" => "codebuddy-intl",
         "muse-code" => "muse-code-dca",
         "kimi-coding" => "kimi-coding",
+        "gitlab-duo" => "gitlab-duo",
         _ => return Err("unsupported OAuth provider"),
     }
     .to_owned())
@@ -16573,6 +16585,7 @@ fn oauth_terminal_error(provider: &str, status: u16, code: &str) -> bool {
         "codebuddy-cn" | "codebuddy-intl" => false,
         "muse-code" => crate::muse_code::terminal_mint_status(status),
         "kimi-coding" => crate::kimi_coding::terminal_refresh_error(code),
+        "gitlab-duo" => crate::gitlab_duo::terminal_refresh_error(code),
         "kiro" => matches!(
             code,
             "InvalidGrantException" | "ExpiredTokenException" | "invalid_grant" | "invalid_client"

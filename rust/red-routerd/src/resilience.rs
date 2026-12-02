@@ -671,6 +671,7 @@ fn api_key_provider(provider: &str) -> bool {
             | "codebuddy-intl"
             | "muse-code"
             | "kimi-coding"
+            | "gitlab-duo"
     )
 }
 
