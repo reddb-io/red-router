@@ -13021,7 +13021,11 @@ async fn proxy_attempts(
     } else {
         response
     };
-    // Legacy runPostCallHooks on a passthrough JSON answer.
+    // Legacy runPostCallHooks on a passthrough JSON answer. Legacy chatCore
+    // records the usage before the post-call hooks run, so a blocked
+    // passthrough answer under token accounting is still billed: the block is
+    // held until the accounting below has recorded the answer.
+    let mut passthrough_block = None;
     let response = if guardrail_context.response_guardrails_active()
         && response.status().is_success()
         && !final_translated
@@ -13062,10 +13066,15 @@ async fn proxy_attempts(
                     post_guardrails.events,
                     guardrail_key_id.as_deref(),
                 );
-                if let Some(blocked) = &post_guardrails.blocked {
-                    return guardrail_block_response(blocked);
-                }
-                if post_guardrails.modified {
+                if let Some(blocked) = post_guardrails.blocked {
+                    match &final_accounting {
+                        Some(attempt) if !attempt.is_media() => {
+                            passthrough_block = Some(blocked);
+                            bytes
+                        }
+                        _ => return guardrail_block_response(&blocked),
+                    }
+                } else if post_guardrails.modified {
                     serde_json::to_vec(&value).unwrap_or(bytes)
                 } else {
                     bytes
@@ -13485,6 +13494,9 @@ async fn proxy_attempts(
             let status = response.status();
             let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
             if accounting_stream {
+                if let Some(blocked) = &passthrough_block {
+                    return guardrail_block_response(blocked);
+                }
                 let Some(response) = response.into_streaming() else {
                     return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
                 };
@@ -13673,6 +13685,9 @@ async fn proxy_attempts(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "Usage accounting unavailable",
                 );
+            }
+            if let Some(blocked) = &passthrough_block {
+                return guardrail_block_response(blocked);
             }
             // Legacy filterUsageForFormat: internal usage fields never reach the client.
             let bytes = usage_client_filter::json_body(&bytes).unwrap_or(bytes);
