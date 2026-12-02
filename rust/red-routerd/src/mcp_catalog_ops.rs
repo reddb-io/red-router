@@ -1361,6 +1361,139 @@ async fn oneproxy_stats(context: &ToolContext) -> Outcome {
 }
 
 // ---------------------------------------------------------------------------
+// Tool search (legacy `toolSearch/`)
+// ---------------------------------------------------------------------------
+
+/// Legacy `countOccurrences`: non-overlapping matches.
+fn occurrences(haystack: &str, needle: &str) -> usize {
+    if needle.is_empty() {
+        0
+    } else {
+        haystack.matches(needle).count()
+    }
+}
+
+/// Legacy `scoreEntry`.
+fn search_score(name: &str, description: &str, query: &str, tokens: &[&str]) -> usize {
+    let name = name.to_lowercase();
+    let description = description.to_lowercase();
+    let mut score = 0;
+    if name.contains(query) {
+        score += 25;
+    }
+    score += tokens
+        .iter()
+        .map(|token| occurrences(&name, token) * 6)
+        .sum::<usize>();
+    if description.contains(query) {
+        score += 20;
+    }
+    score += tokens
+        .iter()
+        .map(|token| occurrences(&description, token) * 3)
+        .sum::<usize>();
+    score
+}
+
+/// Legacy `zodTypeToTs` over a JSON schema.
+fn ts_type(schema: &Value, depth: usize) -> String {
+    if let Some(values) = schema["enum"].as_array() {
+        return values
+            .iter()
+            .map(|value| format!("'{}'", value.as_str().unwrap_or_default()))
+            .collect::<Vec<_>>()
+            .join(" | ");
+    }
+    match schema["type"].as_str() {
+        Some("string") => "string".to_owned(),
+        Some("number" | "integer") => "number".to_owned(),
+        Some("boolean") => "boolean".to_owned(),
+        Some("array") if schema["items"].is_object() => {
+            format!("{}[]", ts_type(&schema["items"], depth))
+        }
+        Some("array") => "unknown[]".to_owned(),
+        Some("object") if depth < 2 && schema["properties"].is_object() => {
+            format!("{{ {} }}", ts_fields(schema, depth + 1))
+        }
+        _ => "unknown".to_owned(),
+    }
+}
+
+fn ts_fields(schema: &Value, depth: usize) -> String {
+    let required = schema["required"].as_array();
+    schema["properties"]
+        .as_object()
+        .map(|properties| {
+            properties
+                .iter()
+                .map(|(key, field)| {
+                    let needed = required.is_some_and(|required| {
+                        required
+                            .iter()
+                            .any(|name| name.as_str() == Some(key.as_str()))
+                    });
+                    let marker = if needed { "" } else { "?" };
+                    format!("{key}{marker}: {}", ts_type(field, depth))
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
+        .unwrap_or_default()
+}
+
+/// Legacy `zodToTsSignature`.
+fn ts_signature(name: &str, schema: &Value) -> String {
+    if schema["properties"].as_object().is_none_or(Map::is_empty) {
+        return format!("{name}()");
+    }
+    format!("{name}(args: {{ {} }})", ts_fields(schema, 0))
+}
+
+/// Legacy `handleToolSearch` over the served tools (itself excluded); the
+/// legacy handler never audits.
+fn tool_search(args: &Args) -> Outcome {
+    let query = text(args, "query").unwrap_or_default();
+    let normalized = query.trim().to_lowercase();
+    let limit = number(args.get("limit").unwrap_or(&Value::Null), 8.0).clamp(1.0, 25.0) as usize;
+    let tokens: Vec<&str> = normalized.split_whitespace().collect();
+    let mut hits: Vec<(usize, &Tool)> = if normalized.is_empty() {
+        Vec::new()
+    } else {
+        served_tools()
+            .filter(|tool| tool.name != "omniroute_tool_search")
+            .map(|tool| {
+                (
+                    search_score(tool.name, tool.description, &normalized, &tokens),
+                    tool,
+                )
+            })
+            .filter(|(score, _)| *score > 0)
+            .collect()
+    };
+    hits.sort_by(|left, right| {
+        right
+            .0
+            .cmp(&left.0)
+            .then_with(|| left.1.name.cmp(right.1.name))
+    });
+    let tools: Vec<Value> = hits
+        .iter()
+        .take(limit)
+        .map(|(_, tool)| {
+            json!({
+                "name": tool.name,
+                "description": tool.description,
+                "scopes": tool.scopes,
+                "signature": ts_signature(tool.name, &(tool.schema)()),
+            })
+        })
+        .collect();
+    unaudited(Outcome::ok(
+        json!({"query": query, "count": tools.len(), "tools": tools}),
+    ))
+}
+
+// ---------------------------------------------------------------------------
 // Dispatch and listing
 // ---------------------------------------------------------------------------
 
@@ -1375,6 +1508,7 @@ pub(super) async fn execute(name: &str, context: &ToolContext, args: &Args) -> O
         "omniroute_oneproxy_fetch" => oneproxy_fetch(context, args).await,
         "omniroute_oneproxy_rotate" => oneproxy_rotate(context, args).await,
         "omniroute_oneproxy_stats" => oneproxy_stats(context).await,
+        "omniroute_tool_search" => tool_search(args),
         _ => proxied(Err(format!("Tool {name} is not available"))),
     }
 }
@@ -1414,7 +1548,7 @@ fn weights_valid(args: &Args) -> bool {
     }
 }
 
-pub(super) static TOOLS: [Tool; 9] = [
+pub(super) static TOOLS: [Tool; 10] = [
     Tool {
         name: "omniroute_get_combo_metrics",
         description: "Returns detailed performance metrics for a specific combo",
@@ -1593,6 +1727,27 @@ pub(super) static TOOLS: [Tool; 9] = [
         schema: no_arguments,
         validate: |_| true,
     },
+    Tool {
+        name: "omniroute_tool_search",
+        description: "Search MCP tools by keyword; returns compact one-line TS signatures for token-efficient discovery.",
+        scopes: &["read:tools"],
+        source_endpoints: &[],
+        schema: || {
+            let mut schema = object_schema(
+                json!({
+                    "query": {"type": "string", "minLength": 1, "description": "Natural-language or keyword query over tool names/descriptions"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 25, "description": "Max results (default 8)"}
+                }),
+                &["query"],
+            );
+            schema["description"] = json!("Search available MCP tools by keyword");
+            schema
+        },
+        validate: |args| {
+            text(args, "query").is_some_and(|query| !query.is_empty())
+                && optional_int(args, "limit", 1.0, 25.0)
+        },
+    },
 ];
 
 #[cfg(test)]
@@ -1724,5 +1879,41 @@ mod tests {
                 .iter()
                 .any(|served| served.name == tool.name));
         }
+    }
+
+    #[test]
+    fn tool_search_scores_names_and_descriptions() {
+        assert_eq!(occurrences("combo combo", "combo"), 2);
+        assert_eq!(
+            search_score(
+                "omniroute_list_combos",
+                "Lists combos",
+                "combos",
+                &["combos"]
+            ),
+            25 + 6 + 20 + 3
+        );
+        let schema = json!({"type": "object", "properties": {
+            "b": {"type": "array", "items": {"type": "string", "enum": ["x", "y"]}},
+            "a": {"type": "integer"}
+        }, "required": ["a"]});
+        assert_eq!(
+            ts_signature("t", &schema),
+            "t(args: { a: number; b?: 'x' | 'y'[] })"
+        );
+        assert_eq!(
+            ts_signature("t", &json!({"type": "object", "properties": {}})),
+            "t()"
+        );
+        let args = |value: Value| value.as_object().unwrap().clone();
+        let found = tool_search(&args(json!({"query": "combo metrics", "limit": 2})));
+        let found = found.result.unwrap();
+        assert_eq!(found["tools"][0]["name"], "omniroute_get_combo_metrics");
+        assert_eq!(found["count"], 2);
+        assert!(!found["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "omniroute_tool_search"));
     }
 }
