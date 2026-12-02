@@ -1,9 +1,9 @@
 //! Synchronous video generation for the media-only accounts (legacy
 //! `handleVideoGeneration` branches `kie-video`, `haiper-video`,
 //! `leonardo-video`, `segmind` and `fal-ai-video`) and for the chat
-//! accounts of DeepInfra and the Alibaba family (`deepinfra-video` and
-//! `dashscope-video`), which present the chat account's key to the
-//! provider's video API.
+//! accounts of DeepInfra, the Alibaba family and Agnes (`deepinfra-video`,
+//! `dashscope-video` and the Agnes job presets), which present the chat
+//! account's key to the provider's video API.
 //!
 //! Each handler is written against a small [`Transport`], so the legacy
 //! handlers' requests and answers replay exactly in the unit tests (oracle
@@ -23,7 +23,8 @@ const JSON_TYPE: &str = "application/json";
 /// The media-only providers this module serves.
 pub(super) const SERVED: [&str; 5] = ["kie", "haiper", "leonardo", "segmind", "fal-ai"];
 /// The chat providers whose accounts also generate video here.
-pub(super) const DUAL_USE: [&str; 5] = [
+pub(super) const DUAL_USE: [&str; 6] = [
+    "agnes",
     "deepinfra",
     "alibaba",
     "qwen-cloud",
@@ -250,10 +251,10 @@ pub(super) async fn generate_for_target(
         .ok()
         .and_then(|value| value.strip_prefix("Bearer "))
         .unwrap_or_default();
-    let base = if provider == "deepinfra" {
-        deepinfra_base(&target.upstream)
-    } else {
-        dashscope_media_base(provider, target.upstream.as_str())
+    let base = match provider {
+        "deepinfra" => deepinfra_base(&target.upstream),
+        "agnes" => origin_base(&target.upstream),
+        _ => dashscope_media_base(provider, target.upstream.as_str()),
     };
     let mut transport = Http {
         allow_private,
@@ -278,6 +279,7 @@ async fn run<T: Transport>(
         "segmind" => segmind(transport, base, key, model, input).await,
         "fal-ai" => fal(transport, base, key, model, input).await,
         "deepinfra" => deepinfra(transport, base, key, model, input).await,
+        "agnes" => agnes(transport, base, key, model, input).await,
         "alibaba" | "qwen-cloud" | "bailian-coding-plan" | "qwen-cloud-token-plan" => {
             dashscope(transport, provider, base, key, model, input).await
         }
@@ -742,6 +744,324 @@ async fn segmind<T: Transport>(
         });
     }
     Ok(Generated::now(vec![mp4_data(&answer)]))
+}
+
+// ---------------------------------------------------------------- Agnes job presets
+
+/// The origin of an account's endpoint (`https://apihub.agnes-ai.com` for
+/// the stock Agnes account).
+fn origin_base(upstream: &reqwest::Url) -> String {
+    let mut url = upstream.clone();
+    url.set_path("");
+    url.set_query(None);
+    url.set_fragment(None);
+    url.as_str().trim_end_matches('/').to_owned()
+}
+
+/// A legacy `VIDEO_JOB_PRESETS` entry of the Agnes registry models.
+struct JobPreset {
+    name: &'static str,
+    task_path: &'static str,
+    poll_template: &'static str,
+    /// Agnes 2.5 sends a numeric `seconds` as a string.
+    string_seconds: bool,
+}
+
+/// The preset of an Agnes model (`jobPreset` of the registry model, else
+/// the provider format `agnes-video-job`).
+fn agnes_preset(model: &str) -> JobPreset {
+    if matches!(model, "agnes-video-2.5-flash" | "agnes-video-2.5") {
+        JobPreset {
+            name: "agnes-video-2.5-job",
+            task_path: "id",
+            poll_template: "/v1/videos/{taskId}",
+            string_seconds: true,
+        }
+    } else {
+        JobPreset {
+            name: "agnes-video-job",
+            task_path: "video_id",
+            poll_template: "/agnesapi?video_id={taskId}&model_name={model}",
+            string_seconds: false,
+        }
+    }
+}
+
+/// Legacy `readPath`: a dot path through objects and arrays.
+fn read_path<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
+    let mut current = value;
+    for segment in path.split('.') {
+        current = match current {
+            Value::Array(items) => {
+                let index = js_text_number(segment);
+                if index.fract() != 0.0 || index < 0.0 || index >= items.len() as f64 {
+                    return None;
+                }
+                items.get(index as usize)?
+            }
+            Value::Object(object) => object.get(segment)?,
+            _ => return None,
+        };
+    }
+    Some(current)
+}
+
+/// Legacy `readStringPath`.
+fn read_string_path<'a>(value: &'a Value, path: &str) -> Option<&'a str> {
+    read_path(value, path)
+        .and_then(Value::as_str)
+        .filter(|text| !crate::audio_speech::js_trim(text).is_empty())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum JobState {
+    Done,
+    Failed,
+    Pending,
+}
+
+/// Legacy `isDoneStatus` with the presets' `completed` and `failed`.
+fn job_state(status: Option<&Value>) -> JobState {
+    let Some(status) = status.and_then(Value::as_str) else {
+        return JobState::Pending;
+    };
+    match crate::audio_speech::js_trim(status).to_lowercase().as_str() {
+        "failed" | "error" | "cancelled" | "canceled" => JobState::Failed,
+        "completed" | "succeeded" | "success" | "done" => JobState::Done,
+        _ => JobState::Pending,
+    }
+}
+
+/// Legacy `NON_VIDEO_EXTENSION` on the URL before its query or fragment.
+fn is_image_url(url: &str) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or_default();
+    let lower = path.to_ascii_lowercase();
+    [
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico",
+    ]
+    .iter()
+    .any(|extension| lower.ends_with(extension))
+}
+
+/// Legacy `extractUrl`: the first video URL in a value.
+fn extract_url(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => {
+            let trimmed = crate::audio_speech::js_trim(text);
+            if trimmed.is_empty() {
+                return None;
+            }
+            let wrapped = (trimmed.starts_with('{') && trimmed.ends_with('}'))
+                || (trimmed.starts_with('[') && trimmed.ends_with(']'));
+            if wrapped {
+                if let Some(found) = serde_json::from_str::<Value>(trimmed)
+                    .ok()
+                    .and_then(|parsed| extract_url(&parsed))
+                {
+                    return Some(found);
+                }
+            }
+            let lower = trimmed.to_ascii_lowercase();
+            let linked = ["http://", "https://", "data:video/", "/"]
+                .iter()
+                .any(|prefix| lower.starts_with(prefix));
+            (linked && !is_image_url(trimmed)).then(|| trimmed.to_owned())
+        }
+        Value::Array(items) => items.iter().find_map(extract_url),
+        Value::Object(object) => {
+            let direct = [
+                "url",
+                "video_url",
+                "videoUrl",
+                "download_url",
+                "downloadUrl",
+                "output_url",
+                "outputUrl",
+                "file_url",
+                "fileUrl",
+            ]
+            .iter()
+            .filter_map(|key| object.get(*key))
+            .filter(|value| string_value(Some(value)).is_some())
+            .find_map(extract_url);
+            direct.or_else(|| {
+                ["metadata", "data", "outputs", "output", "result", "video"]
+                    .iter()
+                    .filter_map(|key| object.get(*key))
+                    .filter(|value| !value.is_null())
+                    .find_map(extract_url)
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Legacy `readDocumentedResult`.
+fn documented_result(found: Option<&Value>) -> Option<String> {
+    let found = found?;
+    if let Some(text) = string_value(Some(found)) {
+        return Some(text.to_owned());
+    }
+    let first = found.as_array()?.first()?;
+    string_value(Some(first))
+        .or_else(|| string_value(first.as_object().and_then(|entry| entry.get("url"))))
+        .map(str::to_owned)
+}
+
+/// Legacy `readResultUrl`.
+fn result_url(data: &Value, path: &str) -> Option<String> {
+    let documented = read_path(data, path);
+    documented
+        .and_then(extract_url)
+        .or_else(|| extract_url(data))
+        .or_else(|| documented_result(documented))
+}
+
+/// `Number(value)` when finite and positive, floored
+/// (`resolveVideoJobPollingOverrides`).
+fn polling_override(value: Option<&Value>) -> Option<f64> {
+    let number = js_number(value);
+    (number.is_finite() && number > 0.0).then(|| number.floor())
+}
+
+/// Legacy `fetchJson`'s failure for a request without an answer.
+fn job_failure(failure: Failure, url: &str) -> (u16, String) {
+    match failure {
+        Failure::Network => (
+            502,
+            format!("Video provider error: {}", sanitized(FETCH_FAILED)),
+        ),
+        Failure::TimedOut => (
+            504,
+            format!(
+                "Video provider error: {}",
+                sanitized(&format!(
+                    "Request to {url} timed out after {}ms",
+                    js_number_json(FAL_TIMEOUT_MS)
+                ))
+            ),
+        ),
+    }
+}
+
+/// Legacy `fetchJson`: a failed answer's status and text, or its JSON.
+async fn job_json<T: Transport>(
+    transport: &mut T,
+    exchange: Exchange,
+) -> Result<Value, (u16, String)> {
+    let url = exchange.url.clone();
+    let answer = transport
+        .send(exchange.timeout(duration_ms(FAL_TIMEOUT_MS)))
+        .await
+        .map_err(|failure| job_failure(failure, &url))?;
+    if !answer.ok() {
+        return Err((answer.status, answer.text()));
+    }
+    answer.json().ok_or_else(|| {
+        (
+            502,
+            format!("Video provider error: {}", sanitized("invalid JSON answer")),
+        )
+    })
+}
+
+/// Legacy `handleVideoJobGeneration` for the Agnes presets: submit the job,
+/// poll it up to `max_polls` times and read the finished video's URL.
+async fn agnes<T: Transport>(
+    transport: &mut T,
+    base: &str,
+    key: &str,
+    model: &str,
+    input: &SyncInput,
+) -> Outcome {
+    let preset = agnes_preset(model);
+    let body = &input.body;
+    let max_polls = polling_override(body.get("max_polls")).map_or(60, |polls| polls as u64);
+    let interval = duration_ms(polling_override(body.get("poll_interval_ms")).unwrap_or(2_000.0));
+    let mut payload = vec![("model".to_owned(), Ordered::String(model.to_owned()))];
+    if let Some(prompt) = &input.prompt {
+        payload.push(("prompt".to_owned(), Ordered::String(prompt.clone())));
+    }
+    for (name, value) in body {
+        if !matches!(
+            name.as_str(),
+            "model" | "prompt" | "duration" | "poll_interval_ms" | "max_polls"
+        ) {
+            assign(&mut payload, name, ordered(value));
+        }
+    }
+    if preset.string_seconds {
+        if let Some(seconds) = body.get("seconds").and_then(Value::as_f64) {
+            assign(
+                &mut payload,
+                "seconds",
+                Ordered::String(js_number_json(seconds)),
+            );
+        }
+    }
+    let mut headers = vec![("content-type", JSON_TYPE.to_owned())];
+    if !key.is_empty() {
+        headers.push(("authorization", format!("Bearer {key}")));
+    }
+    let submitted = job_json(
+        transport,
+        Exchange::post(
+            format!("{base}/v1/videos"),
+            headers.clone(),
+            Ordered::Object(payload).stringify(),
+        ),
+    )
+    .await?;
+    let Some(task_id) = [preset.task_path, "video_id", "task_id", "id", "request_id"]
+        .iter()
+        .find_map(|path| read_string_path(&submitted, path))
+        .map(str::to_owned)
+    else {
+        return Err((
+            502,
+            format!("Video provider did not return a job id ({})", preset.name),
+        ));
+    };
+    let poll_url = format!(
+        "{base}{}",
+        preset
+            .poll_template
+            .replacen("{taskId}", &encoded(&task_id), 1)
+            .replacen("{model}", &encoded(model), 1)
+    );
+    for _ in 0..max_polls {
+        transport.sleep(interval).await;
+        let polled = job_json(transport, Exchange::get(poll_url.clone(), headers.clone())).await?;
+        let status = ["status", "status", "task_status", "state"]
+            .iter()
+            .filter_map(|path| read_path(&polled, path))
+            .find(|status| !status.is_null());
+        match job_state(status) {
+            JobState::Done => {
+                return match result_url(&polled, "metadata.url") {
+                    Some(url) => Ok(Generated::now(vec![mp4_url(url)])),
+                    None => Err((
+                        502,
+                        format!(
+                            "Video job completed but no result URL found ({})",
+                            preset.name
+                        ),
+                    )),
+                };
+            }
+            JobState::Failed => {
+                return Err((502, format!("Video job failed ({})", preset.name)));
+            }
+            JobState::Pending => {}
+        }
+    }
+    Err((
+        504,
+        format!(
+            "Video job timed out after {max_polls} polls ({})",
+            preset.name
+        ),
+    ))
 }
 
 // ---------------------------------------------------------------- DeepInfra
@@ -1999,6 +2319,30 @@ mod tests {
             deepinfra_base(&stock),
             "https://api.deepinfra.com/v1/inference"
         );
+    }
+
+    #[test]
+    fn job_results_follow_the_legacy_url_scan() {
+        assert_eq!(job_state(Some(&json!(" Canceled "))), JobState::Failed);
+        assert_eq!(job_state(Some(&json!(3))), JobState::Pending);
+        assert_eq!(
+            read_path(&json!({"a":[{"b":"x"}]}), "a.0.b"),
+            Some(&json!("x"))
+        );
+        assert_eq!(read_path(&json!({"a":["x"]}), "a.1"), None);
+        assert_eq!(
+            result_url(
+                &json!({"metadata":{"url":"https://cdn.example/v.JPG#t"}}),
+                "metadata.url"
+            ),
+            None
+        );
+        assert_eq!(
+            result_url(&json!({"outputs":"[\"/files/v.mp4\"]"}), "outputs").as_deref(),
+            Some("/files/v.mp4")
+        );
+        let stock = reqwest::Url::parse("https://apihub.agnes-ai.com/v1/chat/completions").unwrap();
+        assert_eq!(origin_base(&stock), "https://apihub.agnes-ai.com");
     }
 
     #[test]

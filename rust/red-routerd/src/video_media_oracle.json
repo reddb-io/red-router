@@ -2974,6 +2974,633 @@
         "status": 400,
         "error": "Unsupported qwen-cloud-token-plan video model: wan2.7-t2v"
       }
+    },
+    {
+      "model": "agnes/agnes-video-v2.0",
+      "body": {
+        "prompt": "a fox",
+        "duration": 5,
+        "image": "https://cdn.example/i.png",
+        "max_polls": 3,
+        "mode": "std",
+        "poll_interval_ms": 1
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video_id\":\"v1\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"processing\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\",\"metadata\":{\"url\":\"https://cdn.example/a.mp4\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-video-v2.0\",\"prompt\":\"a fox\",\"image\":\"https://cdn.example/i.png\",\"mode\":\"std\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/agnesapi?video_id=v1&model_name=agnes-video-v2.0",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/agnesapi?video_id=v1&model_name=agnes-video-v2.0",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/a.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "agnes/agnes-video-2.5",
+      "body": {
+        "prompt": "a fox",
+        "seconds": 8,
+        "size": "720p"
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"a2\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\" COMPLETED \",\"data\":[{\"url\":\"https://cdn.example/b.PNG?x=1\"},{\"url\":\"https://cdn.example/b.mp4\"}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-video-2.5\",\"prompt\":\"a fox\",\"seconds\":\"8\",\"size\":\"720p\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/v1/videos/a2",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/b.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "agnes/agnes-video-2.5-flash",
+      "body": {
+        "prompt": "a fox",
+        "seconds": "6"
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"task_id\":\"t3\",\"id\":\"x\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"state\":\"failed\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-video-2.5-flash\",\"prompt\":\"a fox\",\"seconds\":\"6\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/v1/videos/x",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video job failed (agnes-video-2.5-job)"
+      }
+    },
+    {
+      "model": "agnes/agnes-video-v2.0",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "status": 401,
+          "body": "bad key"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-video-v2.0\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 401,
+        "error": "bad key"
+      }
+    },
+    {
+      "model": "agnes/agnes-video-v2.0",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"id\":\"  \",\"request_id\":\"r4\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":null,\"task_status\":\"done\",\"outputs\":[\"https://cdn.example/o.mp4\"]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-video-v2.0\",\"prompt\":\"a fox\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/agnesapi?video_id=r4&model_name=agnes-video-v2.0",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/o.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "agnes/agnes-video-v2.0",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-video-v2.0\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video provider did not return a job id (agnes-video-job)"
+      }
+    },
+    {
+      "model": "agnes/agnes-video-v2.0",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video_id\":\"v6\"}"
+        },
+        {
+          "status": 500,
+          "body": "oops"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-video-v2.0\",\"prompt\":\"a fox\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/agnesapi?video_id=v6&model_name=agnes-video-v2.0",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 500,
+        "error": "oops"
+      }
+    },
+    {
+      "model": "agnes/agnes-video-v2.0",
+      "body": {
+        "max_polls": 2,
+        "prompt": "a fox"
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video_id\":\"v7\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"queued\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"queued\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-video-v2.0\",\"prompt\":\"a fox\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/agnesapi?video_id=v7&model_name=agnes-video-v2.0",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/agnesapi?video_id=v7&model_name=agnes-video-v2.0",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 504,
+        "error": "Video job timed out after 2 polls (agnes-video-job)"
+      }
+    },
+    {
+      "model": "agnes/agnes-video-v2.0",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video_id\":\"v8\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"done\",\"result\":\"{\\\"video_url\\\":\\\"https://cdn.example/c.mp4\\\"}\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-video-v2.0\",\"prompt\":\"a fox\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/agnesapi?video_id=v8&model_name=agnes-video-v2.0",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "https://cdn.example/c.mp4",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "agnes/agnes-video-v2.0",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video_id\":\"v9\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"success\",\"metadata\":{\"url\":\"relative/path\"}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-video-v2.0\",\"prompt\":\"a fox\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/agnesapi?video_id=v9&model_name=agnes-video-v2.0",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "relative/path",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "agnes/agnes-video-v2.0",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video_id\":\"v10\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-video-v2.0\",\"prompt\":\"a fox\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/agnesapi?video_id=v10&model_name=agnes-video-v2.0",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video job completed but no result URL found (agnes-video-job)"
+      }
+    },
+    {
+      "model": "agnes/agnes-video-v2.0",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video_id\":\"v11\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"Cancelled\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-video-v2.0\",\"prompt\":\"a fox\"}"
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/agnesapi?video_id=v11&model_name=agnes-video-v2.0",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video job failed (agnes-video-job)"
+      }
+    },
+    {
+      "model": "agnes/agnes-video-v2.0",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-video-v2.0\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video provider error: fetch failed"
+      }
+    },
+    {
+      "model": "agnes/agnes-other",
+      "body": {
+        "prompt": "a fox",
+        "duration": 4,
+        "timeout_ms": 9
+      },
+      "base": "https://apihub.agnes-ai.com",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"video_id\":\"a b\"}"
+        },
+        {
+          "status": 200,
+          "body": "{\"status\":\"completed\",\"metadata\":{\"url\":[\"https://cdn.example/x.gif\",{\"video\":\"data:video/mp4;base64,AA\"}]}}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://apihub.agnes-ai.com/v1/videos",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"agnes-other\",\"prompt\":\"a fox\",\"timeout_ms\":9}"
+        },
+        {
+          "method": "GET",
+          "url": "https://apihub.agnes-ai.com/agnesapi?video_id=a%20b&model_name=agnes-other",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": null
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "url": "data:video/mp4;base64,AA",
+              "format": "mp4"
+            }
+          ]
+        }
+      }
     }
   ],
   "dashscopeBases": [

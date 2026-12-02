@@ -147,6 +147,21 @@ const cases = [
   ["bcp/happyhorse-1.1-i2v", { image: "https://cdn.example/i.png", resolution: "720P " }, [ok({ output: { task_id: "b2" } }), ok({ output: { task_status: "SUCCEEDED", video_url: "https://cdn.example/c.mp4" } })]],
   ["qct/happyhorse-1.1-t2v", { prompt: "a fox", resolution: "720P " }, [ok({ output: { task_id: "t1" } }), ok({ output: { task_status: "SUCCEEDED", video_url: "https://cdn.example/t.mp4" } })]],
   ["qct/wan2.7-t2v", { prompt: "a fox" }, []],
+  // Agnes job presets (extras listed in sorted order)
+  ["agnes/agnes-video-v2.0", { prompt: "a fox", duration: 5, image: "https://cdn.example/i.png", max_polls: 3, mode: "std", poll_interval_ms: 1 }, [ok({ video_id: "v1" }), ok({ status: "processing" }), ok({ status: "completed", metadata: { url: "https://cdn.example/a.mp4" } })]],
+  ["agnes/agnes-video-2.5", { prompt: "a fox", seconds: 8, size: "720p" }, [ok({ id: "a2" }), ok({ status: " COMPLETED ", data: [{ url: "https://cdn.example/b.PNG?x=1" }, { url: "https://cdn.example/b.mp4" }] })]],
+  ["agnes/agnes-video-2.5-flash", { prompt: "a fox", seconds: "6" }, [ok({ task_id: "t3", id: "x" }), ok({ state: "failed" })]],
+  ["agnes/agnes-video-v2.0", { prompt: "a fox" }, [status(401, "bad key")]],
+  ["agnes/agnes-video-v2.0", { prompt: "a fox" }, [ok({ id: "  ", request_id: "r4" }), ok({ status: null, task_status: "done", outputs: ["https://cdn.example/o.mp4"] })]],
+  ["agnes/agnes-video-v2.0", { prompt: "a fox" }, [ok({})]],
+  ["agnes/agnes-video-v2.0", { prompt: "a fox" }, [ok({ video_id: "v6" }), status(500, "oops")]],
+  ["agnes/agnes-video-v2.0", { max_polls: 2, prompt: "a fox" }, [ok({ video_id: "v7" }), ok({ status: "queued" }), ok({ status: "queued" })]],
+  ["agnes/agnes-video-v2.0", { prompt: "a fox" }, [ok({ video_id: "v8" }), ok({ status: "done", result: "{\"video_url\":\"https://cdn.example/c.mp4\"}" })]],
+  ["agnes/agnes-video-v2.0", { prompt: "a fox" }, [ok({ video_id: "v9" }), ok({ status: "success", metadata: { url: "relative/path" } })]],
+  ["agnes/agnes-video-v2.0", { prompt: "a fox" }, [ok({ video_id: "v10" }), ok({ status: "completed" })]],
+  ["agnes/agnes-video-v2.0", { prompt: "a fox" }, [ok({ video_id: "v11" }), ok({ status: "Cancelled" })]],
+  ["agnes/agnes-video-v2.0", { prompt: "a fox" }, [{ throw: true }]],
+  ["agnes/agnes-other", { prompt: "a fox", duration: 4, timeout_ms: 9 }, [ok({ video_id: "a b" }), ok({ status: "completed", metadata: { url: ["https://cdn.example/x.gif", { video: "data:video/mp4;base64,AA" }] } })]],
 ];
 
 // The API base the handler used: the registry's, or for the Alibaba family
