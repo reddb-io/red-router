@@ -28,6 +28,8 @@ pub mod payload_rules_api;
 pub mod prometheus_metrics;
 #[path = "provider_headers.rs"]
 pub mod provider_headers;
+#[path = "relay.rs"]
+pub mod relay;
 #[path = "route_key_policy.rs"]
 mod route_key_policy;
 #[path = "search.rs"]

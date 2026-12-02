@@ -104,6 +104,7 @@ pub mod legacy_proxy_registry;
 pub mod legacy_quota;
 pub mod legacy_quota_pools;
 pub mod legacy_registered_keys;
+pub mod legacy_relay;
 pub mod legacy_routing;
 pub mod legacy_session_leases;
 pub mod legacy_settings;
@@ -4097,6 +4098,34 @@ pub fn router(state: ProxyState) -> Router {
             post(control_plane::video_jobs::extensions),
         )
         .route("/v1/videos/{id}", get(control_plane::video_jobs::poll))
+        // Legacy serverless relay proxy and its Bifrost sidecar route.
+        .route(
+            "/v1/relay/chat/completions",
+            post(control_plane::relay::chat_completions),
+        )
+        .route(
+            "/api/v1/relay/chat/completions",
+            post(control_plane::relay::chat_completions),
+        )
+        .route(
+            "/v1/relay/chat/completions/bifrost",
+            post(control_plane::relay::bifrost_chat_completions),
+        )
+        .route(
+            "/api/v1/relay/chat/completions/bifrost",
+            post(control_plane::relay::bifrost_chat_completions),
+        )
+        // Legacy relay token management.
+        .route(
+            "/api/relay/tokens",
+            get(control_plane::relay::list_tokens).post(control_plane::relay::create_token),
+        )
+        .route(
+            "/api/relay/tokens/{id}",
+            get(control_plane::relay::get_token)
+                .patch(control_plane::relay::update_token)
+                .delete(control_plane::relay::delete_token),
+        )
         // Legacy exclusive managed session leases, under `/v1` and `/api/v1`.
         .route(
             "/v1/session-leases",

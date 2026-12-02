@@ -42,6 +42,7 @@ const Organizations = lazy(() => import("./Organizations"));
 const AuditLog = lazy(() => import("./AuditLog"));
 const ProviderResilience = lazy(() => import("./ProviderResilience"));
 const AccessTokens = lazy(() => import("./AccessTokens"));
+const Relay = lazy(() => import("./Relay"));
 const Skills = lazy(() => import("./Skills"));
 const Proxies = lazy(() => import("./Proxies"));
 const Settings = lazy(() => import("./Settings"));
@@ -74,6 +75,7 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   "acp-agents": AcpAgents,
   oidc: OidcSettings,
   "access-tokens": AccessTokens,
+  relay: Relay,
   proxies: Proxies,
   settings: Settings,
   setup: Setup,
@@ -109,7 +111,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Access",
     description: "Clients, budgets and tenants",
     icon: "vpn_key",
-    pages: ["keys", "budgets", "quota-share", "organizations"],
+    pages: ["keys", "budgets", "quota-share", "organizations", "relay"],
   },
   {
     id: "observe",
@@ -159,6 +161,7 @@ const pageIcons: Record<SpaPageId, string> = {
   "acp-agents": "smart_toy",
   oidc: "settings_account_box",
   "access-tokens": "terminal",
+  relay: "swap_horiz",
   proxies: "lan",
   settings: "tune",
   setup: "checklist",

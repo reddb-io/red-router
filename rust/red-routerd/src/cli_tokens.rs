@@ -93,6 +93,7 @@ const ADMIN_MUTATION_PREFIXES: &[&str] = &[
     "/api/tenants",
     "/api/access",
     "/api/admin/proxy-settings",
+    "/api/relay",
 ];
 
 fn matches_prefix(path: &str, prefixes: &[&str]) -> bool {

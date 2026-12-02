@@ -24,6 +24,7 @@ export type SpaPageId =
   | "acp-agents"
   | "oidc"
   | "access-tokens"
+  | "relay"
   | "proxies"
   | "settings"
   | "setup"
@@ -229,6 +230,12 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/settings/access-tokens",
     label: "CLI access tokens",
     aliases: ["/system/settings/access-tokens"],
+  },
+  {
+    id: "relay",
+    path: "/dashboard/relay",
+    label: "Relay",
+    aliases: ["/proxy/relay"],
   },
   {
     id: "proxies",
