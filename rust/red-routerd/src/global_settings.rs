@@ -95,6 +95,8 @@
 //!   as the instance admin.
 //! - `a2a_enabled`: the legacy `a2aEnabled` (off by default), which opens the
 //!   A2A JSON-RPC endpoint (`a2a`).
+//! - `ws_auth`: the legacy `wsAuth` (off by default). On, the `/v1/ws`
+//!   handshake and upgrade require a valid client key (`ws_bridge`).
 //! - `acp_custom_agents`: the legacy `customAgents`, the operator's ACP CLI
 //!   agents (`acp`).
 
@@ -144,6 +146,7 @@ pub(crate) const CONTEXT_WINDOW_CHECKS_DISABLED: &str = "context_window_checks_d
 pub(crate) const REQUIRE_LOGIN: &str = "require_login";
 pub(crate) const OIDC_JIT_ADMIN: &str = "oidc_jit_admin";
 pub(crate) const A2A_ENABLED: &str = "a2a_enabled";
+pub(crate) const WS_AUTH: &str = "ws_auth";
 pub(crate) const ACP_CUSTOM_AGENTS: &str = "acp_custom_agents";
 
 /// The `response_cache` setting.
@@ -315,6 +318,7 @@ pub(crate) struct Snapshot {
     login_not_required: bool,
     oidc_jit_admin: bool,
     a2a_enabled: bool,
+    ws_auth: bool,
     acp_custom_agents: Vec<crate::acp::AgentDef>,
 }
 
@@ -469,6 +473,12 @@ impl Snapshot {
     /// Whether the A2A endpoints run tasks (legacy `a2aEnabled`).
     pub(crate) fn a2a_enabled(&self) -> bool {
         self.a2a_enabled
+    }
+
+    /// Whether `/v1/ws` sessions require a valid client key (legacy
+    /// `wsAuth`).
+    pub(crate) fn ws_auth(&self) -> bool {
+        self.ws_auth
     }
 
     /// The operator's ACP CLI agents (legacy `customAgents`).
@@ -664,6 +674,10 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_boolean()
             .then_some(value)
             .ok_or("invalid A2A switch"),
+        WS_AUTH => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid WebSocket auth switch"),
         ACP_CUSTOM_AGENTS => crate::acp::validate_setting(value),
         STRIP_MODEL_PREFIX => value
             .is_boolean()
@@ -881,6 +895,9 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             A2A_ENABLED => {
                 snapshot.a2a_enabled = value == Value::Bool(true);
+            }
+            WS_AUTH => {
+                snapshot.ws_auth = value == Value::Bool(true);
             }
             ACP_CUSTOM_AGENTS => {
                 snapshot.acp_custom_agents =
@@ -1118,6 +1135,10 @@ mod tests {
         assert!(!Snapshot::default().a2a_enabled());
         let stored = BTreeMap::from([(A2A_ENABLED.to_owned(), json!(true))]);
         assert!(super::snapshot(&stored).unwrap().a2a_enabled());
+        assert!(validate(WS_AUTH, json!(1)).is_err());
+        assert!(!Snapshot::default().ws_auth());
+        let stored = BTreeMap::from([(WS_AUTH.to_owned(), json!(true))]);
+        assert!(super::snapshot(&stored).unwrap().ws_auth());
         assert_eq!(Snapshot::default().context_window_checks_disabled(), None);
         let stored = BTreeMap::from([(CONTEXT_WINDOW_CHECKS_DISABLED.to_owned(), json!(false))]);
         assert_eq!(
