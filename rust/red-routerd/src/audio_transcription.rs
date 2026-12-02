@@ -1,9 +1,13 @@
-//! OpenRouter speech to text (legacy `openrouterTranscription.ts`).
+//! Speech to text (legacy `openrouterTranscription.ts` and the default branch
+//! of `handleAudioTranscription`).
 //!
 //! The client uploads a Whisper-style multipart form; OpenRouter's dedicated
 //! endpoint takes JSON with a base64 `input_audio`. This module parses the
-//! form and builds that JSON, so the request then travels the ordinary proxy
-//! path (key policy, model routing, provider credentials).
+//! form and builds that JSON, keeping the upload's name, type and forwarded
+//! fields beside it, so the request then travels the ordinary proxy path (key
+//! policy, model routing, provider credentials). Each attempt sends OpenRouter
+//! that JSON, and the OpenAI-compatible providers the legacy multipart upload
+//! for the routed model.
 
 use base64::Engine;
 use serde_json::{json, Map, Value};
@@ -248,6 +252,61 @@ pub(crate) fn audio_format(file_name: Option<&str>, content_type: Option<&str>) 
     }
 }
 
+/// The key the route keeps the upload's name, type and forwarded fields under.
+const UPLOAD: &str = "upload";
+
+/// The fields the legacy default branch forwards besides the model, in order.
+const MULTIPART_FIELDS: [&str; 5] = [
+    "language",
+    "prompt",
+    "response_format",
+    "temperature",
+    "timestamp_granularities[]",
+];
+
+/// Legacy `AUDIO_TRANSCRIPTION_PROVIDERS` of the default OpenAI-compatible
+/// format whose endpoint sits beside their chat endpoint.
+pub(crate) fn serves_multipart(provider: &str) -> bool {
+    matches!(provider, "openai" | "groq" | "together" | "nanogpt")
+}
+
+/// The providers whose accounts transcribe beside their chat endpoint.
+pub(crate) fn serves_transcriptions(provider: &str) -> bool {
+    provider == "openrouter" || serves_multipart(provider)
+}
+
+/// One attempt's body and, for a multipart upload, its `Content-Type`:
+/// OpenRouter's JSON without the kept upload, or the legacy default branch's
+/// `buildMultipartBody` upload for the routed model.
+pub(crate) fn attempt_body(
+    payload: &[u8],
+    routed_model: &str,
+    multipart: bool,
+) -> Result<(Vec<u8>, Option<String>), &'static str> {
+    const INVALID: &str = "Invalid multipart body";
+    let mut body: Value = serde_json::from_slice(payload).map_err(|_| INVALID)?;
+    let upload = body
+        .as_object_mut()
+        .and_then(|object| object.remove(UPLOAD))
+        .ok_or(INVALID)?;
+    if !multipart {
+        return Ok((serde_json::to_vec(&body).map_err(|_| INVALID)?, None));
+    }
+    let kept = serde_json::to_vec(&json!({
+        "file": {
+            "data": body["input_audio"]["data"],
+            "name": upload["name"],
+            "type": upload["type"],
+        },
+        "fields": upload["fields"],
+    }))
+    .map_err(|_| INVALID)?;
+    let boundary = crate::audio_translation::boundary()?;
+    let (body, content_type) =
+        crate::audio_translation::attempt_body(&kept, routed_model, &boundary)?;
+    Ok((body, Some(content_type)))
+}
+
 /// Legacy handler front: `model` and `file` are required; the JSON body carries
 /// `input_audio` and the optional language, response format, numeric
 /// temperature and timestamp granularities.
@@ -279,6 +338,18 @@ pub(crate) fn json_body(form: &Form) -> Result<Vec<u8>, &'static str> {
     if !granularities.is_empty() {
         body.insert("timestamp_granularities".to_owned(), json!(granularities));
     }
+    let fields: Vec<Value> = MULTIPART_FIELDS
+        .iter()
+        .filter_map(|name| form.field(name).map(|value| json!([name, value])))
+        .collect();
+    body.insert(
+        UPLOAD.to_owned(),
+        json!({
+            "name": file.file_name.as_deref().unwrap_or_default(),
+            "type": file.content_type.as_deref().unwrap_or_default(),
+            "fields": fields,
+        }),
+    );
     serde_json::to_vec(&Value::Object(body)).map_err(|_| "Invalid multipart body")
 }
 
@@ -357,7 +428,10 @@ mod tests {
             ],
         );
         let form = parse_form(&body, "XyZ").unwrap();
-        let json: Value = serde_json::from_slice(&json_body(&form).unwrap()).unwrap();
+        let kept = json_body(&form).unwrap();
+        let (openrouter, content_type) = attempt_body(&kept, "openai/whisper-1", false).unwrap();
+        assert_eq!(content_type, None);
+        let json: Value = serde_json::from_slice(&openrouter).unwrap();
         assert_eq!(
             json,
             json!({
@@ -370,6 +444,35 @@ mod tests {
                 "timestamp_granularities":["word","segment"]
             })
         );
+        // The legacy default branch: the routed model, the first value of each
+        // forwarded field, then the file.
+        let (multipart, content_type) = attempt_body(&kept, "whisper-large-v3", true).unwrap();
+        let content_type = content_type.unwrap();
+        let boundary = content_type
+            .strip_prefix("multipart/form-data; boundary=")
+            .unwrap();
+        let part = |name: &str, value: &str| {
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            )
+        };
+        let mut expected = [
+            part("model", "whisper-large-v3"),
+            part("language", "pt"),
+            part("temperature", "0.2abc"),
+            part("timestamp_granularities[]", "word"),
+        ]
+        .concat()
+        .into_bytes();
+        expected.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.ogg\"\r\nContent-Type: audio/wav\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        expected.extend_from_slice(audio);
+        expected.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        assert_eq!(multipart, expected);
     }
 
     #[test]

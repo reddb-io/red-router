@@ -12240,6 +12240,31 @@ async fn proxy_attempts(
         // Legacy handleAudioTranslation: the upload goes upstream as a
         // multipart form naming the routed model.
         let mut upstream_content_type = HeaderValue::from_static("application/json");
+        // Legacy handleAudioTranscription: OpenRouter takes its JSON, the
+        // OpenAI-compatible providers the upload again as multipart.
+        if attempt_protocol == ProviderProtocol::OpenAiTranscriptions {
+            let routed = target.map_or(model.as_str(), |target| target.model.as_str());
+            let multipart = target
+                .and_then(|target| target.provider_name.as_deref())
+                .or_else(|| {
+                    live_provider
+                        .as_ref()
+                        .and_then(|provider| provider.provider_name.as_deref())
+                })
+                .is_some_and(audio_transcription::serves_multipart);
+            let (body, content_type) =
+                match audio_transcription::attempt_body(&payload, routed, multipart) {
+                    Ok(built) => built,
+                    Err(message) => return error(StatusCode::BAD_REQUEST, message),
+                };
+            if let Some(content_type) = content_type {
+                let Ok(content_type) = HeaderValue::from_str(&content_type) else {
+                    return error(StatusCode::BAD_REQUEST, "Invalid multipart body");
+                };
+                upstream_content_type = content_type;
+            }
+            payload = body;
+        }
         if attempt_protocol == ProviderProtocol::OpenAiTranslations {
             let routed = target.map_or(model.as_str(), |target| target.model.as_str());
             let built = audio_translation::boundary()
@@ -14645,6 +14670,15 @@ async fn proxy_attempts(
         )
     {
         return media_upstream_failure(response, protocol).await;
+    }
+    // Legacy default transcription branch: upstreamErrorResponse, as speech.
+    if !response.status().is_success()
+        && protocol == ProviderProtocol::OpenAiTranscriptions
+        && final_provider_name
+            .as_deref()
+            .is_some_and(audio_transcription::serves_multipart)
+    {
+        return media_upstream_failure(response, ProviderProtocol::OpenAiSpeech).await;
     }
     // Legacy chatCore createErrorResult: a failed chat, messages or responses
     // request answers with the sanitized public envelope, never the raw

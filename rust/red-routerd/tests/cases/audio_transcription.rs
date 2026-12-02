@@ -150,3 +150,141 @@ async fn an_openrouter_account_transcribes_a_multipart_upload() {
     provider_task.abort();
     database.close().await.unwrap();
 }
+
+// An OpenAI-compatible account transcribes beside its chat URL (the legacy
+// default branch of handleAudioTranscription): the upload goes upstream again
+// as multipart for the routed model, the answer passes through, and a failure
+// is the legacy upstreamErrorResponse.
+#[tokio::test]
+async fn an_openai_account_transcribes_an_upload_as_multipart() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("stt-openai.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let seen = Arc::new(Mutex::new(Vec::<(Option<String>, Vec<u8>)>::new()));
+    let observed = seen.clone();
+    let app = Router::new().route(
+        "/v1/audio/transcriptions",
+        post(move |headers: HeaderMap, body: Bytes| {
+            let observed = observed.clone();
+            async move {
+                observed.lock().unwrap().push((
+                    headers
+                        .get(header::CONTENT_TYPE)
+                        .map(|value| value.to_str().unwrap().to_owned()),
+                    body.to_vec(),
+                ));
+                if body.windows(9).any(|window| window == b"bad-model") {
+                    (
+                        StatusCode::BAD_REQUEST,
+                        [(header::CONTENT_TYPE, "application/json")],
+                        br#"{"error":{"message":"bad audio"}}"#.to_vec(),
+                    )
+                } else {
+                    (
+                        StatusCode::OK,
+                        [(header::CONTENT_TYPE, "application/json")],
+                        br#"{"text":"hola"}"#.to_vec(),
+                    )
+                }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/providers/oa-stt"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "provider":"openai",
+                "upstream_url":format!("http://{address}/v1/chat/completions"),
+                "api_key":"oa-secret"
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let key = "stt-client-key-123456789012345678901234567";
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/client-keys/stt-client"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":"STT client","api_key":key,
+                "scopes":["inference:audio"],
+                "allowed_endpoints":["audio"]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let form = |model: &str| {
+        let mut form = Vec::new();
+        form.extend_from_slice(
+            format!("--st\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{model}\r\n")
+                .as_bytes(),
+        );
+        form.extend_from_slice(
+            b"--st\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\ntext\r\n",
+        );
+        form.extend_from_slice(
+            b"--st\r\nContent-Disposition: form-data; name=\"file\"; filename=\"clip.mp3\"\r\nContent-Type: audio/mpeg\r\n\r\nID3audio\r\n--st--\r\n",
+        );
+        form
+    };
+    let transcribed = client
+        .post(format!("{base}/v1/audio/transcriptions"))
+        .bearer_auth(key)
+        .header(header::CONTENT_TYPE, "multipart/form-data; boundary=st")
+        .body(form("openai/whisper-1"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(transcribed.status(), StatusCode::OK);
+    assert_eq!(
+        transcribed.json::<serde_json::Value>().await.unwrap()["text"],
+        "hola"
+    );
+    let refused = client
+        .post(format!("{base}/v1/audio/transcriptions"))
+        .bearer_auth(key)
+        .header(header::CONTENT_TYPE, "multipart/form-data; boundary=st")
+        .body(form("openai/bad-model"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        refused.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({"error":{"message":"bad audio","code":400}})
+    );
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 2);
+    let content_type = seen[0].0.clone().unwrap();
+    let boundary = content_type
+        .strip_prefix("multipart/form-data; boundary=")
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(seen[0].1.clone()).unwrap(),
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-1\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"response_format\"\r\n\r\ntext\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"clip.mp3\"\r\nContent-Type: audio/mpeg\r\n\r\nID3audio\r\n\
+             --{boundary}--\r\n"
+        )
+    );
+    gateway_task.abort();
+    provider_task.abort();
+    database.close().await.unwrap();
+}
