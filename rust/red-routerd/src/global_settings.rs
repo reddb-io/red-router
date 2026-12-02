@@ -137,6 +137,7 @@ pub(crate) const SKILLS: &str = "skills";
 pub(crate) const CREDENTIAL_REDACTION: &str = "credential_redaction";
 pub(crate) const GUARDRAILS: &str = "guardrails";
 pub(crate) const MEMORY: &str = "memory";
+pub(crate) const MODALITY_BRIDGE: &str = "modality_bridge";
 pub(crate) const CREDENTIAL_HEALTH_INTERVAL_MINUTES: &str = "credential_health_interval_minutes";
 /// Legacy `resolveCredentialHealthSweepInterval` ceiling (a day).
 const MAX_CREDENTIAL_HEALTH_INTERVAL_MINUTES: u64 = 1_440;
@@ -308,6 +309,7 @@ pub(crate) struct Snapshot {
     credential_redaction: bool,
     guardrails: crate::guardrails::GuardrailSettings,
     memory: crate::memory::MemorySettings,
+    modality_bridge: crate::modality_bridge::ModalityBridgeSettings,
     credential_health_interval_minutes: Option<u64>,
     model_auto_sync_providers: Vec<String>,
     claude_classifier_compat: crate::claude_classifier_compat::ClaudeClassifierCompatMode,
@@ -537,6 +539,13 @@ impl Snapshot {
         &self.memory
     }
 
+    /// The modality bridge settings (the legacy `modalityBridge*` and
+    /// `visionBridge*` rows).
+    #[allow(dead_code)] // Read by the bridge guardrails (row 15).
+    pub(crate) fn modality_bridge(&self) -> &crate::modality_bridge::ModalityBridgeSettings {
+        &self.modality_bridge
+    }
+
     /// The operator's credential health cadence in minutes (0 is off), when
     /// set; it wins over `CREDENTIAL_HEALTH_CHECK_INTERVAL`.
     pub(crate) fn credential_health_interval_minutes(&self) -> Option<u64> {
@@ -745,6 +754,7 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .ok_or("invalid credential redaction"),
         GUARDRAILS => crate::guardrails::validate_setting(value),
         MEMORY => crate::memory::validate_setting(value),
+        MODALITY_BRIDGE => crate::modality_bridge::validate_setting(value),
         CREDENTIAL_HEALTH_INTERVAL_MINUTES => value
             .as_u64()
             .filter(|minutes| *minutes <= MAX_CREDENTIAL_HEALTH_INTERVAL_MINUTES)
@@ -917,6 +927,10 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             MEMORY => {
                 snapshot.memory =
                     serde_json::from_value(value).map_err(|_| "invalid memory settings")?;
+            }
+            MODALITY_BRIDGE => {
+                snapshot.modality_bridge = serde_json::from_value(value)
+                    .map_err(|_| "invalid modality bridge settings")?;
             }
             CREDENTIAL_HEALTH_INTERVAL_MINUTES => {
                 snapshot.credential_health_interval_minutes = value.as_u64();

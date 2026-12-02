@@ -1,6 +1,9 @@
 //! The modality bridge management routes (legacy
 //! `src/app/api/modality-bridge/*`).
 //!
+//! `GET /api/modality-bridge/stats` (legacy `stats/route.ts`) shows instance
+//! admins the in-memory per-modality bridge counters, reset on restart.
+//!
 //! `GET /api/modality-bridge/video/runtime` (legacy
 //! `video/runtime/route.ts`, `handleVideoRuntimeStatus`) reports whether
 //! `ffmpeg` and `ffprobe` answer on `PATH`, with their versions; like the
@@ -23,6 +26,21 @@ fn error(status: StatusCode, message: &str) -> Response {
         Json(json!({"error": {"message": message, "type": kind}})),
     )
         .into_response()
+}
+
+/// `GET /api/modality-bridge/stats`.
+pub async fn stats(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
+    let Some(control) = state.control_plane.clone() else {
+        return error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    if control.authorized_admin_actor(&headers).await.is_none() {
+        return error(StatusCode::UNAUTHORIZED, "Unauthorized");
+    }
+    let mut response = Json(crate::modality_bridge::bridge_stats()).into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 /// `GET /api/modality-bridge/video/runtime`.

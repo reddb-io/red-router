@@ -1028,6 +1028,17 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
             crate::memory::LegacySetting::Refused(reason) => SettingClass::Refused { reason },
         };
     }
+    // The `modality_bridge` global setting (legacy `modalityBridge*` and
+    // `visionBridge*` rows).
+    if let Some(class) = crate::modality_bridge::classify_legacy_setting(key, &parse_value(raw)) {
+        return match class {
+            crate::modality_bridge::LegacySetting::AtDefault => SettingClass::AtDefault,
+            crate::modality_bridge::LegacySetting::Imported => SettingClass::Imported,
+            crate::modality_bridge::LegacySetting::Refused(reason) => {
+                SettingClass::Refused { reason }
+            }
+        };
+    }
     match key {
         "resilienceSettings" => {
             return match resilience_import(raw) {
@@ -1703,6 +1714,18 @@ pub async fn import(
         .map(|(key, raw)| (key.clone(), parse_value(raw)))
         .collect();
     let memory = crate::memory::legacy_settings(&memory_rows);
+    let bridge_rows: Vec<(String, Value)> = rows
+        .iter()
+        .map(|(key, raw)| (key.clone(), parse_value(raw)))
+        .collect();
+    let modality_bridge = crate::modality_bridge::legacy_settings(&bridge_rows);
+    if modality_bridge != crate::modality_bridge::ModalityBridgeSettings::default() {
+        global.push((
+            crate::global_settings::MODALITY_BRIDGE,
+            serde_json::to_value(modality_bridge)
+                .map_err(|_| "invalid legacy modality bridge settings")?,
+        ));
+    }
     if memory != crate::memory::MemorySettings::default() {
         global.push((
             crate::global_settings::MEMORY,

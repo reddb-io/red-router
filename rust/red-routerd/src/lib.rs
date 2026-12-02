@@ -244,6 +244,9 @@ mod usage_client_filter;
 pub mod usage_command;
 mod usage_outbox;
 mod usage_stream;
+// The bridges (row 15) record their uses and read the runtime settings.
+#[allow(dead_code)]
+mod modality_bridge;
 // The video bridge pipeline (row 15) consumes the extraction half.
 #[allow(dead_code)]
 mod video_bridge_runtime;
@@ -4124,6 +4127,10 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/plugins/{name}/config",
             get(control_plane::plugins_api::config).put(control_plane::plugins_api::update_config),
+        )
+        .route(
+            "/api/modality-bridge/stats",
+            get(control_plane::modality_bridge_api::stats),
         )
         // The ACP CLI agent registry.
         .route(
