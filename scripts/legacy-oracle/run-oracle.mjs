@@ -109,6 +109,7 @@ const ORACLES = {
   "speech-flows": { script: "speech-flows-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/speech_flows_oracle.json` },
   "text-completion": { script: "text-completion-oracle", arg: "root-url", hooks: FULL, out: `${src}/text_completion_oracle.json` },
   "codebuddy": { script: "codebuddy-oracle", arg: "source:open-sse", hooks: [], out: `${src}/codebuddy_oracle.json` },
+  "messages-client": { script: "messages-client-oracle", arg: "root-url", hooks: FULL, out: `${src}/messages_client_translation_oracle.json` },
   "fallback-cooldown": { script: "af-cooldown", arg: "root-url", hooks: FULL, out: `${src}/fallback_cooldown_oracle.json` },
   // The matrix is large; only a subset is committed (see provider-failure).
   "failure-matrix": { script: "af-matrix", arg: "root-url", hooks: FULL, out: join(here, ".cache", "af-matrix.json"), internal: true },

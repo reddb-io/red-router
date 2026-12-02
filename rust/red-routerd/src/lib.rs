@@ -138,6 +138,10 @@ mod login_guard;
 pub mod mcp_stdio;
 mod memory;
 mod memory_tools;
+// The Anthropic Messages client translators through the OpenAI chat hub; the
+// routing that calls them is not wired yet.
+#[allow(dead_code)]
+mod messages_client_translation;
 mod mistral_ambiguous_auth;
 mod model_alias_response;
 mod model_endpoint_policy;
