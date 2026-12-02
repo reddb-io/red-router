@@ -105,6 +105,7 @@ pub mod legacy_quota;
 pub mod legacy_quota_pools;
 pub mod legacy_registered_keys;
 pub mod legacy_routing;
+pub mod legacy_session_leases;
 pub mod legacy_settings;
 pub mod legacy_skills;
 pub mod legacy_tables;
@@ -4096,6 +4097,15 @@ pub fn router(state: ProxyState) -> Router {
             post(control_plane::video_jobs::extensions),
         )
         .route("/v1/videos/{id}", get(control_plane::video_jobs::poll))
+        // Legacy exclusive managed session leases, under `/v1` and `/api/v1`.
+        .route(
+            "/v1/session-leases",
+            post(control_plane::session_leases::lifecycle),
+        )
+        .route(
+            "/api/v1/session-leases",
+            post(control_plane::session_leases::lifecycle),
+        )
         .route("/v1/audio/speech", post(audio_speech_handler))
         .route("/v1/audio/transcriptions", post(audio_transcriptions))
         .route("/v1/audio/translations", post(audio_translations))
@@ -10100,6 +10110,35 @@ async fn proxy_attempts(
         });
         if eligible.is_empty() {
             return error(StatusCode::FORBIDDEN, "Model is not allowed");
+        }
+    }
+    // Legacy exclusive session leases (`applyExclusiveConnectionLeasePolicy`):
+    // a managed key's chat request runs on its leased account; every other
+    // request skips the accounts other owners lease.
+    if let Some(control) = state
+        .control_plane
+        .as_ref()
+        .filter(|_| state.product_combo.is_none() && !state.product_client_keys)
+    {
+        let chat_route = matches!(
+            protocol,
+            ProviderProtocol::OpenAi
+                | ProviderProtocol::OpenAiResponses
+                | ProviderProtocol::Anthropic
+                | ProviderProtocol::Gemini
+                | ProviderProtocol::Antigravity
+        );
+        if let Err(refusal) = control_plane::session_leases::apply_to_targets(
+            control,
+            policy,
+            &original_headers,
+            route.map(|route| route.as_ref()),
+            chat_route,
+            &mut eligible,
+        )
+        .await
+        {
+            return *refusal;
         }
     }
     // Legacy exact-match response cache (`checkSemanticCache`): a

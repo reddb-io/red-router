@@ -178,6 +178,9 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         INSERT INTO batch_item_checkpoints VALUES ('batch_b1', 1, 'a', 'completed', '{"response":{"status_code":200}}', NULL, 1767323045, 1767323100);
         CREATE TABLE video_jobs (id TEXT PRIMARY KEY, owner_hash TEXT NOT NULL, idempotency_hash TEXT, request_hash TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('generations', 'edits', 'extensions')), provider TEXT NOT NULL, model TEXT NOT NULL, connection_id TEXT NOT NULL, upstream_request_id TEXT, state TEXT NOT NULL CHECK (state IN ('reserved', 'submitted', 'uncertain', 'failed')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (owner_hash, idempotency_hash));
         INSERT INTO video_jobs VALUES ('job-legacy-1', 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'generations', 'xai', 'grok-imagine-video', 'conn-b', 'xai-req-legacy', 'submitted', '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:06.678Z');
+        CREATE TABLE exclusive_connection_leases (id INTEGER PRIMARY KEY AUTOINCREMENT, lease_owner_hash TEXT NOT NULL, api_key_id TEXT NOT NULL, provider TEXT NOT NULL, connection_id TEXT NOT NULL, generation INTEGER NOT NULL, state TEXT NOT NULL, acquired_at TEXT NOT NULL, renewed_at TEXT NOT NULL, expires_at TEXT NOT NULL, ended_at TEXT, end_reason TEXT);
+        INSERT INTO exclusive_connection_leases VALUES (1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'key-a', 'openai', 'conn-a', 1, 'RELEASED', '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', '2026-01-02T03:06:05.678Z', '2026-01-02T03:05:00.000Z', 'OWNER_EXIT');
+        INSERT INTO exclusive_connection_leases VALUES (2, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'key-a', 'openai', 'conn-a', 2, 'ACTIVE', '2026-01-02T03:06:00.000Z', '2026-01-02T03:06:00.000Z', '2026-01-02T03:08:00.000Z', NULL, NULL);
         CREATE TABLE memories (id TEXT PRIMARY KEY, api_key_id TEXT NOT NULL, session_id TEXT, type TEXT NOT NULL CHECK(type IN ('factual', 'episodic', 'procedural', 'semantic')), key TEXT, content TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), expires_at TEXT, memory_id INTEGER, needs_reindex INTEGER NOT NULL DEFAULT 0, access_count INTEGER NOT NULL DEFAULT 0, last_accessed_at TEXT);
         INSERT INTO memories VALUES ('mem-1', 'key-a', 's1', 'factual', 'preference:tea', 'green tea', '{"category":"preference"}', '2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z', NULL, 1, 0, 2, '2026-01-03T00:00:00.000Z');
         INSERT INTO memories VALUES ('mem-2', 'key-a', '', 'episodic', 'decision:rust', 'Rust', 'not json', '2026-01-02 03:04:05', '2026-01-02 03:04:05', '2027-01-01T00:00:00.000Z', 2, 1, 0, NULL);
@@ -254,6 +257,10 @@ async fn cutover_imports_models_after_their_provider_definitions() {
         (2, 1, 1)
     );
     assert_eq!(report.video_jobs.imported, 1);
+    assert_eq!(
+        (report.session_leases.imported, report.session_leases.active),
+        (2, 1)
+    );
     assert_eq!(
         (
             report.tenant_users.users,
@@ -348,6 +355,21 @@ async fn cutover_imports_models_after_their_provider_definitions() {
             "skill-1|key-a|on|-|[\"dev\"]|0|2026-01-02T03:04:05.000Z",
             "skill-2|system|on|local|[]|4|2026-01-02T03:04:05.678Z",
             "skill-3|key-a|on|-|[]|0|2026-01-02T03:04:05.678Z",
+        ]
+    );
+    // Lease history keeps its ids and generations, so the owner's next
+    // lease continues the count.
+    let leases: Vec<(i64, i64, String, String)> = sqlx::query_as(
+        "SELECT id, generation, state, connection_id FROM redrouter_session_leases ORDER BY id",
+    )
+    .fetch_all(&mut saved)
+    .await
+    .unwrap();
+    assert_eq!(
+        leases,
+        vec![
+            (1, 1, "RELEASED".to_owned(), "conn-a".to_owned()),
+            (2, 2, "ACTIVE".to_owned(), "conn-a".to_owned()),
         ]
     );
     let job: (String, String, Option<String>, String, String) = sqlx::query_as(

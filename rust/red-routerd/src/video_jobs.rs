@@ -1036,7 +1036,19 @@ async fn create_job(state: ProxyState, request: Request, action: Action) -> Resp
             Err(_) => return storage_unavailable(),
         }
     }
-    let targets = xai_targets(&control, policy, XAI_MODEL).await;
+    // Legacy getProviderCredentials: an account another owner leases
+    // (session leases) takes no video work.
+    let leased = match control.leased_connections().await {
+        Ok(leased) => leased,
+        Err(_) => return storage_unavailable(),
+    };
+    let mut targets = xai_targets(&control, policy, XAI_MODEL).await;
+    targets.retain(|target| {
+        target
+            .provider_id
+            .as_deref()
+            .is_none_or(|id| !leased.contains(id))
+    });
     let target = match &pinned {
         Some(pinned) => targets
             .iter()
@@ -1174,6 +1186,15 @@ pub async fn poll(
     else {
         return fail(503, "Creating video connection is unavailable");
     };
+    // Legacy isConnectionUnavailableToAuxiliaryActivity: a leased account
+    // is not polled.
+    match control.leased_connections().await {
+        Ok(leased) if leased.contains(&job.connection_id) => {
+            return fail(409, "xAI video connection is leased");
+        }
+        Ok(_) => {}
+        Err(_) => return storage_unavailable(),
+    }
     let Some(url) = videos_url(target, &encoded(upstream_id)) else {
         return fail(503, "Video provider is unavailable");
     };
@@ -1600,8 +1621,18 @@ async fn generate(state: ProxyState, request: Request) -> Response {
     if input.prompt.is_none() {
         return fail(400, "Prompt is required");
     }
+    // Legacy getProviderCredentials skips accounts other owners lease.
+    let leased = match control.leased_connections().await {
+        Ok(leased) => leased,
+        Err(_) => return storage_unavailable(),
+    };
     let targets = xai_targets(&control, policy, &routed).await;
-    let Some(target) = targets.first() else {
+    let Some(target) = targets.iter().find(|target| {
+        target
+            .provider_id
+            .as_deref()
+            .is_none_or(|id| !leased.contains(id))
+    }) else {
         return fail(400, "No credentials for video provider: xai");
     };
     let usage = match begin_usage(&state, &control, policy, &headers, &parsed, &routed).await {
