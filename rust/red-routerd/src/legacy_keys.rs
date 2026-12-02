@@ -474,7 +474,7 @@ fn import_endpoint_grants(value: Option<&str>) -> Result<String, &'static str> {
     for category in &categories {
         match category.as_str() {
             "chat" | "embeddings" | "images" | "audio" | "moderations" | "rerank" | "files"
-            | "batches" | "web-fetch" => {
+            | "batches" | "web-fetch" | "search" => {
                 if !grants.contains(category) {
                     grants.push(category.clone());
                 }

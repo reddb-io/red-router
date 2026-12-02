@@ -3927,6 +3927,12 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/moderations", post(moderations_handler))
         .route("/v1/rerank", post(rerank))
         .route(
+            "/v1/search",
+            post(control_plane::search::search)
+                .get(control_plane::search::list_search_providers)
+                .options(control_plane::search::search_options),
+        )
+        .route(
             "/v1/web/fetch",
             post(control_plane::web_fetch::web_fetch)
                 .options(control_plane::web_fetch::web_fetch_options),

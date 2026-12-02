@@ -17,6 +17,8 @@ pub(crate) fn default_base_url(provider: &str) -> Option<&'static str> {
         "anysearch-search" => Some("https://api.anysearch.com"),
         "nimble-search" => Some("https://sdk.nimbleway.com"),
         "exa-search" => Some("https://api.exa.ai"),
+        "serper-search" => Some("https://google.serper.dev"),
+        "brave-search" => Some("https://api.search.brave.com/res/v1"),
         _ => None,
     }
 }

@@ -28,6 +28,8 @@ pub mod payload_rules_api;
 pub mod prometheus_metrics;
 #[path = "provider_headers.rs"]
 pub mod provider_headers;
+#[path = "search.rs"]
+pub mod search;
 #[path = "web_fetch.rs"]
 pub mod web_fetch;
 #[path = "webhooks.rs"]
@@ -5053,13 +5055,6 @@ impl ControlPlane {
         attribution: &crate::native_usage::UsageAttribution,
     ) -> Result<(String, Option<crate::native_usage::UnitPrice>), &'static str> {
         let (provider, model) = target;
-        let usage = self
-            .0
-            .native_usage
-            .read()
-            .await
-            .clone()
-            .ok_or("native usage storage unavailable")?;
         let price = if legacy_free {
             Some(crate::native_usage::UnitPrice {
                 per_unit: 0.0,
@@ -5068,6 +5063,27 @@ impl ControlPlane {
         } else {
             self.native_unit_price(provider, model, kind).await?
         };
+        self.begin_priced_unit_usage(identity, (provider, model), price, attribution)
+            .await
+    }
+
+    /// Reserve a unit-priced attempt at a known unit price (none when the
+    /// catalog has no price).
+    pub(crate) async fn begin_priced_unit_usage(
+        &self,
+        identity: &crate::policy::ClientIdentity,
+        target: (&str, &str),
+        price: Option<crate::native_usage::UnitPrice>,
+        attribution: &crate::native_usage::UsageAttribution,
+    ) -> Result<(String, Option<crate::native_usage::UnitPrice>), &'static str> {
+        let (provider, model) = target;
+        let usage = self
+            .0
+            .native_usage
+            .read()
+            .await
+            .clone()
+            .ok_or("native usage storage unavailable")?;
         let shared_reservation = usage
             .shared_budget_reservation(&identity.tenant_id, &identity.id, attribution)
             .await?;
@@ -5250,6 +5266,7 @@ impl ControlPlane {
             UsageKind::Speech => ["input_cost_per_character", "output_cost_per_character"],
             UsageKind::Transcription => ["input_cost_per_second", "output_cost_per_second"],
             UsageKind::Tokens => return Err("token usage has no unit price"),
+            UsageKind::Search => return Err("search usage is priced by the search registry"),
         };
         let normalized = model.rsplit('/').next().unwrap_or(model);
         let pool = self
@@ -15285,6 +15302,7 @@ fn validate_endpoint_list(values: &[String]) -> Result<(), &'static str> {
                     | "files"
                     | "batches"
                     | "web-fetch"
+                    | "search"
             )
         })
     {

@@ -43,6 +43,7 @@ const ORACLES = {
   "quota-schedules": { script: "quota-schedules-oracle", arg: "module-url:src/lib/quota/schedules.ts", hooks: FULL, out: `${src}/quota_schedules_oracle.json` },
   "quota-text-cooldowns": { script: "quota-text-oracle", arg: "root-url", hooks: FULL, out: `${src}/quota_text_cooldowns_oracle.json` },
   "web-fetch": { script: "web-fetch-oracle", arg: "root-url", hooks: FULL, out: `${src}/web_fetch_oracle.json` },
+  "search": { script: "search-oracle", arg: "root-url", hooks: FULL, out: `${src}/search_oracle.json` },
   "error-config": { script: "error-config-oracle", arg: "root-url", hooks: FULL, out: `${src}/error_config_oracle.json` },
   "error-text-classification": { script: "error-text-oracle", arg: "root-url", hooks: FULL, out: `${src}/error_text_classification_oracle.json` },
   "codex-identity": { script: "codex-identity-oracle", arg: "source:open-sse/config", hooks: [], out: `${src}/codex_identity_oracle.json` },
