@@ -328,6 +328,7 @@ mod tests {
         let long = json!({"blob": "x".repeat(40_000)});
         let stored = bounded(&long, MAX_OUTPUT_CHARS).unwrap();
         assert!(stored.chars().count() <= MAX_OUTPUT_CHARS);
-        assert!(stored.starts_with("{\"preview\":"));
+        // Sanitized and bounded, still JSON.
+        assert!(serde_json::from_str::<Value>(&stored).is_ok());
     }
 }
