@@ -12595,3 +12595,4 @@ include!("cases/proxy_registry.rs");
 include!("cases/registered_keys.rs");
 include!("cases/explain_routing.rs");
 include!("cases/ws_bridge.rs");
+include!("cases/provider_images.rs");

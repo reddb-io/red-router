@@ -137,6 +137,7 @@ pub mod product_provider;
 pub mod prometheus_text;
 mod provider_cooldown;
 pub mod provider_error_rules;
+mod provider_images;
 mod provider_inference;
 mod provider_quota;
 pub mod proxy_echo_target;
@@ -3940,6 +3941,10 @@ pub fn router(state: ProxyState) -> Router {
         // Legacy `/v1/ws`: the handshake contract and the WebSocket session.
         .route("/v1/ws", get(ws_bridge::ws_route))
         .route("/api/v1/ws", get(ws_bridge::ws_route))
+        .route(
+            "/v1/providers/{provider}/images/generations",
+            post(provider_images::provider_images_generations),
+        )
         .route(
             "/api/v1/explain/routing",
             get(routing_events::explain_routing),
