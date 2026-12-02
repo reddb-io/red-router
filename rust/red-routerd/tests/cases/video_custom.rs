@@ -31,12 +31,13 @@ async fn custom_video_models_and_video_combos_generate() {
                 async move {
                     let text = String::from_utf8(body.to_vec()).unwrap();
                     let broken = text.contains("\"broken\"");
+                    let slow = text.contains("\"slow\"");
                     seen.lock().unwrap().push((
                         "/v1/videos/generations".to_owned(),
                         credential(&headers, "authorization"),
                         text,
                     ));
-                    if text.contains("\"slow\"") {
+                    if slow {
                         tokio::time::sleep(std::time::Duration::from_secs(30)).await;
                     }
                     if broken {
