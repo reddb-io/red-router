@@ -1,0 +1,414 @@
+{
+  "cases": [
+    {
+      "provider": "hyperbolic",
+      "model": "melo-tts",
+      "base": "https://api.hyperbolic.xyz/v1/audio/generation",
+      "body": {
+        "input": "Hello",
+        "voice": "nova"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"audio\":\"SUQzLWh5cGVyYm9saWM=\"}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.hyperbolic.xyz/v1/audio/generation",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"text\":\"Hello\"}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLWh5cGVyYm9saWM="
+      }
+    },
+    {
+      "provider": "hyperbolic",
+      "model": "melo-tts",
+      "base": "https://api.hyperbolic.xyz/v1/audio/generation",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 401,
+          "body": "{\"error\":{\"message\":\"bad key\"}}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.hyperbolic.xyz/v1/audio/generation",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"text\":\"Hello\"}"
+        }
+      ],
+      "result": {
+        "status": 401,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"bad key\",\"code\":401}}"
+      }
+    },
+    {
+      "provider": "nvidia",
+      "model": "nvidia/fastpitch",
+      "base": "https://integrate.api.nvidia.com/v1/audio/speech",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "RIFF-nv",
+          "type": "audio/x-wav"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://integrate.api.nvidia.com/v1/audio/speech",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"input\":{\"text\":\"Hello\"},\"voice\":\"default\",\"model\":\"nvidia/fastpitch\"}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/x-wav",
+        "body": "UklGRi1udg=="
+      }
+    },
+    {
+      "provider": "nvidia",
+      "model": "nvidia/fastpitch",
+      "base": "https://integrate.api.nvidia.com/v1/audio/speech",
+      "body": {
+        "input": "Hello",
+        "voice": "English-US.Female-1"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "RIFF-nv",
+          "type": null
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://integrate.api.nvidia.com/v1/audio/speech",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"input\":{\"text\":\"Hello\"},\"voice\":\"English-US.Female-1\",\"model\":\"nvidia/fastpitch\"}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/wav",
+        "body": "UklGRi1udg=="
+      }
+    },
+    {
+      "provider": "nvidia",
+      "model": "nvidia/fastpitch",
+      "base": "https://integrate.api.nvidia.com/v1/audio/speech",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 422,
+          "body": "{\"detail\":\"bad voice\"}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://integrate.api.nvidia.com/v1/audio/speech",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"input\":{\"text\":\"Hello\"},\"voice\":\"default\",\"model\":\"nvidia/fastpitch\"}"
+        }
+      ],
+      "result": {
+        "status": 422,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"bad voice\",\"code\":422}}"
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model": "facebook/mms-tts-eng",
+      "base": "https://api-inference.huggingface.co/models",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "RIFF-hf",
+          "type": "audio/flac"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api-inference.huggingface.co/models/facebook/mms-tts-eng",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"inputs\":\"Hello\"}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/flac",
+        "body": "UklGRi1oZg=="
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model": "facebook/mms-tts-eng",
+      "base": "https://api-inference.huggingface.co/models",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "RIFF-hf",
+          "type": null
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api-inference.huggingface.co/models/facebook/mms-tts-eng",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"inputs\":\"Hello\"}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/wav",
+        "body": "UklGRi1oZg=="
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model": "a/../b",
+      "base": "https://api-inference.huggingface.co/models",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [],
+      "requests": [],
+      "result": {
+        "status": 400,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Invalid model ID\",\"type\":\"invalid_request_error\",\"code\":\"bad_request\"}}"
+      }
+    },
+    {
+      "provider": "huggingface",
+      "model": "facebook/mms-tts-eng",
+      "base": "https://api-inference.huggingface.co/models",
+      "body": {
+        "input": "Hello"
+      },
+      "responses": [
+        {
+          "status": 503,
+          "body": "{\"error\":\"loading\"}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api-inference.huggingface.co/models/facebook/mms-tts-eng",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"inputs\":\"Hello\"}"
+        }
+      ],
+      "result": {
+        "status": 503,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"loading\",\"code\":503}}"
+      }
+    },
+    {
+      "provider": "inworld",
+      "model": "inworld-tts-1",
+      "base": "https://api.inworld.ai/tts/v1/voice",
+      "body": {
+        "input": "Hello",
+        "voice": "Ashley"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"audioContent\":\"SUQzLWlud29ybGQ=\"}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.inworld.ai/tts/v1/voice",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Basic secret"
+          },
+          "body": "{\"text\":\"Hello\",\"voiceId\":\"Ashley\",\"modelId\":\"inworld-tts-1\",\"audioConfig\":{\"audioEncoding\":\"MP3\"}}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/mpeg",
+        "body": "SUQzLWlud29ybGQ="
+      }
+    },
+    {
+      "provider": "inworld",
+      "model": "inworld-tts-1",
+      "base": "https://api.inworld.ai/tts/v1/voice",
+      "body": {
+        "input": "Hello",
+        "response_format": "WAV"
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"audioContent\":\"UklGRi1pbndvcmxk\",\"contentType\":\"audio/x-wav\"}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.inworld.ai/tts/v1/voice",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Basic secret"
+          },
+          "body": "{\"text\":\"Hello\",\"modelId\":\"inworld-tts-1\",\"audioConfig\":{\"audioEncoding\":\"WAV\"}}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/x-wav",
+        "body": "UklGRi1pbndvcmxk"
+      }
+    },
+    {
+      "provider": "inworld",
+      "model": "inworld-tts-1-max",
+      "base": "https://api.inworld.ai/tts/v1/voice",
+      "body": {
+        "input": "Hello",
+        "response_format": "pcm",
+        "voice": ""
+      },
+      "responses": [
+        {
+          "status": 200,
+          "body": "{}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.inworld.ai/tts/v1/voice",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Basic secret"
+          },
+          "body": "{\"text\":\"Hello\",\"modelId\":\"inworld-tts-1-max\",\"audioConfig\":{\"audioEncoding\":\"PCM\"}}"
+        }
+      ],
+      "result": {
+        "status": 200,
+        "type": "audio/pcm",
+        "body": ""
+      }
+    },
+    {
+      "provider": "inworld",
+      "model": "inworld-tts-1",
+      "base": "https://api.inworld.ai/tts/v1/voice",
+      "body": {
+        "input": "Hello",
+        "response_format": "flac"
+      },
+      "responses": [],
+      "requests": [],
+      "result": {
+        "status": 400,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"Inworld TTS supports response_format mp3, wav, opus, or pcm only\",\"type\":\"invalid_request_error\",\"code\":\"bad_request\"}}"
+      }
+    },
+    {
+      "provider": "inworld",
+      "model": "inworld-tts-1",
+      "base": "https://api.inworld.ai/tts/v1/voice",
+      "body": {
+        "input": "Hello",
+        "response_format": "opus"
+      },
+      "responses": [
+        {
+          "status": 400,
+          "body": "{\"message\":\"bad voice\"}",
+          "type": "application/json"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://api.inworld.ai/tts/v1/voice",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Basic secret"
+          },
+          "body": "{\"text\":\"Hello\",\"modelId\":\"inworld-tts-1\",\"audioConfig\":{\"audioEncoding\":\"OPUS\"}}"
+        }
+      ],
+      "result": {
+        "status": 400,
+        "type": "application/json",
+        "body": "{\"error\":{\"message\":\"bad voice\",\"code\":400}}"
+      }
+    }
+  ]
+}

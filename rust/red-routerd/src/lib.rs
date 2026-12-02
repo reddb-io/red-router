@@ -12897,11 +12897,24 @@ async fn proxy_attempts(
         // model.
         let mut speech_attempt = None;
         let mut speech_headers = None;
+        // Legacy handleAudioSpeech branches whose request or answer the router
+        // shapes itself (Hyperbolic, NVIDIA, Hugging Face, Inworld).
+        let mut speech_flow = None;
         if attempt_protocol == ProviderProtocol::OpenAiSpeech {
             let routed = target.map_or(model.as_str(), |target| target.model.as_str());
             let key = provider_key.to_str().unwrap_or_default();
             let key = key.strip_prefix("Bearer ").unwrap_or(key);
+            let shaped = attempt_provider_name
+                .and_then(|provider| speech_providers::flow(provider, &payload, routed, key, url));
+            match shaped {
+                Some(Ok(shaped)) => speech_flow = Some(shaped),
+                Some(Err(message)) => {
+                    return legacy_error_response(StatusCode::BAD_REQUEST, &message)
+                }
+                None => {}
+            }
             match attempt_provider_name
+                .filter(|_| speech_flow.is_none())
                 .and_then(|provider| speech_providers::attempt(provider, &payload, routed, key))
             {
                 Some(Ok(mut shaped)) => {
@@ -13366,6 +13379,12 @@ async fn proxy_attempts(
                 HEADER_TIMEOUT,
             )
             .await)
+        } else if let Some(flow) = speech_flow.take() {
+            let allow_private = state
+                .control_plane
+                .as_ref()
+                .is_some_and(|control| control.allows_private_targets());
+            speech_providers::execute(flow, allow_private).await
         } else if let Some(flow) = transcription_flow.take() {
             let allow_private = state
                 .control_plane
