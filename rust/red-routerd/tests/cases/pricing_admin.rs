@@ -29,7 +29,7 @@ async fn operator_pricing_overrides_are_edited_and_bill_token_usage() {
         client
             .put(format!("{base}/api/admin/client-keys/pricing-client"))
             .bearer_auth(ADMIN_KEY)
-            .json(&serde_json::json!({"label":"Pricing","api_key":key,"scopes":["inference:chat"]}))
+            .json(&serde_json::json!({"label":"Pricing","api_key":key,"scopes":["inference:chat"],"daily_spend_limit_usd":1000}))
             .send()
             .await
             .unwrap()

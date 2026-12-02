@@ -316,7 +316,8 @@ async fn the_credential_masker_redacts_requests_and_answers() {
 
 // Legacy chatCore records a non-streaming answer's usage before
 // runPostCallHooks, so an answer a response guardrail blocks is still billed,
-// passthrough like translated.
+// passthrough like translated. The key's spend window makes it record its
+// usage in the native ledger.
 #[tokio::test]
 async fn a_blocked_passthrough_answer_is_still_billed() {
     let directory = TempDir::new().unwrap();
@@ -363,7 +364,7 @@ async fn a_blocked_passthrough_answer_is_still_billed() {
         client
             .put(format!("{base}/api/admin/client-keys/blocked-billing"))
             .bearer_auth(ADMIN_KEY)
-            .json(&serde_json::json!({"label":"Blocked","api_key":key,"scopes":["inference:chat"]}))
+            .json(&serde_json::json!({"label":"Blocked","api_key":key,"scopes":["inference:chat"],"daily_spend_limit_usd":1000}))
             .send()
             .await
             .unwrap()
