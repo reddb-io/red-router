@@ -691,7 +691,13 @@ async fn enforced_spend_limits_import_as_spend_windows_and_dormant_ones_as_nothi
 }
 
 #[tokio::test]
-async fn key_groups_import_in_legacy_order_only_when_they_leave_models_allowed() {
+async fn key_groups_import_with_their_permissions_and_gate_dispatch_listing_and_admin_edits() {
+    use axum::{routing::post, Json, Router};
+    use red_routerd::{control_plane::ControlPlane, router, ProxyState};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
     let (_dir, source, dest, url) = fixture().await;
     let mut input = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
         .await
@@ -702,44 +708,308 @@ async fn key_groups_import_in_legacy_order_only_when_they_leave_models_allowed()
         CREATE TABLE key_groups (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT, updated_at TEXT);
         CREATE TABLE group_model_permissions (id TEXT PRIMARY KEY NOT NULL, group_id TEXT NOT NULL, model_pattern TEXT NOT NULL, provider TEXT, access_type TEXT NOT NULL DEFAULT 'allow', created_at TEXT);
         CREATE TABLE key_group_members (key_id TEXT NOT NULL, group_id TEXT NOT NULL, created_at TEXT, PRIMARY KEY (key_id, group_id));
-        INSERT INTO key_groups (id, name, is_active) VALUES ('g-beta','Beta',1), ('g-alpha','Alpha',1), ('g-off','Aaa',0);
-        INSERT INTO key_group_members (key_id, group_id) VALUES ('first','g-beta'), ('first','g-alpha'), ('first','g-off'), ('gone','g-beta');
+        INSERT INTO key_groups (id, name, is_active) VALUES ('g-beta','Beta',1), ('g-alpha','Alpha',1), ('g-off','Aaa',0), ('g-empty','Empty',1);
+        INSERT INTO group_model_permissions (id, group_id, model_pattern, provider, access_type) VALUES
+          ('p1','g-alpha','*',NULL,'allow'),
+          ('p2','g-beta','gpt-4o-mini*','openai','deny'),
+          ('p3','g-off','*','','deny'),
+          ('p4','gone','*',NULL,'deny');
+        INSERT INTO key_group_members (key_id, group_id) VALUES ('first','g-beta'), ('first','g-alpha'), ('first','g-off'), ('second','g-empty'), ('gone','g-beta');
+        UPDATE api_keys SET is_banned=0 WHERE id='second';
+        UPDATE api_keys SET allowed_models='["openai/*"]', allowed_combos=NULL WHERE id='first';
         "#,
     )
     .execute(&mut input)
     .await
     .unwrap();
-    // A legacy group without an allow rule denies every model to its keys.
-    assert_eq!(
-        legacy_keys::import(&source, &dest).await.err(),
-        Some("legacy key group model permissions require migration; no keys imported")
-    );
-    sqlx::raw_sql("INSERT INTO group_model_permissions (id, group_id, model_pattern, provider, access_type) VALUES ('p1','g-alpha','*',NULL,'allow'), ('p2','g-beta','gpt-*','openai','deny')")
-        .execute(&mut input)
-        .await
-        .unwrap();
-    assert_eq!(
-        legacy_keys::import(&source, &dest).await.err(),
-        Some("legacy key group model permissions require migration; no keys imported")
-    );
-    // An inactive group's rules never apply.
-    sqlx::raw_sql("UPDATE group_model_permissions SET group_id='g-off' WHERE id='p2'")
-        .execute(&mut input)
-        .await
-        .unwrap();
     input.close().await.unwrap();
     legacy_keys::import(&source, &dest).await.unwrap();
     let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
-    let keys = db.client_keys().await.unwrap();
+    let mut keys = db.client_keys().await.unwrap();
     let limits = |id: &str| {
         let key = keys.iter().find(|key| key.id == id).unwrap();
         serde_json::from_str::<serde_json::Value>(&key.limits_json).unwrap()
     };
-    // Active groups only, by group name as the legacy lookup orders them.
+    // Every membership, by group name as the legacy lookup orders them; only
+    // the active ones resolve.
     assert_eq!(
         limits("first")["groups"],
-        serde_json::json!(["g-alpha", "g-beta"])
+        serde_json::json!(["g-off", "g-alpha", "g-beta"])
     );
-    assert!(limits("second").get("groups").is_none());
+    assert_eq!(limits("second")["groups"], serde_json::json!(["g-empty"]));
+    let stored = db.key_groups().await.unwrap().unwrap();
+    let document: serde_json::Value = serde_json::from_str(&stored.config_json).unwrap();
+    let names: Vec<_> = document["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|group| group["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Aaa", "Alpha", "Beta", "Empty"]);
+    // An empty provider means every provider, as in the legacy reader.
+    assert!(document["groups"][0]["permissions"][0]
+        .get("provider")
+        .is_none());
+    for key in keys.iter_mut() {
+        key.enabled = true;
+        db.upsert_client_key(key).await.unwrap();
+    }
+    db.close().await.unwrap();
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let upstream_calls = calls.clone();
+    let upstream = Router::new().route("/v1/chat/completions", post(move || {
+        let calls = upstream_calls.clone();
+        async move {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Json(serde_json::json!({"id":"fixture","object":"chat.completion","model":"fixture",
+                "choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
+                "usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}))
+        }
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream_address = listener.local_addr().unwrap();
+    let upstream_task = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let admin = "legacy-groups-admin-key-000000001";
+    let control = ControlPlane::new(
+        database.clone(),
+        admin,
+        "0123456789abcdef0123456789abcdef",
+        true,
+    )
+    .await
+    .unwrap();
+    let state = ProxyState::new(
+        "http://127.0.0.1:1/v1/chat/completions",
+        "fallback-client-00000001",
+        "placeholder",
+        true,
+    )
+    .await
+    .unwrap()
+    .with_control_plane(control);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let response = client.put(format!("{base}/api/admin/providers/models"))
+        .bearer_auth(admin).header("content-type", "application/json")
+        .body(serde_json::json!({"provider":"openai","upstream_url":format!("http://{upstream_address}/v1/chat/completions"),"api_key":"fixture-provider-key"}).to_string())
+        .send().await.unwrap();
+    assert_eq!(
+        response.status().as_u16(),
+        200,
+        "{}",
+        response.text().await.unwrap()
+    );
+    let chat = |key: &'static str, model: &'static str| {
+        let client = client.clone();
+        let base = base.clone();
+        async move {
+            client
+                .post(format!("{base}/v1/chat/completions"))
+                .bearer_auth(key)
+                .header("content-type", "application/json")
+                .body(serde_json::json!({"model":model,"messages":[{"role":"user","content":"hi"}],"stream":false}).to_string())
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .as_u16()
+        }
+    };
+    let listed = |key: &'static str| {
+        let client = client.clone();
+        let base = base.clone();
+        async move {
+            let response = client
+                .get(format!("{base}/v1/models"))
+                .bearer_auth(key)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status().as_u16(), 200);
+            let catalog: serde_json::Value =
+                serde_json::from_str(&response.text().await.unwrap()).unwrap();
+            catalog["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|entry| entry["id"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        }
+    };
+    let first = "secret-credential-123456";
+    let second = "secret-credential-654321";
+    // The active groups admit everything but the provider-scoped deny; the
+    // inactive group's deny-all never applies.
+    assert_eq!(chat(first, "openai/gpt-4o").await, 200);
+    assert_eq!(chat(first, "openai/gpt-4o-mini").await, 403);
+    let ids = listed(first).await;
+    assert!(ids.iter().any(|id| id == "openai/gpt-4o"), "{ids:?}");
+    assert!(
+        !ids.iter().any(|id| id.starts_with("openai/gpt-4o-mini")),
+        "{ids:?}"
+    );
+    // A key without its own model restrictions never consults the gate on
+    // dispatch (legacy `hasModelRestrictions`), but its listing drops every
+    // model its rule-less group denies.
+    assert_eq!(chat(second, "openai/gpt-4o").await, 200);
+    assert!(listed(second)
+        .await
+        .iter()
+        .all(|id| !id.starts_with("openai/")));
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        2,
+        "denied models never reach the provider"
+    );
+
+    let admin_call = |method: reqwest::Method, path: String, body: Option<serde_json::Value>| {
+        let client = client.clone();
+        let base = base.clone();
+        async move {
+            let mut request = client
+                .request(method, format!("{base}{path}"))
+                .bearer_auth(admin);
+            if let Some(body) = body {
+                request = request
+                    .header("content-type", "application/json")
+                    .body(body.to_string());
+            }
+            let response = request.send().await.unwrap();
+            let status = response.status().as_u16();
+            let text = response.text().await.unwrap();
+            (
+                status,
+                serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default(),
+            )
+        }
+    };
+    let (status, body) = admin_call(reqwest::Method::GET, "/api/keys/groups".into(), None).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["groups"].as_array().unwrap().len(), 4);
+    assert_eq!(body["groups"][0]["isActive"], false);
+    let (status, body) =
+        admin_call(reqwest::Method::GET, "/api/keys/groups/g-beta".into(), None).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["group"]["memberCount"], 1);
+    assert_eq!(body["members"][0]["keyId"], "first");
+    assert_eq!(body["group"]["permissions"][0]["accessType"], "deny");
+    assert_eq!(body["group"]["permissions"][0]["provider"], "openai");
+    // Reactivating a group restores its stored membership and its deny-all.
+    let (status, _) = admin_call(
+        reqwest::Method::PUT,
+        "/api/keys/groups/g-off".into(),
+        Some(serde_json::json!({"isActive": true})),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(chat(first, "openai/gpt-4o").await, 403);
+    // Deleting it drops the membership with it.
+    let (status, _) = admin_call(
+        reqwest::Method::DELETE,
+        "/api/keys/groups/g-off".into(),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(chat(first, "openai/gpt-4o").await, 200);
+    let (status, _) = admin_call(reqwest::Method::GET, "/api/keys/groups/g-off".into(), None).await;
+    assert_eq!(status, 404);
+    // Permissions and memberships edit through the legacy routes.
+    let (status, body) = admin_call(
+        reqwest::Method::POST,
+        "/api/keys/groups/g-alpha/permissions".into(),
+        Some(serde_json::json!({"modelPattern": "gpt-4o", "accessType": "deny"})),
+    )
+    .await;
+    assert_eq!(status, 201);
+    let permission = body["permission"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(chat(first, "openai/gpt-4o").await, 403);
+    let (status, _) = admin_call(
+        reqwest::Method::DELETE,
+        format!("/api/keys/groups/g-alpha/permissions?permissionId={permission}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(chat(first, "openai/gpt-4o").await, 200);
+    let (status, _) = admin_call(
+        reqwest::Method::POST,
+        "/api/keys/groups/g-empty/keys".into(),
+        Some(serde_json::json!({"keyId": "first"})),
+    )
+    .await;
+    assert_eq!(status, 201);
+    // Rule-less groups add no allow, so the other group's allow still admits.
+    assert_eq!(chat(first, "openai/gpt-4o").await, 200);
+    let (status, _) = admin_call(
+        reqwest::Method::DELETE,
+        "/api/keys/groups/g-alpha/keys?keyId=first".into(),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(chat(first, "openai/gpt-4o").await, 403);
+    let (status, _) = admin_call(
+        reqwest::Method::DELETE,
+        "/api/keys/groups/g-alpha/keys?keyId=first".into(),
+        None,
+    )
+    .await;
+    assert_eq!(status, 404);
+    let (status, body) = admin_call(
+        reqwest::Method::POST,
+        "/api/keys/groups".into(),
+        Some(serde_json::json!({"name": "  Ops  "})),
+    )
+    .await;
+    assert_eq!(status, 201);
+    assert_eq!(body["group"]["name"], "Ops");
+    assert_eq!(body["group"]["isActive"], true);
+    let (status, _) = admin_call(
+        reqwest::Method::POST,
+        "/api/keys/groups".into(),
+        Some(serde_json::json!({"name": " "})),
+    )
+    .await;
+    assert_eq!(status, 400);
+    task.abort();
+    let _ = task.await;
+    upstream_task.abort();
+    let _ = upstream_task.await;
+    database.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn invalid_legacy_group_permissions_roll_back_the_key_import() {
+    let (_dir, source, dest, url) = fixture().await;
+    let mut input = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        r#"
+        DROP TABLE key_group_members;
+        CREATE TABLE key_groups (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT, updated_at TEXT);
+        CREATE TABLE group_model_permissions (id TEXT PRIMARY KEY NOT NULL, group_id TEXT NOT NULL, model_pattern TEXT NOT NULL, provider TEXT, access_type TEXT NOT NULL DEFAULT 'allow', created_at TEXT);
+        CREATE TABLE key_group_members (key_id TEXT NOT NULL, group_id TEXT NOT NULL, created_at TEXT, PRIMARY KEY (key_id, group_id));
+        INSERT INTO key_groups (id, name) VALUES ('g-alpha','Alpha');
+        INSERT INTO group_model_permissions (id, group_id, model_pattern, access_type) VALUES ('p1','g-alpha','*','maybe');
+        INSERT INTO key_group_members (key_id, group_id) VALUES ('first','g-alpha');
+        "#,
+    )
+    .execute(&mut input)
+    .await
+    .unwrap();
+    input.close().await.unwrap();
+    assert_eq!(
+        legacy_keys::import(&source, &dest).await.err(),
+        Some("invalid legacy key groups; no keys imported")
+    );
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    assert!(db.client_keys().await.unwrap().is_empty());
+    assert!(db.key_groups().await.unwrap().is_none());
     db.close().await.unwrap();
 }

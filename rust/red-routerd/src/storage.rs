@@ -15,6 +15,9 @@ pub use model_aliases_storage::StoredModelAlias;
 #[path = "model_capability_overrides_storage.rs"]
 mod model_capability_overrides_storage;
 pub use model_capability_overrides_storage::StoredCapabilityOverrides;
+#[path = "key_groups_storage.rs"]
+mod key_groups_storage;
+pub use key_groups_storage::StoredKeyGroups;
 #[path = "provider_nodes_storage.rs"]
 mod provider_nodes_storage;
 pub use provider_nodes_storage::{StoredProviderNode, StoredProviderNodeHeaders};
@@ -839,6 +842,7 @@ impl Database {
                         provider_models_storage::CREATE,
                         payload_rules_storage::CREATE,
                         model_capability_overrides_storage::CREATE,
+                        key_groups_storage::CREATE,
                         model_aliases_storage::CREATE,
                         model_aliases_storage::STATE,
                         provider_node_binding_storage::CREATE,
@@ -994,6 +998,7 @@ impl Database {
                     .await?;
                 db.remote_schema_query(model_capability_overrides_storage::CREATE)
                     .await?;
+                db.remote_schema_query(key_groups_storage::CREATE).await?;
                 db.remote_schema_query(provider_nodes_storage::CREATE)
                     .await?;
                 db.remote_schema_query(provider_node_binding_storage::CREATE)
@@ -1140,6 +1145,7 @@ impl Database {
                     provider_models_storage::CREATE,
                     payload_rules_storage::CREATE,
                     model_capability_overrides_storage::CREATE,
+                    key_groups_storage::CREATE,
                     model_aliases_storage::CREATE,
                     model_aliases_storage::STATE,
                     provider_node_binding_storage::CREATE,

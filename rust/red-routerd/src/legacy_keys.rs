@@ -173,7 +173,7 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
                 .is_ok_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")),
             _ => return Err("invalid legacy Claude routing setting; no keys imported"),
         };
-        for table in ["redrouter_control_client_keys", "redrouter_control_client_key_preferences", "redrouter_control_client_key_schedules", "redrouter_control_client_key_model_access", "redrouter_control_client_key_combo_access", "redrouter_control_client_key_catalog", "redrouter_control_client_key_limits", "redrouter_control_client_key_ownership", "redrouter_control_client_key_quotas"] {
+        for table in ["redrouter_control_client_keys", "redrouter_control_client_key_preferences", "redrouter_control_client_key_schedules", "redrouter_control_client_key_model_access", "redrouter_control_client_key_combo_access", "redrouter_control_client_key_catalog", "redrouter_control_client_key_limits", "redrouter_control_client_key_ownership", "redrouter_control_client_key_quotas", "redrouter_control_key_groups"] {
             let count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM \"{table}\""))
                 .fetch_one(&mut *target).await.map_err(|_| "destination key schema unavailable")?;
             if count != 0 { return Err("destination key tables must be empty; no keys imported"); }
@@ -382,6 +382,7 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
             sqlx::query("INSERT INTO redrouter_control_client_key_ownership (key_id,tenant_id,created_by,revision) VALUES (?,?,'legacy-migration',1)").bind(&id).bind(&tenant).execute(&mut *target).await.map_err(|_| "cannot write key ownership")?;
             sqlx::query("INSERT INTO redrouter_control_client_key_quotas (key_id,max_tokens_per_minute,max_tokens_per_day,max_monthly_microusd,reservation_tokens,reservation_microusd,revision) VALUES (?,0,0,0,0,0,1)").bind(&id).execute(&mut *target).await.map_err(|_| "cannot write key quota")?;
         }
+        if key_groups { import_group_entities(&mut snapshot, &mut target).await?; }
         Ok(KeyImport { imported: rows.len() as u64, disabled: rows.len() as u64, source_enabled })
     }.await;
     match result {
@@ -515,38 +516,86 @@ fn import_spend_limit(enabled: bool, limit: Option<f64>) -> Result<Option<u64>, 
     }
 }
 
-/// Legacy key groups (`getKeyGroupsForApiKey`): the key's active groups,
-/// ordered by group name like the legacy lookup. A group membership also
-/// gates the key's models (`checkKeyModelAccess`: deny rules first, then an
-/// explicit allow, so a group without rules denies every model); that gate
-/// is not ported, so a key imports its groups only when they leave every
-/// model allowed (no deny rule and an unconditional `*` allow), and is
-/// refused otherwise.
+/// A legacy key's group memberships (`key_group_members`), active or not,
+/// as its group list in the legacy lookup order (`ORDER BY g.name`). Only
+/// active groups resolve and gate its models natively (`key_groups::resolve`),
+/// as `getKeyGroupsForApiKey` reads only active groups; an inactive
+/// membership is kept so reactivating the group restores it.
 async fn import_key_groups(
     snapshot: &mut SqliteConnection,
     key: &str,
 ) -> Result<Vec<String>, &'static str> {
-    const ACTIVE: &str = "SELECT g.id FROM key_groups g INNER JOIN key_group_members m ON g.id = m.group_id WHERE m.key_id = ? AND g.is_active = 1";
-    let groups: Vec<String> =
-        sqlx::query_scalar(&format!("{ACTIVE} ORDER BY g.name ASC, g.id ASC"))
-            .bind(key)
-            .fetch_all(&mut *snapshot)
-            .await
-            .map_err(|_| "cannot read legacy key groups")?;
+    sqlx::query_scalar("SELECT g.id FROM key_groups g INNER JOIN key_group_members m ON g.id = m.group_id WHERE m.key_id = ? ORDER BY g.name ASC, g.id ASC")
+        .bind(key)
+        .fetch_all(&mut *snapshot)
+        .await
+        .map_err(|_| "cannot read legacy key groups")
+}
+
+/// The legacy key groups and their model permissions as the native key
+/// groups document (`key_groups` and `group_model_permissions`), which the
+/// native gate applies like `checkKeyModelAccess`.
+async fn import_group_entities(
+    snapshot: &mut SqliteConnection,
+    target: &mut SqliteConnection,
+) -> Result<(), &'static str> {
+    use crate::control_plane::key_groups::{AccessType, GroupPermission, KeyGroup};
+    const INVALID: &str = "invalid legacy key groups; no keys imported";
+    let rows = sqlx::query("SELECT id, name, COALESCE(description, '') AS description, is_active, COALESCE(created_at, '') AS created_at, COALESCE(updated_at, '') AS updated_at FROM key_groups ORDER BY name ASC, id ASC")
+        .fetch_all(&mut *snapshot)
+        .await
+        .map_err(|_| "cannot read legacy key groups")?;
+    let mut groups = Vec::with_capacity(rows.len());
+    for row in rows {
+        let text = |name: &str| row.try_get::<String, _>(name).map_err(|_| INVALID);
+        groups.push(KeyGroup {
+            id: text("id")?,
+            name: text("name")?,
+            description: text("description")?,
+            is_active: row.try_get::<i64, _>("is_active").map_err(|_| INVALID)? == 1,
+            created_at: text("created_at")?,
+            updated_at: text("updated_at")?,
+            permissions: Vec::new(),
+        });
+    }
+    let permissions = sqlx::query("SELECT id, group_id, model_pattern, provider, access_type, COALESCE(created_at, '') AS created_at FROM group_model_permissions ORDER BY access_type ASC, model_pattern ASC, id ASC")
+        .fetch_all(&mut *snapshot)
+        .await
+        .map_err(|_| "cannot read legacy key group permissions")?;
+    for row in permissions {
+        let text = |name: &str| row.try_get::<String, _>(name).map_err(|_| INVALID);
+        let group = text("group_id")?;
+        // The legacy foreign key cascades a deleted group's permissions.
+        let Some(owner) = groups.iter_mut().find(|candidate| candidate.id == group) else {
+            continue;
+        };
+        owner.permissions.push(GroupPermission {
+            id: text("id")?,
+            model_pattern: text("model_pattern")?,
+            provider: row
+                .try_get::<Option<String>, _>("provider")
+                .map_err(|_| INVALID)?
+                .filter(|provider| !provider.is_empty()),
+            access_type: match text("access_type")?.as_str() {
+                "allow" => AccessType::Allow,
+                "deny" => AccessType::Deny,
+                _ => return Err(INVALID),
+            },
+            created_at: text("created_at")?,
+        });
+    }
     if groups.is_empty() {
-        return Ok(groups);
+        return Ok(());
     }
-    let (denies, allows_all): (i64, i64) = sqlx::query_as(&format!(
-        "SELECT COALESCE(SUM(CASE WHEN access_type <> 'allow' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN access_type = 'allow' AND model_pattern = '*' AND COALESCE(provider, '') = '' THEN 1 ELSE 0 END), 0) FROM group_model_permissions WHERE group_id IN ({ACTIVE})"
-    ))
-    .bind(key)
-    .fetch_one(&mut *snapshot)
+    let document = crate::control_plane::key_groups::encode(groups).map_err(|_| INVALID)?;
+    sqlx::query(
+        "INSERT INTO redrouter_control_key_groups (id,config_json,revision) VALUES ('global',?,1)",
+    )
+    .bind(document)
+    .execute(&mut *target)
     .await
-    .map_err(|_| "cannot read legacy key group permissions")?;
-    if denies != 0 || allows_all == 0 {
-        return Err("legacy key group model permissions require migration; no keys imported");
-    }
-    Ok(groups)
+    .map_err(|_| "cannot write key groups")?;
+    Ok(())
 }
 
 /// A legacy key's custom rate rules (`{limit, window}` in seconds, fixed

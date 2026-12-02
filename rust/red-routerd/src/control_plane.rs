@@ -7,6 +7,8 @@ pub(crate) use antigravity_bootstrap::AgyRequestProject;
 mod combo_pools;
 #[path = "credential_crypto.rs"]
 mod credential_crypto;
+#[path = "key_groups.rs"]
+pub mod key_groups;
 #[path = "model_aliases.rs"]
 pub mod model_aliases;
 #[path = "model_capability_overrides.rs"]
@@ -11607,10 +11609,12 @@ impl ControlPlane {
                 .filter(|tenant| tenant.enabled)
                 .map(|tenant| tenant.id)
                 .collect();
+            // Legacy key groups gate the models of their active members.
+            let groups = key_groups::decode(self.0.database.key_groups().await?.as_ref())?;
             let policies = records
                 .iter()
                 .filter(|record| enabled_tenants.contains(&record.tenant_id))
-                .map(stored_policy)
+                .map(|record| stored_policy(record, &groups))
                 .collect::<Result<Vec<_>, _>>()?;
             if policies.iter().any(|policy| policy.usage_quota.is_some())
                 && self.0.native_usage.read().await.is_none()
@@ -15297,7 +15301,10 @@ fn automatic_model_quota_record(
     Ok(record)
 }
 
-fn stored_policy(record: &StoredClientKey) -> Result<StoredPolicy, &'static str> {
+fn stored_policy(
+    record: &StoredClientKey,
+    groups: &[key_groups::KeyGroup],
+) -> Result<StoredPolicy, &'static str> {
     let decoded = hex::decode(&record.key_hash).map_err(|_| "invalid client key hash")?;
     let key_hash: [u8; 32] = decoded.try_into().map_err(|_| "invalid client key hash")?;
     let view = client_view(record)?;
@@ -15309,6 +15316,11 @@ fn stored_policy(record: &StoredClientKey) -> Result<StoredPolicy, &'static str>
     for id in &view.allowed_provider_ids {
         validate_id(id)?;
     }
+    // Only the key's active groups resolve (guardrail `by_group` and the
+    // model gate); inactive memberships stay stored on the key.
+    let mut limits = crate::client_key_limits::KeyRuntimeLimits::decode(&record.limits_json)?;
+    let (active_groups, group_gate) = key_groups::resolve(groups, &limits.groups);
+    limits.groups = active_groups;
     Ok(StoredPolicy {
         model_matching,
         id: record.id.clone(),
@@ -15322,7 +15334,8 @@ fn stored_policy(record: &StoredClientKey) -> Result<StoredPolicy, &'static str>
             list_auto_combos: view.list_auto_combos,
             public_models_only: view.public_models_only,
         },
-        limits: crate::client_key_limits::KeyRuntimeLimits::decode(&record.limits_json)?,
+        limits,
+        group_gate,
         key_hash,
         enabled: record.enabled,
         expires_at_unix: view.expires_at_unix,

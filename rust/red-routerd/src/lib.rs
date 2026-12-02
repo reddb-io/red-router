@@ -3682,6 +3682,28 @@ pub fn router(state: ProxyState) -> Router {
                 .delete(control_plane::model_capability_overrides::remove),
         )
         .route(
+            "/api/keys/groups",
+            get(control_plane::key_groups::list).post(control_plane::key_groups::create),
+        )
+        .route(
+            "/api/keys/groups/{id}",
+            get(control_plane::key_groups::get_one)
+                .put(control_plane::key_groups::update)
+                .delete(control_plane::key_groups::remove),
+        )
+        .route(
+            "/api/keys/groups/{id}/keys",
+            get(control_plane::key_groups::members)
+                .post(control_plane::key_groups::add_member)
+                .delete(control_plane::key_groups::remove_member),
+        )
+        .route(
+            "/api/keys/groups/{id}/permissions",
+            get(control_plane::key_groups::permissions)
+                .post(control_plane::key_groups::add_permission)
+                .delete(control_plane::key_groups::remove_permission),
+        )
+        .route(
             "/api/model-capability-overrides",
             get(control_plane::model_capability_overrides::list)
                 .patch(control_plane::model_capability_overrides::upsert)
@@ -5229,6 +5251,9 @@ async fn listed_models_for(
         }
         models.sort_unstable_by(|left, right| left.id.cmp(&right.id));
     }
+    // Legacy key groups filter every model row of a grouped key's listing
+    // (combos are judged by their grants alone).
+    models.retain(|model| model.owned_by == "combo" || policy.group_lists_model(&model.id));
     // Every view (list, single model, kinds, info, discovery) reads the same
     // processed listing, so they agree on rows and on the catalog version.
     let models = catalog_rows(models);
