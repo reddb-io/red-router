@@ -1009,7 +1009,12 @@ mod tests {
                 "ext/1"
             };
             let credentials = Credentials {
-                api_key: "key-1".to_owned(),
+                api_key: if provider == "cursor-cloud" {
+                    "key-2"
+                } else {
+                    "key-1"
+                }
+                .to_owned(),
                 base_url: (provider == "cursor-cloud")
                     .then(|| "https://cursor.example/v9/".to_owned()),
             };
