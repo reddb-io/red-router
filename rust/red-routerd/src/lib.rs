@@ -106,6 +106,7 @@ pub mod legacy_webhooks;
 mod log_redaction;
 mod login_guard;
 mod memory;
+mod memory_tools;
 mod mistral_ambiguous_auth;
 mod model_alias_response;
 mod model_endpoint_policy;
@@ -8469,6 +8470,8 @@ struct SkillCalls {
     api_key_id: String,
     session_id: String,
     provider: skill_injection::ToolProvider,
+    /// Memory is on: the memory tools' calls run too.
+    memory_tools: bool,
 }
 
 /// The longest answer read for skill calls; a longer one passes untouched.
@@ -8517,6 +8520,7 @@ async fn run_skill_calls(
             calls.provider,
             &calls.api_key_id,
             &calls.session_id,
+            calls.memory_tools,
         )
         .await
     {
@@ -9913,13 +9917,14 @@ async fn proxy_attempts(
         _ => None,
     };
     let mut memory_unrouted_injected = false;
-    // Legacy injectMemoryAndSkills (chatCore): with skills on, the skills a
-    // client key sees are offered as tools on its non-streaming chat
-    // requests and their calls run server-side on the answer
-    // (`x-omniroute-no-memory` opts out, as it clears the legacy memory
-    // owner); every request's tools are then sorted by name. Responses
-    // requests are not offered skills (the legacy wrote chat-format tools
-    // into their body).
+    // Legacy injectMemoryAndSkills (chatCore): with memory on, the memory
+    // tools (`memory_save`, `memory_update`, `memory_search`,
+    // `memory_delete`) and, with skills on, the skills a client key sees
+    // are offered as tools on its non-streaming chat requests and their
+    // calls run server-side on the answer (`x-omniroute-no-memory` opts
+    // out, as it clears the legacy memory owner); every request's tools are
+    // then sorted by name. Responses requests are not offered these tools
+    // (the legacy wrote chat-format tools into their body).
     if matches!(
         protocol,
         ProviderProtocol::OpenAi | ProviderProtocol::Anthropic | ProviderProtocol::OpenAiResponses
@@ -9929,16 +9934,23 @@ async fn proxy_attempts(
                 && parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true)
                 && !memory::no_memory_requested(&original_headers)
             {
-                if let Some(skills) = control
+                let format = if protocol == ProviderProtocol::Anthropic {
+                    "claude"
+                } else {
+                    "openai"
+                };
+                let memory_on = control.memory_settings().await.enabled;
+                if memory_on {
+                    memory_tools::inject_into(
+                        &mut parsed,
+                        skill_injection::ToolProvider::for_format(format),
+                    );
+                }
+                let skills = control
                     .offered_skills(identity.id.as_ref())
                     .await
-                    .filter(|skills| !skills.is_empty())
-                {
-                    let format = if protocol == ProviderProtocol::Anthropic {
-                        "claude"
-                    } else {
-                        "openai"
-                    };
+                    .filter(|skills| !skills.is_empty());
+                if let Some(skills) = &skills {
                     let visible: Vec<&control_plane::skill_registry::Skill> =
                         skills.iter().collect();
                     skill_injection::inject_into(
@@ -9947,6 +9959,8 @@ async fn proxy_attempts(
                         format,
                         Some(requested_model.as_str()),
                     );
+                }
+                if memory_on || skills.is_some() {
                     // Legacy pipelineSessionId: the caller's session, else a
                     // fresh request id.
                     let session_id = original_headers
@@ -9963,6 +9977,7 @@ async fn proxy_attempts(
                             api_key_id: identity.id.to_string(),
                             session_id,
                             provider: skill_injection::ToolProvider::for_format(format),
+                            memory_tools: memory_on,
                         });
                     }
                 }

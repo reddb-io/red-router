@@ -12594,3 +12594,4 @@ include!("cases/cli_tokens.rs");
 include!("cases/proxy_registry.rs");
 include!("cases/skills.rs");
 include!("cases/skill_builtins.rs");
+include!("cases/memory_tools.rs");

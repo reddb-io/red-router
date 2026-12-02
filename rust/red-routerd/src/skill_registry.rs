@@ -526,56 +526,93 @@ impl ControlPlane {
         )
     }
 
-    /// Legacy `handleToolCallExecution` with custom skill execution on: the
-    /// answer's calls of skills the key sees run server-side and their
-    /// results join the answer; other tool calls are left to the client.
-    /// `true` when the answer changed.
+    /// Runs one server-side tool call: a memory tool or a skill the key
+    /// sees; the answer is the projected result, else its error.
+    async fn run_server_tool(
+        &self,
+        tool: &ServerTool<'_>,
+        input: &Value,
+        api_key_id: &str,
+        session_id: &str,
+    ) -> Value {
+        match tool {
+            ServerTool::Memory(name) => {
+                let result = match self.memory_pool().await {
+                    Ok(pool) => {
+                        let settings = self.memory_settings().await;
+                        let context = crate::memory_tools::Context {
+                            pool,
+                            settings: &settings,
+                            api_key_id,
+                            session_id,
+                        };
+                        crate::memory_tools::run(name, input, &context).await
+                    }
+                    Err(error) => Err(error.to_owned()),
+                };
+                match result {
+                    Ok(value) => crate::skill_builtins::project_for_boundary(&value),
+                    Err(error) => serde_json::json!({ "error": safe_error(&error) }),
+                }
+            }
+            ServerTool::Skill(skill, identifier) => match self.skill_pool().await {
+                Ok(pool) => execute(pool, skill, identifier, api_key_id, session_id, input).await,
+                Err(_) => serde_json::json!({ "error": "Skill execution failed" }),
+            },
+        }
+    }
+
+    /// Legacy `handleToolCallExecution`: the answer's calls of the memory
+    /// tools (with memory on) and of the skills the key sees (with skills
+    /// on) run server-side and their results join the answer; other tool
+    /// calls are left to the client. `true` when the answer changed.
     pub(crate) async fn run_skill_calls(
         &self,
         answer: &mut Value,
         provider: crate::skill_injection::ToolProvider,
         api_key_id: &str,
         session_id: &str,
+        memory_tools: bool,
     ) -> bool {
-        let Some(skills) = self.offered_skills(api_key_id).await else {
-            return false;
-        };
-        let Ok(pool) = self.skill_pool().await else {
-            return false;
-        };
+        let skills = self.offered_skills(api_key_id).await.unwrap_or_default();
         let visible: Vec<&Skill> = skills.iter().collect();
-        let calls: Vec<(crate::skill_injection::ToolCall, String, &Skill)> =
+        let calls: Vec<(crate::skill_injection::ToolCall, ServerTool<'_>)> =
             crate::skill_injection::tool_calls(answer, provider)
                 .into_iter()
                 .filter(|call| !call.name.is_empty())
                 .filter_map(|call| {
+                    if let Some(tool) =
+                        crate::memory_tools::tool_for(&call.name).filter(|_| memory_tools)
+                    {
+                        return Some((call, ServerTool::Memory(tool)));
+                    }
                     let identifier = crate::skill_injection::called_skill(&call.name);
                     let skill = find_skill(&visible, &identifier)?;
-                    Some((call, identifier, skill))
+                    Some((call, ServerTool::Skill(skill, identifier)))
                 })
                 .collect();
         if calls.is_empty() {
             return false;
         }
         let mut results = Vec::with_capacity(calls.len());
-        for (call, identifier, skill) in &calls {
+        for (call, tool) in &calls {
             results.push(
-                execute(
-                    pool,
-                    skill,
-                    identifier,
-                    api_key_id,
-                    session_id,
-                    &call.arguments,
-                )
-                .await,
+                self.run_server_tool(tool, &call.arguments, api_key_id, session_id)
+                    .await,
             );
         }
         let calls: Vec<crate::skill_injection::ToolCall> =
-            calls.into_iter().map(|(call, _, _)| call).collect();
+            calls.into_iter().map(|(call, _)| call).collect();
         crate::skill_injection::apply_results(answer, provider, &calls, &results);
         true
     }
+}
+
+/// What a server-side tool call runs: a memory tool, or a skill with the
+/// identifier the call named.
+enum ServerTool<'a> {
+    Memory(&'static str),
+    Skill(&'a Skill, String),
 }
 
 fn storage_error(error: &'static str) -> Response {
