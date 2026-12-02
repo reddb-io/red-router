@@ -15,8 +15,14 @@ use super::*;
 use percent_encoding::utf8_percent_encode;
 use serde_json::{json, Map, Value};
 
+#[path = "jina_foundation.rs"]
+mod jina_foundation;
 #[path = "video_media.rs"]
 pub(crate) mod media;
+#[path = "ocr.rs"]
+mod ocr;
+#[path = "image_upscale.rs"]
+mod upscale;
 
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_video_jobs (id TEXT PRIMARY KEY, owner_hash TEXT NOT NULL, idempotency_hash TEXT, request_hash TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('generations', 'edits', 'extensions')), provider TEXT NOT NULL, model TEXT NOT NULL, connection_id TEXT NOT NULL, upstream_request_id TEXT, state TEXT NOT NULL CHECK (state IN ('reserved', 'submitted', 'uncertain', 'failed')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (owner_hash, idempotency_hash))";
 pub(crate) const CREATE_OWNER_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_video_jobs_owner ON redrouter_video_jobs (owner_hash, created_at)";
@@ -49,6 +55,9 @@ const MAX_VIDEO_DOWNLOAD: usize = 256 * 1024 * 1024;
 /// is not served: Veo AI Free drives a web session through its executor.
 /// ComfyUI and SD WebUI run at their account's operator-configured base.
 const LOCAL_ENGINES: [&str; 1] = ["veoaifree-web"];
+/// The legacy registry's `unsupportedReason` of Google Flow, whose handler
+/// fails fast once the Antigravity credential is found.
+const GOOGLE_FLOW_UNSUPPORTED: &str = "Google Flow video generation requires a browser-session transport (Flow/Cloud Code session with reCAPTCHA) and is not supported over the stored OAuth bearer. Generate video via labs.google/flow directly for now.";
 /// The legacy endpoint category of `/v1/videos` (`endpointCategories.ts`).
 const VIDEO_CATEGORY: &str = "video";
 /// Legacy `handleXaiVideoGeneration` defaults.
@@ -837,6 +846,16 @@ async fn admit_category(
             &format!("Endpoint category \"{category}\" is not allowed for this API key"),
         ));
     }
+    admit_model(control, policy, model).await
+}
+
+/// Legacy `enforceApiKeyPolicy` on a route outside every endpoint category:
+/// the requested model, the key's spend windows and its rate limit.
+async fn admit_model(
+    control: &ControlPlane,
+    policy: &ClientPolicy,
+    model: Option<&str>,
+) -> Option<Response> {
     if let Some(model) = model {
         if !policy.route_allowed(model) || !policy.target_allowed(model) {
             return Some(fail(
@@ -923,6 +942,46 @@ pub async fn generations(State(state): State<ProxyState>, request: Request) -> R
 /// `POST /v1/music/generations` (see `music_media.rs`).
 pub async fn music_generations(State(state): State<ProxyState>, request: Request) -> Response {
     media::music::generate(state, request).await
+}
+
+/// Whether a `/v1/images/edits` model is a fal edit model (see
+/// `image_edit_fal.rs`).
+pub(crate) fn fal_edit_model(model: &str) -> bool {
+    upscale::fal_edit::edit_model(model).is_some()
+}
+
+/// A `/v1/images/edits` request for a fal edit model, its body checked.
+pub(crate) async fn fal_image_edit(
+    state: ProxyState,
+    headers: HeaderMap,
+    input: crate::image_edit::EditInput,
+) -> Response {
+    upscale::fal_edit::edit(state, headers, input).await
+}
+
+/// `POST /v1/ocr` (see `ocr.rs`).
+pub async fn ocr_documents(State(state): State<ProxyState>, request: Request) -> Response {
+    ocr::ocr(state, request).await
+}
+
+/// `POST /v1/images/upscale` (see `image_upscale.rs`).
+pub async fn images_upscale(State(state): State<ProxyState>, request: Request) -> Response {
+    upscale::upscale(state, request).await
+}
+
+/// `POST /v1/classify` (see `jina_foundation.rs`).
+pub async fn classify(State(state): State<ProxyState>, request: Request) -> Response {
+    jina_foundation::classify(state, request).await
+}
+
+/// `POST /v1/segment` (see `jina_foundation.rs`).
+pub async fn segment(State(state): State<ProxyState>, request: Request) -> Response {
+    jina_foundation::segment(state, request).await
+}
+
+/// Legacy `OPTIONS` of `/v1/classify` and `/v1/segment`.
+pub async fn jina_options() -> Response {
+    jina_foundation::options()
 }
 
 /// `POST /v1/videos/edits`.
@@ -1742,6 +1801,15 @@ struct MediaAccount {
     allow_private: bool,
 }
 
+/// Legacy `getProviderCredentialsWithQuotaPreflight` for a media account:
+/// a usable account, every admitted account cooling down (the earliest
+/// reset), or none.
+enum MediaLookup {
+    Ready(MediaAccount),
+    RateLimited(u64),
+    Missing,
+}
+
 impl ControlPlane {
     /// The first usable account of a media-only provider in the caller's
     /// tenant, in pool order (a terminal status or a cooldown skips it).
@@ -1750,6 +1818,38 @@ impl ControlPlane {
         tenant_id: &str,
         provider: &str,
     ) -> Result<Option<MediaAccount>, &'static str> {
+        self.media_account_where(tenant_id, provider, |_| true)
+            .await
+    }
+
+    /// The first usable account of a media-only provider among those the
+    /// filter admits by connection id (a key's connection grants).
+    async fn media_account_where(
+        &self,
+        tenant_id: &str,
+        provider: &str,
+        admitted: impl Fn(&str) -> bool,
+    ) -> Result<Option<MediaAccount>, &'static str> {
+        Ok(
+            match self
+                .media_account_lookup(tenant_id, provider, admitted)
+                .await?
+            {
+                MediaLookup::Ready(account) => Some(account),
+                MediaLookup::RateLimited(_) | MediaLookup::Missing => None,
+            },
+        )
+    }
+
+    /// The first usable account of a provider among those the filter admits,
+    /// in pool order: an account with a terminal status is skipped, and one
+    /// cooling down makes the provider rate limited when no other is free.
+    async fn media_account_lookup(
+        &self,
+        tenant_id: &str,
+        provider: &str,
+        admitted: impl Fn(&str) -> bool,
+    ) -> Result<MediaLookup, &'static str> {
         let accounts = {
             let snapshot = self.0.routes.read().await;
             let pools = match &*snapshot {
@@ -1762,16 +1862,28 @@ impl ControlPlane {
                 .unwrap_or_default()
         };
         let now = u64::try_from(unix_time_ms()?).unwrap_or_default();
-        for account in accounts.iter().filter(|account| account.record.enabled) {
+        let mut earliest: Option<u64> = None;
+        for account in accounts
+            .iter()
+            .filter(|account| account.record.enabled && admitted(&account.record.id))
+        {
             let status = self
                 .availability_for(&account.record.id)
                 .await
                 .status()
                 .await
                 .ok();
-            if status.is_some_and(|status| {
-                status.terminal_status.is_some() || status.connection_cooldown_until_unix_ms > now
-            }) {
+            if status
+                .as_ref()
+                .is_some_and(|status| status.terminal_status.is_some())
+            {
+                continue;
+            }
+            if let Some(until) = status
+                .map(|status| status.connection_cooldown_until_unix_ms)
+                .filter(|until| *until > now)
+            {
+                earliest = Some(earliest.map_or(until, |earliest| earliest.min(until)));
                 continue;
             }
             let api_key = decrypt_async(
@@ -1780,13 +1892,13 @@ impl ControlPlane {
                 self.0.encryption_key.as_str(),
             )
             .await?;
-            return Ok(Some(MediaAccount {
+            return Ok(MediaLookup::Ready(MediaAccount {
                 base_url: account.record.upstream_url.clone(),
                 api_key,
                 allow_private: self.0.allow_private,
             }));
         }
-        Ok(None)
+        Ok(earliest.map_or(MediaLookup::Missing, MediaLookup::RateLimited))
     }
 }
 
@@ -2296,7 +2408,17 @@ async fn generate(state: ProxyState, request: Request) -> Response {
         Ok(leased) => leased,
         Err(_) => return storage_unavailable(),
     };
-    let credential = if crate::media_providers::is_media_only(provider) {
+    let credential = if provider == "googleflow" {
+        // Legacy resolveVideoCredentialProvider: Google Flow presents the
+        // Antigravity Google OAuth credential (any usable account).
+        let tenant = policy
+            .identity()
+            .map_or("red", |identity| identity.tenant_id.as_ref());
+        match control.media_account(tenant, "agy").await {
+            Ok(account) => account.map(Credential::Media),
+            Err(reason) => return crate::error(StatusCode::SERVICE_UNAVAILABLE, reason),
+        }
+    } else if crate::media_providers::is_media_only(provider) {
         let tenant = policy
             .identity()
             .map_or("red", |identity| identity.tenant_id.as_ref());
@@ -2322,6 +2444,9 @@ async fn generate(state: ProxyState, request: Request) -> Response {
             &format!("No credentials for video provider: {provider}"),
         );
     };
+    if provider == "googleflow" {
+        return fail(501, GOOGLE_FLOW_UNSUPPORTED);
+    }
     if let Some(format) = unsupported_format(provider) {
         return fail(400, &format!("Unsupported video format: {format}"));
     }

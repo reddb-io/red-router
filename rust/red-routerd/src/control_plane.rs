@@ -6259,6 +6259,13 @@ impl ControlPlane {
                     {
                         ProviderProtocol::OpenAiModerations
                     }
+                    // Legacy rerankRegistry `jina-ai`: the Jina embeddings
+                    // account also reranks.
+                    (ProviderProtocol::CohereRerank, ProviderProtocol::OpenAiEmbeddings)
+                        if account.record.provider == crate::jina_ai::PROVIDER =>
+                    {
+                        ProviderProtocol::CohereRerank
+                    }
                     (requested, actual) if requested == actual => requested,
                     _ => return None,
                 };
@@ -7920,6 +7927,21 @@ impl ControlPlane {
                 input.upstream_url = default_url.to_owned();
             }
         }
+        // A Jina AI account keeps its embeddings endpoint (the legacy
+        // embeddingRegistry `jina-ai` entry, which also reranks, classifies
+        // and segments beside it); an empty one takes the public API.
+        let jina = input.provider == crate::jina_ai::PROVIDER;
+        if jina {
+            if node_id.is_some() || input.credential_type != "static" {
+                return Err("Jina AI providers take a static API key");
+            }
+            if input.upstream_url.trim().is_empty() {
+                input.upstream_url = crate::jina_ai::EMBEDDINGS_URL.to_owned();
+            }
+            if !crate::jina_ai::valid_endpoint(&input.upstream_url) {
+                return Err("Jina AI providers take an embeddings endpoint");
+            }
+        }
         if input.upstream_url.len() > 2048 {
             return Err("provider upstream URL is too long");
         }
@@ -7978,6 +8000,13 @@ impl ControlPlane {
             "openai-transcriptions".to_owned()
         } else {
             return Err("transcription providers serve transcriptions only");
+        };
+        let protocol = if !jina {
+            protocol
+        } else if matches!(protocol.as_str(), "auto" | "openai-embeddings") {
+            "openai-embeddings".to_owned()
+        } else {
+            return Err("Jina AI providers own their API protocol");
         };
         if search_only {
             if protocol != "auto" {

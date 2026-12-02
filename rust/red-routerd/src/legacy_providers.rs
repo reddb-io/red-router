@@ -1473,7 +1473,11 @@ pub async fn import(
         let text = |field: &str| row.try_get::<Option<String>, _>(field).map_err(|_| "invalid legacy provider");
         let number = |field: &str| row.try_get::<Option<i64>, _>(field).map_err(|_| "invalid legacy provider");
         let provider = text("provider")?.ok_or("invalid legacy provider")?;
-        if text("auth_type")?.as_deref() != Some("apikey") { return Err("legacy OAuth or provider authentication requires migration"); }
+        // A keyless speech engine (Coqui, Tortoise, gTTS, Edge TTS, the local
+        // device) imports without a credential, whatever key it kept.
+        let keyless = crate::speech_providers::keyless(&provider);
+        let auth_type = text("auth_type")?;
+        if auth_type.as_deref() != Some("apikey") && !(keyless && auth_type.as_deref() == Some("none")) { return Err("legacy OAuth or provider authentication requires migration"); }
         let source_enabled = match number("is_active")? { Some(0) => false, Some(1) => true, _ => return Err("invalid legacy provider status") };
         // rate_limited_until is a transient cooldown; the imported (disabled)
         // connection starts with fresh availability state.
@@ -1509,6 +1513,18 @@ pub async fn import(
             fixed_url = Some(base);
             polly = Some((access, token));
         }
+        // A self-hosted TTS connection names its server's root (or full
+        // speech URL) in the provider data (`baseUrl`), as the legacy
+        // `resolveSelfhostedSpeechUrl` reads it, else the registry's URL.
+        // The base is a transport field, not a routing rule.
+        if provider == crate::speech_providers::SELF_HOSTED_TTS {
+            let mut value: serde_json::Value = serde_json::from_str(specific_data.as_deref().filter(|raw| !raw.trim().is_empty()).unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
+            let base = value.as_object_mut().and_then(|object| object.remove("baseUrl"));
+            if let Some(base) = base.as_ref().and_then(serde_json::Value::as_str).and_then(crate::speech_providers::self_hosted_speech_url) {
+                fixed_url = Some(crate::search_providers::normalize_base_url(&base).map_err(|_| "invalid legacy provider base URL")?);
+            }
+            specific_data = Some(value.to_string());
+        }
         // A transcription-only account keeps the legacy registry's API base
         // under the transcription protocol.
         let transcription_url = crate::transcription_providers::transcription_only_url(&provider);
@@ -1518,10 +1534,12 @@ pub async fn import(
         // A self-hosted STT connection names its server's full transcriptions
         // URL in the provider data (`baseUrl`), else the registry placeholder.
         if provider == crate::audio_transcription::SELF_HOSTED_STT {
-            let value: serde_json::Value = serde_json::from_str(specific_data.as_deref().filter(|raw| !raw.trim().is_empty()).unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
-            if let Some(base) = value.get("baseUrl").and_then(serde_json::Value::as_str).map(str::trim).filter(|base| !base.is_empty()) {
+            let mut value: serde_json::Value = serde_json::from_str(specific_data.as_deref().filter(|raw| !raw.trim().is_empty()).unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
+            let base = value.as_object_mut().and_then(|object| object.remove("baseUrl"));
+            if let Some(base) = base.as_ref().and_then(serde_json::Value::as_str).map(str::trim).filter(|base| !base.is_empty()) {
                 fixed_url = Some(crate::search_providers::normalize_base_url(base).map_err(|_| "invalid legacy provider base URL")?);
             }
+            specific_data = Some(value.to_string());
         }
         // A web fetch or search account keeps its provider's API base; a
         // self-hosted Firecrawl base (`providerSpecificData.baseUrl`) carries
@@ -1539,6 +1557,13 @@ pub async fn import(
         // A media-only account keeps its provider's media API base.
         if let Some(base) = crate::media_providers::default_base_url(&provider) {
             fixed_url = Some(base.to_owned());
+        }
+        // A Jina AI account keeps the legacy embeddings endpoint, beside
+        // which it reranks, classifies and segments (the legacy routes use
+        // the public API whatever the connection holds).
+        let jina = provider == crate::jina_ai::PROVIDER;
+        if jina {
+            fixed_url = Some(crate::jina_ai::EMBEDDINGS_URL.to_owned());
         }
         // Legacy MuseSparkWebExecutor: a Meta AI web session may keep its
         // WebSocket token apart in the provider data; it joins the credential.
@@ -1638,7 +1663,8 @@ pub async fn import(
                 },
                 speech_url
                     .map(|_| "openai-speech".to_owned())
-                    .or_else(|| transcription_url.map(|_| "openai-transcriptions".to_owned())),
+                    .or_else(|| transcription_url.map(|_| "openai-transcriptions".to_owned()))
+                    .or_else(|| jina.then(|| "openai-embeddings".to_owned())),
                 None,
             ),
         };
@@ -1652,8 +1678,12 @@ pub async fn import(
             let existing: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM \"{table}\" WHERE \"{column}\"=?")).bind(id).fetch_one(&mut *target).await.map_err(|_| "destination provider schema unavailable")?;
             if existing != 0 { return Err("destination provider already exists"); }
         }
-        let stored = Zeroizing::new(text("api_key")?.ok_or("legacy provider credential is missing")?);
-        let credential = crate::product::decrypt(&stored, Some(storage_key))?;
+        let credential = if keyless {
+            Zeroizing::new(String::new())
+        } else {
+            let stored = Zeroizing::new(text("api_key")?.ok_or("legacy provider credential is missing")?);
+            crate::product::decrypt(&stored, Some(storage_key))?
+        };
         let credential = if muse_spark { Zeroizing::new(crate::muse_spark_web::adopted_credential(&credential, muse_authorization.as_deref().map(String::as_str), &muse_extra)) } else { credential };
         let credential = match &polly {
             Some((access, token)) => Zeroizing::new(match token {
@@ -1662,7 +1692,7 @@ pub async fn import(
             }),
             None => credential,
         };
-        if credential.is_empty() || credential.len() > 8192 { return Err("invalid legacy provider credential"); }
+        if (credential.is_empty() && !keyless) || credential.len() > 8192 { return Err("invalid legacy provider credential"); }
         let encrypted = crate::control_plane::encrypt(&credential, id, storage_key)?;
         sqlx::query("CREATE TABLE IF NOT EXISTS redrouter_legacy_provider_migration (provider_id TEXT PRIMARY KEY,source_enabled BIGINT NOT NULL)").execute(&mut *target).await.map_err(|_| "cannot initialize provider migration state")?;
         sqlx::query("INSERT INTO redrouter_legacy_provider_migration (provider_id,source_enabled) VALUES (?,?)").bind(id).bind(i64::from(source_enabled)).execute(&mut *target).await.map_err(|_| "provider migration state already exists")?;
@@ -1689,8 +1719,8 @@ pub async fn import(
             sqlx::query("INSERT INTO redrouter_provider_model_rules(provider_id,tenant_id,patterns_json,revision) VALUES (?,?,?,1)")
                 .bind(id).bind(&tenant).bind(json).execute(&mut *target).await.map_err(|_| "cannot preserve legacy model exclusions")?;
         }
-        sqlx::query("INSERT INTO redrouter_control_provider_auth (record_id,provider_id,auth_scheme,label,account_email,expires_at_unix,revision) VALUES (?,?,'auto',?,?,0,1)")
-            .bind(format!("{id}:1")).bind(id).bind(label).bind(email).execute(&mut *target).await.map_err(|_| "cannot write provider identity")?;
+        sqlx::query("INSERT INTO redrouter_control_provider_auth (record_id,provider_id,auth_scheme,label,account_email,expires_at_unix,revision) VALUES (?,?,?,?,?,0,1)")
+            .bind(format!("{id}:1")).bind(id).bind(if keyless { "none" } else { "auto" }).bind(label).bind(email).execute(&mut *target).await.map_err(|_| "cannot write provider identity")?;
         if let Some(protocol) = protocol {
             sqlx::query("INSERT INTO redrouter_control_provider_protocols (record_id,provider_id,protocol,revision) VALUES (?,?,?,1)")
                 .bind(format!("{id}:1")).bind(id).bind(protocol).execute(&mut *target).await.map_err(|_| "cannot write provider protocol")?;

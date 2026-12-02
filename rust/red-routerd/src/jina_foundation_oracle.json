@@ -1,0 +1,1129 @@
+{
+ "classify": [
+  {
+   "body": {
+    "input": "text"
+   },
+   "result": {
+    "input": "text"
+   }
+  },
+  {
+   "body": {
+    "input": "  padded  "
+   },
+   "result": {
+    "input": "padded"
+   }
+  },
+  {
+   "body": {
+    "input": "   "
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "input": ""
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "input": [
+     "a",
+     {
+      "image": "x"
+     }
+    ]
+   },
+   "result": {
+    "input": [
+     "a",
+     {
+      "image": "x"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "input": []
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "input": 3
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {},
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "model": " jina-embeddings-v3 ",
+    "input": "a",
+    "labels": [
+     " x ",
+     "y"
+    ]
+   },
+   "result": {
+    "model": "jina-embeddings-v3",
+    "input": "a",
+    "labels": [
+     "x",
+     "y"
+    ]
+   }
+  },
+  {
+   "body": {
+    "model": "",
+    "input": "a"
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "model": 5,
+    "input": "a"
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "input": "a",
+    "labels": []
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "input": "a",
+    "labels": [
+     "x",
+     " "
+    ]
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "input": "a",
+    "labels": "x"
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "input": "a",
+    "classifier_id": " c-1 "
+   },
+   "result": {
+    "classifier_id": "c-1",
+    "input": "a"
+   }
+  },
+  {
+   "body": {
+    "input": "a",
+    "classifier_id": "  "
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "input": "a",
+    "extra": {
+     "kept": true
+    },
+    "labels": [
+     "l"
+    ]
+   },
+   "result": {
+    "input": "a",
+    "labels": [
+     "l"
+    ],
+    "extra": {
+     "kept": true
+    }
+   }
+  },
+  {
+   "body": [],
+   "error": "Invalid request"
+  },
+  {
+   "body": null,
+   "error": "Invalid request"
+  }
+ ],
+ "segment": [
+  {
+   "body": {
+    "content": "Hello world"
+   },
+   "result": {
+    "content": "Hello world"
+   }
+  },
+  {
+   "body": {
+    "content": "  padded  "
+   },
+   "result": {
+    "content": "padded"
+   }
+  },
+  {
+   "body": {
+    "content": "  "
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "content": 4
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {},
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "content": "a",
+    "tokenizer": " cl100k_base ",
+    "return_tokens": true,
+    "return_chunks": false
+   },
+   "result": {
+    "content": "a",
+    "tokenizer": "cl100k_base",
+    "return_tokens": true,
+    "return_chunks": false
+   }
+  },
+  {
+   "body": {
+    "content": "a",
+    "tokenizer": " "
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "content": "a",
+    "return_tokens": "yes"
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "content": "a",
+    "max_chunk_length": "1000"
+   },
+   "result": {
+    "content": "a",
+    "max_chunk_length": 1000
+   }
+  },
+  {
+   "body": {
+    "content": "a",
+    "max_chunk_length": 0
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "content": "a",
+    "max_chunk_length": -1
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "content": "a",
+    "max_chunk_length": "abc"
+   },
+   "error": "Invalid request"
+  },
+  {
+   "body": {
+    "content": "a",
+    "max_chunk_length": 12.5,
+    "head": 2
+   },
+   "result": {
+    "content": "a",
+    "max_chunk_length": 12.5,
+    "head": 2
+   }
+  },
+  {
+   "body": {
+    "content": "a",
+    "max_chunk_length": null
+   },
+   "error": "Invalid request"
+  }
+ ],
+ "proxy": [
+  {
+   "answer": {
+    "status": 200,
+    "body": "{\"data\":[{\"prediction\":\"x\",\"score\":0.9}],\"usage\":{\"total_tokens\":3}}"
+   },
+   "route": "/v1/classify",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.jina.ai/v1/classify",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 200,
+   "contentType": "application/json",
+   "cors": [
+    "GET, POST, PUT, DELETE, PATCH, OPTIONS",
+    "Content-Type, Authorization, x-api-key, anthropic-version, x-omniroute-connection, x-internal-test, accept, x-red-router-hint, x-red-router-reasoning, x-red-router-token-saver, x-red-router-decision, x-red-router-chain",
+    "X-RedRouter-Served-Model, X-RedRouter-Cost-USD, X-RedRouter-Catalog-Version, X-RedRouter-Reasoning, X-RedRouter-Reason, X-RedRouter-Retry-At, X-9Router-Reason, X-9Router-Retry-At, Retry-After"
+   ],
+   "body": {
+    "data": [
+     {
+      "prediction": "x",
+      "score": 0.9
+     }
+    ],
+    "usage": {
+     "total_tokens": 3
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 200,
+    "body": "{\"data\":[{\"prediction\":\"x\",\"score\":0.9}],\"usage\":{\"total_tokens\":3}}"
+   },
+   "route": "/v1/segment",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://segment.jina.ai/",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 200,
+   "contentType": "application/json",
+   "cors": [
+    "GET, POST, PUT, DELETE, PATCH, OPTIONS",
+    "Content-Type, Authorization, x-api-key, anthropic-version, x-omniroute-connection, x-internal-test, accept, x-red-router-hint, x-red-router-reasoning, x-red-router-token-saver, x-red-router-decision, x-red-router-chain",
+    "X-RedRouter-Served-Model, X-RedRouter-Cost-USD, X-RedRouter-Catalog-Version, X-RedRouter-Reasoning, X-RedRouter-Reason, X-RedRouter-Retry-At, X-9Router-Reason, X-9Router-Retry-At, Retry-After"
+   ],
+   "body": {
+    "data": [
+     {
+      "prediction": "x",
+      "score": 0.9
+     }
+    ],
+    "usage": {
+     "total_tokens": 3
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 200,
+    "body": ""
+   },
+   "route": "/v1/classify",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.jina.ai/v1/classify",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 200,
+   "contentType": "application/json",
+   "cors": [
+    "GET, POST, PUT, DELETE, PATCH, OPTIONS",
+    "Content-Type, Authorization, x-api-key, anthropic-version, x-omniroute-connection, x-internal-test, accept, x-red-router-hint, x-red-router-reasoning, x-red-router-token-saver, x-red-router-decision, x-red-router-chain",
+    "X-RedRouter-Served-Model, X-RedRouter-Cost-USD, X-RedRouter-Catalog-Version, X-RedRouter-Reasoning, X-RedRouter-Reason, X-RedRouter-Retry-At, X-9Router-Reason, X-9Router-Retry-At, Retry-After"
+   ],
+   "body": null
+  },
+  {
+   "answer": {
+    "status": 200,
+    "body": ""
+   },
+   "route": "/v1/segment",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://segment.jina.ai/",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 200,
+   "contentType": "application/json",
+   "cors": [
+    "GET, POST, PUT, DELETE, PATCH, OPTIONS",
+    "Content-Type, Authorization, x-api-key, anthropic-version, x-omniroute-connection, x-internal-test, accept, x-red-router-hint, x-red-router-reasoning, x-red-router-token-saver, x-red-router-decision, x-red-router-chain",
+    "X-RedRouter-Served-Model, X-RedRouter-Cost-USD, X-RedRouter-Catalog-Version, X-RedRouter-Reasoning, X-RedRouter-Reason, X-RedRouter-Retry-At, X-9Router-Reason, X-9Router-Retry-At, Retry-After"
+   ],
+   "body": null
+  },
+  {
+   "answer": {
+    "status": 200,
+    "body": "not json"
+   },
+   "route": "/v1/classify",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.jina.ai/v1/classify",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 200,
+   "contentType": "application/json",
+   "cors": [
+    "GET, POST, PUT, DELETE, PATCH, OPTIONS",
+    "Content-Type, Authorization, x-api-key, anthropic-version, x-omniroute-connection, x-internal-test, accept, x-red-router-hint, x-red-router-reasoning, x-red-router-token-saver, x-red-router-decision, x-red-router-chain",
+    "X-RedRouter-Served-Model, X-RedRouter-Cost-USD, X-RedRouter-Catalog-Version, X-RedRouter-Reasoning, X-RedRouter-Reason, X-RedRouter-Retry-At, X-9Router-Reason, X-9Router-Retry-At, Retry-After"
+   ],
+   "body": {
+    "error": "not json"
+   }
+  },
+  {
+   "answer": {
+    "status": 200,
+    "body": "not json"
+   },
+   "route": "/v1/segment",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://segment.jina.ai/",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 200,
+   "contentType": "application/json",
+   "cors": [
+    "GET, POST, PUT, DELETE, PATCH, OPTIONS",
+    "Content-Type, Authorization, x-api-key, anthropic-version, x-omniroute-connection, x-internal-test, accept, x-red-router-hint, x-red-router-reasoning, x-red-router-token-saver, x-red-router-decision, x-red-router-chain",
+    "X-RedRouter-Served-Model, X-RedRouter-Cost-USD, X-RedRouter-Catalog-Version, X-RedRouter-Reasoning, X-RedRouter-Reason, X-RedRouter-Retry-At, X-9Router-Reason, X-9Router-Retry-At, Retry-After"
+   ],
+   "body": {
+    "error": "not json"
+   }
+  },
+  {
+   "answer": {
+    "status": 200,
+    "body": "[1,2]"
+   },
+   "route": "/v1/classify",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.jina.ai/v1/classify",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 200,
+   "contentType": "application/json",
+   "cors": [
+    "GET, POST, PUT, DELETE, PATCH, OPTIONS",
+    "Content-Type, Authorization, x-api-key, anthropic-version, x-omniroute-connection, x-internal-test, accept, x-red-router-hint, x-red-router-reasoning, x-red-router-token-saver, x-red-router-decision, x-red-router-chain",
+    "X-RedRouter-Served-Model, X-RedRouter-Cost-USD, X-RedRouter-Catalog-Version, X-RedRouter-Reasoning, X-RedRouter-Reason, X-RedRouter-Retry-At, X-9Router-Reason, X-9Router-Retry-At, Retry-After"
+   ],
+   "body": [
+    1,
+    2
+   ]
+  },
+  {
+   "answer": {
+    "status": 200,
+    "body": "[1,2]"
+   },
+   "route": "/v1/segment",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://segment.jina.ai/",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 200,
+   "contentType": "application/json",
+   "cors": [
+    "GET, POST, PUT, DELETE, PATCH, OPTIONS",
+    "Content-Type, Authorization, x-api-key, anthropic-version, x-omniroute-connection, x-internal-test, accept, x-red-router-hint, x-red-router-reasoning, x-red-router-token-saver, x-red-router-decision, x-red-router-chain",
+    "X-RedRouter-Served-Model, X-RedRouter-Cost-USD, X-RedRouter-Catalog-Version, X-RedRouter-Reasoning, X-RedRouter-Reason, X-RedRouter-Retry-At, X-9Router-Reason, X-9Router-Retry-At, Retry-After"
+   ],
+   "body": [
+    1,
+    2
+   ]
+  },
+  {
+   "answer": {
+    "status": 400,
+    "body": "{\"message\":\"bad input\"}"
+   },
+   "route": "/v1/classify",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.jina.ai/v1/classify",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 400,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "bad input",
+     "type": "invalid_request_error",
+     "code": "bad_request"
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 400,
+    "body": "{\"message\":\"bad input\"}"
+   },
+   "route": "/v1/segment",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://segment.jina.ai/",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 400,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "bad input",
+     "type": "invalid_request_error",
+     "code": "bad_request"
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 400,
+    "body": "{\"message\":\"\",\"error\":{\"message\":\"nested\"}}"
+   },
+   "route": "/v1/classify",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.jina.ai/v1/classify",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 400,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "nested",
+     "type": "invalid_request_error",
+     "code": "bad_request"
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 400,
+    "body": "{\"message\":\"\",\"error\":{\"message\":\"nested\"}}"
+   },
+   "route": "/v1/segment",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://segment.jina.ai/",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 400,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "nested",
+     "type": "invalid_request_error",
+     "code": "bad_request"
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 422,
+    "body": "{\"error\":\"flat error\"}"
+   },
+   "route": "/v1/classify",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.jina.ai/v1/classify",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 422,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "flat error",
+     "type": "invalid_request_error",
+     "code": ""
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 422,
+    "body": "{\"error\":\"flat error\"}"
+   },
+   "route": "/v1/segment",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://segment.jina.ai/",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 422,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "flat error",
+     "type": "invalid_request_error",
+     "code": ""
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 422,
+    "body": "{\"error\":{\"message\":\"nested only\"}}"
+   },
+   "route": "/v1/classify",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.jina.ai/v1/classify",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 422,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "nested only",
+     "type": "invalid_request_error",
+     "code": ""
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 422,
+    "body": "{\"error\":{\"message\":\"nested only\"}}"
+   },
+   "route": "/v1/segment",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://segment.jina.ai/",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 422,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "nested only",
+     "type": "invalid_request_error",
+     "code": ""
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 401,
+    "body": "{\"detail\":\"Unauthorized\"}"
+   },
+   "route": "/v1/classify",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.jina.ai/v1/classify",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 401,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "Provider returned HTTP 401",
+     "type": "authentication_error",
+     "code": "invalid_api_key"
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 401,
+    "body": "{\"detail\":\"Unauthorized\"}"
+   },
+   "route": "/v1/segment",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://segment.jina.ai/",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 401,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "Provider returned HTTP 401",
+     "type": "authentication_error",
+     "code": "invalid_api_key"
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 429,
+    "body": "slow down"
+   },
+   "route": "/v1/classify",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.jina.ai/v1/classify",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 429,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "slow down",
+     "type": "rate_limit_error",
+     "code": "rate_limit_exceeded"
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 429,
+    "body": "slow down"
+   },
+   "route": "/v1/segment",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://segment.jina.ai/",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 429,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "slow down",
+     "type": "rate_limit_error",
+     "code": "rate_limit_exceeded"
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 500,
+    "body": ""
+   },
+   "route": "/v1/classify",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.jina.ai/v1/classify",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 500,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "Provider returned HTTP 500",
+     "type": "server_error",
+     "code": "internal_server_error"
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 500,
+    "body": ""
+   },
+   "route": "/v1/segment",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://segment.jina.ai/",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 500,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "Provider returned HTTP 500",
+     "type": "server_error",
+     "code": "internal_server_error"
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 503,
+    "body": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "route": "/v1/classify",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.jina.ai/v1/classify",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 503,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "type": "server_error",
+     "code": "service_unavailable"
+    }
+   }
+  },
+  {
+   "answer": {
+    "status": 503,
+    "body": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "route": "/v1/segment",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://segment.jina.ai/",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 503,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "type": "server_error",
+     "code": "service_unavailable"
+    }
+   }
+  },
+  {
+   "answer": {
+    "throw": true
+   },
+   "route": "/v1/classify",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://api.jina.ai/v1/classify",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 500,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "Jina request failed: fetch failed",
+     "type": "server_error",
+     "code": "internal_server_error"
+    }
+   }
+  },
+  {
+   "answer": {
+    "throw": true
+   },
+   "route": "/v1/segment",
+   "sent": [
+    {
+     "method": "POST",
+     "url": "https://segment.jina.ai/",
+     "headers": {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": "Bearer jina-secret"
+     },
+     "body": "{\"input\":\"a\",\"labels\":[\"x\"]}"
+    }
+   ],
+   "status": 500,
+   "contentType": "application/json",
+   "cors": [
+    null,
+    null,
+    null
+   ],
+   "body": {
+    "error": {
+     "message": "Jina request failed: fetch failed",
+     "type": "server_error",
+     "code": "internal_server_error"
+    }
+   }
+  }
+ ],
+ "missing": {
+  "status": 401,
+  "body": {
+   "error": {
+    "message": "No credentials for Jina provider: jina-ai",
+    "type": "authentication_error",
+    "code": "invalid_api_key"
+   }
+  }
+ }
+}

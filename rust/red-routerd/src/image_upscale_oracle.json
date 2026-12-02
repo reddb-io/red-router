@@ -1,0 +1,3735 @@
+{
+ "handlers": [
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\",\"seed\":7,\"finish_reason\":\"SUCCESS\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "fast",
+      "factor": 4,
+      "seed": 7
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "output_format": "JPG",
+    "response_format": "b64_json",
+    "negative_prompt": " blur ",
+    "seed": 0,
+    "style_preset": " anime "
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "jpeg"
+       ],
+       [
+        "negative_prompt",
+        "blur"
+       ],
+       [
+        "seed",
+        "0"
+       ],
+       [
+        "style_preset",
+        "anime"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "b64_json": "dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "fast",
+      "factor": 4
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "format": "webp",
+    "seed": "  ",
+    "prompt": "  "
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\",\"seed\":null}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "webp"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/webp;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "fast",
+      "factor": 4,
+      "seed": null
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/conservative",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "prompt": " a cat ",
+    "creativity": 50
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/conservative",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "prompt",
+        "a cat"
+       ],
+       [
+        "creativity",
+        "0.35"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "conservative",
+      "factor": 4,
+      "creativity": 0.35
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/conservative",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "prompt": "a cat",
+    "creativity": 0.9
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/conservative",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "prompt",
+        "a cat"
+       ],
+       [
+        "creativity",
+        "0.5"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "conservative",
+      "factor": 4,
+      "creativity": 0.5
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/conservative",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "prompt": "a cat",
+    "creativity_percent": "30%"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/conservative",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "prompt",
+        "a cat"
+       ],
+       [
+        "creativity",
+        "0.29"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "conservative",
+      "factor": 4,
+      "creativity": 0.29
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/conservative",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "prompt": "a cat",
+    "creativityPercent": "abc"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/conservative",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "prompt",
+        "a cat"
+       ],
+       [
+        "creativity",
+        "0.35"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "conservative",
+      "factor": 4,
+      "creativity": 0.35
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/conservative",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "prompt": "a cat",
+    "creativity": -5
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/conservative",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "prompt",
+        "a cat"
+       ],
+       [
+        "creativity",
+        "0.2"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "conservative",
+      "factor": 4,
+      "creativity": 0.2
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/conservative",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "prompt": "a cat",
+    "creativity": 150
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/conservative",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "prompt",
+        "a cat"
+       ],
+       [
+        "creativity",
+        "0.5"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "conservative",
+      "factor": 4,
+      "creativity": 0.5
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/conservative",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "prompt": "a cat",
+    "creativity": 0.1
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/conservative",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "prompt",
+        "a cat"
+       ],
+       [
+        "creativity",
+        "0.2"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "conservative",
+      "factor": 4,
+      "creativity": 0.2
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/conservative",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+   },
+   "responses": [],
+   "requests": [],
+   "result": {
+    "success": false,
+    "status": 400,
+    "error": "Stability AI \"conservative\" upscale requires a prompt describing the image. Use the \"fast\" model for a prompt-free 4x upscale."
+   }
+  },
+  {
+   "model": "stability-ai/creative",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "prompt": "a cat",
+    "creativity": 1
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"id\":\"job-1\"}"
+    },
+    {
+     "status": 202,
+     "type": "application/json",
+     "text": "{\"status\":\"in-progress\"}"
+    },
+    {
+     "status": 500,
+     "type": "application/json",
+     "text": "busy"
+    },
+    {
+     "status": 429,
+     "type": "application/json",
+     "text": "slow"
+    },
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\",\"seed\":42,\"finish_reason\":\"SUCCESS\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/creative",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "prompt",
+        "a cat"
+       ],
+       [
+        "creativity",
+        "0"
+       ]
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "url": "https://api.stability.ai/v2beta/results/job-1",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": null
+    },
+    {
+     "method": "GET",
+     "url": "https://api.stability.ai/v2beta/results/job-1",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": null
+    },
+    {
+     "method": "GET",
+     "url": "https://api.stability.ai/v2beta/results/job-1",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": null
+    },
+    {
+     "method": "GET",
+     "url": "https://api.stability.ai/v2beta/results/job-1",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": null
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "creative",
+      "factor": 4,
+      "creativity": 0,
+      "seed": 42
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/creative",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "prompt": "a cat"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"id\":\"job/2\"}"
+    },
+    {
+     "status": 400,
+     "type": "application/json",
+     "text": "bad job"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/creative",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "prompt",
+        "a cat"
+       ],
+       [
+        "creativity",
+        "0.3"
+       ]
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "url": "https://api.stability.ai/v2beta/results/job%2F2",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": null
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Image upscale provider error: Stability AI upscale result failed (400): bad job"
+   }
+  },
+  {
+   "model": "stability-ai/creative",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "prompt": "a cat"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"id\":\"job-3\"}"
+    },
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "not json"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/creative",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "prompt",
+        "a cat"
+       ],
+       [
+        "creativity",
+        "0.3"
+       ]
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "url": "https://api.stability.ai/v2beta/results/job-3",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": null
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Stability AI upscale returned no image"
+   }
+  },
+  {
+   "model": "stability-ai/creative",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "prompt": "a cat"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"id\":\"\",\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/creative",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "prompt",
+        "a cat"
+       ],
+       [
+        "creativity",
+        "0.3"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "creative",
+      "factor": 4,
+      "creativity": 0.3
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/creative",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "prompt": "a cat"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"id\":\"job-4\"}"
+    },
+    {
+     "throw": true
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/creative",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "prompt",
+        "a cat"
+       ],
+       [
+        "creativity",
+        "0.3"
+       ]
+      ]
+     }
+    },
+    {
+     "method": "GET",
+     "url": "https://api.stability.ai/v2beta/results/job-4",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": null
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Image upscale provider error: fetch failed"
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"finish_reason\":\"content_filtered\",\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 400,
+    "error": "Stability AI filtered the upscale result (CONTENT_FILTERED)"
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"seed\":1}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Stability AI upscale returned no image"
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": ""
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Stability AI upscale returned no image"
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+   },
+   "responses": [
+    {
+     "status": 403,
+     "type": "application/json",
+     "text": "{\"errors\":[\"no credits\"]}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 403,
+    "error": "{\"errors\":[\"no credits\"]}"
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+   },
+   "responses": [
+    {
+     "status": 500,
+     "type": "application/json",
+     "text": ""
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 500,
+    "error": "HTTP 500"
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+   },
+   "responses": [
+    {
+     "throw": true
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Image upscale provider error: fetch failed"
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "R0lGODlhQAHwAAAA"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/gif",
+         "base64": "R0lGODlhQAHwAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "fast",
+      "factor": 4
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "images": [
+     null,
+     "  ",
+     {
+      "b64_json": "/9j/4AAEAAD/wAARCAEsAZADAAA="
+     }
+    ]
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "/9j/4AAEAAD/wAARCAEsAZADAAA="
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "fast",
+      "factor": 4
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "x"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "data:image/bmp;base64,Qk0AAAAAAAAAAAAAAAAAAAAAeAAAALD///8AAAAA"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/bmp",
+         "base64": "Qk0AAAAAAAAAAAAAAAAAAAAAeAAAALD///8AAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "fast",
+      "factor": 4
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "provider_options": {
+     "reference_image": {
+      "image_url": {
+       "url": "data:text/plain;charset=utf-8;base64,QUJD"
+      }
+     }
+    }
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "QUJD"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "fast",
+      "factor": 4
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "data:image/png;base64,  "
+   },
+   "responses": [],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "dataimage/pngbase64="
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Image upscale provider error: fetch failed"
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "https://93.184.216.34/cat.png"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png; charset=binary",
+     "base64": "iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKAAAAAAAAAAAA"
+    },
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "url": "https://93.184.216.34/cat.png",
+     "headers": {},
+     "body": null
+    },
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "fast",
+      "factor": 4
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "https://93.184.216.34/cat"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "application/octet-stream",
+     "base64": "/9j/4AAEAAD/wAARCAEsAZADAAA="
+    },
+    {
+     "status": 200,
+     "type": "application/json",
+     "text": "{\"image\":\"dXBzY2FsZWQ=\"}"
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "url": "https://93.184.216.34/cat",
+     "headers": {},
+     "body": null
+    },
+    {
+     "method": "POST",
+     "url": "https://api.stability.ai/v2beta/stable-image/upscale/fast",
+     "headers": {
+      "accept": "application/json",
+      "authorization": "Bearer secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/jpeg",
+         "base64": "/9j/4AAEAAD/wAARCAEsAZADAAA="
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,dXBzY2FsZWQ="
+      }
+     ],
+     "upscale": {
+      "provider": "stability-ai",
+      "model": "fast",
+      "factor": 4
+     }
+    }
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "https://93.184.216.34/missing.png"
+   },
+   "responses": [
+    {
+     "status": 404,
+     "type": "application/json",
+     "text": "nope"
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "url": "https://93.184.216.34/missing.png",
+     "headers": {},
+     "body": null
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Image upscale provider error: Remote image fetch error 404"
+   }
+  },
+  {
+   "model": "stability-ai/fast",
+   "body": {
+    "image": "https://93.184.216.34/empty.png"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "text": ""
+    }
+   ],
+   "requests": [
+    {
+     "method": "GET",
+     "url": "https://93.184.216.34/empty.png",
+     "headers": {},
+     "body": null
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Image upscale provider error: Source image decoded to empty bytes"
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "200"
+       ],
+       [
+        "output_height",
+        "100"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 200,
+      "height": 100
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "factor": 4,
+    "output_format": "webp",
+    "response_format": "b64_json"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/webp; q=1",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/webp",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "webp"
+       ],
+       [
+        "output_width",
+        "400"
+       ],
+       [
+        "output_height",
+        "200"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "b64_json": "b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 4,
+      "width": 400,
+      "height": 200
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "scale": "3x"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "text/plain",
+     "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAAAAAAAAAAAA"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "200"
+       ],
+       [
+        "output_height",
+        "100"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAAAAAAAAAAAA"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 200,
+      "height": 100
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "upscale_factor": 8
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": null,
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "400"
+       ],
+       [
+        "output_height",
+        "200"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 4,
+      "width": 400,
+      "height": 200
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "upscaleFactor": "x"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "200"
+       ],
+       [
+        "output_height",
+        "100"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 200,
+      "height": 100
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "factor": 0,
+    "upsampler_factor": 4
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "200"
+       ],
+       [
+        "output_height",
+        "100"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 200,
+      "height": 100
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAALuAAAAu4AAAAAAAAAAAA",
+    "factor": 4
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAALuAAAAu4AAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "16000"
+       ],
+       [
+        "output_height",
+        "4000"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 4,
+      "width": 16000,
+      "height": 4000
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "size": "800 x 600"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "800"
+       ],
+       [
+        "output_height",
+        "600"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 800,
+      "height": 600
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "output_size": "20000×10"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "16000"
+       ],
+       [
+        "output_height",
+        "10"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 16000,
+      "height": 10
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "size": "0x10"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "200"
+       ],
+       [
+        "output_height",
+        "100"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 200,
+      "height": 100
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "size": 800
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "200"
+       ],
+       [
+        "output_height",
+        "100"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 200,
+      "height": 100
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,bm90IGFuIGltYWdl"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "bm90IGFuIGltYWdl"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/gif;base64,R0lGODlhQAHwAAAA"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/gif",
+         "base64": "R0lGODlhQAHwAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "640"
+       ],
+       [
+        "output_height",
+        "480"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 640,
+      "height": 480
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/jpeg;base64,/9j/4AAEAAD/wAARCAEsAZADAAA="
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/jpeg",
+         "base64": "/9j/4AAEAAD/wAARCAEsAZADAAA="
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "800"
+       ],
+       [
+        "output_height",
+        "600"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 800,
+      "height": 600
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/bmp;base64,Qk0AAAAAAAAAAAAAAAAAAAAAeAAAALD///8AAAAA"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/bmp",
+         "base64": "Qk0AAAAAAAAAAAAAAAAAAAAAeAAAALD///8AAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "240"
+       ],
+       [
+        "output_height",
+        "160"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 240,
+      "height": 160
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/webp;base64,UklGRgAAAABXRUJQVlA4IAAAAAAAAAAAAACAAuABAAA="
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/webp",
+         "base64": "UklGRgAAAABXRUJQVlA4IAAAAAAAAAAAAACAAuABAAA="
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "1280"
+       ],
+       [
+        "output_height",
+        "960"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 1280,
+      "height": 960
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/webp;base64,UklGRgAAAABXRUJQVlA4TAAAAAAAx8AYAAAAAAAAAAA="
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/webp",
+         "base64": "UklGRgAAAABXRUJQVlA4TAAAAAAAx8AYAAAAAAAAAAA="
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "400"
+       ],
+       [
+        "output_height",
+        "200"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 400,
+      "height": 200
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/webp;base64,UklGRgAAAABXRUJQVlA4WAAAAAAAAAAAKwEAlQAAAAA="
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/webp",
+         "base64": "UklGRgAAAABXRUJQVlA4WAAAAAAAAAAAKwEAlQAAAAA="
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "600"
+       ],
+       [
+        "output_height",
+        "300"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 600,
+      "height": 300
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "topaz_model": " Standard V2 ",
+    "sharpen": 0.456,
+    "denoise": "30%",
+    "fix_compression": "x",
+    "face_enhancement": "yes",
+    "creativity": 40,
+    "face_enhancement_strength": 2
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "200"
+       ],
+       [
+        "output_height",
+        "100"
+       ],
+       [
+        "model",
+        "Standard V2"
+       ],
+       [
+        "sharpen",
+        "0.46"
+       ],
+       [
+        "denoise",
+        "1"
+       ],
+       [
+        "face_enhancement",
+        "true"
+       ],
+       [
+        "face_enhancement_creativity",
+        "0.4"
+       ],
+       [
+        "face_enhancement_strength",
+        "1"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 200,
+      "height": 100
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "sharpen": "",
+    "denoise": -1,
+    "face_enhancement": false,
+    "face_enhancement_creativity": 0.5
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "200"
+       ],
+       [
+        "output_height",
+        "100"
+       ],
+       [
+        "denoise",
+        "0"
+       ],
+       [
+        "face_enhancement",
+        "false"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 200,
+      "height": 100
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA",
+    "face_enhancement": 1,
+    "face_enhancement_creativity": "0.25"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "base64": "b3V0"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "200"
+       ],
+       [
+        "output_height",
+        "100"
+       ],
+       [
+        "face_enhancement",
+        "true"
+       ],
+       [
+        "face_enhancement_creativity",
+        "0.25"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": true,
+    "data": {
+     "created": "now",
+     "data": [
+      {
+       "url": "data:image/png;base64,b3V0"
+      }
+     ],
+     "upscale": {
+      "provider": "topaz",
+      "model": "topaz-enhance",
+      "factor": 2,
+      "width": 200,
+      "height": 100
+     }
+    }
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+   },
+   "responses": [
+    {
+     "status": 200,
+     "type": "image/png",
+     "text": ""
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "200"
+       ],
+       [
+        "output_height",
+        "100"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Topaz Labs upscale returned an empty body"
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+   },
+   "responses": [
+    {
+     "status": 422,
+     "type": "application/json",
+     "text": "bad size"
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "200"
+       ],
+       [
+        "output_height",
+        "100"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 422,
+    "error": "bad size"
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+   },
+   "responses": [
+    {
+     "status": 401,
+     "type": "application/json",
+     "text": ""
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "200"
+       ],
+       [
+        "output_height",
+        "100"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 401,
+    "error": "HTTP 401"
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "body": {
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+   },
+   "responses": [
+    {
+     "throw": true
+    }
+   ],
+   "requests": [
+    {
+     "method": "POST",
+     "url": "https://api.topazlabs.com/image/v1/enhance",
+     "headers": {
+      "accept": "image/png",
+      "x-api-key": "secret"
+     },
+     "body": {
+      "form": [
+       [
+        "image",
+        {
+         "type": "image/png",
+         "base64": "iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAAAAAAAAAAAA"
+        }
+       ],
+       [
+        "output_format",
+        "png"
+       ],
+       [
+        "output_width",
+        "200"
+       ],
+       [
+        "output_height",
+        "100"
+       ]
+      ]
+     }
+    }
+   ],
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Image upscale provider error: fetch failed"
+   }
+  }
+ ],
+ "schema": [
+  {
+   "body": {},
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": ""
+   },
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": "  "
+   },
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": " topaz/topaz-enhance "
+   },
+   "valid": true,
+   "data": {
+    "model": "topaz/topaz-enhance"
+   }
+  },
+  {
+   "body": {
+    "model": 5
+   },
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": "a/b",
+    "prompt": ""
+   },
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": "a/b",
+    "prompt": "  "
+   },
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": "a/b",
+    "prompt": 3
+   },
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": "a/b",
+    "prompt": null
+   },
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": "a/b",
+    "factor": "4"
+   },
+   "valid": true,
+   "data": {
+    "model": "a/b",
+    "factor": "4"
+   }
+  },
+  {
+   "body": {
+    "model": "a/b",
+    "factor": true
+   },
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": "a/b",
+    "factor": null
+   },
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": "a/b",
+    "creativity": []
+   },
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": "a/b",
+    "response_format": "url"
+   },
+   "valid": true,
+   "data": {
+    "model": "a/b",
+    "response_format": "url"
+   }
+  },
+  {
+   "body": {
+    "model": "a/b",
+    "response_format": "png"
+   },
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": "a/b",
+    "response_format": null
+   },
+   "valid": false,
+   "data": null
+  },
+  {
+   "body": {
+    "model": "a/b",
+    "extra": {
+     "any": 1
+    }
+   },
+   "valid": true,
+   "data": {
+    "model": "a/b",
+    "extra": {
+     "any": 1
+    }
+   }
+  }
+ ],
+ "sources": [
+  {
+   "body": {},
+   "source": null
+  },
+  {
+   "body": {
+    "image": "null"
+   },
+   "source": null
+  },
+  {
+   "body": {
+    "image": " undefined "
+   },
+   "source": null
+  },
+  {
+   "body": {
+    "image": 5
+   },
+   "source": null
+  },
+  {
+   "body": {
+    "image_url": " https://cdn.example/a.png "
+   },
+   "source": "https://cdn.example/a.png"
+  },
+  {
+   "body": {
+    "imageUrl": {
+     "url": "  "
+    },
+    "input_image": "x"
+   },
+   "source": "x"
+  },
+  {
+   "body": {
+    "image": {
+     "image_url": "u1"
+    }
+   },
+   "source": "u1"
+  },
+  {
+   "body": {
+    "image": {
+     "image_url": {
+      "url": "u2"
+     }
+    }
+   },
+   "source": "u2"
+  },
+  {
+   "body": {
+    "image": {
+     "base64": "QUJD"
+    }
+   },
+   "source": "data:image/png;base64,QUJD"
+  },
+  {
+   "body": {
+    "images": [
+     [],
+     [
+      "",
+      [
+       "deep"
+      ]
+     ]
+    ]
+   },
+   "source": "deep"
+  },
+  {
+   "body": {
+    "reference_image": "late",
+    "image": "early"
+   },
+   "source": "early"
+  },
+  {
+   "body": {
+    "provider_options": {
+     "image": "opt"
+    },
+    "imageUrls": []
+   },
+   "source": "opt"
+  },
+  {
+   "body": {
+    "provider_options": [],
+    "promptImage": "p"
+   },
+   "source": "p"
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "content": [
+       {
+        "type": "image",
+        "image": "m1"
+       }
+      ]
+     }
+    ]
+   },
+   "source": "m1"
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "content": [
+       {
+        "type": "image",
+        "url": "m2"
+       }
+      ]
+     }
+    ]
+   },
+   "source": "m2"
+  },
+  {
+   "body": {
+    "messages": [
+     null,
+     {
+      "content": "text"
+     },
+     {
+      "content": [
+       {
+        "type": "input_image",
+        "image_url": "m3"
+       }
+      ]
+     }
+    ]
+   },
+   "source": null
+  }
+ ],
+ "models": [
+  {
+   "model": "stability-ai/fast",
+   "parsed": {
+    "provider": "stability-ai",
+    "model": "fast"
+   }
+  },
+  {
+   "model": "topaz/topaz-enhance",
+   "parsed": {
+    "provider": "topaz",
+    "model": "topaz-enhance"
+   }
+  },
+  {
+   "model": "firefly/topaz",
+   "parsed": {
+    "provider": "adobe-firefly",
+    "model": "topaz"
+   }
+  },
+  {
+   "model": "topaz",
+   "parsed": {
+    "provider": "adobe-firefly",
+    "model": "topaz"
+   }
+  },
+  {
+   "model": "fast",
+   "parsed": {
+    "provider": "stability-ai",
+    "model": "fast"
+   }
+  },
+  {
+   "model": "creative",
+   "parsed": {
+    "provider": "stability-ai",
+    "model": "creative"
+   }
+  },
+  {
+   "model": "unknown/x",
+   "parsed": {
+    "provider": null,
+    "model": "unknown/x"
+   }
+  },
+  {
+   "model": "stability-ai/",
+   "parsed": {
+    "provider": "stability-ai",
+    "model": ""
+   }
+  },
+  {
+   "model": "stability-ai/../x",
+   "parsed": {
+    "provider": null,
+    "model": null
+   }
+  },
+  {
+   "model": "a?b",
+   "parsed": {
+    "provider": null,
+    "model": null
+   }
+  }
+ ]
+}

@@ -32,14 +32,19 @@ pub(super) const SERVED: [&str; 7] = [
 const COMFY_POLL: Duration = Duration::from_secs(2);
 const COMFY_TIMEOUT_MS: u64 = 300_000;
 /// The chat providers whose accounts also generate video here.
-pub(super) const DUAL_USE: [&str; 6] = [
+pub(super) const DUAL_USE: [&str; 7] = [
     "agnes",
     "deepinfra",
     "alibaba",
     "qwen-cloud",
     "bailian-coding-plan",
     "qwen-cloud-token-plan",
+    "nanogpt",
 ];
+/// The path of the legacy registry's nanogpt video endpoint (format
+/// `openai-video`, `https://nano-gpt.com/api/v1/video/generations`), at the
+/// origin of the account's chat endpoint.
+const NANOGPT_VIDEO_PATH: &str = "/api/v1/video/generations";
 
 /// A finished generation: the answer's `created` when the provider gives it
 /// (fal), otherwise the current time, and the videos.
@@ -273,6 +278,7 @@ pub(super) async fn generate_for_target(
     let base = match provider {
         "deepinfra" => deepinfra_base(&target.upstream),
         "agnes" => origin_base(&target.upstream),
+        "nanogpt" => format!("{}{NANOGPT_VIDEO_PATH}", origin_base(&target.upstream)),
         _ => dashscope_media_base(provider, target.upstream.as_str()),
     };
     let mut transport = Http {
@@ -301,6 +307,7 @@ async fn run<T: Transport>(
         "sdwebui" => sdwebui(transport, base, input).await,
         "deepinfra" => deepinfra(transport, base, key, model, input).await,
         "agnes" => agnes(transport, base, key, model, input).await,
+        "nanogpt" => openai_video(transport, base, key, model, input).await,
         "alibaba" | "qwen-cloud" | "bailian-coding-plan" | "qwen-cloud-token-plan" => {
             dashscope(transport, provider, base, key, model, input).await
         }
@@ -1584,6 +1591,83 @@ async fn deepinfra<T: Transport>(
             }),
         )),
     }
+}
+
+// ------------------------------------------------------- OpenAI-format video
+
+/// V8's `JSON.parse` message for a body that is not JSON (the short form).
+fn json_syntax_error(text: &str) -> String {
+    match text.trim_start().chars().next() {
+        None => "Unexpected end of JSON input".to_owned(),
+        Some(first) => format!("Unexpected token '{first}', \"{text}\" is not valid JSON"),
+    }
+}
+
+/// Legacy `handleOpenAIVideoGeneration` (nanogpt's `openai-video` format):
+/// one JSON POST of the model, the prompt and a numeric duration, answering
+/// the provider's `created` and `data`.
+async fn openai_video<T: Transport>(
+    transport: &mut T,
+    endpoint: &str,
+    key: &str,
+    model: &str,
+    input: &SyncInput,
+) -> Outcome {
+    let mut body = format!(
+        "{{\"model\":{},\"prompt\":{}",
+        Value::from(model),
+        Value::from(input.prompt.as_deref().unwrap_or_default())
+    );
+    if let Some(Value::Number(duration)) = input.body.get("duration") {
+        body.push_str(&format!(
+            ",\"duration\":{}",
+            js_number_json(duration.as_f64().unwrap_or(f64::NAN))
+        ));
+    }
+    body.push('}');
+    let failed = |message: &str| format!("Video provider error: {}", sanitized(message));
+    let answer = transport
+        .send(Exchange::post(
+            endpoint.to_owned(),
+            vec![
+                ("content-type", JSON_TYPE.to_owned()),
+                ("authorization", format!("Bearer {key}")),
+            ],
+            body,
+        ))
+        .await
+        .map_err(|failure| match failure {
+            Failure::TimedOut => (
+                504,
+                failed(&format!("Request to {endpoint} timed out after 120000ms")),
+            ),
+            Failure::Network => (502, failed(FETCH_FAILED)),
+        })?;
+    if !answer.ok() {
+        return Err((answer.status, answer.text()));
+    }
+    let Some(data) = answer.json() else {
+        return Err((502, failed(&json_syntax_error(&answer.text()))));
+    };
+    if data.is_null() {
+        return Err((
+            502,
+            failed("Cannot read properties of null (reading 'created')"),
+        ));
+    }
+    let created = data
+        .get("created")
+        .filter(|created| truthy(created))
+        .and_then(Value::as_f64);
+    let videos = match data.get("data") {
+        Some(Value::Array(items)) => items.clone(),
+        Some(other) if truthy(other) => vec![other.clone()],
+        _ => Vec::new(),
+    };
+    Ok(Generated {
+        created,
+        data: videos,
+    })
 }
 
 // ---------------------------------------------------------------- DashScope

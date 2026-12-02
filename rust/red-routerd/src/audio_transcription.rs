@@ -29,6 +29,22 @@ pub(crate) struct UploadedFile {
 }
 
 impl Form {
+    /// Every entry in order (`FormData.entries()`): a text field, or an
+    /// uploaded file as the error side.
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (&str, Result<&str, &UploadedFile>)> {
+        let mut fields = self.fields.iter();
+        let mut files = self.files.iter();
+        self.order.iter().filter_map(move |(name, is_file)| {
+            if *is_file {
+                files.next().map(|file| (name.as_str(), Err(file)))
+            } else {
+                fields
+                    .next()
+                    .map(|(_, value)| (name.as_str(), Ok(value.as_str())))
+            }
+        })
+    }
+
     fn field(&self, name: &str) -> Option<&str> {
         self.fields
             .iter()

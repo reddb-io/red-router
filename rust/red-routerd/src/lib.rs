@@ -87,6 +87,7 @@ mod image_edit;
 mod image_generation;
 mod in_flight;
 pub mod ip_utils;
+mod jina_ai;
 pub mod json_hash;
 mod kafka_export;
 mod kimi_coding;
@@ -131,6 +132,7 @@ pub mod legacy_usage_sinks;
 pub mod legacy_video_jobs;
 pub mod legacy_webhooks;
 pub mod live_events;
+mod local_device_tts;
 mod log_redaction;
 mod login_guard;
 pub mod mcp_stdio;
@@ -2257,7 +2259,15 @@ impl ProxyState {
             Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
             _ => false,
         };
-        if !(upstream.scheme() == "https" || (upstream.scheme() == "http" && loopback))
+        // A local speech engine may be plain HTTP at a private address when
+        // the operator allows private targets (every resolved address is
+        // checked below, and again on each request).
+        let private_http = upstream.scheme() == "http"
+            && !loopback
+            && allow_private
+            && protocol == ProviderProtocol::OpenAiSpeech;
+        if !(upstream.scheme() == "https"
+            || (upstream.scheme() == "http" && (loopback || private_http)))
             || !upstream.username().is_empty()
             || upstream.password().is_some()
             || (upstream.query().is_some()
@@ -2313,6 +2323,9 @@ impl ProxyState {
                 .any(|addr| !allowed_address(addr.ip(), allow_private || loopback))
         {
             return Err("upstream resolved to a forbidden address");
+        }
+        if private_http && !addresses.iter().all(|addr| private_http_address(addr.ip())) {
+            return Err("plain HTTP speech upstreams must resolve to private addresses");
         }
         if !(16..=512).contains(&client_key.len())
             || (auth_scheme != ProviderAuthScheme::None
@@ -2535,6 +2548,13 @@ impl ProxyState {
                 upstream.set_path(audio_transcription::COHERE_TRANSCRIPTIONS_PATH);
             } else if let Some(prefix) = upstream.path().strip_suffix("/chat/completions") {
                 let path = format!("{prefix}/audio/transcriptions");
+                upstream.set_path(&path);
+            }
+        } else if protocol == ProviderProtocol::CohereRerank {
+            // Legacy rerankRegistry `jina-ai`: a Jina account reranks at
+            // `/rerank` beside its embeddings endpoint.
+            if let Some(prefix) = upstream.path().strip_suffix("/embeddings") {
+                let path = format!("{prefix}/rerank");
                 upstream.set_path(&path);
             }
         } else if let Some(sibling) = match protocol {
@@ -3262,6 +3282,13 @@ fn valid_gemini_model(model: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
         && model != "."
         && model != ".."
+}
+
+/// An address a plain HTTP speech engine may be reached at: one only the
+/// private-target setting allows (a private or loopback address), never a
+/// public one.
+pub(crate) fn private_http_address(ip: IpAddr) -> bool {
+    allowed_address(ip, true) && !allowed_address(ip, false)
 }
 
 pub(crate) fn allowed_address(ip: IpAddr, allow_private: bool) -> bool {
@@ -4396,8 +4423,25 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/completions", post(completions))
         .route("/v1/responses/compact", post(responses_compact))
         .route("/v1/embeddings", post(embeddings))
+        // Legacy alias of `/v1/embeddings` for Jina-style clients.
+        .route("/v1/multimodal-embeddings", post(embeddings))
+        .route("/v1/ocr", post(control_plane::video_jobs::ocr_documents))
+        .route(
+            "/v1/classify",
+            post(control_plane::video_jobs::classify)
+                .options(control_plane::video_jobs::jina_options),
+        )
+        .route(
+            "/v1/segment",
+            post(control_plane::video_jobs::segment)
+                .options(control_plane::video_jobs::jina_options),
+        )
         .route("/v1/images/generations", post(images_generations))
         .route("/v1/images/edits", post(images_edits))
+        .route(
+            "/v1/images/upscale",
+            post(control_plane::video_jobs::images_upscale),
+        )
         .route(
             "/v1/files",
             post(control_plane::files_api::upload_file).get(control_plane::files_api::list_files),
@@ -6358,6 +6402,15 @@ async fn images_edits(State(state): State<ProxyState>, request: Request) -> Resp
         Ok(json) => json,
         Err(message) => return error(StatusCode::BAD_REQUEST, message),
     };
+    // fal's FLUX.2 edit models run on a fal media account (legacy
+    // `handleFalAIImageEdit`).
+    if input
+        .model
+        .as_deref()
+        .is_some_and(control_plane::video_jobs::fal_edit_model)
+    {
+        return control_plane::video_jobs::fal_image_edit(state, parts.headers, input).await;
+    }
     parts.headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),
