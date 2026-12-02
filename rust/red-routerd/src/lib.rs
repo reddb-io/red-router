@@ -124,6 +124,7 @@ mod model_scope_providers;
 pub mod model_specs;
 mod moderations;
 mod muse_code;
+mod muse_spark_web;
 mod native_usage;
 mod no_thinking_alias;
 pub mod non_retryable_upstream;
@@ -12088,6 +12089,27 @@ async fn proxy_attempts(
                 }
             }
         }
+        // Legacy MuseSparkWebExecutor: a Meta AI web session answers over
+        // GraphQL and the gateway WebSocket.
+        let mut muse_spark_turn = None;
+        if attempt_protocol == ProviderProtocol::OpenAi
+            && target
+                .and_then(|target| target.provider_name.as_deref())
+                .or_else(|| {
+                    live_provider
+                        .as_ref()
+                        .and_then(|provider| provider.provider_name.as_deref())
+                })
+                == Some("muse-spark-web")
+        {
+            match muse_spark_web::prepare(
+                &payload,
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            ) {
+                Ok(turn) => muse_spark_turn = Some(turn),
+                Err(message) => return error(StatusCode::BAD_REQUEST, message),
+            }
+        }
         let kiro_headers = if kiro_attempt {
             match request_uuid_v4() {
                 Ok(invocation) => Some(kiro_account.headers(&invocation)),
@@ -12633,6 +12655,29 @@ async fn proxy_attempts(
                         turn,
                         HEADER_TIMEOUT,
                         !cursor_ghost_off,
+                    )
+                    .await
+                }
+                Err(_) => Err(false),
+            }
+        } else if let Some(turn) = muse_spark_turn.take() {
+            let (muse_client, built) =
+                build_upstream(include_antigravity_project, &payload).build_split();
+            match built {
+                Ok(request) => {
+                    let authorization = request
+                        .headers()
+                        .get(header::AUTHORIZATION)
+                        .and_then(|value| value.to_str().ok())
+                        .unwrap_or_default()
+                        .to_owned();
+                    muse_spark_web::execute(
+                        &muse_client,
+                        request.url(),
+                        attempt_provider_id.unwrap_or_default(),
+                        &authorization,
+                        turn,
+                        HEADER_TIMEOUT,
                     )
                     .await
                 }

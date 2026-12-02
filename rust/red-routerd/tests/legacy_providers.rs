@@ -1572,3 +1572,78 @@ async fn an_api_key_account_imports_with_its_group() {
         )]
     );
 }
+
+/// A Meta AI web session (`muse-spark-web`, alias `ms-web`) adopts onto the
+/// meta.ai GraphQL endpoint, its WebSocket token joining the credential;
+/// extra rotated cookies are refused.
+#[tokio::test]
+async fn imports_a_muse_spark_web_session_on_the_meta_ai_endpoint() {
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("legacy.sqlite");
+    let dest = dir.path().join("rust.sqlite");
+    let mut input = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql("CREATE TABLE provider_connections (id TEXT PRIMARY KEY,provider TEXT,auth_type TEXT,name TEXT,display_name TEXT,email TEXT,is_active INTEGER,api_key TEXT,tenant_id TEXT,access_token TEXT,refresh_token TEXT,id_token TEXT,expires_at TEXT,token_expires_at TEXT,scope TEXT,project_id TEXT,provider_specific_data TEXT,rate_limited_until TEXT,per_key_proxy_enabled INTEGER,proxy_enabled INTEGER,max_concurrent INTEGER,quota_window_thresholds_json TEXT,rate_limit_overrides_json TEXT,default_model TEXT,\"group\" TEXT,test_status TEXT);")
+        .execute(&mut input).await.unwrap();
+    for (id, provider, data) in [
+        (
+            "meta-1",
+            "muse-spark-web",
+            r#"{"authorization":"ecto1:tok","excludedModels":["muse-spark-contemplating"]}"#,
+        ),
+        ("meta-2", "ms-web", ""),
+        (
+            "meta-3",
+            "muse-spark-web",
+            r#"{"extraApiKeys":["second-cookie"]}"#,
+        ),
+        ("meta-4", "muse-spark-web", r#"{"authorization":42}"#),
+    ] {
+        sqlx::query("INSERT INTO provider_connections (id,provider,auth_type,name,is_active,api_key,tenant_id,provider_specific_data) VALUES (?,?,'apikey','Meta session',1,?,'red',?)")
+            .bind(id).bind(provider).bind(legacy_ciphertext()).bind(data).execute(&mut input).await.unwrap();
+    }
+    input.close().await.unwrap();
+    let file = Url::from_file_path(&dest).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    for id in ["meta-1", "meta-2"] {
+        let report = legacy_providers::import(&source, &dest, id, STORAGE_KEY)
+            .await
+            .unwrap();
+        assert_eq!(report.imported, 1, "{id}");
+    }
+    assert_eq!(
+        legacy_providers::import(&source, &dest, "meta-3", STORAGE_KEY)
+            .await
+            .err(),
+        Some("legacy provider configuration requires migration")
+    );
+    assert_eq!(
+        legacy_providers::import(&source, &dest, "meta-4", STORAGE_KEY)
+            .await
+            .err(),
+        Some("invalid legacy Muse Spark authorization")
+    );
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    let mut providers = db.providers().await.unwrap();
+    providers.sort_by(|a, b| a.id.cmp(&b.id));
+    assert_eq!(providers.len(), 2);
+    for provider in &providers {
+        assert_eq!(provider.provider, "muse-spark-web");
+        assert_eq!(provider.upstream_url, "https://www.meta.ai/api/graphql");
+        assert_eq!(provider.protocol, "openai");
+        assert!(!provider.credential_ciphertext.contains(SECRET));
+        assert!(!provider.credential_ciphertext.contains("ecto1:tok"));
+    }
+    db.close().await.unwrap();
+}
