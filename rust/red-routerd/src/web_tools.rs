@@ -35,7 +35,7 @@ fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(value) => *value,
-        Value::Number(number) => number.as_f64().is_some_and(|value| value != 0.0),
+        Value::Number(number) => number.as_f64().is_some_and(|value| value.abs() > 0.0),
         Value::String(text) => !text.is_empty(),
         Value::Array(_) | Value::Object(_) => true,
     }
@@ -481,7 +481,7 @@ fn strip_ranges(text: &str, ranges: &[(usize, usize)]) -> String {
     static BLANK_LINES: OnceLock<Option<regex::Regex>> = OnceLock::new();
     let mut content = text.to_owned();
     let mut sorted = ranges.to_vec();
-    sorted.sort_by(|a, b| b.0.cmp(&a.0));
+    sorted.sort_by_key(|range| std::cmp::Reverse(range.0));
     for (start, end) in sorted {
         let line_start = content[..start].rfind('\n').map_or(0, |index| index + 1);
         let next_break = content[end..].find('\n').map(|index| end + index);
