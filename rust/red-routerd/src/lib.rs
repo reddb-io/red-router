@@ -9022,6 +9022,7 @@ async fn proxy_attempts(
     let guardrail_context = guardrails::Context::new(
         &guardrail_settings,
         guardrail_key_id.as_deref(),
+        policy.key_groups(),
         &parsed,
         &original_headers,
         credential_redaction,
