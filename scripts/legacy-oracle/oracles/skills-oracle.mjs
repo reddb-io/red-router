@@ -116,8 +116,11 @@ const optionCases = [
 const inject = [];
 for (const skills of [fixture, autoFixture, []]) {
   for (const options of optionCases) {
-    injection.registryState.skills = skills;
-    inject.push([skills, options, clean(injection.injectSkillsWithMetadata(options))]);
+    // The legacy repair mutates nested schema objects of the cached skills,
+    // so each case records and runs on its own copy.
+    const recorded = clean(skills);
+    injection.registryState.skills = clean(skills);
+    inject.push([recorded, options, clean(injection.injectSkillsWithMetadata(options))]);
   }
 }
 

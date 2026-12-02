@@ -12,6 +12,10 @@
 //! valid provider function name. Input schemas are repaired for strict
 //! validators (bare property maps, shorthand types, boolean `required`).
 //!
+//! The legacy repair mutated the cached skill's nested schema objects, so
+//! within its 60-second cache a later request lost a promoted `required`;
+//! the native repair works on a copy and always promotes it.
+//!
 //! Pinned to `skills_oracle.json` (`scripts/legacy-oracle/oracles/skills-oracle.mjs`).
 use crate::control_plane::skill_registry::{Skill, SYSTEM_OWNER};
 use serde_json::{Map, Value};
