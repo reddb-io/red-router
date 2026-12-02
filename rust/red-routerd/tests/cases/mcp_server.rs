@@ -419,5 +419,79 @@ async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
     .await
     .unwrap();
     assert_eq!(missing, serde_json::json!({"found": false}));
+    // The stdio transport: a red-routerd mcp-stdio bridge relays each line.
+    assert_eq!(
+        configure(serde_json::json!({"transport": "stdio"}))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let stdio = |session: Option<&'static str>, body: serde_json::Value| {
+        let mut request = client
+            .post(format!("{base}/api/mcp/stdio"))
+            .bearer_auth(CONNECT_KEY)
+            .header("x-mcp-stdio-pid", "4242")
+            .json(&body);
+        if let Some(session) = session {
+            request = request.header("x-mcp-stdio-session", session);
+        }
+        request.send()
+    };
+    assert_eq!(
+        stdio(
+            None,
+            serde_json::json!({"jsonrpc":"2.0","id":1,"method":"ping"})
+        )
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let initialized: serde_json::Value = stdio(Some("bridge-1"), initialize.clone())
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(initialized["result"]["protocolVersion"], "2025-06-18");
+    let listed: serde_json::Value = stdio(
+        Some("bridge-1"),
+        serde_json::json!([{"jsonrpc":"2.0","id":2,"method":"tools/list"}]),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(listed[0]["id"], 2);
+    assert_eq!(
+        stdio(
+            Some("bridge-1"),
+            serde_json::json!({"jsonrpc":"2.0","method":"notifications/heartbeat"})
+        )
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::ACCEPTED
+    );
+    let status: serde_json::Value = admin_get("/api/mcp/status")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(status["transport"], "stdio");
+    assert_eq!(status["online"], true);
+    assert_eq!(status["heartbeat"]["pid"], 4242);
+    assert_eq!(status["heartbeat"]["transport"], "stdio");
+    // The HTTP transports are closed while stdio is selected.
+    assert_eq!(
+        post(MANAGE_KEY, None, initialize.clone())
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
     gateway_task.abort();
 }

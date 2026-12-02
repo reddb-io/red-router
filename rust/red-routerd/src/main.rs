@@ -615,8 +615,14 @@ async fn run(
         }
         return Ok(());
     }
+    if command.as_deref() == Some("mcp-stdio") {
+        if args.next().is_some() {
+            return Err("usage: red-routerd mcp-stdio".into());
+        }
+        return red_routerd::mcp_stdio::run().await;
+    }
     if args.next().is_some() || !matches!(command.as_deref(), None | Some("set-upstream")) {
-        return Err("usage: red-routerd [set-upstream|fastllm-route-plan|inspect-legacy-sqlite|migrate-legacy|import-legacy-pricing|import-legacy-keys|import-legacy-models|import-legacy-aliases|import-legacy-provider|archive-legacy-usage|stage-legacy-provider-records|adopt-legacy-quota-state|adopt-legacy-codex|adopt-legacy-claude|adopt-legacy-antigravity|adopt-legacy-xai|adopt-legacy-openference|adopt-legacy-github|adopt-legacy-cline|adopt-legacy-kiro|adopt-legacy-cursor|adopt-legacy-qoder|adopt-legacy-qoder-cn|adopt-legacy-gitlab-duo|adopt-legacy-kimi-coding|adopt-legacy-muse-code|adopt-legacy-codebuddy-cn|adopt-legacy-codebuddy-intl|list-usage-reservations|reconcile-usage|cancel-undispatched]".into());
+        return Err("usage: red-routerd [set-upstream|mcp-stdio|fastllm-route-plan|inspect-legacy-sqlite|migrate-legacy|import-legacy-pricing|import-legacy-keys|import-legacy-models|import-legacy-aliases|import-legacy-provider|archive-legacy-usage|stage-legacy-provider-records|adopt-legacy-quota-state|adopt-legacy-codex|adopt-legacy-claude|adopt-legacy-antigravity|adopt-legacy-xai|adopt-legacy-openference|adopt-legacy-github|adopt-legacy-cline|adopt-legacy-kiro|adopt-legacy-cursor|adopt-legacy-qoder|adopt-legacy-qoder-cn|adopt-legacy-gitlab-duo|adopt-legacy-kimi-coding|adopt-legacy-muse-code|adopt-legacy-codebuddy-cn|adopt-legacy-codebuddy-intl|list-usage-reservations|reconcile-usage|cancel-undispatched]".into());
     }
     let address: SocketAddr = env::var("RED_ROUTER_LISTEN")
         .unwrap_or_else(|_| "127.0.0.1:19091".into())

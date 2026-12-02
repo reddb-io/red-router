@@ -31,10 +31,17 @@
 //! `/api/mcp/audit` and summarized by `/api/mcp/audit/stats` and
 //! `/api/mcp/status`.
 //!
+//! The stdio transport is the `red-routerd mcp-stdio` bridge (`mcp_stdio`),
+//! which relays its standard input to `POST /api/mcp/stdio` while
+//! `mcp_transport` is `stdio`; its heartbeat is the stdio liveness
+//! `/api/mcp/status` reports.
+//!
 //! Deliberate differences: no prompts or resources, argument validation
 //! answers one generic message instead of the zod issue list, result JSON
-//! and the hashed audit input have sorted keys, and the stdio transport is
-//! not served.
+//! and the hashed audit input have sorted keys, and the stdio transport
+//! answers only while `mcp_enabled` is on (the legacy stdio process ignores
+//! the switch) and reports its liveness in memory instead of
+//! `mcp-heartbeat.json`.
 
 use super::*;
 use axum::body::{Body, Bytes};
@@ -95,6 +102,12 @@ const SESSION_IDLE_MS: i64 = 5 * 60 * 1000;
 /// The legacy request body ceiling (`maxBodySizeMb`, 10 MB by default).
 const MAX_BODY_BYTES: usize = 10 * 1024 * 1024;
 const SESSION_HEADER: &str = "mcp-session-id";
+/// The stdio bridge's process session and id.
+pub(crate) const STDIO_SESSION_HEADER: &str = "x-mcp-stdio-session";
+pub(crate) const STDIO_PID_HEADER: &str = "x-mcp-stdio-pid";
+/// The bridge's heartbeat interval (legacy `DEFAULT_INTERVAL_MS`).
+pub(crate) const STDIO_HEARTBEAT_MS: i64 = 5_000;
+const STDIO_STALE_MS: i64 = 3 * STDIO_HEARTBEAT_MS;
 
 /// The legacy tools not served yet, refused by name.
 const UNPORTED_TOOLS: [&str; 33] = [
@@ -174,10 +187,27 @@ impl Session {
     }
 }
 
+/// The `red-routerd mcp-stdio` bridge last heard from (the legacy stdio
+/// process heartbeat, `mcp-heartbeat.json`).
+struct StdioPeer {
+    session: String,
+    pid: Option<u32>,
+    started_at: i64,
+    last_seen: i64,
+}
+
+impl StdioPeer {
+    /// Legacy `isMcpHeartbeatOnline`: heard from within three intervals.
+    fn fresh(&self, now: i64) -> bool {
+        now - self.last_seen <= STDIO_STALE_MS
+    }
+}
+
 #[derive(Default)]
 struct Sessions {
     streamable: HashMap<String, Session>,
     sse: Option<Session>,
+    stdio: Option<StdioPeer>,
 }
 
 impl Sessions {
@@ -321,7 +351,11 @@ async fn authenticate(
 
 /// Auth, then the `mcp_enabled` and `mcp_transport` gates.
 #[allow(clippy::result_large_err)]
-async fn admit(state: &ProxyState, headers: &HeaderMap, mode: Mode) -> Result<Caller, Response> {
+async fn admit(
+    state: &ProxyState,
+    headers: &HeaderMap,
+    route_transport: &'static str,
+) -> Result<Caller, Response> {
     let Some(control) = state.control_plane.clone() else {
         return Err(api_error(
             StatusCode::NOT_FOUND,
@@ -340,12 +374,11 @@ async fn admit(state: &ProxyState, headers: &HeaderMap, mode: Mode) -> Result<Ca
         )
             .into_response());
     }
-    if transport != mode.transport() {
+    if transport != route_transport {
         return Err((
             StatusCode::BAD_REQUEST,
             Json(json!({"error": format!(
-                "MCP transport is set to \"{transport}\", not \"{}\". Change it from Settings.",
-                mode.transport()
+                "MCP transport is set to \"{transport}\", not \"{route_transport}\". Change it from Settings."
             )})),
         )
             .into_response());
@@ -429,7 +462,7 @@ pub async fn post_sse(State(state): State<ProxyState>, request: Request) -> Resp
 
 async fn post(state: ProxyState, request: Request, mode: Mode) -> Response {
     let (parts, body) = request.into_parts();
-    let caller = match admit(&state, &parts.headers, mode).await {
+    let caller = match admit(&state, &parts.headers, mode.transport()).await {
         Ok(caller) => caller,
         Err(response) => return response,
     };
@@ -713,7 +746,7 @@ impl Drop for StreamGuard {
 }
 
 async fn get(state: ProxyState, headers: HeaderMap, mode: Mode) -> Response {
-    if let Err(response) = admit(&state, &headers, mode).await {
+    if let Err(response) = admit(&state, &headers, mode.transport()).await {
         return response;
     }
     let requested = headers
@@ -815,7 +848,7 @@ async fn get(state: ProxyState, headers: HeaderMap, mode: Mode) -> Response {
 
 /// `DELETE /api/mcp/stream`: closes the session.
 pub async fn delete_stream(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
-    if let Err(response) = admit(&state, &headers, Mode::Stream).await {
+    if let Err(response) = admit(&state, &headers, Mode::Stream.transport()).await {
         return response;
     }
     let requested = headers
@@ -1928,9 +1961,33 @@ pub async fn status(State(state): State<ProxyState>, headers: HeaderMap) -> Resp
         sessions.sweep(now);
         sessions.status(now)
     };
-    // Legacy `isMcpHttpTransportReady`; the stdio transport runs as its own
-    // process, which reports no heartbeat here.
-    let online = enabled && matches!(transport.as_str(), "sse" | "streamable-http");
+    let now = now_ms();
+    let (heartbeat, stdio_online) = {
+        let sessions = sessions();
+        match &sessions.stdio {
+            Some(peer) => (
+                json!({
+                    "pid": peer.pid,
+                    "startedAt": proxy_registry::iso(peer.started_at),
+                    "lastHeartbeatAt": proxy_registry::iso(peer.last_seen),
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "transport": "stdio",
+                    "toolCount": TOOLS.len(),
+                    "pidAlive": peer.fresh(now),
+                    "heartbeatAgeMs": (now - peer.last_seen).max(0),
+                    "uptimeMs": (now - peer.started_at).max(0),
+                }),
+                peer.fresh(now),
+            ),
+            None => (Value::Null, false),
+        }
+    };
+    // The stdio bridge's heartbeat, else legacy `isMcpHttpTransportReady`.
+    let online = enabled
+        && match transport.as_str() {
+            "stdio" => stdio_online,
+            other => matches!(other, "sse" | "streamable-http"),
+        };
     let stats = audit_stats(&state).await;
     let last = query_audit(&state, &AuditFilter::default(), 1, 0).await;
     let last_call = &last["entries"][0];
@@ -1941,7 +1998,7 @@ pub async fn status(State(state): State<ProxyState>, headers: HeaderMap) -> Resp
         "transport": transport,
         "scopesEnforced": scopes_enforced(&state).await,
         "heartbeatPath": null,
-        "heartbeat": null,
+        "heartbeat": heartbeat,
         "httpTransport": http_transport,
         "activity": {
             "totalCalls24h": stats["totalCalls"],
@@ -2022,6 +2079,106 @@ pub async fn compression_retrieve(
         },
     })
     .into_response()
+}
+
+/// `POST /api/mcp/stdio`: the JSON-RPC messages a `red-routerd mcp-stdio`
+/// bridge relays from its standard input (the legacy stdio transport). It
+/// takes the MCP credentials and needs `mcp_enabled` with `mcp_transport`
+/// set to `stdio`; each call refreshes the bridge's heartbeat, and the
+/// replies come back as one JSON body (202 for notifications alone). The
+/// admin's CCR blocks belong to the bridge process.
+pub async fn post_stdio(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let caller = match admit(&state, &headers, "stdio").await {
+        Ok(caller) => caller,
+        Err(response) => return response,
+    };
+    let Some(session) = headers
+        .get(STDIO_SESSION_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .filter(|session| !session.is_empty() && session.len() <= 128)
+        .map(str::to_owned)
+    else {
+        return rpc_error(
+            StatusCode::BAD_REQUEST,
+            -32000,
+            "Bad Request: x-mcp-stdio-session header is required",
+            None,
+        );
+    };
+    if body.len() > MAX_BODY_BYTES {
+        return rpc_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            -32000,
+            "Request body too large",
+            None,
+        );
+    }
+    let pid = headers
+        .get(STDIO_PID_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u32>().ok());
+    let now = now_ms();
+    {
+        let mut sessions = sessions();
+        match sessions.stdio.as_mut() {
+            Some(peer) if peer.session == session => {
+                peer.last_seen = now;
+                peer.pid = pid.or(peer.pid);
+            }
+            _ => {
+                sessions.stdio = Some(StdioPeer {
+                    session: session.clone(),
+                    pid,
+                    started_at: now,
+                    last_seen: now,
+                });
+            }
+        }
+    }
+    let Ok(parsed) = serde_json::from_slice::<Value>(&body) else {
+        return rpc_error(
+            StatusCode::BAD_REQUEST,
+            -32700,
+            "Parse error: Invalid JSON",
+            None,
+        );
+    };
+    let (batch, messages) = match parsed {
+        Value::Array(messages) => (true, messages),
+        message => (false, vec![message]),
+    };
+    if messages.is_empty() || !messages.iter().all(valid_message) {
+        return rpc_error(
+            StatusCode::BAD_REQUEST,
+            -32700,
+            "Parse error: Invalid JSON-RPC message",
+            None,
+        );
+    }
+    let context = ToolContext {
+        state: state.clone(),
+        principal: caller
+            .key_id
+            .clone()
+            .unwrap_or_else(|| format!("stdio:{session}")),
+        session_id: Some(session),
+        caller,
+    };
+    let mut replies = Vec::new();
+    for message in &messages {
+        if let Some(reply) = handle_message(message, &context).await {
+            replies.push(reply);
+        }
+    }
+    match replies.len() {
+        0 => StatusCode::ACCEPTED.into_response(),
+        1 if !batch => Json(replies.remove(0)).into_response(),
+        _ => Json(Value::Array(replies)).into_response(),
+    }
 }
 
 #[cfg(test)]

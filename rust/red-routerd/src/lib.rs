@@ -116,6 +116,7 @@ pub mod legacy_video_jobs;
 pub mod legacy_webhooks;
 mod log_redaction;
 mod login_guard;
+pub mod mcp_stdio;
 mod memory;
 mod memory_tools;
 mod mistral_ambiguous_auth;
@@ -3895,6 +3896,10 @@ pub fn router(state: ProxyState) -> Router {
         )
         .route("/api/mcp/tools", get(control_plane::mcp_server::tools))
         .route("/api/mcp/status", get(control_plane::mcp_server::status))
+        .route(
+            "/api/mcp/stdio",
+            post(control_plane::mcp_server::post_stdio),
+        )
         .route(
             "/api/compression/retrieve",
             post(control_plane::mcp_server::compression_retrieve),
