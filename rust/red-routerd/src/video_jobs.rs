@@ -1,4 +1,5 @@
-//! Video generation for xAI, Novita and Runway (legacy `/v1/videos/*` routes).
+//! Video generation for xAI, Novita, Runway and the media-only accounts
+//! (legacy `/v1/videos/*` routes; see `video_media.rs` for the latter).
 //!
 //! The asynchronous job flow follows `src/app/api/v1/_shared/xaiAsyncVideo.ts`
 //! with the durable `video_jobs` table of `src/lib/db/videoJobs.ts`: a job is
@@ -13,6 +14,9 @@
 use super::*;
 use percent_encoding::utf8_percent_encode;
 use serde_json::{json, Map, Value};
+
+#[path = "video_media.rs"]
+mod media;
 
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_video_jobs (id TEXT PRIMARY KEY, owner_hash TEXT NOT NULL, idempotency_hash TEXT, request_hash TEXT NOT NULL, action TEXT NOT NULL CHECK (action IN ('generations', 'edits', 'extensions')), provider TEXT NOT NULL, model TEXT NOT NULL, connection_id TEXT NOT NULL, upstream_request_id TEXT, state TEXT NOT NULL CHECK (state IN ('reserved', 'submitted', 'uncertain', 'failed')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (owner_hash, idempotency_hash))";
 pub(crate) const CREATE_OWNER_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_video_jobs_owner ON redrouter_video_jobs (owner_hash, created_at)";
@@ -2278,7 +2282,7 @@ async fn generate(state: ProxyState, request: Request) -> Response {
     if let Some(format) = unsupported_format(provider) {
         return fail(400, &format!("Unsupported video format: {format}"));
     }
-    if !matches!(provider, XAI | NOVITA | RUNWAY) {
+    if !matches!(provider, XAI | NOVITA | RUNWAY) && !media::SERVED.contains(&provider) {
         return fail(
             400,
             &format!("Video provider {provider} is not served by the native router"),
@@ -2297,16 +2301,21 @@ async fn generate(state: ProxyState, request: Request) -> Response {
         Ok(usage) => usage,
         Err(refusal) => return *refusal,
     };
-    let mp4 = |url: Value| vec![json!({ "url": url, "format": "mp4" })];
+    let mp4 = |url: Value| media::Generated::now(vec![json!({ "url": url, "format": "mp4" })]);
     let generated = match &credential {
-        Credential::Media(account) => runway_generate(account, &routed, &input).await,
+        Credential::Media(account) if provider == RUNWAY => {
+            runway_generate(account, &routed, &input)
+                .await
+                .map(media::Generated::now)
+        }
+        Credential::Media(account) => media::generate(provider, account, &routed, &input).await,
         Credential::Target(target) if provider == NOVITA => {
             novita_generate(target, &routed, &input).await.map(mp4)
         }
         Credential::Target(target) => xai_generate(target, &routed, &input).await.map(mp4),
     };
-    let videos = match generated {
-        Ok(videos) => videos,
+    let generated = match generated {
+        Ok(generated) => generated,
         Err((status, message)) => {
             return (
                 StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY),
@@ -2340,10 +2349,16 @@ async fn generate(state: ProxyState, request: Request) -> Response {
             );
         }
     }
-    let created = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs());
-    Json(json!({ "created": created, "data": videos })).into_response()
+    // fal answers its own `created`; the others the current time.
+    let created = match generated.created {
+        Some(created) => serde_json::from_str(&js_number_json(created)).unwrap_or(Value::Null),
+        None => Value::from(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_secs()),
+        ),
+    };
+    Json(json!({ "created": created, "data": generated.data })).into_response()
 }
 
 #[cfg(test)]

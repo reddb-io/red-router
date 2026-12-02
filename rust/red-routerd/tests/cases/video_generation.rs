@@ -920,3 +920,244 @@ async fn a_runway_media_account_generates_videos_synchronously() {
     provider_task.abort();
     database.close().await.unwrap();
 }
+
+// Kie, Segmind and fal media accounts generate videos synchronously like the
+// legacy handlers (each with its own authentication), priced per second.
+#[tokio::test]
+async fn kie_segmind_and_fal_media_accounts_generate_videos_synchronously() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("media.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let pricing = sqlx::SqlitePool::connect(&url).await.unwrap();
+    sqlx::query("INSERT INTO key_value(namespace,key,value) VALUES ('pricing','segmind',?)")
+        .bind(r#"{"kling-2.1":{"output_cost_per_video_per_second":0.1}}"#)
+        .execute(&pricing)
+        .await
+        .unwrap();
+    pricing.close().await;
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    // (route, authorization-like header, body)
+    type Seen = Arc<Mutex<Vec<(String, Option<String>, String)>>>;
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    fn record(seen: &Seen, route: &str, headers: &HeaderMap, header: &str, body: &[u8]) {
+        let value = headers
+            .get(header)
+            .map(|value| value.to_str().unwrap().to_owned());
+        seen.lock().unwrap().push((
+            route.to_owned(),
+            value,
+            String::from_utf8(body.to_vec()).unwrap(),
+        ));
+    }
+    let (s1, s2, s3, s4, s5, s6) = (
+        seen.clone(),
+        seen.clone(),
+        seen.clone(),
+        seen.clone(),
+        seen.clone(),
+        seen.clone(),
+    );
+    let app = Router::new()
+        .route(
+            "/kie/api/v1/jobs/createTask",
+            post(move |headers: HeaderMap, body: Bytes| {
+                let seen = s1.clone();
+                async move {
+                    record(&seen, "POST kie create", &headers, "authorization", &body);
+                    Json(serde_json::json!({"code":200,"data":{"taskId":"k1"}}))
+                }
+            }),
+        )
+        .route(
+            "/kie/api/v1/jobs/recordInfo",
+            get(move |headers: HeaderMap, uri: axum::http::Uri| {
+                let seen = s2.clone();
+                async move {
+                    let route = format!("GET kie {}", uri.query().unwrap_or_default());
+                    record(&seen, &route, &headers, "authorization", b"");
+                    Json(serde_json::json!({"data":{
+                        "state":"success",
+                        "resultJson":"{\"resultUrls\":[\"https://cdn.example/k.mp4\"]}"
+                    }}))
+                }
+            }),
+        )
+        .route(
+            "/segmind/kling-2.1",
+            post(move |headers: HeaderMap, body: Bytes| {
+                let seen = s3.clone();
+                async move {
+                    record(&seen, "POST segmind", &headers, "x-api-key", &body);
+                    ([(header::CONTENT_TYPE, "video/mp4")], "SEGVID")
+                }
+            }),
+        )
+        .route(
+            "/fal/fal-ai/veo3.1/lite",
+            post(move |headers: HeaderMap, body: Bytes| {
+                let seen = s4.clone();
+                async move {
+                    record(&seen, "POST fal", &headers, "authorization", &body);
+                    Json(serde_json::json!({"request_id":"f1"}))
+                }
+            }),
+        )
+        .route(
+            "/fal/fal-ai/veo3.1/lite/requests/f1/status",
+            get(move |headers: HeaderMap| {
+                let seen = s5.clone();
+                async move {
+                    record(&seen, "GET fal status", &headers, "authorization", b"");
+                    Json(serde_json::json!({"status":"COMPLETED"}))
+                }
+            }),
+        )
+        .route(
+            "/fal/fal-ai/veo3.1/lite/requests/f1",
+            get(move |headers: HeaderMap| {
+                let seen = s6.clone();
+                async move {
+                    record(&seen, "GET fal result", &headers, "authorization", b"");
+                    Json(serde_json::json!({
+                        "created":1700000000,
+                        "video":{"url":"https://cdn.example/f.webm","content_type":"video/webm"}
+                    }))
+                }
+            }),
+        );
+    let provider_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for (id, provider, path, key) in [
+        ("kie-1", "kie", "kie", "kie-secret"),
+        ("segmind-1", "segmind", "segmind", "segmind-secret"),
+        ("fal-1", "fal-ai", "fal", "fal-secret"),
+    ] {
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/providers/{id}"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&serde_json::json!({
+                    "provider":provider,
+                    "upstream_url":format!("http://{address}/{path}"),
+                    "api_key":key
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK,
+            "{provider}"
+        );
+    }
+    let video_key = "media-video-key-12345678901234567890123";
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/client-keys/media-video"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":"media-video","api_key":video_key,
+                "allowed_endpoints":["video"],
+                "max_tokens_per_minute":80,
+                "max_tokens_per_day":100,
+                "reservation_tokens":10
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let generate = |body: serde_json::Value| {
+        let request = client
+            .post(format!("{base}/v1/videos/generations"))
+            .bearer_auth(video_key)
+            .json(&body);
+        async move {
+            let answer = request.send().await.unwrap();
+            let status = answer.status();
+            (status, answer.json::<serde_json::Value>().await.unwrap())
+        }
+    };
+
+    let (status, kie) = generate(serde_json::json!({
+        "model":"kie/veo/veo-3-1","prompt":"a fox","duration":8,"poll_interval_ms":1
+    }))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{kie}");
+    assert_eq!(
+        kie["data"],
+        serde_json::json!([{"url":"https://cdn.example/k.mp4","format":"mp4"}])
+    );
+    let (status, segmind) = generate(serde_json::json!({
+        "model":"segmind/kling-2.1","prompt":"a fox","duration":5,"seed":4
+    }))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{segmind}");
+    assert_eq!(
+        segmind["data"],
+        serde_json::json!([{"b64_json":"U0VHVklE","format":"mp4"}])
+    );
+    let (status, fal) = generate(serde_json::json!({
+        "model":"fal-ai/veo3.1/lite","prompt":"a fox","duration":6
+    }))
+    .await;
+    assert_eq!(status, StatusCode::OK, "{fal}");
+    assert_eq!(
+        fal,
+        serde_json::json!({
+            "created":1700000000,
+            "data":[{"url":"https://cdn.example/f.webm","format":"webm"}]
+        })
+    );
+
+    let seen = seen.lock().unwrap().clone();
+    let routes: Vec<&str> = seen.iter().map(|(route, _, _)| route.as_str()).collect();
+    assert_eq!(
+        routes,
+        [
+            "POST kie create",
+            "GET kie taskId=k1",
+            "POST segmind",
+            "POST fal",
+            "GET fal status",
+            "GET fal result"
+        ]
+    );
+    assert_eq!(seen[0].1.as_deref(), Some("Bearer kie-secret"));
+    assert_eq!(
+        seen[0].2,
+        r#"{"model":"veo/veo-3-1","input":{"prompt":"a fox","duration":"8","aspect_ratio":"16:9","sound":false}}"#
+    );
+    assert_eq!(seen[1].1.as_deref(), Some("Bearer kie-secret"));
+    assert_eq!(seen[2].1.as_deref(), Some("segmind-secret"));
+    assert_eq!(seen[2].2, r#"{"prompt":"a fox","seed":4,"duration":5}"#);
+    assert_eq!(seen[3].1.as_deref(), Some("Key fal-secret"));
+    assert_eq!(
+        seen[3].2,
+        r#"{"prompt":"a fox","aspect_ratio":"16:9","duration":"6s","resolution":"720p","generate_audio":true}"#
+    );
+    assert!(seen[4..]
+        .iter()
+        .all(|(_, auth, _)| auth.as_deref() == Some("Key fal-secret")));
+
+    // The Segmind video is charged its five seconds at $0.10.
+    let audit = sqlx::SqlitePool::connect(&url).await.unwrap();
+    let ledger: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT model, search_units, amount_microusd FROM redrouter_usage_ledger WHERE key_id='media-video' AND usage_kind='video' AND model='kling-2.1'",
+    )
+    .fetch_all(&audit)
+    .await
+    .unwrap();
+    assert_eq!(ledger, [("kling-2.1".to_owned(), 5, 500_000)]);
+    audit.close().await;
+
+    gateway_task.abort();
+    provider_task.abort();
+    database.close().await.unwrap();
+}
