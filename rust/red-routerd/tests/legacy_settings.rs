@@ -75,6 +75,12 @@ async fn resilience_settings_import_onto_native_runtime_settings_once() {
            ('settings','idempotencyWindowMs','1500.2'),
            ('settings','customSystemPromptEnabled','true'),
            ('settings','customSystemPrompt','\"Be terse.\"'),
+           ('settings','memoryEnabled','true'),
+           ('settings','memoryMaxTokens','500.4'),
+           ('settings','memoryStrategy','\"recent\"'),
+           ('settings','skillsEnabled','true'),
+           ('settings','memoryEmbeddingSource','\"auto\"'),
+           ('settings','qdrantEnabled','false'),
            ('settings','customBannedSignals','[\" Account Frozen \",\"\",\"tos strike\"]'),
            ('settings','resilienceSettings','{\"connectionCooldown\":{\"apikey\":{\"baseCooldownMs\":1500}},\"quotaPreflight\":{\"enabled\":true,\"defaultThresholdPercent\":5}}');",
     )
@@ -101,6 +107,10 @@ async fn resilience_settings_import_onto_native_runtime_settings_once() {
     // Values are normalized as the legacy resolvers read them.
     assert_eq!(global["max_body_size_mb"], 25);
     assert_eq!(global["idempotency_window_ms"], 1501);
+    assert_eq!(
+        global["memory"],
+        serde_json::json!({"enabled":true,"maxTokens":500,"retentionDays":30,"strategy":"recent"})
+    );
     assert_eq!(
         destination.custom_banned_signals().await.unwrap(),
         ["Account Frozen", "tos strike"]

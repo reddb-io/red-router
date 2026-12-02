@@ -1,0 +1,853 @@
+{
+ "count_tokens": [
+  {
+   "body": null,
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "",
+      "message": "Invalid input: expected object, received null"
+     }
+    ]
+   }
+  },
+  {
+   "body": [],
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "",
+      "message": "Invalid input: expected object, received array"
+     }
+    ]
+   }
+  },
+  {
+   "body": "text",
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "",
+      "message": "Invalid input: expected object, received string"
+     }
+    ]
+   }
+  },
+  {
+   "body": {},
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "messages",
+      "message": "Invalid input: expected array, received undefined"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "messages": []
+   },
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "messages",
+      "message": "messages must contain at least one item"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "messages": "hi"
+   },
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "messages",
+      "message": "Invalid input: expected array, received string"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "messages": [
+     {}
+    ]
+   },
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "messages.0.content",
+      "message": "Invalid input"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "content": ""
+     }
+    ]
+   },
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "messages.0.content",
+      "message": "Field is required"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "   "
+     }
+    ]
+   },
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "messages.0.content",
+      "message": "Field is required"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "content": 5
+     }
+    ]
+   },
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "messages.0.content",
+      "message": "Invalid input"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "content": []
+     }
+    ]
+   },
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "messages.0.content",
+      "message": "messages[].content must contain at least one item"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "content": [
+       {
+        "type": 3
+       }
+      ]
+     }
+    ]
+   },
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "messages.0.content",
+      "message": "Invalid input"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "content": [
+       {
+        "text": 4
+       }
+      ]
+     }
+    ]
+   },
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "messages.0.content",
+      "message": "Invalid input"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "content": [
+       "x"
+      ]
+     }
+    ]
+   },
+   "error": {
+    "message": "Invalid request",
+    "details": [
+     {
+      "field": "messages.0.content",
+      "message": "Invalid input"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "  Hello there \n"
+     }
+    ]
+   },
+   "data": {
+    "messages": [
+     {
+      "content": "Hello there",
+      "role": "user"
+     }
+    ]
+   },
+   "estimate": 11
+  },
+  {
+   "body": {
+    "model": "claude-sonnet-4",
+    "messages": [
+     {
+      "role": "user",
+      "content": "Hello"
+     }
+    ],
+    "system": "Be brief"
+   },
+   "data": {
+    "messages": [
+     {
+      "content": "Hello",
+      "role": "user"
+     }
+    ],
+    "model": "claude-sonnet-4",
+    "system": "Be brief"
+   },
+   "estimate": 13
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "hi"
+     }
+    ],
+    "system": [
+     {
+      "type": "text",
+      "text": "sys"
+     },
+     {
+      "type": "image"
+     },
+     {
+      "type": "text",
+      "text": 4
+     }
+    ]
+   },
+   "data": {
+    "messages": [
+     {
+      "content": "hi"
+     }
+    ],
+    "system": [
+     {
+      "type": "text",
+      "text": "sys"
+     },
+     {
+      "type": "image"
+     },
+     {
+      "type": "text",
+      "text": 4
+     }
+    ]
+   },
+   "estimate": 5
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "hi"
+     }
+    ],
+    "system": 7
+   },
+   "data": {
+    "messages": [
+     {
+      "content": "hi"
+     }
+    ],
+    "system": 7
+   },
+   "estimate": 2
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "look"
+       },
+       {
+        "type": "image",
+        "source": {
+         "data": "abc"
+        }
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "t1",
+        "name": "read",
+        "input": {
+         "path": "a.txt"
+        }
+       },
+       {
+        "type": "thinking",
+        "thinking": "hmm"
+       },
+       {
+        "type": "redacted_thinking",
+        "data": "x"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "t1",
+        "content": "file body"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "content": [
+         {
+          "type": "text",
+          "text": "nested"
+         },
+         {
+          "type": "image"
+         },
+         {
+          "type": "text",
+          "text": 5
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "content": {
+         "type": "text"
+        }
+       },
+       {
+        "type": "tool_use",
+        "input": "raw"
+       },
+       {
+        "type": "tool_use"
+       },
+       {
+        "type": "text"
+       }
+      ]
+     }
+    ]
+   },
+   "data": {
+    "messages": [
+     {
+      "content": [
+       {
+        "type": "text",
+        "text": "look"
+       },
+       {
+        "type": "image",
+        "source": {
+         "data": "abc"
+        }
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "type": "tool_use",
+        "id": "t1",
+        "name": "read",
+        "input": {
+         "path": "a.txt"
+        }
+       },
+       {
+        "type": "thinking",
+        "thinking": "hmm"
+       },
+       {
+        "type": "redacted_thinking",
+        "data": "x"
+       }
+      ],
+      "role": "assistant"
+     },
+     {
+      "content": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "t1",
+        "content": "file body"
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "type": "tool_result",
+        "content": [
+         {
+          "type": "text",
+          "text": "nested"
+         },
+         {
+          "type": "image"
+         },
+         {
+          "type": "text",
+          "text": 5
+         }
+        ]
+       }
+      ],
+      "role": "user"
+     },
+     {
+      "content": [
+       {
+        "type": "tool_result",
+        "content": {
+         "type": "text"
+        }
+       },
+       {
+        "type": "tool_use",
+        "input": "raw"
+       },
+       {
+        "type": "tool_use"
+       },
+       {
+        "type": "text"
+       }
+      ],
+      "role": "user"
+     }
+    ]
+   },
+   "estimate": 45
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "content": "hi"
+     },
+     {
+      "content": [
+       {
+        "type": "text",
+        "text": "  spaced  "
+       }
+      ]
+     }
+    ],
+    "model": 9
+   },
+   "data": {
+    "messages": [
+     {
+      "content": "hi"
+     },
+     {
+      "content": [
+       {
+        "type": "text",
+        "text": "  spaced  "
+       }
+      ]
+     }
+    ],
+    "model": 9
+   },
+   "estimate": 12
+  }
+ ],
+ "input_tokens": [
+  {
+   "body": null,
+   "message": "Invalid input: expected object, received null"
+  },
+  {
+   "body": [],
+   "message": "Invalid input: expected object, received array"
+  },
+  {
+   "body": "x",
+   "message": "Invalid input: expected object, received string"
+  },
+  {
+   "body": {},
+   "count": 0
+  },
+  {
+   "body": {
+    "model": 5
+   },
+   "message": "model: Invalid input: expected string, received number"
+  },
+  {
+   "body": {
+    "instructions": 5
+   },
+   "message": "instructions: Invalid input: expected string, received number"
+  },
+  {
+   "body": {
+    "input": 5
+   },
+   "message": "input: Invalid input"
+  },
+  {
+   "body": {
+    "input": {}
+   },
+   "message": "input: Invalid input"
+  },
+  {
+   "body": {
+    "tools": {}
+   },
+   "message": "tools: Invalid input: expected array, received object"
+  },
+  {
+   "body": {
+    "model": "gpt-5",
+    "input": "Hello there"
+   },
+   "count": 21
+  },
+  {
+   "body": {
+    "model": "gpt-5",
+    "instructions": "Be brief",
+    "input": "Hi"
+   },
+   "count": 20
+  },
+  {
+   "body": {
+    "input": []
+   },
+   "count": 0
+  },
+  {
+   "body": {
+    "input": [
+     "plain",
+     4,
+     null
+    ]
+   },
+   "count": 15
+  },
+  {
+   "body": {
+    "model": "codex/gpt-5",
+    "input": [
+     {
+      "role": "user",
+      "content": "hi"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "input_text",
+        "text": "a"
+       },
+       {
+        "type": "input_image",
+        "image_url": "x"
+       },
+       "s",
+       {
+        "type": "refusal",
+        "refusal": "no"
+       },
+       {
+        "type": "custom",
+        "data": 1
+       },
+       {
+        "type": "text",
+        "text": 5
+       }
+      ]
+     },
+     {
+      "type": "function_call",
+      "name": "f",
+      "arguments": "{\"a\":1}",
+      "call_id": "c1"
+     },
+     {
+      "type": "function_call_output",
+      "call_id": "c1",
+      "output": "done"
+     },
+     {
+      "type": "reasoning",
+      "summary": [
+       {
+        "type": "summary_text",
+        "text": "r"
+       }
+      ]
+     },
+     {
+      "type": "message",
+      "text": null,
+      "output": {
+       "x": 1
+      }
+     }
+    ]
+   },
+   "count": 134
+  },
+  {
+   "body": {
+    "input": "x",
+    "tools": []
+   },
+   "count": 11
+  },
+  {
+   "body": {
+    "input": "x",
+    "tools": [
+     {
+      "type": "function",
+      "name": "f"
+     },
+     "s"
+    ]
+   },
+   "count": 42
+  },
+  {
+   "body": {
+    "input": "x",
+    "tool_choice": "auto",
+    "text": {
+     "format": {
+      "type": "text"
+     }
+    },
+    "reasoning": {
+     "effort": "low"
+    }
+   },
+   "count": 53
+  },
+  {
+   "body": {
+    "input": "x",
+    "tool_choice": {
+     "type": "function",
+     "name": "f"
+    }
+   },
+   "count": 41
+  },
+  {
+   "body": {
+    "tools": [
+     {
+      "name": "t"
+     }
+    ]
+   },
+   "count": 17
+  },
+  {
+   "body": {
+    "reasoning": null
+   },
+   "count": 14
+  }
+ ],
+ "plausible": [
+  {
+   "tokens": 10,
+   "body": {
+    "messages": [
+     {
+      "content": "hi"
+     }
+    ]
+   },
+   "plausible": true
+  },
+  {
+   "tokens": 8200,
+   "body": {
+    "messages": [
+     {
+      "content": "hi"
+     }
+    ]
+   },
+   "plausible": true
+  },
+  {
+   "tokens": 100000,
+   "body": {
+    "messages": [
+     {
+      "content": "hi"
+     }
+    ]
+   },
+   "plausible": false
+  },
+  {
+   "tokens": -1,
+   "body": {
+    "messages": [
+     {
+      "content": "hi"
+     }
+    ]
+   },
+   "plausible": false
+  },
+  {
+   "tokens": 100000,
+   "body": {
+    "messages": [
+     {
+      "content": "hi",
+      "file_id": "f1"
+     }
+    ]
+   },
+   "plausible": true
+  },
+  {
+   "tokens": 100000,
+   "body": {
+    "messages": [
+     {
+      "content": [
+       {
+        "type": "image",
+        "image_url": "  "
+       }
+      ]
+     }
+    ]
+   },
+   "plausible": false
+  },
+  {
+   "tokens": 100000,
+   "body": {
+    "messages": [
+     {
+      "content": [
+       {
+        "type": "image",
+        "image_url": false
+       }
+      ]
+     }
+    ]
+   },
+   "plausible": false
+  }
+ ]
+}

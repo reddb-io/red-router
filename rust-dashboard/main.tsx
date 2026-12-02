@@ -29,6 +29,7 @@ const QuotaShare = lazy(() => import("./QuotaShare"));
 const UsageSinks = lazy(() => import("./UsageSinks"));
 const Webhooks = lazy(() => import("./Webhooks"));
 const Guardrails = lazy(() => import("./Guardrails"));
+const Memory = lazy(() => import("./Memory"));
 const UsageReport = lazy(() => import("./UsageReport"));
 const RequestLog = lazy(() => import("./RequestLog"));
 const OidcSettings = lazy(() => import("./OidcSettings"));
@@ -63,6 +64,7 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   organizations: Organizations,
   audit: AuditLog,
   guardrails: Guardrails,
+  memory: Memory,
   oidc: OidcSettings,
   "access-tokens": AccessTokens,
   proxies: Proxies,
@@ -120,7 +122,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "System",
     description: "Settings, authentication and security",
     icon: "settings",
-    pages: ["settings", "guardrails", "oidc", "access-tokens", "proxies"],
+    pages: ["settings", "guardrails", "memory", "oidc", "access-tokens", "proxies"],
   },
 ] as const;
 
@@ -143,6 +145,7 @@ const pageIcons: Record<SpaPageId, string> = {
   organizations: "business",
   audit: "policy",
   guardrails: "shield",
+  memory: "psychology",
   oidc: "settings_account_box",
   "access-tokens": "terminal",
   proxies: "lan",

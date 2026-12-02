@@ -27,7 +27,7 @@ const MAX_LIST_LIMIT: u64 = 10_000;
 /// The legacy synthesized owner of the deployment environment key.
 const ENV_KEY_OWNER: &str = "env-key";
 /// `encodeURIComponent`: everything but `A-Z a-z 0-9 - _ . ! ~ * ' ( )`.
-const URI_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
+pub(crate) const URI_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'_')
     .remove(b'.')

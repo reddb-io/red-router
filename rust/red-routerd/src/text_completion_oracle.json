@@ -1,0 +1,633 @@
+{
+ "normalized": [
+  {
+   "body": {
+    "model": "m",
+    "prompt": "Say hi"
+   },
+   "normalized": {
+    "model": "m",
+    "messages": [
+     {
+      "role": "user",
+      "content": "Say hi"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "model": "m",
+    "prompt": [
+     "a",
+     null,
+     3,
+     "b"
+    ]
+   },
+   "normalized": {
+    "model": "m",
+    "messages": [
+     {
+      "role": "user",
+      "content": "a\n\n3\nb"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "model": "m",
+    "prompt": null
+   },
+   "normalized": {
+    "model": "m",
+    "messages": [
+     {
+      "role": "user",
+      "content": "null"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "model": "m",
+    "prompt": 42,
+    "max_tokens": 5
+   },
+   "normalized": {
+    "model": "m",
+    "max_tokens": 5,
+    "messages": [
+     {
+      "role": "user",
+      "content": "42"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "model": "m",
+    "prompt": {
+     "x": 1
+    }
+   },
+   "normalized": {
+    "model": "m",
+    "messages": [
+     {
+      "role": "user",
+      "content": "[object Object]"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "model": "m",
+    "prompt": "p",
+    "messages": [
+     {
+      "role": "user",
+      "content": "kept"
+     }
+    ]
+   },
+   "normalized": null
+  },
+  {
+   "body": {
+    "model": "m",
+    "prompt": "p",
+    "messages": null
+   },
+   "normalized": {
+    "model": "m",
+    "messages": [
+     {
+      "role": "user",
+      "content": "p"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "model": "m",
+    "prompt": "p",
+    "messages": ""
+   },
+   "normalized": {
+    "model": "m",
+    "messages": [
+     {
+      "role": "user",
+      "content": "p"
+     }
+    ]
+   }
+  },
+  {
+   "body": {
+    "model": "m",
+    "messages": [
+     {
+      "role": "user",
+      "content": "chat"
+     }
+    ]
+   },
+   "normalized": null
+  },
+  {
+   "body": {
+    "model": 5,
+    "prompt": "p"
+   },
+   "normalized": {
+    "model": 5,
+    "messages": [
+     {
+      "role": "user",
+      "content": "p"
+     }
+    ]
+   }
+  }
+ ],
+ "projected": [
+  {
+   "value": {
+    "id": "chatcmpl-1",
+    "object": "chat.completion",
+    "created": 7,
+    "model": "up-model",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "hello"
+      },
+      "finish_reason": "stop",
+      "logprobs": null
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 1,
+     "completion_tokens": 2,
+     "total_tokens": 3
+    },
+    "system_fingerprint": "fp"
+   },
+   "requested": null,
+   "out": {
+    "id": "chatcmpl-1",
+    "object": "text_completion",
+    "created": 7,
+    "model": "up-model",
+    "choices": [
+     {
+      "text": "hello",
+      "index": 0,
+      "logprobs": null,
+      "finish_reason": "stop"
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 1,
+     "completion_tokens": 2,
+     "total_tokens": 3
+    },
+    "system_fingerprint": "fp"
+   }
+  },
+  {
+   "value": {
+    "id": "chatcmpl-1",
+    "object": "chat.completion",
+    "created": 7,
+    "model": "up-model",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "hello"
+      },
+      "finish_reason": "stop",
+      "logprobs": null
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 1,
+     "completion_tokens": 2,
+     "total_tokens": 3
+    },
+    "system_fingerprint": "fp"
+   },
+   "requested": "asked/model",
+   "out": {
+    "id": "chatcmpl-1",
+    "object": "text_completion",
+    "created": 7,
+    "model": "asked/model",
+    "choices": [
+     {
+      "text": "hello",
+      "index": 0,
+      "logprobs": null,
+      "finish_reason": "stop"
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 1,
+     "completion_tokens": 2,
+     "total_tokens": 3
+    },
+    "system_fingerprint": "fp"
+   }
+  },
+  {
+   "value": {
+    "id": "c2",
+    "object": "chat.completion.chunk",
+    "created": 8,
+    "model": "up",
+    "choices": [
+     {
+      "index": 3,
+      "delta": {
+       "content": "par"
+      }
+     }
+    ]
+   },
+   "requested": null,
+   "out": {
+    "id": "c2",
+    "object": "text_completion",
+    "created": 8,
+    "model": "up",
+    "choices": [
+     {
+      "text": "par",
+      "index": 3,
+      "logprobs": null,
+      "finish_reason": null
+     }
+    ]
+   }
+  },
+  {
+   "value": {
+    "id": "c2",
+    "object": "chat.completion.chunk",
+    "created": 8,
+    "model": "up",
+    "choices": [
+     {
+      "index": 3,
+      "delta": {
+       "content": "par"
+      }
+     }
+    ]
+   },
+   "requested": "asked/model",
+   "out": {
+    "id": "c2",
+    "object": "text_completion",
+    "created": 8,
+    "model": "asked/model",
+    "choices": [
+     {
+      "text": "par",
+      "index": 3,
+      "logprobs": null,
+      "finish_reason": null
+     }
+    ]
+   }
+  },
+  {
+   "value": {
+    "id": "c3",
+    "choices": [
+     {
+      "delta": {
+       "role": "assistant"
+      }
+     },
+     {
+      "text": "t",
+      "finish_reason": "length"
+     },
+     "bad",
+     null,
+     {
+      "message": {
+       "content": 5
+      }
+     }
+    ]
+   },
+   "requested": null,
+   "out": {
+    "id": "c3",
+    "object": "text_completion",
+    "choices": [
+     {
+      "text": "",
+      "index": 0,
+      "logprobs": null,
+      "finish_reason": null
+     },
+     {
+      "text": "t",
+      "index": 1,
+      "logprobs": null,
+      "finish_reason": "length"
+     },
+     {
+      "text": "",
+      "index": 2,
+      "logprobs": null,
+      "finish_reason": null
+     },
+     {
+      "text": "",
+      "index": 3,
+      "logprobs": null,
+      "finish_reason": null
+     },
+     {
+      "text": "",
+      "index": 4,
+      "logprobs": null,
+      "finish_reason": null
+     }
+    ]
+   }
+  },
+  {
+   "value": {
+    "id": "c3",
+    "choices": [
+     {
+      "delta": {
+       "role": "assistant"
+      }
+     },
+     {
+      "text": "t",
+      "finish_reason": "length"
+     },
+     "bad",
+     null,
+     {
+      "message": {
+       "content": 5
+      }
+     }
+    ]
+   },
+   "requested": "asked/model",
+   "out": {
+    "id": "c3",
+    "object": "text_completion",
+    "model": "asked/model",
+    "choices": [
+     {
+      "text": "",
+      "index": 0,
+      "logprobs": null,
+      "finish_reason": null
+     },
+     {
+      "text": "t",
+      "index": 1,
+      "logprobs": null,
+      "finish_reason": "length"
+     },
+     {
+      "text": "",
+      "index": 2,
+      "logprobs": null,
+      "finish_reason": null
+     },
+     {
+      "text": "",
+      "index": 3,
+      "logprobs": null,
+      "finish_reason": null
+     },
+     {
+      "text": "",
+      "index": 4,
+      "logprobs": null,
+      "finish_reason": null
+     }
+    ]
+   }
+  },
+  {
+   "value": {
+    "id": "c4",
+    "choices": [
+     {
+      "message": {
+       "content": null
+      },
+      "delta": {
+       "content": "d"
+      }
+     }
+    ],
+    "usage": null,
+    "system_fingerprint": null
+   },
+   "requested": null,
+   "out": {
+    "id": "c4",
+    "object": "text_completion",
+    "choices": [
+     {
+      "text": "d",
+      "index": 0,
+      "logprobs": null,
+      "finish_reason": null
+     }
+    ],
+    "system_fingerprint": null
+   }
+  },
+  {
+   "value": {
+    "id": "c4",
+    "choices": [
+     {
+      "message": {
+       "content": null
+      },
+      "delta": {
+       "content": "d"
+      }
+     }
+    ],
+    "usage": null,
+    "system_fingerprint": null
+   },
+   "requested": "asked/model",
+   "out": {
+    "id": "c4",
+    "object": "text_completion",
+    "model": "asked/model",
+    "choices": [
+     {
+      "text": "d",
+      "index": 0,
+      "logprobs": null,
+      "finish_reason": null
+     }
+    ],
+    "system_fingerprint": null
+   }
+  },
+  {
+   "value": {
+    "choices": []
+   },
+   "requested": null,
+   "out": {
+    "object": "text_completion",
+    "choices": []
+   }
+  },
+  {
+   "value": {
+    "choices": []
+   },
+   "requested": "asked/model",
+   "out": {
+    "object": "text_completion",
+    "model": "asked/model",
+    "choices": []
+   }
+  },
+  {
+   "value": {
+    "id": "x",
+    "choices": "nope"
+   },
+   "requested": null,
+   "out": {
+    "id": "x",
+    "choices": "nope"
+   }
+  },
+  {
+   "value": {
+    "id": "x",
+    "choices": "nope"
+   },
+   "requested": "asked/model",
+   "out": {
+    "id": "x",
+    "choices": "nope"
+   }
+  },
+  {
+   "value": [
+    1,
+    2
+   ],
+   "requested": null,
+   "out": [
+    1,
+    2
+   ]
+  },
+  {
+   "value": [
+    1,
+    2
+   ],
+   "requested": "asked/model",
+   "out": [
+    1,
+    2
+   ]
+  },
+  {
+   "value": "text",
+   "requested": null,
+   "out": "text"
+  },
+  {
+   "value": "text",
+   "requested": "asked/model",
+   "out": "text"
+  },
+  {
+   "value": 7,
+   "requested": null,
+   "out": 7
+  },
+  {
+   "value": 7,
+   "requested": "asked/model",
+   "out": 7
+  },
+  {
+   "value": null,
+   "requested": null,
+   "out": null
+  },
+  {
+   "value": null,
+   "requested": "asked/model",
+   "out": null
+  }
+ ],
+ "sse": [
+  {
+   "payload": "",
+   "out": ""
+  },
+  {
+   "payload": "  ",
+   "out": ""
+  },
+  {
+   "payload": "[DONE]",
+   "out": "[DONE]"
+  },
+  {
+   "payload": " [DONE] ",
+   "out": "[DONE]"
+  },
+  {
+   "payload": "not json",
+   "out": "not json"
+  },
+  {
+   "payload": "{\"id\":\"c2\",\"object\":\"chat.completion.chunk\",\"created\":8,\"model\":\"up\",\"choices\":[{\"index\":3,\"delta\":{\"content\":\"par\"}}]}",
+   "out": "{\"id\":\"c2\",\"object\":\"text_completion\",\"created\":8,\"model\":\"asked/model\",\"choices\":[{\"text\":\"par\",\"index\":3,\"logprobs\":null,\"finish_reason\":null}]}"
+  },
+  {
+   "payload": " {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion\",\"created\":7,\"model\":\"up-model\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"hello\"},\"finish_reason\":\"stop\",\"logprobs\":null}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2,\"total_tokens\":3},\"system_fingerprint\":\"fp\"} ",
+   "out": "{\"id\":\"chatcmpl-1\",\"object\":\"text_completion\",\"created\":7,\"model\":\"asked/model\",\"choices\":[{\"text\":\"hello\",\"index\":0,\"logprobs\":null,\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2,\"total_tokens\":3},\"system_fingerprint\":\"fp\"}"
+  },
+  {
+   "payload": "5",
+   "out": "5"
+  },
+  {
+   "payload": "null",
+   "out": "null"
+  }
+ ]
+}
