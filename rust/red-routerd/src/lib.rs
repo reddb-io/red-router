@@ -84,6 +84,7 @@ pub mod legacy_cutover;
 pub mod legacy_fallback_chains;
 pub mod legacy_keys;
 pub mod legacy_log_exports;
+pub mod legacy_memories;
 mod legacy_model_index;
 pub mod legacy_models;
 pub mod legacy_oidc;
@@ -100,9 +101,11 @@ pub mod legacy_settings;
 pub mod legacy_tables;
 pub mod legacy_tenant_users;
 pub mod legacy_usage_sinks;
+pub mod legacy_video_jobs;
 pub mod legacy_webhooks;
 mod log_redaction;
 mod login_guard;
+mod memory;
 mod mistral_ambiguous_auth;
 mod model_alias_response;
 mod model_endpoint_policy;
@@ -185,6 +188,7 @@ mod stream_recovery;
 pub mod stream_terminal;
 mod strict_system_hoist;
 mod strip_model_prefix;
+mod text_completion;
 mod token_count;
 mod tool_call_ids;
 mod tool_schemas;
@@ -3711,6 +3715,17 @@ pub fn router(state: ProxyState) -> Router {
             get(control_plane::response_cache_store::list_response_cache_entries)
                 .delete(control_plane::response_cache_store::delete_response_cache_entries),
         )
+        // The same cache views under the admin prefix the dashboard calls.
+        .route(
+            "/api/admin/cache",
+            get(control_plane::response_cache_store::get_response_cache)
+                .delete(control_plane::response_cache_store::delete_response_cache),
+        )
+        .route(
+            "/api/admin/cache/entries",
+            get(control_plane::response_cache_store::list_response_cache_entries)
+                .delete(control_plane::response_cache_store::delete_response_cache_entries),
+        )
         .route(
             "/api/analytics/compression",
             get(control_plane::compression_analytics::get_compression_analytics),
@@ -3731,6 +3746,39 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/admin/guardrails/events",
             get(control_plane::guardrail_events::get_guardrail_events),
+        )
+        .route(
+            "/api/memory",
+            get(control_plane::memories::list_memories)
+                .post(control_plane::memories::create_memory),
+        )
+        .route(
+            "/api/memory/{id}",
+            get(control_plane::memories::get_memory)
+                .put(control_plane::memories::update_memory)
+                .delete(control_plane::memories::delete_memory),
+        )
+        .route(
+            "/api/settings/memory",
+            get(control_plane::memories::get_memory_settings)
+                .put(control_plane::memories::put_memory_settings),
+        )
+        // The same routes under the admin prefix the dashboard calls.
+        .route(
+            "/api/admin/memory",
+            get(control_plane::memories::list_memories)
+                .post(control_plane::memories::create_memory),
+        )
+        .route(
+            "/api/admin/memory/{id}",
+            get(control_plane::memories::get_memory)
+                .put(control_plane::memories::update_memory)
+                .delete(control_plane::memories::delete_memory),
+        )
+        .route(
+            "/api/admin/settings/memory",
+            get(control_plane::memories::get_memory_settings)
+                .put(control_plane::memories::put_memory_settings),
         )
         .route(
             "/api/context/analytics/engine",
@@ -3843,6 +3891,7 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/key", get(key_discovery))
         .route("/v1/chat/completions", post(chat))
         .route("/v1/responses", post(responses))
+        .route("/v1/completions", post(completions))
         .route("/v1/responses/compact", post(responses_compact))
         .route("/v1/embeddings", post(embeddings))
         .route("/v1/images/generations", post(images_generations))
@@ -3876,6 +3925,16 @@ pub fn router(state: ProxyState) -> Router {
             "/v1/batches/{id}/cancel",
             post(control_plane::batches_api::cancel_batch),
         )
+        .route(
+            "/v1/videos/generations",
+            post(control_plane::video_jobs::generations),
+        )
+        .route("/v1/videos/edits", post(control_plane::video_jobs::edits))
+        .route(
+            "/v1/videos/extensions",
+            post(control_plane::video_jobs::extensions),
+        )
+        .route("/v1/videos/{id}", get(control_plane::video_jobs::poll))
         .route("/v1/audio/speech", post(audio_speech_handler))
         .route("/v1/audio/transcriptions", post(audio_transcriptions))
         .route("/v1/audio/translations", post(audio_translations))
@@ -5494,6 +5553,32 @@ async fn responses_compact(State(state): State<ProxyState>, mut request: Request
         .extensions_mut()
         .insert(codex_request::CompactResponses);
     responses(State(state), request).await
+}
+
+/// Legacy `/v1/completions`: a text-completion body (`prompt`) becomes a chat
+/// body for the chat path, and the answer, JSON or SSE, is written back in
+/// the text-completion shape (`asTextCompletionResponse`).
+async fn completions(State(state): State<ProxyState>, request: Request) -> Response {
+    if let Some(refusal) =
+        authenticate_before_body(&state, &request, ProviderProtocol::OpenAi).await
+    {
+        return refusal;
+    }
+    let Some((parts, bytes)) = read_route_body(&state, request).await else {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
+    };
+    let parsed = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+    let requested_model = parsed
+        .as_ref()
+        .and_then(|body| body.get("model"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    let body = match parsed.as_ref().and_then(text_completion::chat_body) {
+        Some(normalized) => normalized.to_string().into_bytes(),
+        None => bytes.to_vec(),
+    };
+    let response = proxy_json_body(state, parts, body, ProviderProtocol::OpenAi).await;
+    text_completion::response(response, requested_model).await
 }
 
 async fn embeddings(State(state): State<ProxyState>, request: Request) -> Response {
@@ -8354,7 +8439,7 @@ async fn proxy_request(
     gemini: Option<(String, bool)>,
 ) -> Response {
     let pending = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let cache = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let hooks = std::sync::Arc::new(AnswerHooks::default());
     // Headers the attempts add to the answer (the compression plan, the
     // Codex turn state).
     let extra_headers = std::sync::Arc::new(std::sync::Mutex::new(HeaderMap::new()));
@@ -8364,11 +8449,12 @@ async fn proxy_request(
         protocol,
         gemini,
         pending.clone(),
-        cache.clone(),
+        hooks.clone(),
         extra_headers.clone(),
     )
     .await;
-    let mut response = store_cached_response(response, &cache).await;
+    let response = store_cached_response(response, &hooks.cache).await;
+    let mut response = tap_memory_extraction(response, &hooks.memory);
     if let Ok(mut extra) = extra_headers.lock() {
         for (name, value) in std::mem::take(&mut *extra) {
             if let Some(name) = name {
@@ -8387,6 +8473,74 @@ struct CacheWrite {
     model: String,
     /// A chat stream, folded into its completion before it is stored.
     stream: bool,
+}
+
+/// What the attempts arrange for a successful answer: a response cache
+/// write and a memory extraction.
+#[derive(Default)]
+struct AnswerHooks {
+    cache: std::sync::Mutex<Option<CacheWrite>>,
+    memory: std::sync::Mutex<Option<control_plane::memories::ExtractionWrite>>,
+}
+
+/// The longest answer copied for memory extraction.
+const MAX_MEMORY_ANSWER_BYTES: usize = 8 << 20;
+
+/// Legacy `runMemoryExtractionGate` on a successful answer: once the answer
+/// has been read, the facts of the request and of the answer text are
+/// stored. The client gets the same bytes; an answer over the copy limit
+/// (or cut by an error) only gives the request's facts.
+fn tap_memory_extraction(
+    response: Response,
+    slot: &std::sync::Mutex<Option<control_plane::memories::ExtractionWrite>>,
+) -> Response {
+    let Some(write) = slot.lock().ok().and_then(|mut slot| slot.take()) else {
+        return response;
+    };
+    if response.status() != StatusCode::OK {
+        return response;
+    }
+    let media = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .map(|media| media.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    let stream = media == "text/event-stream";
+    if !stream && media != "application/json" {
+        return response;
+    }
+    let (parts, body) = response.into_parts();
+    let copy = std::sync::Arc::new(std::sync::Mutex::new(Some(Vec::new())));
+    let tee = copy.clone();
+    let passthrough = body.into_data_stream().map(move |chunk| {
+        if let Ok(mut buffered) = tee.lock() {
+            match (&chunk, buffered.as_mut()) {
+                (Ok(bytes), Some(buffer))
+                    if buffer.len() + bytes.len() <= MAX_MEMORY_ANSWER_BYTES =>
+                {
+                    buffer.extend_from_slice(bytes);
+                }
+                _ => *buffered = None,
+            }
+        }
+        chunk
+    });
+    let finish = futures_util::stream::once(async move {
+        let bytes = copy.lock().ok().and_then(|mut buffered| buffered.take());
+        let text = match bytes {
+            Some(bytes) if stream => memory::stream_response_text(&bytes),
+            Some(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes)
+                .map(|value| memory::response_text(&value))
+                .unwrap_or_default(),
+            None => String::new(),
+        };
+        write.finish(text);
+        None::<Result<axum::body::Bytes, axum::Error>>
+    })
+    .filter_map(std::future::ready);
+    Response::from_parts(parts, Body::from_stream(passthrough.chain(finish)))
 }
 
 /// A cache hit (legacy `checkSemanticCache`): the stored answer with
@@ -8580,7 +8734,7 @@ async fn proxy_attempts(
     protocol: ProviderProtocol,
     gemini: Option<(String, bool)>,
     pending_log: std::sync::Arc<std::sync::Mutex<Option<request_log::Pending>>>,
-    cache_write: std::sync::Arc<std::sync::Mutex<Option<CacheWrite>>>,
+    answer_hooks: std::sync::Arc<AnswerHooks>,
     response_headers: std::sync::Arc<std::sync::Mutex<HeaderMap>>,
 ) -> Response {
     let request_started = std::time::Instant::now();
@@ -9663,7 +9817,7 @@ async fn proxy_attempts(
                 return hit;
             }
             if response_cache::cacheable_for_write(&parsed, &original_headers) {
-                if let Ok(mut slot) = cache_write.lock() {
+                if let Ok(mut slot) = answer_hooks.cache.lock() {
                     *slot = Some(CacheWrite {
                         control: control.clone(),
                         key,
@@ -9674,6 +9828,47 @@ async fn proxy_attempts(
             }
         }
     }
+    // Legacy injectMemoryAndSkills and runMemoryExtractionGate (chatCore): a
+    // client key's memories are retrieved once and injected per target, and
+    // facts are extracted once the answer succeeds; `x-omniroute-no-memory`
+    // opts out of both.
+    let memory_injection = match (&state.control_plane, policy.identity()) {
+        (Some(control), Some(identity))
+            if matches!(
+                protocol,
+                ProviderProtocol::OpenAi
+                    | ProviderProtocol::Anthropic
+                    | ProviderProtocol::OpenAiResponses
+            ) && !memory::no_memory_requested(&original_headers) =>
+        {
+            match control.request_memory(identity.id.as_ref(), &parsed).await {
+                Some(request) => {
+                    // Legacy pipelineSessionId: the caller's session, else a
+                    // fresh request id.
+                    let session_id = original_headers
+                        .get("x-omniroute-session-id")
+                        .and_then(|value| value.to_str().ok())
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_owned)
+                        .or_else(|| request_uuid_v4().ok());
+                    if let (Some(session_id), Ok(mut slot)) =
+                        (session_id, answer_hooks.memory.lock())
+                    {
+                        *slot = Some(control_plane::memories::ExtractionWrite {
+                            control: control.clone(),
+                            api_key_id: identity.id.to_string(),
+                            session_id,
+                            request_text: request.request_text,
+                        });
+                    }
+                    request.injection
+                }
+                None => None,
+            }
+        }
+        _ => None,
+    };
+    let mut memory_unrouted_injected = false;
     // Legacy prompt compression (chatCore): with the setting on, a
     // `messages[]` body (or a Responses `input`, through the legacy body
     // adaptation) runs the plan's engines before translation, after the
@@ -10811,6 +11006,14 @@ async fn proxy_attempts(
             Some(target) => {
                 let mut attempt_parsed = budget_body.unwrap_or_else(|| parsed.clone());
                 output_token_budget::apply(&mut attempt_parsed, &budget_adjustments);
+                if let Some((text, cache_safe)) = &memory_injection {
+                    memory::inject(
+                        &mut attempt_parsed,
+                        text,
+                        target.provider_name.as_deref(),
+                        *cache_safe,
+                    );
+                }
                 if let Some((_, previous_model)) = context_relay_previous
                     .as_ref()
                     .filter(|previous| context_relay_target_changed(previous, target))
@@ -10944,6 +11147,20 @@ async fn proxy_attempts(
                     parsed = compacted;
                 }
                 output_token_budget::apply(&mut parsed, &budget_adjustments);
+                if let Some((text, cache_safe)) = memory_injection
+                    .as_ref()
+                    .filter(|_| !memory_unrouted_injected)
+                {
+                    memory::inject(
+                        &mut parsed,
+                        text,
+                        live_provider
+                            .as_ref()
+                            .and_then(|provider| provider.provider_name.as_deref()),
+                        *cache_safe,
+                    );
+                    memory_unrouted_injected = true;
+                }
                 if protocol == ProviderProtocol::Antigravity {
                     if let Some(project) = live_provider
                         .as_ref()
@@ -10983,7 +11200,11 @@ async fn proxy_attempts(
                         Ok(payload) => payload,
                         Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid JSON request"),
                     }
-                } else if state.product_client_keys || body_redacted || budget_rewrote {
+                } else if state.product_client_keys
+                    || body_redacted
+                    || budget_rewrote
+                    || memory_unrouted_injected
+                {
                     match serde_json::to_vec(&parsed) {
                         Ok(payload) => payload,
                         Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid JSON request"),

@@ -151,6 +151,7 @@ const UNIT_LABELS: Record<string, string> = {
   image: "images",
   speech: "characters",
   transcription: "audio seconds",
+  video: "video seconds",
 };
 
 function money(micros: number): string {

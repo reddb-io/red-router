@@ -313,7 +313,8 @@ async fn deterministic_answers_are_served_from_the_response_cache_per_key() {
     assert!(page["entries"][0].get("response_json").is_none());
     let (_, second) = admin(
         reqwest::Method::GET,
-        "/api/cache/entries?search=cache-second",
+        // The dashboard reads the same listing under the admin prefix.
+        "/api/admin/cache/entries?search=cache-second",
     )
     .await;
     assert_eq!(second["pagination"]["total"], 1);
@@ -348,7 +349,7 @@ async fn deterministic_answers_are_served_from_the_response_cache_per_key() {
     let (_, cleared) = admin(reqwest::Method::DELETE, "/api/cache").await;
     assert_eq!(cleared["scope"], "all");
     assert_eq!(cleared["cleared"], 3);
-    let (_, stats) = admin(reqwest::Method::GET, "/api/cache").await;
+    let (_, stats) = admin(reqwest::Method::GET, "/api/admin/cache").await;
     assert_eq!(stats["semanticCache"]["hits"], 0);
     assert_eq!(stats["semanticCache"]["dbEntries"], 0);
     let (_, cache, _, _) = send(base.clone(), first_key, body("hello", 0.0), vec![]).await;

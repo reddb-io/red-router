@@ -3,7 +3,7 @@ import { resolveSpaPage, spaPageRoutes } from "../../../rust-dashboard/routes";
 
 describe("Rust SPA route compatibility", () => {
   it("owns a unique canonical route for every Rust dashboard surface", () => {
-    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(22);
+    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(25);
     expect(new Set(spaPageRoutes.map((page) => page.id)).size).toBe(spaPageRoutes.length);
     expect(new Set(spaPageRoutes.map((page) => page.path)).size).toBe(spaPageRoutes.length);
   });
@@ -27,6 +27,7 @@ describe("Rust SPA route compatibility", () => {
     ["/observe/webhooks", "webhooks"],
     ["/dashboard/webhooks", "webhooks"],
     ["/dashboard/settings/guardrails", "guardrails"],
+    ["/dashboard/memory", "memory"],
     ["/observe/costs", "usage"],
     ["/observe/logs", "request-log"],
     ["/dashboard/logs", "request-log"],
@@ -38,6 +39,14 @@ describe("Rust SPA route compatibility", () => {
     ["/dashboard/settings/access-tokens", "access-tokens"],
     ["/system/proxy", "proxies"],
     ["/dashboard/system/proxy", "proxies"],
+    ["/dashboard/settings", "settings"],
+    ["/system/settings", "settings"],
+    ["/dashboard/settings/prompts", "settings"],
+    ["/system/settings/routing", "settings"],
+    ["/dashboard/settings/resilience", "resilience"],
+    ["/dashboard/setup", "setup"],
+    ["/dashboard/onboarding", "setup"],
+    ["/home/setup", "setup"],
   ])("resolves %s to the consolidated %s surface", (path, expected) => {
     expect(resolveSpaPage(path)?.id).toBe(expected);
   });
@@ -45,6 +54,8 @@ describe("Rust SPA route compatibility", () => {
   it("does not pretend unsupported product areas have been ported", () => {
     expect(resolveSpaPage("/optimize/token-saver/engines/caveman")).toBeNull();
     expect(resolveSpaPage("/agents/mcp")).toBeNull();
+    expect(resolveSpaPage("/dashboard/settings/feature-flags")).toBeNull();
+    expect(resolveSpaPage("/dashboard/settings/general")).toBeNull();
     expect(resolveSpaPage("/api/not-real")).toBeNull();
   });
 });
