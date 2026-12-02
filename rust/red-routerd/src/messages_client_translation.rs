@@ -5,11 +5,11 @@
 //! form, so a Messages client reaches accounts that do not speak the Messages
 //! protocol. This module ports the three pure pieces:
 //!
-//! - [`request_to_chat`]: `claudeToOpenAIRequest`
+//! - [`request_to_chat`] ports `claudeToOpenAIRequest`
 //!   (`translator/request/claude-to-openai.ts`);
-//! - [`chat_response_to_message`]: `convertOpenAINonStreamingToClaude`
+//! - [`chat_response_to_message`] ports `convertOpenAINonStreamingToClaude`
 //!   (`handlers/responseTranslator.ts`);
-//! - [`MessagesStream`]: `openaiToClaudeResponse`
+//! - [`MessagesStream`] ports `openaiToClaudeResponse`
 //!   (`translator/response/openai-to-claude.ts`), fed one chat chunk at a time.
 //!
 //! Every case of `messages_client_translation_oracle.json` (written by
