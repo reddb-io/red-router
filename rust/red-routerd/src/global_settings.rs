@@ -99,6 +99,10 @@
 //!   handshake and upgrade require a valid client key (`ws_bridge`).
 //! - `acp_custom_agents`: the legacy `customAgents`, the operator's ACP CLI
 //!   agents (`acp`).
+//! - `mcp_enabled` and `mcp_transport`: the legacy `mcpEnabled` (off by
+//!   default) and `mcpTransport` (`stdio`, `sse` or `streamable-http`;
+//!   `stdio` by default), which open the management MCP server's HTTP
+//!   transports (`mcp_server`).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -148,6 +152,10 @@ pub(crate) const OIDC_JIT_ADMIN: &str = "oidc_jit_admin";
 pub(crate) const A2A_ENABLED: &str = "a2a_enabled";
 pub(crate) const WS_AUTH: &str = "ws_auth";
 pub(crate) const ACP_CUSTOM_AGENTS: &str = "acp_custom_agents";
+pub(crate) const MCP_ENABLED: &str = "mcp_enabled";
+pub(crate) const MCP_TRANSPORT: &str = "mcp_transport";
+/// Legacy `mcpTransport` values.
+pub(crate) const MCP_TRANSPORTS: [&str; 3] = ["stdio", "sse", "streamable-http"];
 
 /// The `response_cache` setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -320,6 +328,8 @@ pub(crate) struct Snapshot {
     a2a_enabled: bool,
     ws_auth: bool,
     acp_custom_agents: Vec<crate::acp::AgentDef>,
+    mcp_enabled: bool,
+    mcp_transport: Option<String>,
 }
 
 impl Snapshot {
@@ -479,6 +489,17 @@ impl Snapshot {
     /// `wsAuth`).
     pub(crate) fn ws_auth(&self) -> bool {
         self.ws_auth
+    }
+
+    /// Whether the management MCP server answers (legacy `mcpEnabled`).
+    pub(crate) fn mcp_enabled(&self) -> bool {
+        self.mcp_enabled
+    }
+
+    /// The management MCP transport (legacy `mcpTransport`, `stdio`
+    /// unless set).
+    pub(crate) fn mcp_transport(&self) -> &str {
+        self.mcp_transport.as_deref().unwrap_or("stdio")
     }
 
     /// The operator's ACP CLI agents (legacy `customAgents`).
@@ -678,6 +699,15 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_boolean()
             .then_some(value)
             .ok_or("invalid WebSocket auth switch"),
+        MCP_ENABLED => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid MCP switch"),
+        MCP_TRANSPORT => value
+            .as_str()
+            .is_some_and(|transport| MCP_TRANSPORTS.contains(&transport))
+            .then_some(value)
+            .ok_or("invalid MCP transport"),
         ACP_CUSTOM_AGENTS => crate::acp::validate_setting(value),
         STRIP_MODEL_PREFIX => value
             .is_boolean()
@@ -898,6 +928,15 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             WS_AUTH => {
                 snapshot.ws_auth = value == Value::Bool(true);
+            }
+            MCP_ENABLED => {
+                snapshot.mcp_enabled = value == Value::Bool(true);
+            }
+            MCP_TRANSPORT => {
+                snapshot.mcp_transport = value
+                    .as_str()
+                    .filter(|transport| MCP_TRANSPORTS.contains(transport))
+                    .map(str::to_owned);
             }
             ACP_CUSTOM_AGENTS => {
                 snapshot.acp_custom_agents =

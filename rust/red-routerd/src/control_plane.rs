@@ -83,6 +83,8 @@ pub mod log_export;
 pub mod managed_model_aliases;
 #[path = "mcp_key_server.rs"]
 pub mod mcp_key_server;
+#[path = "mcp_server.rs"]
+pub mod mcp_server;
 #[path = "memories.rs"]
 pub mod memories;
 #[path = "memory_vectors.rs"]

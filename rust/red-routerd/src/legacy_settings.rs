@@ -1142,6 +1142,29 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
                 SettingClass::AtDefault
             };
         }
+        // The management MCP server (the `mcp_enabled` and `mcp_transport`
+        // global settings).
+        "mcpEnabled" => {
+            return if parse_value(raw) == Value::Bool(true) {
+                SettingClass::Imported
+            } else {
+                SettingClass::AtDefault
+            };
+        }
+        "mcpTransport" => {
+            return match parse_value(raw) {
+                Value::Null => SettingClass::AtDefault,
+                Value::String(transport) if transport == "stdio" => SettingClass::AtDefault,
+                Value::String(transport)
+                    if crate::global_settings::MCP_TRANSPORTS.contains(&transport.as_str()) =>
+                {
+                    SettingClass::Imported
+                }
+                _ => SettingClass::Refused {
+                    reason: "unknown MCP transport",
+                },
+            };
+        }
         // The A2A endpoints (the `a2a_enabled` global setting).
         "a2aEnabled" => {
             return if parse_value(raw) == Value::Bool(true) {
@@ -1619,6 +1642,24 @@ pub async fn import(
         .any(|(key, raw)| key == "wsAuth" && parse_value(raw) == Value::Bool(true))
     {
         global.push((crate::global_settings::WS_AUTH, Value::Bool(true)));
+    }
+    if rows
+        .iter()
+        .any(|(key, raw)| key == "mcpEnabled" && parse_value(raw) == Value::Bool(true))
+    {
+        global.push((crate::global_settings::MCP_ENABLED, Value::Bool(true)));
+    }
+    if let Some(transport) = rows
+        .iter()
+        .find(|(key, _)| key == "mcpTransport")
+        .map(|(_, raw)| parse_value(raw))
+        .filter(|transport| {
+            transport.as_str().is_some_and(|transport| {
+                transport != "stdio" && crate::global_settings::MCP_TRANSPORTS.contains(&transport)
+            })
+        })
+    {
+        global.push((crate::global_settings::MCP_TRANSPORT, transport));
     }
     if let Some(agents) = rows
         .iter()
@@ -2129,6 +2170,19 @@ mod tests {
             SettingClass::AtDefault
         );
         assert_eq!(classify("a2aEnabled", "true"), SettingClass::Imported);
+        assert_eq!(classify("mcpEnabled", "true"), SettingClass::Imported);
+        assert_eq!(
+            classify("mcpTransport", r#""streamable-http""#),
+            SettingClass::Imported
+        );
+        assert_eq!(
+            classify("mcpTransport", r#""stdio""#),
+            SettingClass::AtDefault
+        );
+        assert!(matches!(
+            classify("mcpTransport", r#""websocket""#),
+            SettingClass::Refused { .. }
+        ));
         assert_eq!(classify("customAgents", "[]"), SettingClass::AtDefault);
         assert_eq!(
             classify(

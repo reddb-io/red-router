@@ -6,16 +6,16 @@
 //! The rows the native plan honors are imported: `enabled`, `defaultMode`
 //! (`off`, `lite`, `standard`, `rtk`, `aggressive`, `ultra`, `codex-responses`
 //! or `stacked`), a
-//! stored `engines` map of the ported engines (`session-dedup`, `lite`, `rtk`,
+//! stored `engines` map of the ported engines (`session-dedup`, `ccr`, `lite`, `rtk`,
 //! `codex-responses`, `headroom`, `relevance`, `caveman`, `aggressive`,
 //! `llmlingua` and `ultra`,
 //! with the rtk and caveman levels),
-//! `preserveSystemPrompt` with its mode, `lite`, `sessionDedup`,
+//! `preserveSystemPrompt` with its mode, `lite`, `sessionDedup`, `ccr`,
 //! `cavemanConfig`, `rtkConfig`, `aggressive`, `ultra`, `headroom`,
 //! `codexResponsesConfig`, `languageConfig` and
 //! `exclusions`, and the pipeline of the seeded default combo (lossless, or
 //! RTK + Caveman on older installs). Settings of engines that are not ported
-//! (`ccr`, …) only act when such an engine runs, which the
+//! (`omniglyph`, …) only act when such an engine runs, which the
 //! import refuses, so any value passes. Everything else must
 //! be at its default: a mode or an enabled engine that is not ported, auto
 //! trigger, combo overrides or an active combo, output styles, the context
@@ -28,9 +28,9 @@
 use crate::compression_aggressive::{Fraction, Thresholds, ToolStrategies};
 use crate::compression_caveman::{Intensity, LANGUAGES};
 use crate::compression_plan::{
-    AggressiveSettings, CavemanSettings, CodexResponsesSettings, CompressionSettings, DefaultCombo,
-    DefaultMode, EngineToggle, HeadroomSettings, LanguageSettings, LiteSettings, RtkSettings,
-    SessionDedupSettings, UltraSettings,
+    AggressiveSettings, CavemanSettings, CcrSettings, CodexResponsesSettings, CompressionSettings,
+    DefaultCombo, DefaultMode, EngineToggle, HeadroomSettings, LanguageSettings, LiteSettings,
+    RtkSettings, SessionDedupSettings, UltraSettings,
 };
 use crate::compression_rtk::RtkIntensity;
 use serde_json::Value;
@@ -81,8 +81,7 @@ const PIPELINE_ENGINES: [&str; 12] = [
     "omniglyph",
 ];
 /// Settings of engines and features the import never runs.
-const INERT: [&str; 6] = [
-    "ccr",
+const INERT: [&str; 5] = [
     "omniglyph",
     "ultraEngine",
     "ultraSlmPrewarm",
@@ -580,6 +579,29 @@ fn convert(
                         .map_or(80, |chars| chars.clamp(1.0, 100_000.0) as u32),
                 };
             }
+            "ccr" => {
+                // Legacy `normalizeCcrConfig` (`boundedInt`).
+                let bounded = |key: &str, fallback: u32, min: f64, max: f64| {
+                    value
+                        .get(key)
+                        .and_then(floor_number)
+                        .map_or(fallback, |number| number.clamp(min, max) as u32)
+                };
+                settings.ccr = CcrSettings {
+                    min_chars: bounded(
+                        "minChars",
+                        crate::compression_ccr::DEFAULT_MIN_CHARS,
+                        100.0,
+                        1_000_000.0,
+                    ),
+                    retrieval_ramp_factor: bounded(
+                        "retrievalRampFactor",
+                        crate::compression_ccr::DEFAULT_RAMP_FACTOR,
+                        1.0,
+                        100.0,
+                    ),
+                };
+            }
             "engines" => {
                 // Legacy `parseStoredEnginesMap`: well-formed toggles of
                 // catalog engines; none at all is no stored map.
@@ -598,7 +620,7 @@ fn convert(
                         .and_then(|toggle| toggle.get("level"))
                         .and_then(Value::as_str);
                     match id {
-                        "session-dedup" | "lite" | "aggressive" | "ultra" | "headroom"
+                        "session-dedup" | "ccr" | "lite" | "aggressive" | "ultra" | "headroom"
                         | "relevance" | "llmlingua" | "codex-responses" => {
                             map.insert(
                                 id.to_owned(),
@@ -891,7 +913,7 @@ mod tests {
             ("contextEditing", r#"{"enabled":true}"#),
             ("liveZone", r#"{"enabled":true}"#),
             ("sessionDedup", r#"{"fuzzy":true}"#),
-            ("engines", r#"{"ccr":{"enabled":true}}"#),
+            ("engines", r#"{"omniglyph":{"enabled":true}}"#),
             ("preserveSystemPrompt", "false"),
             ("preserveSystemPromptMode", "\"whenNoCache\""),
             ("futureKey", "1"),
@@ -918,5 +940,23 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    #[test]
+    fn the_ccr_engine_and_its_detail_settings_import() {
+        let value = convert(
+            &rows(&[
+                ("engines", r#"{"ccr":{"enabled":true}}"#),
+                ("ccr", r#"{"minChars":50.7,"retrievalRampFactor":3.9}"#),
+            ]),
+            Some(LOSSLESS_COMBO),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(value["engines"]["ccr"]["enabled"], true);
+        assert_eq!(
+            value["ccr"],
+            serde_json::json!({"minChars": 100, "retrievalRampFactor": 3})
+        );
     }
 }
