@@ -97,6 +97,9 @@ async fn copy(
         memories::CREATE_FTS_INSERT,
         memories::CREATE_FTS_DELETE,
         memories::CREATE_FTS_UPDATE,
+        crate::control_plane::memory_vectors::CREATE,
+        crate::control_plane::memory_vectors::CREATE_DELETE,
+        crate::control_plane::memory_vectors::CREATE_UPDATE,
     ] {
         sqlx::query(statement)
             .execute(&mut *target)

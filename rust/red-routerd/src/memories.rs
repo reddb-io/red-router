@@ -602,6 +602,83 @@ pub(crate) async fn retrieve(
     Ok(selected)
 }
 
+/// Legacy `fetchMemoriesByIds`: the memories with these ids, in this order.
+pub(crate) async fn by_ids(pool: &AnyPool, ids: &[String]) -> Result<Vec<Memory>, &'static str> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let placeholders = vec!["?"; ids.len()].join(", ");
+    let sql = format!("{SELECT} WHERE id IN ({placeholders})");
+    let mut query = sqlx::query(&sql);
+    for id in ids {
+        query = query.bind(id);
+    }
+    let rows = query
+        .fetch_all(pool)
+        .await
+        .map_err(|_| "cannot read memories")?;
+    let mut found: HashMap<String, Memory> = HashMap::with_capacity(rows.len());
+    for row in rows {
+        let memory = read_row(&row)?;
+        found.insert(memory.id.clone(), memory);
+    }
+    Ok(ids.iter().filter_map(|id| found.remove(id)).collect())
+}
+
+/// The keyword rows of legacy `retrievePreview` for a key, or every key
+/// without one: full-text matches by rank when `full_text` (the semantic
+/// and hybrid strategies) and there are any, else the newest active ones.
+pub(crate) async fn preview_rows(
+    pool: &AnyPool,
+    api_key_id: Option<&str>,
+    query: &str,
+    full_text: bool,
+    limit: usize,
+) -> Result<Vec<Memory>, &'static str> {
+    if full_text {
+        let matched = crate::memory::sanitize_fts5_query(query);
+        if !matched.is_empty() {
+            let scope = if api_key_id.is_some() {
+                " AND m.api_key_id = ?"
+            } else {
+                ""
+            };
+            let sql = format!(
+                "SELECT m.id, m.api_key_id, m.session_id, m.type, m.key, m.content, m.metadata, m.created_at, m.updated_at, m.expires_at, m.access_count, m.last_accessed_at FROM redrouter_memories m JOIN redrouter_memory_fts f ON m.seq = f.rowid WHERE f.redrouter_memory_fts MATCH ?{scope} ORDER BY f.rank LIMIT ?"
+            );
+            let mut statement = sqlx::query(&sql).bind(matched);
+            if let Some(key) = api_key_id {
+                statement = statement.bind(key);
+            }
+            let rows: Vec<Memory> = match statement.bind(limit as i64).fetch_all(pool).await {
+                Ok(rows) => rows.iter().filter_map(|row| read_row(row).ok()).collect(),
+                Err(_) => Vec::new(),
+            };
+            if !rows.is_empty() {
+                return Ok(rows);
+            }
+        }
+    }
+    let scope = if api_key_id.is_some() {
+        "api_key_id = ? AND "
+    } else {
+        ""
+    };
+    let sql = format!(
+        "{SELECT} WHERE {scope}(expires_at IS NULL OR datetime(expires_at) > datetime('now')) ORDER BY created_at DESC LIMIT ?"
+    );
+    let mut statement = sqlx::query(&sql);
+    if let Some(key) = api_key_id {
+        statement = statement.bind(key);
+    }
+    let rows = statement
+        .bind(limit as i64)
+        .fetch_all(pool)
+        .await
+        .map_err(|_| "cannot read memories")?;
+    rows.iter().map(read_row).collect()
+}
+
 /// Legacy `recordMemoryAccess`: count an injection and re-base the decay
 /// clock (best effort).
 pub(crate) async fn record_access(pool: &AnyPool, ids: &[String]) -> Result<(), &'static str> {
@@ -697,6 +774,7 @@ impl ControlPlane {
     /// retrieval failure skips the injection, never the request.
     pub(crate) async fn request_memory(
         &self,
+        state: &ProxyState,
         api_key_id: &str,
         body: &Value,
     ) -> Option<RequestMemory> {
@@ -719,7 +797,21 @@ impl ControlPlane {
         let Ok(pool) = self.memory_pool().await else {
             return Some(request);
         };
-        let memories = match retrieve(pool, api_key_id, &plan).await {
+        // The semantic and hybrid tiers with an embeddings model, else (or
+        // when they cannot serve) the keyword tier.
+        let vectors = super::memory_vectors::retrieve(
+            state,
+            pool,
+            api_key_id,
+            &plan,
+            settings.embedding_provider_model.as_deref(),
+        )
+        .await;
+        let found = match vectors {
+            Some(memories) => Ok(memories),
+            None => retrieve(pool, api_key_id, &plan).await,
+        };
+        let memories = match found {
             Ok(memories) => memories,
             Err(error) => {
                 eprintln!("Rust memory retrieval skipped: {error}");
