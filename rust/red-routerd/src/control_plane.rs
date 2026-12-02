@@ -85,6 +85,8 @@ pub mod managed_model_aliases;
 pub mod mcp_key_server;
 #[path = "memories.rs"]
 pub mod memories;
+#[path = "modality_bridge_api.rs"]
+pub mod modality_bridge_api;
 #[path = "memory_vectors.rs"]
 pub mod memory_vectors;
 #[path = "muse_code_refresh.rs"]

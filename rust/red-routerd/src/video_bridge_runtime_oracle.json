@@ -1,0 +1,2113 @@
+{
+  "parse": {
+    "scene": [
+      {
+        "output": "[Parsed_showinfo_1 @ 0x1] n:0 pts:12 pts_time:1.5 duration:1\n[x] pts_time:3.25\n[x] pts_time:1.5004 pts_time:0 pts_time:12 pts_time:.5 pts_time:4.",
+        "duration": 10,
+        "result": [
+          0.5,
+          1.5,
+          3.25,
+          4
+        ]
+      },
+      {
+        "output": "pts_time:-1 pts_time:9.9999 pts_time:10 pts_time:2.0005",
+        "duration": 10,
+        "result": [
+          2.001,
+          10
+        ]
+      }
+    ],
+    "structural": [
+      {
+        "metadata": "frame:0    pts:0       pts_time:0\nlavfi.scd.score=0.000\nframe:0    pts:0       pts_time:0\nlavfi.siti.si=55.0\nframe:0    pts:0       pts_time:0\nlavfi.siti.ti=0.000\nframe:0    pts:0       pts_time:0\nlavfi.blur=4.1\nframe:0    pts:0       pts_time:0\nlavfi.signalstats.YAVG=120.5\nframe:1    pts:1       pts_time:1.0004\nlavfi.scd.score=14.7\nframe:1    pts:1       pts_time:1.0004\nlavfi.siti.ti=12.5\nframe:2    pts:2       pts_time:2\nlavfi.scd.score=nan\nframe:3    pts:3       pts_time:3\r\nlavfi.scd.score=2\nframe:3    pts:3       pts_time:3\nlavfi.siti.ti=nan\nframe:4    pts:4       pts_time:4\nlavfi.unknown=7\nframe:5    pts:5       pts_time:5\nlavfi.signalstats.YAVG=10\nframe:6    pts:6       pts_time:6\nlavfi.siti.ti=25\nframe:6    pts:6       pts_time:6\nlavfi.siti.si=90\nframe:9    pts:9       pts_time:9\nlavfi.scd.score=30\nframe:12   pts:12      pts_time:12\nlavfi.scd.score=40",
+        "diagnostics": "[scdet @ 0x1] lavfi.scd.score: 22.1, lavfi.scd.time: 7.25\n[scdet @ 0x1] lavfi.scd.score: 22.1, lavfi.scd.time: 1.2.3\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_start: 2.5\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_duration: 2\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_end: 4.5\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_start: 8\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_duration: 0.5\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_end: 8.5\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_start: 10.5",
+        "duration": 12,
+        "result": {
+          "ok": {
+            "freezeIntervals": [
+              {
+                "endSeconds": 4.5,
+                "startSeconds": 2.5
+              },
+              {
+                "endSeconds": 12,
+                "startSeconds": 10.5
+              }
+            ],
+            "samples": [
+              {
+                "timestampSeconds": 0,
+                "sceneScore": 0,
+                "spatialInformation": 55,
+                "temporalInformation": 0,
+                "blur": 4.1,
+                "brightness": 120.5
+              },
+              {
+                "timestampSeconds": 1,
+                "sceneScore": 14.7,
+                "temporalInformation": 12.5
+              },
+              {
+                "timestampSeconds": 3,
+                "sceneScore": 2,
+                "temporalInformation": null
+              },
+              {
+                "timestampSeconds": 5,
+                "brightness": 10
+              },
+              {
+                "timestampSeconds": 6,
+                "temporalInformation": 25,
+                "spatialInformation": 90
+              },
+              {
+                "timestampSeconds": 9,
+                "sceneScore": 30
+              }
+            ],
+            "sceneCandidates": [
+              1,
+              7.25,
+              9
+            ]
+          }
+        }
+      },
+      {
+        "metadata": "frame:0    pts:0       pts_time:0\nlavfi.scd.score=0.000\nframe:0    pts:0       pts_time:0\nlavfi.siti.si=55.0\nframe:0    pts:0       pts_time:0\nlavfi.siti.ti=0.000\nframe:0    pts:0       pts_time:0\nlavfi.blur=4.1\nframe:0    pts:0       pts_time:0\nlavfi.signalstats.YAVG=120.5\nframe:1    pts:1       pts_time:1.0004\nlavfi.scd.score=14.7\nframe:1    pts:1       pts_time:1.0004\nlavfi.siti.ti=12.5\nframe:2    pts:2       pts_time:2\nlavfi.scd.score=nan\nframe:3    pts:3       pts_time:3\r\nlavfi.scd.score=2\nframe:3    pts:3       pts_time:3\nlavfi.siti.ti=nan\nframe:4    pts:4       pts_time:4\nlavfi.unknown=7\nframe:5    pts:5       pts_time:5\nlavfi.signalstats.YAVG=10\nframe:6    pts:6       pts_time:6\nlavfi.siti.ti=25\nframe:6    pts:6       pts_time:6\nlavfi.siti.si=90\nframe:9    pts:9       pts_time:9\nlavfi.scd.score=30\nframe:12   pts:12      pts_time:12\nlavfi.scd.score=40",
+        "diagnostics": "[scdet @ 0x1] lavfi.scd.score: 22.1, lavfi.scd.time: 7.25\n[scdet @ 0x1] lavfi.scd.score: 22.1, lavfi.scd.time: 1.2.3\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_start: 2.5\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_duration: 2\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_end: 4.5\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_start: 8\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_duration: 0.5\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_end: 8.5\n[freezedetect @ 0x2] lavfi.freezedetect.freeze_start: 10.5",
+        "duration": 6,
+        "result": {
+          "ok": {
+            "freezeIntervals": [
+              {
+                "endSeconds": 4.5,
+                "startSeconds": 2.5
+              }
+            ],
+            "samples": [
+              {
+                "timestampSeconds": 0,
+                "sceneScore": 0,
+                "spatialInformation": 55,
+                "temporalInformation": 0,
+                "blur": 4.1,
+                "brightness": 120.5
+              },
+              {
+                "timestampSeconds": 1,
+                "sceneScore": 14.7,
+                "temporalInformation": 12.5
+              },
+              {
+                "timestampSeconds": 3,
+                "sceneScore": 2,
+                "temporalInformation": null
+              },
+              {
+                "timestampSeconds": 5,
+                "brightness": 10
+              }
+            ],
+            "sceneCandidates": [
+              1
+            ]
+          }
+        }
+      },
+      {
+        "metadata": "",
+        "diagnostics": "",
+        "duration": 0,
+        "result": {
+          "error": "Video structural analysis requires a positive duration"
+        }
+      }
+    ]
+  },
+  "sampling": [
+    {
+      "duration": 10,
+      "frames": 4,
+      "policy": "uniform",
+      "candidates": [],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 0,
+          "policyEffective": "uniform",
+          "policyRequested": "uniform",
+          "timestamps": [
+            1.25,
+            3.75,
+            6.25,
+            8.75
+          ]
+        }
+      }
+    },
+    {
+      "duration": 0.4,
+      "frames": 4,
+      "policy": "uniform",
+      "candidates": [],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 0,
+          "policyEffective": "uniform",
+          "policyRequested": "uniform",
+          "timestamps": [
+            0.2
+          ]
+        }
+      }
+    },
+    {
+      "duration": 3.5,
+      "frames": 8,
+      "policy": "uniform",
+      "candidates": [],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 0,
+          "policyEffective": "uniform",
+          "policyRequested": "uniform",
+          "timestamps": [
+            0.5833333333333334,
+            1.75,
+            2.9166666666666665
+          ]
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 0,
+      "policy": "uniform",
+      "candidates": [],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "error": "Video frame count must be between 1 and 16"
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 17,
+      "policy": "uniform",
+      "candidates": [],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "error": "Video frame count must be between 1 and 16"
+      }
+    },
+    {
+      "duration": -1,
+      "frames": 4,
+      "policy": "uniform",
+      "candidates": [],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "error": "Video duration must be positive"
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 4,
+      "policy": "uniform",
+      "candidates": [],
+      "focus": {
+        "startSeconds": 2,
+        "endSeconds": 6
+      },
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 0,
+          "focusWindow": {
+            "startSeconds": 2,
+            "endSeconds": 6
+          },
+          "policyEffective": "uniform",
+          "policyRequested": "uniform",
+          "timestamps": [
+            2.5,
+            3.5,
+            4.5,
+            5.5
+          ]
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 4,
+      "policy": "scene_aware",
+      "candidates": [],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 0,
+          "policyEffective": "uniform",
+          "policyRequested": "scene_aware",
+          "timestamps": [
+            1.25,
+            3.75,
+            6.25,
+            8.75
+          ]
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 4,
+      "policy": "scene_aware",
+      "candidates": [
+        1.2,
+        5.5
+      ],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 2,
+          "policyEffective": "scene_aware",
+          "policyRequested": "scene_aware",
+          "timestamps": [
+            1.2,
+            1.25,
+            3.75,
+            5.5
+          ]
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 4,
+      "policy": "scene_aware",
+      "candidates": [
+        0.5,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 10,
+          "policyEffective": "scene_aware",
+          "policyRequested": "scene_aware",
+          "timestamps": [
+            0.5,
+            3,
+            6,
+            9
+          ]
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 3,
+      "policy": "scene_aware",
+      "candidates": [
+        0.5,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 10,
+          "policyEffective": "scene_aware",
+          "policyRequested": "scene_aware",
+          "timestamps": [
+            0.5,
+            5,
+            9
+          ]
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 1,
+      "policy": "scene_aware",
+      "candidates": [
+        3
+      ],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 1,
+          "policyEffective": "uniform",
+          "policyRequested": "scene_aware",
+          "timestamps": [
+            5
+          ]
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 4,
+      "policy": "scene_aware",
+      "candidates": [
+        3,
+        3.0004,
+        11,
+        -2,
+        0
+      ],
+      "focus": {
+        "startSeconds": 2.5,
+        "endSeconds": 10
+      },
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 1,
+          "focusWindow": {
+            "startSeconds": 2.5,
+            "endSeconds": 10
+          },
+          "policyEffective": "scene_aware",
+          "policyRequested": "scene_aware",
+          "timestamps": [
+            3,
+            3.4375,
+            5.3125,
+            7.1875
+          ]
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 4,
+      "policy": "segment_aware",
+      "candidates": [],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 0,
+          "policyEffective": "uniform",
+          "policyRequested": "segment_aware",
+          "timestamps": [
+            1.25,
+            3.75,
+            6.25,
+            8.75
+          ]
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 4,
+      "policy": "segment_aware",
+      "candidates": [
+        6
+      ],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 1,
+          "policyEffective": "segment_aware",
+          "policyRequested": "segment_aware",
+          "timestamps": [
+            1.5,
+            4.5,
+            7,
+            9
+          ]
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 6,
+      "policy": "segment_aware",
+      "candidates": [
+        2,
+        6.5
+      ],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 2,
+          "policyEffective": "segment_aware",
+          "policyRequested": "segment_aware",
+          "timestamps": [
+            0.5,
+            1.5,
+            3.125,
+            5.375,
+            7.375,
+            9.125
+          ]
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 2,
+      "policy": "segment_aware",
+      "candidates": [
+        2,
+        4,
+        6,
+        8
+      ],
+      "focus": null,
+      "analysis": null,
+      "result": {
+        "ok": {
+          "candidateCount": 4,
+          "policyEffective": "segment_aware",
+          "policyRequested": "segment_aware",
+          "timestamps": [
+            2.5,
+            7.5
+          ]
+        }
+      }
+    },
+    {
+      "duration": 12,
+      "frames": 8,
+      "policy": "segment_aware",
+      "candidates": [
+        1,
+        7.25,
+        9
+      ],
+      "focus": null,
+      "analysis": {
+        "freezeIntervals": [
+          {
+            "endSeconds": 4.5,
+            "startSeconds": 2.5
+          },
+          {
+            "endSeconds": 12,
+            "startSeconds": 10.5
+          }
+        ],
+        "samples": [
+          {
+            "timestampSeconds": 0,
+            "sceneScore": 0,
+            "spatialInformation": 55,
+            "temporalInformation": 0,
+            "blur": 4.1,
+            "brightness": 120.5
+          },
+          {
+            "timestampSeconds": 1,
+            "sceneScore": 14.7,
+            "temporalInformation": 12.5
+          },
+          {
+            "timestampSeconds": 3,
+            "sceneScore": 2,
+            "temporalInformation": null
+          },
+          {
+            "timestampSeconds": 5,
+            "brightness": 10
+          },
+          {
+            "timestampSeconds": 6,
+            "temporalInformation": 25,
+            "spatialInformation": 90
+          },
+          {
+            "timestampSeconds": 9,
+            "sceneScore": 30
+          }
+        ],
+        "sceneCandidates": [
+          1,
+          7.25,
+          9
+        ]
+      },
+      "result": {
+        "ok": {
+          "candidateCount": 3,
+          "policyEffective": "segment_aware",
+          "policyRequested": "segment_aware",
+          "timestamps": [
+            0.5,
+            1.75,
+            3.5,
+            5.875,
+            7.6875,
+            8.5625,
+            9.75,
+            11.25
+          ]
+        }
+      }
+    },
+    {
+      "duration": 12,
+      "frames": 3,
+      "policy": "segment_aware",
+      "candidates": [
+        1,
+        7.25,
+        9
+      ],
+      "focus": null,
+      "analysis": {
+        "freezeIntervals": [
+          {
+            "endSeconds": 4.5,
+            "startSeconds": 2.5
+          },
+          {
+            "endSeconds": 12,
+            "startSeconds": 10.5
+          }
+        ],
+        "samples": [
+          {
+            "timestampSeconds": 0,
+            "sceneScore": 0,
+            "spatialInformation": 55,
+            "temporalInformation": 0,
+            "blur": 4.1,
+            "brightness": 120.5
+          },
+          {
+            "timestampSeconds": 1,
+            "sceneScore": 14.7,
+            "temporalInformation": 12.5
+          },
+          {
+            "timestampSeconds": 3,
+            "sceneScore": 2,
+            "temporalInformation": null
+          },
+          {
+            "timestampSeconds": 5,
+            "brightness": 10
+          },
+          {
+            "timestampSeconds": 6,
+            "temporalInformation": 25,
+            "spatialInformation": 90
+          },
+          {
+            "timestampSeconds": 9,
+            "sceneScore": 30
+          }
+        ],
+        "sceneCandidates": [
+          1,
+          7.25,
+          9
+        ]
+      },
+      "result": {
+        "ok": {
+          "candidateCount": 3,
+          "policyEffective": "segment_aware",
+          "policyRequested": "segment_aware",
+          "timestamps": [
+            2,
+            6,
+            10
+          ]
+        }
+      }
+    },
+    {
+      "duration": 12,
+      "frames": 6,
+      "policy": "segment_aware",
+      "candidates": [
+        1,
+        7.25,
+        9
+      ],
+      "focus": {
+        "startSeconds": 2,
+        "endSeconds": 11
+      },
+      "analysis": {
+        "freezeIntervals": [
+          {
+            "endSeconds": 4.5,
+            "startSeconds": 2.5
+          },
+          {
+            "endSeconds": 12,
+            "startSeconds": 10.5
+          }
+        ],
+        "samples": [
+          {
+            "timestampSeconds": 0,
+            "sceneScore": 0,
+            "spatialInformation": 55,
+            "temporalInformation": 0,
+            "blur": 4.1,
+            "brightness": 120.5
+          },
+          {
+            "timestampSeconds": 1,
+            "sceneScore": 14.7,
+            "temporalInformation": 12.5
+          },
+          {
+            "timestampSeconds": 3,
+            "sceneScore": 2,
+            "temporalInformation": null
+          },
+          {
+            "timestampSeconds": 5,
+            "brightness": 10
+          },
+          {
+            "timestampSeconds": 6,
+            "temporalInformation": 25,
+            "spatialInformation": 90
+          },
+          {
+            "timestampSeconds": 9,
+            "sceneScore": 30
+          }
+        ],
+        "sceneCandidates": [
+          1,
+          7.25,
+          9
+        ]
+      },
+      "result": {
+        "ok": {
+          "candidateCount": 2,
+          "focusWindow": {
+            "startSeconds": 2,
+            "endSeconds": 11
+          },
+          "policyEffective": "segment_aware",
+          "policyRequested": "segment_aware",
+          "timestamps": [
+            2.25,
+            3.5,
+            5.875,
+            8.125,
+            9.75,
+            10.75
+          ]
+        }
+      }
+    },
+    {
+      "duration": 12,
+      "frames": 16,
+      "policy": "segment_aware",
+      "candidates": [
+        1,
+        7.25,
+        9
+      ],
+      "focus": null,
+      "analysis": {
+        "freezeIntervals": [
+          {
+            "endSeconds": 4.5,
+            "startSeconds": 2.5
+          },
+          {
+            "endSeconds": 12,
+            "startSeconds": 10.5
+          }
+        ],
+        "samples": [
+          {
+            "timestampSeconds": 0,
+            "sceneScore": 0,
+            "spatialInformation": 55,
+            "temporalInformation": 0,
+            "blur": 4.1,
+            "brightness": 120.5
+          },
+          {
+            "timestampSeconds": 1,
+            "sceneScore": 14.7,
+            "temporalInformation": 12.5
+          },
+          {
+            "timestampSeconds": 3,
+            "sceneScore": 2,
+            "temporalInformation": null
+          },
+          {
+            "timestampSeconds": 5,
+            "brightness": 10
+          },
+          {
+            "timestampSeconds": 6,
+            "temporalInformation": 25,
+            "spatialInformation": 90
+          },
+          {
+            "timestampSeconds": 9,
+            "sceneScore": 30
+          }
+        ],
+        "sceneCandidates": [
+          1,
+          7.25,
+          9
+        ]
+      },
+      "result": {
+        "ok": {
+          "candidateCount": 3,
+          "policyEffective": "segment_aware",
+          "policyRequested": "segment_aware",
+          "timestamps": [
+            0.25,
+            0.75,
+            1.375,
+            2.125,
+            3.5,
+            5.1875,
+            6.5625,
+            7.6875,
+            8.5625,
+            9.375,
+            10.125,
+            11.25
+          ]
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 5,
+      "policy": "segment_aware",
+      "candidates": [],
+      "focus": null,
+      "analysis": {
+        "freezeIntervals": [
+          {
+            "startSeconds": 0,
+            "endSeconds": 6
+          }
+        ],
+        "samples": [
+          {
+            "timestampSeconds": 1,
+            "temporalInformation": 0.5
+          }
+        ],
+        "sceneCandidates": []
+      },
+      "result": {
+        "ok": {
+          "candidateCount": 0,
+          "policyEffective": "segment_aware",
+          "policyRequested": "segment_aware",
+          "timestamps": [
+            3,
+            6.5,
+            7.5,
+            8.5,
+            9.5
+          ]
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "frames": 5,
+      "policy": "scene_aware",
+      "candidates": [],
+      "focus": null,
+      "analysis": {
+        "freezeIntervals": [
+          {
+            "startSeconds": 0,
+            "endSeconds": 6
+          }
+        ],
+        "samples": [
+          {
+            "timestampSeconds": 1,
+            "temporalInformation": 0.5
+          }
+        ],
+        "sceneCandidates": []
+      },
+      "result": {
+        "ok": {
+          "candidateCount": 0,
+          "policyEffective": "uniform",
+          "policyRequested": "scene_aware",
+          "timestamps": [
+            1,
+            3,
+            5,
+            7,
+            9
+          ]
+        }
+      }
+    }
+  ],
+  "focus": [
+    {
+      "duration": 10,
+      "bounds": {
+        "startSeconds": null,
+        "endSeconds": null
+      },
+      "result": {
+        "ok": null
+      }
+    },
+    {
+      "duration": 10,
+      "bounds": {
+        "startSeconds": 2,
+        "endSeconds": null
+      },
+      "result": {
+        "ok": {
+          "endSeconds": 10,
+          "startSeconds": 2
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "bounds": {
+        "startSeconds": null,
+        "endSeconds": 4
+      },
+      "result": {
+        "ok": {
+          "endSeconds": 4,
+          "startSeconds": 0
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "bounds": {
+        "startSeconds": -3,
+        "endSeconds": 40
+      },
+      "result": {
+        "ok": {
+          "endSeconds": 10,
+          "startSeconds": 0
+        }
+      }
+    },
+    {
+      "duration": 10,
+      "bounds": {
+        "startSeconds": 5,
+        "endSeconds": 5
+      },
+      "result": {
+        "error": "Video focus window must have a positive duration"
+      }
+    },
+    {
+      "duration": 10,
+      "bounds": {
+        "startSeconds": "NaN",
+        "endSeconds": null
+      },
+      "result": {
+        "error": "Video focus window bounds must be finite"
+      }
+    },
+    {
+      "duration": 0,
+      "bounds": {
+        "startSeconds": 1,
+        "endSeconds": null
+      },
+      "result": {
+        "error": "Video focus window requires a positive duration"
+      }
+    }
+  ],
+  "probe": [
+    {
+      "stdout": "{\"format\":{\"duration\":\"12.500000\",\"format_name\":\"mov,mp4,m4a,3gp,3g2,mj2\"},\"streams\":[{\"index\":0,\"codec_type\":\"video\",\"width\":1920,\"height\":1080}]}",
+      "result": {
+        "ok": {
+          "durationSeconds": 12.5,
+          "formatName": "mov,mp4,m4a,3gp,3g2,mj2",
+          "height": 1080,
+          "streamIndex": 0,
+          "width": 1920
+        }
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "{\"format\":{\"duration\":\"12.5\",\"format_name\":\"matroska,webm\"},\"streams\":[{\"index\":0,\"codec_type\":\"video\",\"width\":640,\"height\":360,\"disposition\":{\"default\":0}},{\"index\":2,\"codec_type\":\"video\",\"width\":1280,\"height\":720,\"disposition\":{\"default\":1}},{\"index\":1,\"codec_type\":\"audio\"}]}",
+      "result": {
+        "ok": {
+          "durationSeconds": 12.5,
+          "formatName": "matroska,webm",
+          "height": 720,
+          "streamIndex": 2,
+          "width": 1280
+        }
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "{\"format\":{\"duration\":\"12.5\",\"format_name\":\"mp4\"},\"streams\":[{\"index\":0,\"codec_type\":\"video\",\"width\":300,\"height\":300,\"disposition\":{\"attached_pic\":1}}]}",
+      "result": {
+        "error": "Video container has no playable video stream"
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "{\"format\":{\"duration\":\"12.5\",\"format_name\":\"mp4\"},\"streams\":[{\"index\":0,\"codec_type\":\"video\",\"width\":300,\"height\":300,\"disposition\":{\"attached_pic\":\"1\"}},{\"index\":1,\"codec_type\":\"video\",\"width\":320,\"height\":240}]}",
+      "result": {
+        "ok": {
+          "durationSeconds": 12.5,
+          "formatName": "mp4",
+          "height": 240,
+          "streamIndex": 1,
+          "width": 320
+        }
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "{\"format\":{\"duration\":\"12.5\",\"format_name\":\"mpegts\"},\"streams\":[{\"index\":0,\"codec_type\":\"video\",\"width\":300,\"height\":300}]}",
+      "result": {
+        "error": "Video container format is not allowed"
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "{\"format\":{\"duration\":\"700\",\"format_name\":\"mp4\"},\"streams\":[{\"index\":0,\"codec_type\":\"video\",\"width\":300,\"height\":300}]}",
+      "result": {
+        "error": "Video exceeds the maximum duration"
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "{\"format\":{\"duration\":\"\",\"format_name\":\"mp4\"},\"streams\":[]}",
+      "result": {
+        "error": "Video runtime returned invalid duration metadata"
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "{\"format\":{\"duration\":5,\"format_name\":\"MP4 , \"},\"streams\":[{\"index\":0,\"codec_type\":\"video\",\"width\":9000,\"height\":10}]}",
+      "result": {
+        "error": "Video stream metadata or dimensions exceed the safe processing limit"
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "{\"format\":{\"duration\":5,\"format_name\":\"mp4\"},\"streams\":[{\"index\":0,\"codec_type\":\"video\",\"width\":8000,\"height\":8000}]}",
+      "result": {
+        "error": "Video stream metadata or dimensions exceed the safe processing limit"
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "{\"format\":{\"duration\":5,\"format_name\":\"mp4\"},\"streams\":[{\"index\":\"0\",\"codec_type\":\"video\",\"width\":\"640\",\"height\":480.5}]}",
+      "result": {
+        "error": "Video stream metadata or dimensions exceed the safe processing limit"
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "{\"format\":{\"duration\":5,\"format_name\":\"mp4\"},\"streams\":[null,{\"index\":0,\"codec_type\":\"video\",\"width\":64,\"height\":64}]}",
+      "result": {
+        "error": "Video container has no playable video stream"
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "{\"format\":{\"duration\":5,\"format_name\":\"mp4\"},\"streams\":{\"index\":0}}",
+      "result": {
+        "error": "Video container has no playable video stream"
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "{\"format\":{\"duration\":5,\"format_name\":\"mp4\"}}",
+      "result": {
+        "error": "Video container has no playable video stream"
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "{\"format\":{\"duration\":5,\"format_name\":\"mp4\"},\"streams\":[{\"index\":3,\"codec_type\":\"video\",\"width\":\"640\",\"height\":\"480\"}]}",
+      "result": {
+        "ok": {
+          "durationSeconds": 5,
+          "formatName": "mp4",
+          "height": 480,
+          "streamIndex": 3,
+          "width": 640
+        }
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "not json",
+      "result": {
+        "error": "Video runtime returned invalid duration metadata"
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    },
+    {
+      "stdout": "null",
+      "result": {
+        "error": "Video runtime returned invalid duration metadata"
+      },
+      "calls": [
+        {
+          "executable": "ffprobe",
+          "args": [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-show_entries",
+            "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+            "-of",
+            "json",
+            "/tmp/in.video"
+          ],
+          "timeoutMs": 30000
+        }
+      ]
+    }
+  ],
+  "probes": [
+    {
+      "output": "ffmpeg version 7.1.1-essentials_build-www.gyan.dev Copyright (c) 2000-2025",
+      "result": {
+        "available": true,
+        "ffmpegVersion": "7.1.1-essentials_build-www.gyan.dev",
+        "ffprobeVersion": "7.1.1-essentials_build-www.gyan.dev"
+      }
+    },
+    {
+      "output": "ffprobe version n6.0 Copyright",
+      "result": {
+        "available": true,
+        "ffmpegVersion": "n6.0",
+        "ffprobeVersion": "n6.0"
+      }
+    },
+    {
+      "output": "FFMPEG VERSION   4.4.2-0ubuntu0.22.04.1\nbuilt with gcc",
+      "result": {
+        "available": true,
+        "ffmpegVersion": "4.4.2-0ubuntu0.22.04.1",
+        "ffprobeVersion": "4.4.2-0ubuntu0.22.04.1"
+      }
+    },
+    {
+      "output": "ffmpeg version 6.0/xé😀",
+      "result": {
+        "available": true,
+        "ffmpegVersion": "6.0_x___",
+        "ffprobeVersion": "6.0_x___"
+      }
+    },
+    {
+      "output": "ffmpeg version aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀",
+      "result": {
+        "available": true,
+        "ffmpegVersion": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_",
+        "ffprobeVersion": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_"
+      }
+    },
+    {
+      "output": "no version here",
+      "result": {
+        "available": true,
+        "ffmpegVersion": "here",
+        "ffprobeVersion": "here"
+      }
+    },
+    {
+      "output": "conversion 5",
+      "result": {
+        "available": false,
+        "ffmpegVersion": null,
+        "ffprobeVersion": null,
+        "reason": "FFmpeg and ffprobe versions could not be verified"
+      }
+    }
+  ],
+  "missing": {
+    "available": false,
+    "ffmpegVersion": null,
+    "ffprobeVersion": null,
+    "reason": "FFmpeg and ffprobe are not available on PATH"
+  },
+  "extraction": [
+    {
+      "policy": "uniform",
+      "frames": 3,
+      "focus": null,
+      "sceneOutput": "",
+      "calls": [
+        {
+          "executable": "ffmpeg",
+          "args": [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-filter_threads",
+            "1",
+            "-ss",
+            "1.667",
+            "-i",
+            "/tmp/work/input.video",
+            "-map",
+            "0:1",
+            "-vf",
+            "scale=w='min(1024,iw)':h='min(1024,ih)':force_original_aspect_ratio=decrease",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            "-y",
+            "/tmp/work/frames/frame-01.jpg"
+          ],
+          "timeoutMs": 45000
+        },
+        {
+          "executable": "ffmpeg",
+          "args": [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-filter_threads",
+            "1",
+            "-ss",
+            "5.000",
+            "-i",
+            "/tmp/work/input.video",
+            "-map",
+            "0:1",
+            "-vf",
+            "scale=w='min(1024,iw)':h='min(1024,ih)':force_original_aspect_ratio=decrease",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            "-y",
+            "/tmp/work/frames/frame-02.jpg"
+          ],
+          "timeoutMs": 45000
+        },
+        {
+          "executable": "ffmpeg",
+          "args": [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-filter_threads",
+            "1",
+            "-ss",
+            "8.333",
+            "-i",
+            "/tmp/work/input.video",
+            "-map",
+            "0:1",
+            "-vf",
+            "scale=w='min(1024,iw)':h='min(1024,ih)':force_original_aspect_ratio=decrease",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            "-y",
+            "/tmp/work/frames/frame-03.jpg"
+          ],
+          "timeoutMs": 45000
+        }
+      ],
+      "result": {
+        "frames": [
+          {
+            "path": "/tmp/work/frames/frame-01.jpg",
+            "timestampSeconds": 1.6666666666666667
+          },
+          {
+            "path": "/tmp/work/frames/frame-02.jpg",
+            "timestampSeconds": 5
+          },
+          {
+            "path": "/tmp/work/frames/frame-03.jpg",
+            "timestampSeconds": 8.333333333333334
+          }
+        ],
+        "sampling": {
+          "candidateCount": 0,
+          "policyEffective": "uniform",
+          "policyRequested": "uniform"
+        }
+      }
+    },
+    {
+      "policy": "scene_aware",
+      "frames": 3,
+      "focus": null,
+      "sceneOutput": "pts_time:4.2 pts_time:7.7",
+      "calls": [
+        {
+          "executable": "ffmpeg",
+          "args": [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "info",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-i",
+            "/tmp/work/input.video",
+            "-map",
+            "0:1",
+            "-vf",
+            "select='gt(scene,0.30)',showinfo",
+            "-an",
+            "-f",
+            "null",
+            "-"
+          ],
+          "timeoutMs": 30000
+        },
+        {
+          "executable": "ffmpeg",
+          "args": [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-filter_threads",
+            "1",
+            "-ss",
+            "1.667",
+            "-i",
+            "/tmp/work/input.video",
+            "-map",
+            "0:1",
+            "-vf",
+            "scale=w='min(1024,iw)':h='min(1024,ih)':force_original_aspect_ratio=decrease",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            "-y",
+            "/tmp/work/frames/frame-01.jpg"
+          ],
+          "timeoutMs": 45000
+        },
+        {
+          "executable": "ffmpeg",
+          "args": [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-filter_threads",
+            "1",
+            "-ss",
+            "4.200",
+            "-i",
+            "/tmp/work/input.video",
+            "-map",
+            "0:1",
+            "-vf",
+            "scale=w='min(1024,iw)':h='min(1024,ih)':force_original_aspect_ratio=decrease",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            "-y",
+            "/tmp/work/frames/frame-02.jpg"
+          ],
+          "timeoutMs": 45000
+        },
+        {
+          "executable": "ffmpeg",
+          "args": [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-filter_threads",
+            "1",
+            "-ss",
+            "7.700",
+            "-i",
+            "/tmp/work/input.video",
+            "-map",
+            "0:1",
+            "-vf",
+            "scale=w='min(1024,iw)':h='min(1024,ih)':force_original_aspect_ratio=decrease",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            "-y",
+            "/tmp/work/frames/frame-03.jpg"
+          ],
+          "timeoutMs": 45000
+        }
+      ],
+      "result": {
+        "frames": [
+          {
+            "path": "/tmp/work/frames/frame-01.jpg",
+            "timestampSeconds": 1.6666666666666667
+          },
+          {
+            "path": "/tmp/work/frames/frame-02.jpg",
+            "timestampSeconds": 4.2
+          },
+          {
+            "path": "/tmp/work/frames/frame-03.jpg",
+            "timestampSeconds": 7.7
+          }
+        ],
+        "sampling": {
+          "candidateCount": 2,
+          "policyEffective": "scene_aware",
+          "policyRequested": "scene_aware"
+        }
+      }
+    },
+    {
+      "policy": "scene_aware",
+      "frames": 2,
+      "focus": null,
+      "sceneOutput": null,
+      "calls": [
+        {
+          "executable": "ffmpeg",
+          "args": [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "info",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-i",
+            "/tmp/work/input.video",
+            "-map",
+            "0:1",
+            "-vf",
+            "select='gt(scene,0.30)',showinfo",
+            "-an",
+            "-f",
+            "null",
+            "-"
+          ],
+          "timeoutMs": 30000
+        },
+        {
+          "executable": "ffmpeg",
+          "args": [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-filter_threads",
+            "1",
+            "-ss",
+            "2.500",
+            "-i",
+            "/tmp/work/input.video",
+            "-map",
+            "0:1",
+            "-vf",
+            "scale=w='min(1024,iw)':h='min(1024,ih)':force_original_aspect_ratio=decrease",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            "-y",
+            "/tmp/work/frames/frame-01.jpg"
+          ],
+          "timeoutMs": 45000
+        },
+        {
+          "executable": "ffmpeg",
+          "args": [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-filter_threads",
+            "1",
+            "-ss",
+            "7.500",
+            "-i",
+            "/tmp/work/input.video",
+            "-map",
+            "0:1",
+            "-vf",
+            "scale=w='min(1024,iw)':h='min(1024,ih)':force_original_aspect_ratio=decrease",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            "-y",
+            "/tmp/work/frames/frame-02.jpg"
+          ],
+          "timeoutMs": 45000
+        }
+      ],
+      "result": {
+        "frames": [
+          {
+            "path": "/tmp/work/frames/frame-01.jpg",
+            "timestampSeconds": 2.5
+          },
+          {
+            "path": "/tmp/work/frames/frame-02.jpg",
+            "timestampSeconds": 7.5
+          }
+        ],
+        "sampling": {
+          "candidateCount": 0,
+          "policyEffective": "uniform",
+          "policyRequested": "scene_aware"
+        }
+      }
+    },
+    {
+      "policy": "segment_aware",
+      "frames": 2,
+      "focus": {
+        "startSeconds": 1,
+        "endSeconds": 9
+      },
+      "sceneOutput": null,
+      "calls": [
+        {
+          "executable": "ffmpeg",
+          "args": [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "info",
+            "-nostats",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-filter_threads",
+            "1",
+            "-i",
+            "/tmp/work/input.video",
+            "-map",
+            "0:1",
+            "-vf",
+            "scale=w='min(320,iw)':h=-2:flags=fast_bilinear,scdet=threshold=10,freezedetect=n=-60dB:d=1,fps=1,siti,blurdetect=radius=10:block_width=32:block_height=32,signalstats,metadata=mode=print:key=lavfi.scd.score:file=-,metadata=mode=print:key=lavfi.siti.si:file=-,metadata=mode=print:key=lavfi.siti.ti:file=-,metadata=mode=print:key=lavfi.blur:file=-,metadata=mode=print:key=lavfi.signalstats.YAVG:file=-",
+            "-an",
+            "-frames:v",
+            "600",
+            "-f",
+            "null",
+            "-"
+          ],
+          "timeoutMs": 30000
+        },
+        {
+          "executable": "ffmpeg",
+          "args": [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-filter_threads",
+            "1",
+            "-ss",
+            "3.000",
+            "-i",
+            "/tmp/work/input.video",
+            "-map",
+            "0:1",
+            "-vf",
+            "scale=w='min(1024,iw)':h='min(1024,ih)':force_original_aspect_ratio=decrease",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            "-y",
+            "/tmp/work/frames/frame-01.jpg"
+          ],
+          "timeoutMs": 45000
+        },
+        {
+          "executable": "ffmpeg",
+          "args": [
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-format_whitelist",
+            "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+            "-threads",
+            "1",
+            "-filter_threads",
+            "1",
+            "-ss",
+            "7.000",
+            "-i",
+            "/tmp/work/input.video",
+            "-map",
+            "0:1",
+            "-vf",
+            "scale=w='min(1024,iw)':h='min(1024,ih)':force_original_aspect_ratio=decrease",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "2",
+            "-y",
+            "/tmp/work/frames/frame-02.jpg"
+          ],
+          "timeoutMs": 45000
+        }
+      ],
+      "result": {
+        "frames": [
+          {
+            "path": "/tmp/work/frames/frame-01.jpg",
+            "timestampSeconds": 3
+          },
+          {
+            "path": "/tmp/work/frames/frame-02.jpg",
+            "timestampSeconds": 7
+          }
+        ],
+        "sampling": {
+          "candidateCount": 0,
+          "focusWindow": {
+            "endSeconds": 9,
+            "startSeconds": 1
+          },
+          "policyEffective": "uniform",
+          "policyRequested": "segment_aware"
+        }
+      }
+    }
+  ],
+  "audioCalls": [
+    {
+      "executable": "ffprobe",
+      "args": [
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file",
+        "-format_whitelist",
+        "3g2,3gp,avi,flac,flv,m4a,matroska,mj2,mov,mp4,ogg,webm",
+        "-threads",
+        "1",
+        "-show_entries",
+        "format=duration,format_name:stream=index,codec_type,width,height:stream_disposition=default,attached_pic",
+        "-of",
+        "json",
+        "/tmp/oracle/input.video"
+      ],
+      "timeoutMs": 30000
+    },
+    {
+      "executable": "ffmpeg",
+      "args": [
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-protocol_whitelist",
+        "file",
+        "-threads",
+        "1",
+        "-i",
+        "/tmp/oracle/input.video",
+        "-vn",
+        "-map",
+        "0:a:0",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-sample_fmt",
+        "s16",
+        "-t",
+        "12.500",
+        "-f",
+        "wav",
+        "-y",
+        "/tmp/oracle/audio.wav"
+      ],
+      "timeoutMs": 90000
+    }
+  ],
+  "toFixed": [
+    {
+      "value": 0,
+      "fixed": "0.000"
+    },
+    {
+      "value": 0.0625,
+      "fixed": "0.063"
+    },
+    {
+      "value": 1.0005,
+      "fixed": "1.000"
+    },
+    {
+      "value": 2.5,
+      "fixed": "2.500"
+    },
+    {
+      "value": 1.23449,
+      "fixed": "1.234"
+    },
+    {
+      "value": 7.0004999,
+      "fixed": "7.000"
+    },
+    {
+      "value": 599.9995,
+      "fixed": "600.000"
+    },
+    {
+      "value": 0.3333333333333333,
+      "fixed": "0.333"
+    },
+    {
+      "value": 12.3456789,
+      "fixed": "12.346"
+    }
+  ]
+}
