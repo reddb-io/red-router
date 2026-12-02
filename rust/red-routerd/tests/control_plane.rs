@@ -12597,3 +12597,7 @@ include!("cases/model_capability_overrides.rs");
 include!("cases/quota_pools.rs");
 include!("cases/cli_tokens.rs");
 include!("cases/proxy_registry.rs");
+include!("cases/registered_keys.rs");
+include!("cases/explain_routing.rs");
+include!("cases/ws_bridge.rs");
+include!("cases/provider_images.rs");

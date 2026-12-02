@@ -1,0 +1,1490 @@
+{
+ "now": 1796126400000,
+ "outcomes": [
+  {
+   "status": null,
+   "outcome": "error"
+  },
+  {
+   "status": 200,
+   "outcome": "success"
+  },
+  {
+   "status": 201,
+   "outcome": "success"
+  },
+  {
+   "status": 204,
+   "outcome": "error"
+  },
+  {
+   "status": 400,
+   "outcome": "error"
+  },
+  {
+   "status": 401,
+   "outcome": "error"
+  },
+  {
+   "status": 408,
+   "outcome": "timeout"
+  },
+  {
+   "status": 429,
+   "outcome": "rate_limited"
+  },
+  {
+   "status": 500,
+   "outcome": "error"
+  },
+  {
+   "status": 502,
+   "outcome": "error"
+  },
+  {
+   "status": 504,
+   "outcome": "timeout"
+  }
+ ],
+ "created": [
+  {
+   "input": {
+    "requestId": "r1",
+    "provider": "",
+    "model": "",
+    "latencyMs": -5,
+    "outcome": "success"
+   },
+   "event": {
+    "requestId": "r1",
+    "provider": "unknown",
+    "model": "unknown",
+    "strategy": "direct",
+    "latencyMs": 0,
+    "ttftMs": null,
+    "itlMs": null,
+    "inputTokens": null,
+    "outputTokens": null,
+    "cost": null,
+    "retries": 0,
+    "fallbackUsed": false,
+    "outcome": "success",
+    "status": null,
+    "finishReason": null,
+    "connectionId": null,
+    "ts": 1796126400000
+   }
+  },
+  {
+   "input": {
+    "requestId": "r2",
+    "provider": "openai",
+    "model": "gpt",
+    "strategy": null,
+    "latencyMs": 0,
+    "outcome": "error",
+    "ts": 5
+   },
+   "event": {
+    "requestId": "r2",
+    "provider": "openai",
+    "model": "gpt",
+    "strategy": "direct",
+    "latencyMs": 0,
+    "ttftMs": null,
+    "itlMs": null,
+    "inputTokens": null,
+    "outputTokens": null,
+    "cost": null,
+    "retries": 0,
+    "fallbackUsed": false,
+    "outcome": "error",
+    "status": null,
+    "finishReason": null,
+    "connectionId": null,
+    "ts": 5
+   }
+  },
+  {
+   "input": {
+    "requestId": "r3",
+    "provider": "openai",
+    "model": "gpt",
+    "strategy": "auto",
+    "latencyMs": 12.5,
+    "ttftMs": 3,
+    "itlMs": 1,
+    "inputTokens": 4,
+    "outputTokens": 5,
+    "cost": 0.1,
+    "retries": 2,
+    "fallbackUsed": true,
+    "outcome": "timeout",
+    "status": 504,
+    "finishReason": "stop",
+    "connectionId": "c1",
+    "ts": 9
+   },
+   "event": {
+    "requestId": "r3",
+    "provider": "openai",
+    "model": "gpt",
+    "strategy": "auto",
+    "latencyMs": 12.5,
+    "ttftMs": 3,
+    "itlMs": 1,
+    "inputTokens": 4,
+    "outputTokens": 5,
+    "cost": 0.1,
+    "retries": 2,
+    "fallbackUsed": true,
+    "outcome": "timeout",
+    "status": 504,
+    "finishReason": "stop",
+    "connectionId": "c1",
+    "ts": 9
+   }
+  }
+ ],
+ "ring": [
+  {
+   "capacity": 1,
+   "count": 0,
+   "limit": 1,
+   "ids": []
+  },
+  {
+   "capacity": 1,
+   "count": 0,
+   "limit": 2,
+   "ids": []
+  },
+  {
+   "capacity": 1,
+   "count": 0,
+   "limit": 10,
+   "ids": []
+  },
+  {
+   "capacity": 1,
+   "count": 2,
+   "limit": 1,
+   "ids": [
+    "e1"
+   ]
+  },
+  {
+   "capacity": 1,
+   "count": 2,
+   "limit": 2,
+   "ids": [
+    "e1"
+   ]
+  },
+  {
+   "capacity": 1,
+   "count": 2,
+   "limit": 10,
+   "ids": [
+    "e1"
+   ]
+  },
+  {
+   "capacity": 1,
+   "count": 3,
+   "limit": 1,
+   "ids": [
+    "e2"
+   ]
+  },
+  {
+   "capacity": 1,
+   "count": 3,
+   "limit": 2,
+   "ids": [
+    "e2"
+   ]
+  },
+  {
+   "capacity": 1,
+   "count": 3,
+   "limit": 10,
+   "ids": [
+    "e2"
+   ]
+  },
+  {
+   "capacity": 1,
+   "count": 7,
+   "limit": 1,
+   "ids": [
+    "e6"
+   ]
+  },
+  {
+   "capacity": 1,
+   "count": 7,
+   "limit": 2,
+   "ids": [
+    "e6"
+   ]
+  },
+  {
+   "capacity": 1,
+   "count": 7,
+   "limit": 10,
+   "ids": [
+    "e6"
+   ]
+  },
+  {
+   "capacity": 3,
+   "count": 0,
+   "limit": 1,
+   "ids": []
+  },
+  {
+   "capacity": 3,
+   "count": 0,
+   "limit": 2,
+   "ids": []
+  },
+  {
+   "capacity": 3,
+   "count": 0,
+   "limit": 10,
+   "ids": []
+  },
+  {
+   "capacity": 3,
+   "count": 2,
+   "limit": 1,
+   "ids": [
+    "e1"
+   ]
+  },
+  {
+   "capacity": 3,
+   "count": 2,
+   "limit": 2,
+   "ids": [
+    "e1",
+    "e0"
+   ]
+  },
+  {
+   "capacity": 3,
+   "count": 2,
+   "limit": 10,
+   "ids": [
+    "e1",
+    "e0"
+   ]
+  },
+  {
+   "capacity": 3,
+   "count": 3,
+   "limit": 1,
+   "ids": [
+    "e2"
+   ]
+  },
+  {
+   "capacity": 3,
+   "count": 3,
+   "limit": 2,
+   "ids": [
+    "e2",
+    "e1"
+   ]
+  },
+  {
+   "capacity": 3,
+   "count": 3,
+   "limit": 10,
+   "ids": [
+    "e2",
+    "e1",
+    "e0"
+   ]
+  },
+  {
+   "capacity": 3,
+   "count": 7,
+   "limit": 1,
+   "ids": [
+    "e6"
+   ]
+  },
+  {
+   "capacity": 3,
+   "count": 7,
+   "limit": 2,
+   "ids": [
+    "e6",
+    "e5"
+   ]
+  },
+  {
+   "capacity": 3,
+   "count": 7,
+   "limit": 10,
+   "ids": [
+    "e6",
+    "e5",
+    "e4"
+   ]
+  },
+  {
+   "capacity": 5,
+   "count": 0,
+   "limit": 1,
+   "ids": []
+  },
+  {
+   "capacity": 5,
+   "count": 0,
+   "limit": 2,
+   "ids": []
+  },
+  {
+   "capacity": 5,
+   "count": 0,
+   "limit": 10,
+   "ids": []
+  },
+  {
+   "capacity": 5,
+   "count": 2,
+   "limit": 1,
+   "ids": [
+    "e1"
+   ]
+  },
+  {
+   "capacity": 5,
+   "count": 2,
+   "limit": 2,
+   "ids": [
+    "e1",
+    "e0"
+   ]
+  },
+  {
+   "capacity": 5,
+   "count": 2,
+   "limit": 10,
+   "ids": [
+    "e1",
+    "e0"
+   ]
+  },
+  {
+   "capacity": 5,
+   "count": 3,
+   "limit": 1,
+   "ids": [
+    "e2"
+   ]
+  },
+  {
+   "capacity": 5,
+   "count": 3,
+   "limit": 2,
+   "ids": [
+    "e2",
+    "e1"
+   ]
+  },
+  {
+   "capacity": 5,
+   "count": 3,
+   "limit": 10,
+   "ids": [
+    "e2",
+    "e1",
+    "e0"
+   ]
+  },
+  {
+   "capacity": 5,
+   "count": 7,
+   "limit": 1,
+   "ids": [
+    "e6"
+   ]
+  },
+  {
+   "capacity": 5,
+   "count": 7,
+   "limit": 2,
+   "ids": [
+    "e6",
+    "e5"
+   ]
+  },
+  {
+   "capacity": 5,
+   "count": 7,
+   "limit": 10,
+   "ids": [
+    "e6",
+    "e5",
+    "e4",
+    "e3",
+    "e2"
+   ]
+  }
+ ],
+ "quality": [
+  {
+   "name": "single_success",
+   "events": [
+    {
+     "provider": "p",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 1200,
+     "ts": 1796126399000
+    }
+   ],
+   "snapshot": [
+    {
+     "provider": "p",
+     "model": "m",
+     "operational": 0.5096,
+     "semantic": null,
+     "confidence": 0.02,
+     "semanticConfidence": null,
+     "samples": 1,
+     "anomalies": 0,
+     "rateLimited": 0,
+     "successEwma": 1,
+     "latencyEwmaMs": 1200,
+     "ttftEwmaMs": null,
+     "recencyMs": 1000,
+     "lastTs": 1796126399000,
+     "classification": "warming"
+    }
+   ],
+   "limited": [
+    "p/m"
+   ]
+  },
+  {
+   "name": "mixed",
+   "events": [
+    {
+     "provider": "p",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 800,
+     "ttftMs": 120,
+     "ts": 1796126391000
+    },
+    {
+     "provider": "p",
+     "model": "m",
+     "outcome": "rate_limited",
+     "status": 429,
+     "latencyMs": 100,
+     "ts": 1796126392000
+    },
+    {
+     "provider": "p",
+     "model": "m",
+     "outcome": "error",
+     "status": 500,
+     "latencyMs": 300,
+     "ts": 1796126393000
+    },
+    {
+     "provider": "p",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 2000,
+     "ttftMs": 400,
+     "finishReason": "length",
+     "ts": 1796126394000
+    },
+    {
+     "provider": "p",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 900,
+     "outputTokens": 0,
+     "ts": 1796126395000
+    },
+    {
+     "provider": "p",
+     "model": "m",
+     "outcome": "malformed",
+     "status": 502,
+     "latencyMs": 50,
+     "ts": 1796126396000
+    },
+    {
+     "provider": "p",
+     "model": "m",
+     "outcome": "stream_interrupted",
+     "status": 200,
+     "latencyMs": 5000,
+     "ttftMs": -1,
+     "ts": 1796126397000
+    },
+    {
+     "provider": "q",
+     "model": "m/sub",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": -3,
+     "ts": 1796126398000
+    },
+    {
+     "provider": "",
+     "model": "",
+     "outcome": "timeout",
+     "status": 504,
+     "latencyMs": 30000,
+     "ts": 1796126399500
+    }
+   ],
+   "snapshot": [
+    {
+     "provider": "unknown",
+     "model": "unknown",
+     "operational": 0.49,
+     "semantic": null,
+     "confidence": 0.02,
+     "semanticConfidence": null,
+     "samples": 1,
+     "anomalies": 0,
+     "rateLimited": 0,
+     "successEwma": 0,
+     "latencyEwmaMs": 30000,
+     "ttftEwmaMs": null,
+     "recencyMs": 500,
+     "lastTs": 1796126399500,
+     "classification": "warming"
+    },
+    {
+     "provider": "q",
+     "model": "m/sub",
+     "operational": 0.51,
+     "semantic": null,
+     "confidence": 0.02,
+     "semanticConfidence": null,
+     "samples": 1,
+     "anomalies": 0,
+     "rateLimited": 0,
+     "successEwma": 1,
+     "latencyEwmaMs": 0,
+     "ttftEwmaMs": null,
+     "recencyMs": 2000,
+     "lastTs": 1796126398000,
+     "classification": "warming"
+    },
+    {
+     "provider": "p",
+     "model": "m",
+     "operational": 0.4658044850333333,
+     "semantic": null,
+     "confidence": 0.14,
+     "semanticConfidence": null,
+     "samples": 7,
+     "anomalies": 4,
+     "rateLimited": 1,
+     "successEwma": 0.525312,
+     "latencyEwmaMs": 1173.9406999999999,
+     "ttftEwmaMs": 148,
+     "recencyMs": 3000,
+     "lastTs": 1796126397000,
+     "classification": "warming"
+    }
+   ],
+   "limited": [
+    "unknown/unknown"
+   ]
+  },
+  {
+   "name": "many_successes",
+   "events": [
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 400,
+     "ttftMs": 50,
+     "ts": 1796126340000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 410,
+     "ttftMs": 51,
+     "ts": 1796126341000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 420,
+     "ttftMs": 52,
+     "ts": 1796126342000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 430,
+     "ttftMs": 53,
+     "ts": 1796126343000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 440,
+     "ttftMs": 54,
+     "ts": 1796126344000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 450,
+     "ttftMs": 55,
+     "ts": 1796126345000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 460,
+     "ttftMs": 56,
+     "ts": 1796126346000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 400,
+     "ttftMs": 57,
+     "ts": 1796126347000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 410,
+     "ttftMs": 58,
+     "ts": 1796126348000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 420,
+     "ttftMs": 59,
+     "ts": 1796126349000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 430,
+     "ttftMs": 60,
+     "ts": 1796126350000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 440,
+     "ttftMs": 61,
+     "ts": 1796126351000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 450,
+     "ttftMs": 62,
+     "ts": 1796126352000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 460,
+     "ttftMs": 63,
+     "ts": 1796126353000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 400,
+     "ttftMs": 64,
+     "ts": 1796126354000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 410,
+     "ttftMs": 65,
+     "ts": 1796126355000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 420,
+     "ttftMs": 66,
+     "ts": 1796126356000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 430,
+     "ttftMs": 67,
+     "ts": 1796126357000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 440,
+     "ttftMs": 68,
+     "ts": 1796126358000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 450,
+     "ttftMs": 69,
+     "ts": 1796126359000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 460,
+     "ttftMs": 70,
+     "ts": 1796126360000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 400,
+     "ttftMs": 71,
+     "ts": 1796126361000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 410,
+     "ttftMs": 72,
+     "ts": 1796126362000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 420,
+     "ttftMs": 73,
+     "ts": 1796126363000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 430,
+     "ttftMs": 74,
+     "ts": 1796126364000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 440,
+     "ttftMs": 75,
+     "ts": 1796126365000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 450,
+     "ttftMs": 76,
+     "ts": 1796126366000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 460,
+     "ttftMs": 77,
+     "ts": 1796126367000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 400,
+     "ttftMs": 78,
+     "ts": 1796126368000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 410,
+     "ttftMs": 79,
+     "ts": 1796126369000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 420,
+     "ttftMs": 80,
+     "ts": 1796126370000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 430,
+     "ttftMs": 81,
+     "ts": 1796126371000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 440,
+     "ttftMs": 82,
+     "ts": 1796126372000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 450,
+     "ttftMs": 83,
+     "ts": 1796126373000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 460,
+     "ttftMs": 84,
+     "ts": 1796126374000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 400,
+     "ttftMs": 85,
+     "ts": 1796126375000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 410,
+     "ttftMs": 86,
+     "ts": 1796126376000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 420,
+     "ttftMs": 87,
+     "ts": 1796126377000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 430,
+     "ttftMs": 88,
+     "ts": 1796126378000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 440,
+     "ttftMs": 89,
+     "ts": 1796126379000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 450,
+     "ttftMs": 90,
+     "ts": 1796126380000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 460,
+     "ttftMs": 91,
+     "ts": 1796126381000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 400,
+     "ttftMs": 92,
+     "ts": 1796126382000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 410,
+     "ttftMs": 93,
+     "ts": 1796126383000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 420,
+     "ttftMs": 94,
+     "ts": 1796126384000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 430,
+     "ttftMs": 95,
+     "ts": 1796126385000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 440,
+     "ttftMs": 96,
+     "ts": 1796126386000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 450,
+     "ttftMs": 97,
+     "ts": 1796126387000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 460,
+     "ttftMs": 98,
+     "ts": 1796126388000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 400,
+     "ttftMs": 99,
+     "ts": 1796126389000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 410,
+     "ttftMs": 100,
+     "ts": 1796126390000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 420,
+     "ttftMs": 101,
+     "ts": 1796126391000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 430,
+     "ttftMs": 102,
+     "ts": 1796126392000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 440,
+     "ttftMs": 103,
+     "ts": 1796126393000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 450,
+     "ttftMs": 104,
+     "ts": 1796126394000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 460,
+     "ttftMs": 105,
+     "ts": 1796126395000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 400,
+     "ttftMs": 106,
+     "ts": 1796126396000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 410,
+     "ttftMs": 107,
+     "ts": 1796126397000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 420,
+     "ttftMs": 108,
+     "ts": 1796126398000
+    },
+    {
+     "provider": "fast",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 430,
+     "ttftMs": 109,
+     "ts": 1796126399000
+    }
+   ],
+   "snapshot": [
+    {
+     "provider": "fast",
+     "model": "m",
+     "operational": 0.9928671430850412,
+     "semantic": null,
+     "confidence": 1,
+     "semanticConfidence": null,
+     "samples": 60,
+     "anomalies": 0,
+     "rateLimited": 0,
+     "successEwma": 1,
+     "latencyEwmaMs": 427.9714148975264,
+     "ttftEwmaMs": 100.01797010299916,
+     "recencyMs": 1000,
+     "lastTs": 1796126399000,
+     "classification": "healthy"
+    }
+   ],
+   "limited": [
+    "fast/m"
+   ]
+  },
+  {
+   "name": "many_failures",
+   "events": [
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 65000,
+     "ts": 1796126310000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126311000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126312000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 65000,
+     "ts": 1796126313000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126314000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126315000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 65000,
+     "ts": 1796126316000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126317000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126318000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 65000,
+     "ts": 1796126319000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126320000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126321000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 65000,
+     "ts": 1796126322000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126323000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126324000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 65000,
+     "ts": 1796126325000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126326000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126327000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 65000,
+     "ts": 1796126328000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126329000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126330000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 65000,
+     "ts": 1796126331000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126332000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126333000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 65000,
+     "ts": 1796126334000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126335000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126336000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 65000,
+     "ts": 1796126337000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126338000
+    },
+    {
+     "provider": "slow",
+     "model": "m",
+     "outcome": "error",
+     "status": 503,
+     "latencyMs": 65000,
+     "ts": 1796126339000
+    }
+   ],
+   "snapshot": [
+    {
+     "provider": "slow",
+     "model": "m",
+     "operational": 0.23792498985345417,
+     "semantic": null,
+     "confidence": 0.6,
+     "semanticConfidence": null,
+     "samples": 30,
+     "anomalies": 0,
+     "rateLimited": 0,
+     "successEwma": 0.26320831642242365,
+     "latencyEwmaMs": 65000,
+     "ttftEwmaMs": null,
+     "recencyMs": 61000,
+     "lastTs": 1796126339000,
+     "classification": "degraded"
+    }
+   ],
+   "limited": [
+    "slow/m"
+   ]
+  },
+  {
+   "name": "rate_limited_status_only",
+   "events": [
+    {
+     "provider": "r",
+     "model": "m",
+     "outcome": "error",
+     "status": 429,
+     "latencyMs": 10,
+     "ts": 1796126399900
+    },
+    {
+     "provider": "r",
+     "model": "m",
+     "outcome": "success",
+     "status": 200,
+     "latencyMs": 10
+    }
+   ],
+   "snapshot": [
+    {
+     "provider": "r",
+     "model": "m",
+     "operational": 0.5039933333333333,
+     "semantic": null,
+     "confidence": 0.04,
+     "semanticConfidence": null,
+     "samples": 2,
+     "anomalies": 0,
+     "rateLimited": 1,
+     "successEwma": 0.6,
+     "latencyEwmaMs": 10,
+     "ttftEwmaMs": null,
+     "recencyMs": 0,
+     "lastTs": 1796126400000,
+     "classification": "warming"
+    }
+   ],
+   "limited": [
+    "r/m"
+   ]
+  }
+ ]
+}

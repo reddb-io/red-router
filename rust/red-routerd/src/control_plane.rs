@@ -75,6 +75,8 @@ pub mod quota_pools;
 pub mod quota_schedules;
 #[path = "quota_share.rs"]
 pub mod quota_share;
+#[path = "registered_keys.rs"]
+pub mod registered_keys;
 #[path = "response_cache_store.rs"]
 pub mod response_cache_store;
 #[path = "routing_api.rs"]

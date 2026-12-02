@@ -1291,6 +1291,10 @@ impl Database {
                         crate::control_plane::quota_schedules::CREATE,
                         crate::control_plane::quota_schedules::CREATE_POOL_INDEX,
                         crate::control_plane::quota_share::CREATE_KEY_SCOPES,
+                        crate::control_plane::registered_keys::CREATE,
+                        crate::control_plane::registered_keys::CREATE_PROVIDER_INDEX,
+                        crate::control_plane::registered_keys::CREATE_ACCOUNT_INDEX,
+                        crate::control_plane::registered_keys::CREATE_LIMITS,
                     ] {
                         sqlx::query(statement)
                             .execute(&pool)

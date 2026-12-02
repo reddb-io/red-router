@@ -96,6 +96,7 @@ pub mod legacy_providers;
 pub mod legacy_proxy_registry;
 pub mod legacy_quota;
 pub mod legacy_quota_pools;
+pub mod legacy_registered_keys;
 pub mod legacy_routing;
 pub mod legacy_settings;
 pub mod legacy_tables;
@@ -137,6 +138,7 @@ pub mod product_provider;
 pub mod prometheus_text;
 mod provider_cooldown;
 pub mod provider_error_rules;
+mod provider_images;
 mod provider_inference;
 mod provider_quota;
 mod provider_routes;
@@ -172,6 +174,7 @@ pub mod responses_tool_identity;
 pub mod retained_size;
 mod role_normalizer;
 mod route_explain;
+mod routing_events;
 #[cfg_attr(not(test), allow(dead_code))]
 mod routing_policy;
 pub mod self_service;
@@ -201,6 +204,7 @@ mod usage_outbox;
 mod usage_stream;
 mod webhook_integrations;
 mod wildcard_router;
+mod ws_bridge;
 use axum::{
     body::{to_bytes, Body, Bytes},
     extract::{Path, Request, State},
@@ -465,6 +469,8 @@ struct RequestLogger {
     attempts: std::sync::atomic::AtomicI64,
     /// The last successful attempt, written when the response body ends.
     pending: std::sync::Arc<std::sync::Mutex<Option<request_log::Pending>>>,
+    /// The routing strategy of the request's routing events.
+    strategy: &'static str,
 }
 
 impl RequestLogger {
@@ -512,6 +518,7 @@ impl RequestLogger {
                     self.control.clone(),
                     attempt,
                     started,
+                    self.strategy,
                 ));
                 return;
             }
@@ -3980,6 +3987,21 @@ pub fn router(state: ProxyState) -> Router {
             post(token_count::responses_input_tokens),
         )
         .route("/v1/me/status", get(self_service::me_status))
+        // Registered key provisioning (legacy `/api/v1/registered-keys` and
+        // its issuance limits), under both the `/v1` and `/api/v1` paths.
+        .merge(registered_key_routes())
+        .route("/v1/explain/routing", get(routing_events::explain_routing))
+        // Legacy `/v1/ws`: the handshake contract and the WebSocket session.
+        .route("/v1/ws", get(ws_bridge::ws_route))
+        .route("/api/v1/ws", get(ws_bridge::ws_route))
+        .route(
+            "/v1/providers/{provider}/images/generations",
+            post(provider_images::provider_images_generations),
+        )
+        .route(
+            "/api/v1/explain/routing",
+            get(routing_events::explain_routing),
+        )
         .route("/v1/antigravity", post(antigravity))
         .route("/v1beta/models/{model_action}", post(gemini))
         // CLI access tokens: verified and scope-checked per route before any
@@ -3989,6 +4011,37 @@ pub fn router(state: ProxyState) -> Router {
             control_plane::cli_tokens::gate,
         ))
         .with_state(state)
+}
+
+/// Legacy registered key provisioning routes.
+fn registered_key_routes() -> Router<ProxyState> {
+    use control_plane::registered_keys as keys;
+    let mut routes = Router::new();
+    for prefix in ["/v1", "/api/v1"] {
+        routes = routes
+            .route(
+                &format!("{prefix}/registered-keys"),
+                get(keys::list).post(keys::create),
+            )
+            .route(
+                &format!("{prefix}/registered-keys/{{id}}"),
+                get(keys::get).delete(keys::revoke_key),
+            )
+            .route(
+                &format!("{prefix}/registered-keys/{{id}}/revoke"),
+                post(keys::revoke_key),
+            )
+            .route(&format!("{prefix}/quotas/check"), get(keys::check))
+            .route(
+                &format!("{prefix}/providers/{{provider}}/limits"),
+                get(keys::get_provider_limits).put(keys::put_provider_limits),
+            )
+            .route(
+                &format!("{prefix}/accounts/{{id}}/limits"),
+                get(keys::get_account_limits).put(keys::put_account_limits),
+            );
+    }
+    routes
 }
 
 /// Attach a validated static dashboard build without putting Next.js on the
@@ -10365,6 +10418,11 @@ async fn proxy_attempts(
             stream: parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true),
             attempts: std::sync::atomic::AtomicI64::new(0),
             pending: pending_log.clone(),
+            // Legacy `isCombo ? comboStrategy : "direct"`.
+            strategy: match route {
+                Some(route) if combo_route => route.strategy.as_str(),
+                _ => "direct",
+            },
         })
     });
     // Legacy enforceOutputTokenBudget: a chat-like request is checked against

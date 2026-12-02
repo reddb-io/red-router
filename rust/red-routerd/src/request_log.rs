@@ -100,7 +100,12 @@ pub(crate) struct Pending {
     attempt: Option<Attempt>,
     started: std::time::Instant,
     first_chunk_ms: Option<i64>,
+    last_chunk_ms: Option<i64>,
+    chunks: u32,
     outcome: Option<&'static str>,
+    /// The routing strategy the routing event names (`direct` or the
+    /// combo's).
+    strategy: &'static str,
 }
 
 /// Error label of a stream that failed after its headers.
@@ -115,13 +120,17 @@ impl Pending {
         control: crate::control_plane::ControlPlane,
         attempt: Attempt,
         started: std::time::Instant,
+        strategy: &'static str,
     ) -> Self {
         Self {
             control,
             attempt: Some(attempt),
             started,
             first_chunk_ms: None,
+            last_chunk_ms: None,
+            chunks: 0,
             outcome: None,
+            strategy,
         }
     }
 
@@ -137,8 +146,22 @@ impl Pending {
     }
 
     fn chunk(&mut self) {
+        let now = elapsed_ms(self.started);
         if self.first_chunk_ms.is_none() {
-            self.first_chunk_ms = Some(elapsed_ms(self.started));
+            self.first_chunk_ms = Some(now);
+        }
+        self.last_chunk_ms = Some(now);
+        self.chunks = self.chunks.saturating_add(1);
+    }
+
+    /// The mean gap between forwarded chunks of a stream (legacy
+    /// `streamItlMs`), with at least two chunks.
+    fn inter_chunk_ms(&self) -> Option<f64> {
+        match (self.first_chunk_ms, self.last_chunk_ms) {
+            (Some(first), Some(last)) if self.chunks >= 2 => {
+                Some((last - first) as f64 / f64::from(self.chunks - 1))
+            }
+            _ => None,
         }
     }
 
@@ -160,6 +183,8 @@ impl Drop for Pending {
         if !outcome.is_empty() && attempt.error.is_empty() {
             attempt.error = outcome.to_owned();
         }
+        let inter_chunk_ms = attempt.stream.then(|| self.inter_chunk_ms()).flatten();
+        crate::routing_events::observe_attempt(&attempt, self.strategy, inter_chunk_ms);
         // The write is a background task; without a runtime there is none.
         if tokio::runtime::Handle::try_current().is_ok() {
             self.control.record_request_attempt(attempt);
