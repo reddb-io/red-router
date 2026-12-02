@@ -65,6 +65,8 @@ mod github_token_renewal;
 mod gitlab_duo_refresh;
 #[path = "guardrail_events.rs"]
 pub mod guardrail_events;
+#[path = "issue_agent_api.rs"]
+pub mod issue_agent_api;
 #[path = "kimi_coding_refresh.rs"]
 mod kimi_coding_refresh;
 #[path = "kiro_refresh.rs"]
@@ -357,6 +359,8 @@ struct Inner {
     conductor: conductor_api::Bridge,
     /// The plugin host configuration, loaded plugins and hook registry.
     plugins: plugins_api::Runtime,
+    /// The Issue Agent switch, audit directory and GitHub reporter.
+    issue_agent: StdMutex<issue_agent_api::IssueAgentConfig>,
 }
 
 #[derive(Clone)]
@@ -2831,6 +2835,7 @@ impl ControlPlane {
             allow_private,
             conductor: conductor_api::Bridge::from_env(),
             plugins: plugins_api::Runtime::from_env(),
+            issue_agent: StdMutex::new(issue_agent_api::IssueAgentConfig::from_env()),
         }));
         plane.refresh().await?;
         plane.refresh_clients().await?;

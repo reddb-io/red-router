@@ -215,6 +215,7 @@ fn new_id() -> String {
 }
 
 /// A plugin found on disk (legacy `DiscoveredPlugin`).
+#[derive(Debug)]
 struct Discovered {
     manifest: Value,
     dir: PathBuf,

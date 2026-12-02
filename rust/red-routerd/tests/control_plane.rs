@@ -12624,3 +12624,4 @@ include!("cases/skill_builtins.rs");
 include!("cases/memory_tools.rs");
 include!("cases/tool_loop.rs");
 include!("cases/plugins.rs");
+include!("cases/issue_agent.rs");

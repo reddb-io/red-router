@@ -55,6 +55,7 @@ pub mod credential_masker;
 pub mod credential_patterns;
 mod cursor;
 mod cursor_images;
+mod issue_agent;
 mod plugin_host;
 mod plugins;
 #[doc(hidden)]
@@ -4033,6 +4034,16 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/v1/agents/health",
             get(control_plane::cloud_agents_api::health),
+        )
+        // The Issue Agent (legacy src/app/api/issue-agent and
+        // src/app/api/v1/issues/report).
+        .route(
+            "/api/issue-agent/runs",
+            get(control_plane::issue_agent_api::status).post(control_plane::issue_agent_api::run),
+        )
+        .route(
+            "/api/v1/issues/report",
+            post(control_plane::issue_agent_api::report),
         )
         // Plugins (legacy src/app/api/plugins).
         .route(

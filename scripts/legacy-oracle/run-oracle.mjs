@@ -68,6 +68,7 @@ const ORACLES = {
   "conductor": { script: "conductor-oracle", arg: "root-url", hooks: FULL, out: `${src}/conductor_oracle.json` },
   "cloud-agents": { script: "cloud-agents-oracle", arg: "root-url", hooks: FULL, out: `${src}/cloud_agents_oracle.json` },
   "plugins": { script: "plugins-oracle", arg: "root-url", hooks: FULL, out: `${src}/plugins_oracle.json` },
+  "issue-agent": { script: "issue-agent-oracle", arg: "root-url", hooks: FULL, out: `${src}/issue_agent_oracle.json` },
   "memory": { script: "memory-oracle", arg: "root-path", hooks: [], out: `${src}/memory_oracle.json` },
   "ccr": { script: "ccr-oracle", arg: "root-path", hooks: [], out: `${src}/ccr_oracle.json` },
   "skills": { script: "skills-oracle", arg: "root-path", hooks: [], out: `${src}/skills_oracle.json` },
