@@ -478,7 +478,11 @@ async fn local_speech_engines_send_their_legacy_requests() {
         StatusCode::OK
     );
     for (model, voice, content_type) in [
-        ("coqui/tts_models/en/ljspeech/tacotron2-DDC", Some("p225"), "audio/wav"),
+        (
+            "coqui/tts_models/en/ljspeech/tacotron2-DDC",
+            Some("p225"),
+            "audio/wav",
+        ),
         ("selfhosted-tts/kokoro", None, "audio/mpeg"),
     ] {
         let mut body = serde_json::json!({"model":model,"input":"Hello"});
@@ -513,7 +517,10 @@ async fn local_speech_engines_send_their_legacy_requests() {
     assert_eq!(seen.len(), 2);
     assert_eq!(seen[0].0, "/api/tts");
     assert_eq!(seen[0].1, None);
-    assert_eq!(seen[0].2, serde_json::json!({"text":"Hello","speaker_id":"p225"}));
+    assert_eq!(
+        seen[0].2,
+        serde_json::json!({"text":"Hello","speaker_id":"p225"})
+    );
     assert_eq!(seen[1].0, "/v1/audio/speech");
     assert_eq!(seen[1].1.as_deref(), Some("Bearer local-secret"));
     assert_eq!(
