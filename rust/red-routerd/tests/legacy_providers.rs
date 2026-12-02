@@ -1672,6 +1672,15 @@ async fn imports_local_speech_engines_with_their_urls_and_no_key_for_keyless_one
             None,
         ),
         ("coqui-1", "coqui", "apikey", None, None),
+        (
+            "whisper",
+            "selfhosted-stt",
+            "apikey",
+            Some(legacy_ciphertext()),
+            Some(
+                r#"{"baseUrl":"http://10.0.0.6:8080/v1/audio/transcriptions","excludedModels":"tiny"}"#,
+            ),
+        ),
         ("edge-1", "edge-tts", "none", Some(String::new()), None),
         ("oauth-coqui", "coqui", "oauth", None, None),
     ] {
@@ -1688,7 +1697,7 @@ async fn imports_local_speech_engines_with_their_urls_and_no_key_for_keyless_one
         .close()
         .await
         .unwrap();
-    for id in ["kokoro", "kokoro-default", "coqui-1", "edge-1"] {
+    for id in ["kokoro", "kokoro-default", "coqui-1", "edge-1", "whisper"] {
         let report = legacy_providers::import(&source, &dest, id, STORAGE_KEY)
             .await
             .unwrap();
@@ -1739,6 +1748,12 @@ async fn imports_local_speech_engines_with_their_urls_and_no_key_for_keyless_one
                 "selfhosted-tts",
                 "http://127.0.0.1:8880/v1/audio/speech"
             ),
+            (
+                "whisper".to_owned(),
+                "selfhosted-stt".to_owned(),
+                "http://10.0.0.6:8080/v1/audio/transcriptions".to_owned(),
+                "openai-transcriptions".to_owned(),
+            ),
         ]
     );
     let mut auth: Vec<_> = db
@@ -1756,11 +1771,12 @@ async fn imports_local_speech_engines_with_their_urls_and_no_key_for_keyless_one
             ("edge-1".to_owned(), "none".to_owned()),
             ("kokoro".to_owned(), "auto".to_owned()),
             ("kokoro-default".to_owned(), "auto".to_owned()),
+            ("whisper".to_owned(), "auto".to_owned()),
         ]
     );
     for provider in db.providers().await.unwrap() {
         let credential = decrypt_rust_ciphertext(&provider.credential_ciphertext, &provider.id);
-        let expected = if provider.provider == "selfhosted-tts" {
+        let expected = if provider.provider.starts_with("selfhosted-") {
             SECRET
         } else {
             ""

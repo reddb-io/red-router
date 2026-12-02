@@ -1468,11 +1468,14 @@ pub async fn import(
         // A self-hosted TTS connection names its server's root (or full
         // speech URL) in the provider data (`baseUrl`), as the legacy
         // `resolveSelfhostedSpeechUrl` reads it, else the registry's URL.
+        // The base is a transport field, not a routing rule.
         if provider == crate::speech_providers::SELF_HOSTED_TTS {
-            let value: serde_json::Value = serde_json::from_str(specific_data.as_deref().filter(|raw| !raw.trim().is_empty()).unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
-            if let Some(base) = value.get("baseUrl").and_then(serde_json::Value::as_str).and_then(crate::speech_providers::self_hosted_speech_url) {
+            let mut value: serde_json::Value = serde_json::from_str(specific_data.as_deref().filter(|raw| !raw.trim().is_empty()).unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
+            let base = value.as_object_mut().and_then(|object| object.remove("baseUrl"));
+            if let Some(base) = base.as_ref().and_then(serde_json::Value::as_str).and_then(crate::speech_providers::self_hosted_speech_url) {
                 fixed_url = Some(crate::search_providers::normalize_base_url(&base).map_err(|_| "invalid legacy provider base URL")?);
             }
+            specific_data = Some(value.to_string());
         }
         // A transcription-only account keeps the legacy registry's API base
         // under the transcription protocol.
@@ -1483,10 +1486,12 @@ pub async fn import(
         // A self-hosted STT connection names its server's full transcriptions
         // URL in the provider data (`baseUrl`), else the registry placeholder.
         if provider == crate::audio_transcription::SELF_HOSTED_STT {
-            let value: serde_json::Value = serde_json::from_str(specific_data.as_deref().filter(|raw| !raw.trim().is_empty()).unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
-            if let Some(base) = value.get("baseUrl").and_then(serde_json::Value::as_str).map(str::trim).filter(|base| !base.is_empty()) {
+            let mut value: serde_json::Value = serde_json::from_str(specific_data.as_deref().filter(|raw| !raw.trim().is_empty()).unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
+            let base = value.as_object_mut().and_then(|object| object.remove("baseUrl"));
+            if let Some(base) = base.as_ref().and_then(serde_json::Value::as_str).map(str::trim).filter(|base| !base.is_empty()) {
                 fixed_url = Some(crate::search_providers::normalize_base_url(base).map_err(|_| "invalid legacy provider base URL")?);
             }
+            specific_data = Some(value.to_string());
         }
         // A web fetch or search account keeps its provider's API base; a
         // self-hosted Firecrawl base (`providerSpecificData.baseUrl`) carries
