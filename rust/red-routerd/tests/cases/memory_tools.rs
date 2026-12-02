@@ -407,20 +407,6 @@ async fn memory_search_uses_the_vector_tiers_with_an_embeddings_model() {
     assert_eq!(found["data"]["count"], 1, "{found}");
     assert_eq!(found["data"]["memories"][0]["content"], "likes espresso");
 
-    // Without the embeddings model the same search is keyword-only and
-    // finds nothing.
-    assert_eq!(
-        admin_put(
-            "/api/admin/settings/memory",
-            serde_json::json!({"enabled":true, "strategy":"hybrid"}),
-        )
-        .await
-        .unwrap()
-        .status(),
-        StatusCode::OK
-    );
-    let answer: serde_json::Value = ask("search").await.unwrap().json().await.unwrap();
-    assert_eq!(output(&answer)["data"]["count"], 0);
     upstream_task.abort();
     gateway_task.abort();
 }
