@@ -1,4 +1,4 @@
-//! Video generation for xAI (legacy `/v1/videos/*` routes).
+//! Video generation for xAI and Novita (legacy `/v1/videos/*` routes).
 //!
 //! The asynchronous job flow follows `src/app/api/v1/_shared/xaiAsyncVideo.ts`
 //! with the durable `video_jobs` table of `src/lib/db/videoJobs.ts`: a job is
@@ -33,6 +33,9 @@ const MAX_PROVIDER_ANSWER: usize = 1024 * 1024;
 const XAI: &str = "xai";
 const XAI_MODEL: &str = "grok-imagine-video";
 const XAI_ROUTE: &str = "xai/grok-imagine-video";
+const NOVITA: &str = "novita";
+/// The local no-auth engines of the legacy registry (`authType: "none"`).
+const LOCAL_ENGINES: [&str; 3] = ["comfyui", "sdwebui", "veoaifree-web"];
 /// The legacy endpoint category of `/v1/videos` (`endpointCategories.ts`).
 const VIDEO_CATEGORY: &str = "video";
 /// Legacy `handleXaiVideoGeneration` defaults.
@@ -861,17 +864,18 @@ async fn admit(
     None
 }
 
-/// The key's xAI accounts that can take a video request, the provider's
-/// account strategy first; only bearer credentials are presented to xAI.
-async fn xai_targets(
+/// The key's accounts of a video provider that can take a video request, the
+/// provider's account strategy first; only bearer credentials are presented.
+async fn video_targets(
     control: &ControlPlane,
     policy: &ClientPolicy,
+    provider: &str,
     model: &str,
 ) -> Vec<crate::ModelTarget> {
     let tenant = policy
         .identity()
         .map_or("red", |identity| identity.tenant_id.as_ref());
-    let route = format!("{XAI}/{model}");
+    let route = format!("{provider}/{model}");
     match control
         .direct_provider_targets(tenant, &route, ProviderProtocol::OpenAi, policy)
         .await
@@ -1036,7 +1040,7 @@ async fn create_job(state: ProxyState, request: Request, action: Action) -> Resp
             Err(_) => return storage_unavailable(),
         }
     }
-    let targets = xai_targets(&control, policy, XAI_MODEL).await;
+    let targets = video_targets(&control, policy, XAI, XAI_MODEL).await;
     let target = match &pinned {
         Some(pinned) => targets
             .iter()
@@ -1167,7 +1171,7 @@ pub async fn poll(
     let Some(upstream_id) = job.upstream_id().filter(|_| job.provider == XAI) else {
         return fail(503, "Video job cannot be polled");
     };
-    let targets = xai_targets(&control, policy, XAI_MODEL).await;
+    let targets = video_targets(&control, policy, XAI, XAI_MODEL).await;
     let Some(target) = targets
         .iter()
         .find(|target| target.provider_id.as_deref() == Some(job.connection_id.as_str()))
@@ -1456,6 +1460,223 @@ async fn xai_generate(
     ))
 }
 
+/// Legacy `isVideoPromptOptional`: the image-to-video models that need no
+/// prompt.
+fn prompt_optional(provider: &str, model: &str) -> bool {
+    (model == "happyhorse-1.1-i2v"
+        && matches!(
+            provider,
+            "alibaba" | "bailian-coding-plan" | "qwen-cloud-token-plan" | "qwen-cloud"
+        ))
+        || (provider == "qwen-cloud" && model == "wan2.7-i2v")
+        || (provider == "alibaba" && matches!(model, "wan2.7-i2v-2026-04-25" | "wan2.6-i2v-flash"))
+}
+
+/// Legacy `resolveVideoCredentialProvider`: Google Flow presents the
+/// Antigravity credential.
+fn credential_provider(provider: &str) -> &str {
+    if provider == "googleflow" {
+        "antigravity"
+    } else {
+        provider
+    }
+}
+
+/// The registry formats `handleVideoGeneration` has no branch for, which
+/// answer `Unsupported video format` once the credentials are found.
+fn unsupported_format(provider: &str) -> Option<&'static str> {
+    match provider {
+        "pollinations" => Some("pollinations-video"),
+        "minimax" => Some("minimax-video"),
+        "together" => Some("together-video"),
+        "replicate" => Some("replicate-video"),
+        _ => None,
+    }
+}
+
+/// The JSON number of a matched run of decimal digits.
+fn digits_number(digits: &str) -> f64 {
+    digits.parse::<f64>().unwrap_or(f64::NAN)
+}
+
+/// The `/^(\d+)\s*[x*]\s*(\d+)/` dimensions of a Novita `size`.
+fn novita_size(size: &str) -> Option<(f64, f64)> {
+    let js_space = |c: char| c.is_whitespace() || c == '\u{feff}';
+    let width_len = size.bytes().take_while(u8::is_ascii_digit).count();
+    if width_len == 0 {
+        return None;
+    }
+    let rest = size[width_len..].trim_start_matches(js_space);
+    let rest = rest
+        .strip_prefix('x')
+        .or_else(|| rest.strip_prefix('*'))?
+        .trim_start_matches(js_space);
+    let height_len = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if height_len == 0 {
+        return None;
+    }
+    Some((
+        digits_number(&size[..width_len]),
+        digits_number(&rest[..height_len]),
+    ))
+}
+
+/// Legacy `normalizeNovitaVideoParams` + `buildNovitaSubmitBody`.
+fn novita_payload(prompt: &str, body: &Map<String, Value>) -> String {
+    let mut fields = vec![format!("\"prompt\":{}", Value::from(prompt))];
+    if let Some(negative) = body
+        .get("negative_prompt")
+        .and_then(Value::as_str)
+        .filter(|negative| !negative.is_empty())
+    {
+        fields.push(format!("\"negative_prompt\":{}", Value::from(negative)));
+    }
+    if let Some(duration) = body
+        .get("duration")
+        .and_then(Value::as_f64)
+        .filter(|duration| duration.is_finite() && *duration > 0.0)
+    {
+        fields.push(format!("\"duration\":{}", js_number_json(duration)));
+    }
+    if let Some((width, height)) = body
+        .get("size")
+        .and_then(Value::as_str)
+        .and_then(novita_size)
+    {
+        fields.push(format!("\"width\":{}", js_number_json(width)));
+        fields.push(format!("\"height\":{}", js_number_json(height)));
+    }
+    format!("{{{}}}", fields.join(","))
+}
+
+/// Legacy `parseNovitaTaskId`.
+fn novita_task_id(answer: &Value) -> Option<&str> {
+    answer
+        .get("task_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+}
+
+/// A Novita task-result answer (legacy `parseNovitaTaskResult`).
+#[derive(Debug, PartialEq)]
+enum NovitaTask {
+    /// Still queued or processing, with its status.
+    Pending(String),
+    /// Finished with the video URL.
+    Video(String),
+    /// Finished without a video, with the reason.
+    Failed(String),
+}
+
+fn novita_task(answer: &Value) -> NovitaTask {
+    let task = answer.get("task").filter(|task| task.is_object());
+    let status = task
+        .and_then(|task| task.get("status"))
+        .and_then(Value::as_str)
+        .unwrap_or("UNKNOWN");
+    if matches!(status, "TASK_STATUS_FAILED" | "FAILED" | "UNKNOWN_ERROR") {
+        let reason = task
+            .and_then(|task| task.get("reason"))
+            .and_then(Value::as_str)
+            .filter(|reason| !reason.is_empty());
+        return NovitaTask::Failed(
+            reason.map_or_else(|| format!("Novita video task {status}"), str::to_owned),
+        );
+    }
+    if !matches!(status, "TASK_STATUS_SUCCEED" | "SUCCEED" | "SUCCEEDED") {
+        return NovitaTask::Pending(status.to_owned());
+    }
+    match answer
+        .get("videos")
+        .and_then(Value::as_array)
+        .and_then(|videos| videos.first())
+        .and_then(|video| video.get("video_url"))
+        .and_then(Value::as_str)
+        .filter(|url| !url.is_empty())
+    {
+        Some(url) => NovitaTask::Video(url.to_owned()),
+        None => NovitaTask::Failed("Novita task succeeded but returned no video_url".to_owned()),
+    }
+}
+
+/// A Novita async API URL beside the account's endpoint
+/// (`https://api.novita.ai/v3/async/...` for the stock account).
+fn novita_url(target: &crate::ModelTarget, tail: &str, query: Option<&str>) -> reqwest::Url {
+    let mut url = target.upstream.clone();
+    url.set_path(&format!("/v3/async/{tail}"));
+    url.set_query(query);
+    url
+}
+
+/// Legacy `handleNovitaVideoGeneration`: submit the task to the model's
+/// endpoint, poll the shared task-result endpoint until a final status or
+/// the deadline, and answer the video URL or the status and message of the
+/// failure.
+async fn novita_generate(
+    target: &crate::ModelTarget,
+    model: &str,
+    input: &SyncInput,
+) -> Result<Value, (u16, String)> {
+    let interval = duration_ms(positive_or(
+        input.body.get("poll_interval_ms"),
+        SYNC_POLL_INTERVAL_MS,
+    ));
+    let timeout = duration_ms(positive_or(input.body.get("timeout_ms"), SYNC_TIMEOUT_MS));
+    let payload = novita_payload(input.prompt.as_deref().unwrap_or_default(), &input.body);
+    let submitted = target
+        .client
+        .post(novita_url(target, model, None))
+        .header(header::AUTHORIZATION, target.provider_key.clone())
+        .header(header::CONTENT_TYPE, "application/json")
+        .timeout(CREATE_TIMEOUT)
+        .body(payload)
+        .send()
+        .await
+        .map_err(|_| (502, FETCH_FAILED.to_owned()))?;
+    let submit_status = submitted.status();
+    let submitted = read_json(submitted).await;
+    let Some(task_id) = novita_task_id(&submitted).map(str::to_owned) else {
+        let message = submitted
+            .get("message")
+            .filter(|message| truthy(message))
+            .map_or_else(|| "Novita did not return a task_id".to_owned(), js_string);
+        let status = if submit_status.is_success() {
+            502
+        } else {
+            submit_status.as_u16()
+        };
+        return Err((status, message));
+    };
+    let deadline = Instant::now().checked_add(timeout);
+    let query = format!("task_id={}", encoded(&task_id));
+    let mut last_status = "UNKNOWN".to_owned();
+    while deadline.is_none_or(|deadline| Instant::now() < deadline) {
+        tokio::time::sleep(interval).await;
+        let polled = target
+            .client
+            .get(novita_url(target, "task-result", Some(&query)))
+            .header(header::AUTHORIZATION, target.provider_key.clone())
+            .timeout(POLL_TIMEOUT)
+            .send()
+            .await
+            .map_err(|_| (502, FETCH_FAILED.to_owned()))?;
+        match novita_task(&read_json(polled).await) {
+            NovitaTask::Pending(status) => last_status = status,
+            NovitaTask::Video(url) => return Ok(Value::String(url)),
+            NovitaTask::Failed(reason) => {
+                return Err((
+                    502,
+                    crate::error_sanitization::sanitize_error_message(&reason),
+                ))
+            }
+        }
+    }
+    Err((
+        504,
+        format!("Novita task {task_id} timed out (status: {last_status})"),
+    ))
+}
+
 /// A reserved video attempt under native usage accounting.
 struct UnitAttempt {
     identity: crate::policy::ClientIdentity,
@@ -1472,7 +1693,7 @@ async fn begin_usage(
     policy: &ClientPolicy,
     headers: &HeaderMap,
     body: &Value,
-    model: &str,
+    route: (&str, &str),
 ) -> Result<Option<UnitAttempt>, Box<Response>> {
     if state
         .product_connection
@@ -1504,7 +1725,7 @@ async fn begin_usage(
     match control
         .begin_native_unit_usage(
             &identity,
-            (XAI, model),
+            route,
             crate::native_usage::UsageKind::Video,
             false,
             &attribution,
@@ -1590,25 +1811,51 @@ async fn generate(state: ProxyState, request: Request) -> Response {
             ),
         );
     };
-    if provider != XAI {
+    let routed = routed.to_owned();
+    if input.prompt.is_none() && !prompt_optional(provider, &routed) {
+        return fail(400, "Prompt is required");
+    }
+    if LOCAL_ENGINES.contains(&provider) {
         return fail(
             400,
             &format!("Video provider {provider} is not served by the native router"),
         );
     }
-    let routed = routed.to_owned();
-    if input.prompt.is_none() {
-        return fail(400, "Prompt is required");
-    }
-    let targets = xai_targets(&control, policy, &routed).await;
+    let targets = video_targets(&control, policy, credential_provider(provider), &routed).await;
     let Some(target) = targets.first() else {
-        return fail(400, "No credentials for video provider: xai");
+        return fail(
+            400,
+            &format!("No credentials for video provider: {provider}"),
+        );
     };
-    let usage = match begin_usage(&state, &control, policy, &headers, &parsed, &routed).await {
+    if let Some(format) = unsupported_format(provider) {
+        return fail(400, &format!("Unsupported video format: {format}"));
+    }
+    if !matches!(provider, XAI | NOVITA) {
+        return fail(
+            400,
+            &format!("Video provider {provider} is not served by the native router"),
+        );
+    }
+    let usage = match begin_usage(
+        &state,
+        &control,
+        policy,
+        &headers,
+        &parsed,
+        (provider, &routed),
+    )
+    .await
+    {
         Ok(usage) => usage,
         Err(refusal) => return *refusal,
     };
-    let video_url = match xai_generate(target, &routed, &input).await {
+    let generated = if provider == NOVITA {
+        novita_generate(target, &routed, &input).await
+    } else {
+        xai_generate(target, &routed, &input).await
+    };
+    let video_url = match generated {
         Ok(url) => url,
         Err((status, message)) => {
             return (
@@ -1628,7 +1875,7 @@ async fn generate(state: ProxyState, request: Request) -> Response {
                 &attempt.identity,
                 NativeUnitUsageRecord {
                     kind: crate::native_usage::UsageKind::Video,
-                    provider: XAI,
+                    provider,
                     model: &routed,
                     units: charged_seconds(&input.body),
                     price: attempt.price.as_ref(),
@@ -1659,6 +1906,52 @@ mod tests {
 
     fn oracle() -> Value {
         serde_json::from_str(include_str!("video_generation_oracle.json")).unwrap()
+    }
+
+    #[test]
+    fn novita_requests_and_answers_follow_the_legacy_helpers() {
+        let oracle: Value = serde_json::from_str(include_str!("video_novita_oracle.json")).unwrap();
+        for case in oracle["submit"].as_array().unwrap() {
+            let body = case["body"].as_object().unwrap();
+            let prompt = body["prompt"].as_str().unwrap();
+            assert_eq!(
+                novita_payload(prompt, body),
+                case["payload"].as_str().unwrap(),
+                "{body:?}"
+            );
+        }
+        for case in oracle["pollUrls"].as_array().unwrap() {
+            let url = case["url"].as_str().unwrap();
+            let query = url.split_once('?').unwrap().1;
+            assert_eq!(
+                format!("task_id={}", encoded(case["taskId"].as_str().unwrap())),
+                query
+            );
+        }
+        for case in oracle["results"].as_array().unwrap() {
+            let result = &case["result"];
+            let expected = if !result["done"].as_bool().unwrap() {
+                NovitaTask::Pending(result["status"].as_str().unwrap().to_owned())
+            } else if let Some(url) = result["videoUrl"].as_str() {
+                NovitaTask::Video(url.to_owned())
+            } else {
+                NovitaTask::Failed(result["errorMessage"].as_str().unwrap().to_owned())
+            };
+            assert_eq!(novita_task(&case["answer"]), expected, "{}", case["answer"]);
+        }
+        for case in oracle["taskIds"].as_array().unwrap() {
+            assert_eq!(
+                novita_task_id(&case["answer"]),
+                case["taskId"].as_str(),
+                "{}",
+                case["answer"]
+            );
+        }
+        assert!(prompt_optional("qwen-cloud", "wan2.7-i2v"));
+        assert!(!prompt_optional("novita", "wan2.7-i2v"));
+        assert_eq!(credential_provider("googleflow"), "antigravity");
+        assert_eq!(unsupported_format("together"), Some("together-video"));
+        assert_eq!(unsupported_format(NOVITA), None);
     }
 
     #[test]

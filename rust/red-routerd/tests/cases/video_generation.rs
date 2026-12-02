@@ -495,3 +495,230 @@ async fn an_xai_account_generates_videos_through_jobs_and_synchronously() {
     provider_task.abort();
     database.close().await.unwrap();
 }
+
+// A Novita account generates videos synchronously like the legacy
+// `novita-video` branch: the task goes to the model's `/v3/async/<model>`
+// endpoint beside the account, the shared task-result endpoint is polled until
+// the video is ready, and the video seconds are priced under the novita
+// provider. Registry providers without an account answer the legacy
+// `No credentials` 400, a together account the legacy `Unsupported video
+// format`, and the local engines stay refused.
+#[tokio::test]
+async fn a_novita_account_generates_videos_synchronously() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("novita.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let pricing = sqlx::SqlitePool::connect(&url).await.unwrap();
+    sqlx::query("INSERT INTO key_value(namespace,key,value) VALUES ('pricing','novita',?)")
+        .bind(r#"{"wan-t2v":{"output_cost_per_video_per_second":0.1}}"#)
+        .execute(&pricing)
+        .await
+        .unwrap();
+    pricing.close().await;
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    // (path and query, authorization, body)
+    type Seen = Arc<Mutex<Vec<(String, Option<String>, String)>>>;
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let polls = Arc::new(AtomicUsize::new(0));
+    let submit_seen = seen.clone();
+    let submit = move |Path(model): Path<String>, headers: HeaderMap, body: Bytes| {
+        let seen = submit_seen.clone();
+        async move {
+            let body = String::from_utf8(body.to_vec()).unwrap();
+            seen.lock().unwrap().push((
+                format!("/v3/async/{model}"),
+                headers
+                    .get("authorization")
+                    .map(|value| value.to_str().unwrap().to_owned()),
+                body.clone(),
+            ));
+            if body.contains("refused") {
+                return (
+                    StatusCode::FORBIDDEN,
+                    r#"{"message":"insufficient balance"}"#.to_owned(),
+                );
+            }
+            let id = if body.contains("bad") {
+                "task bad"
+            } else {
+                "task-1"
+            };
+            (
+                StatusCode::OK,
+                serde_json::json!({ "task_id": id }).to_string(),
+            )
+        }
+    };
+    let poll_count = polls.clone();
+    let poll_seen = seen.clone();
+    let task_result = move |uri: axum::http::Uri, headers: HeaderMap| {
+        let polls = poll_count.clone();
+        let seen = poll_seen.clone();
+        async move {
+            let query = uri.query().unwrap_or_default().to_owned();
+            seen.lock().unwrap().push((
+                format!("/v3/async/task-result?{query}"),
+                headers
+                    .get("authorization")
+                    .map(|value| value.to_str().unwrap().to_owned()),
+                String::new(),
+            ));
+            let answer = if query == "task_id=task%20bad" {
+                serde_json::json!({"task":{"status":"TASK_STATUS_FAILED","reason":"moderated"}})
+            } else if polls.fetch_add(1, Ordering::SeqCst) == 0 {
+                serde_json::json!({"task":{"status":"TASK_STATUS_PROCESSING","progress_percent":40}})
+            } else {
+                serde_json::json!({"task":{"status":"TASK_STATUS_SUCCEED"},"videos":[{"video_url":"https://cdn.example/wan.mp4"}]})
+            };
+            Json(answer)
+        }
+    };
+    let app = Router::new()
+        .route("/v3/async/task-result", get(task_result))
+        .route("/v3/async/{model}", post(submit));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for (id, provider, key) in [
+        ("nv", "novita", "novita-secret"),
+        ("tg", "together", "together-secret"),
+    ] {
+        assert_eq!(
+            client
+                .put(format!("{base}/api/admin/providers/{id}"))
+                .bearer_auth(ADMIN_KEY)
+                .json(&serde_json::json!({
+                    "provider":provider,
+                    "upstream_url":format!("http://{address}/openai/v1/chat/completions"),
+                    "api_key":key
+                }))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+    }
+    let video_key = "novita-video-key-1234567890123456789012";
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/client-keys/novita-video"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":"novita-video","api_key":video_key,
+                "allowed_endpoints":["video"],
+                "max_tokens_per_minute":80,
+                "max_tokens_per_day":100,
+                "reservation_tokens":10
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let generate = |body: serde_json::Value| {
+        client
+            .post(format!("{base}/v1/videos/generations"))
+            .bearer_auth(video_key)
+            .json(&body)
+            .send()
+    };
+
+    let generated = generate(serde_json::json!({
+        "model":"novita/wan-t2v","prompt":" a fox ","negative_prompt":"blur",
+        "duration":5,"size":"1280x720","poll_interval_ms":1
+    }))
+    .await
+    .unwrap();
+    assert_eq!(generated.status(), StatusCode::OK);
+    let generated: serde_json::Value = generated.json().await.unwrap();
+    assert_eq!(
+        generated["data"],
+        serde_json::json!([{"url":"https://cdn.example/wan.mp4","format":"mp4"}])
+    );
+    assert_eq!(polls.load(Ordering::SeqCst), 2);
+
+    let failed = generate(serde_json::json!({
+        "model":"novita/wan-t2v","prompt":"a bad fox","poll_interval_ms":1
+    }))
+    .await
+    .unwrap();
+    assert_eq!(failed.status(), StatusCode::BAD_GATEWAY);
+    assert_eq!(
+        failed.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({"error":{"message":"moderated","type":"upstream_error","code":"upstream_error"}})
+    );
+    let refused = generate(serde_json::json!({
+        "model":"novita/wan-t2v","prompt":"refused","poll_interval_ms":1
+    }))
+    .await
+    .unwrap();
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert!(refused
+        .text()
+        .await
+        .unwrap()
+        .contains("insufficient balance"));
+
+    for (body, message) in [
+        (
+            serde_json::json!({"model":"runwayml/gen4_turbo","prompt":"x"}),
+            "No credentials for video provider: runwayml",
+        ),
+        (
+            serde_json::json!({"model":"together/wan-t2v","prompt":"x"}),
+            "Unsupported video format: together-video",
+        ),
+        (
+            serde_json::json!({"model":"comfyui/svd","prompt":"x"}),
+            "Video provider comfyui is not served by the native router",
+        ),
+        (
+            serde_json::json!({"model":"novita/wan-t2v"}),
+            "Prompt is required",
+        ),
+    ] {
+        let answer = generate(body).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::BAD_REQUEST, "{message}");
+        assert!(answer.text().await.unwrap().contains(message), "{message}");
+    }
+
+    // What Novita received.
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen
+        .iter()
+        .all(|(_, auth, _)| auth.as_deref() == Some("Bearer novita-secret")));
+    assert_eq!(seen[0].0, "/v3/async/wan-t2v");
+    assert_eq!(
+        seen[0].2,
+        r#"{"prompt":"a fox","negative_prompt":"blur","duration":5,"width":1280,"height":720}"#
+    );
+    assert_eq!(seen[1].0, "/v3/async/task-result?task_id=task-1");
+    assert!(seen
+        .iter()
+        .any(|(path, _, _)| path == "/v3/async/task-result?task_id=task%20bad"));
+
+    // The finished video is charged 5 seconds at $0.10.
+    let audit = sqlx::SqlitePool::connect(&url).await.unwrap();
+    let ledger: Vec<(String, String, i64, i64)> = sqlx::query_as(
+        "SELECT usage_kind, model, search_units, amount_microusd FROM redrouter_usage_ledger WHERE key_id='novita-video' AND usage_kind='video'",
+    )
+    .fetch_all(&audit)
+    .await
+    .unwrap();
+    assert_eq!(
+        ledger,
+        [("video".to_owned(), "wan-t2v".to_owned(), 5, 500_000)]
+    );
+    audit.close().await;
+
+    gateway_task.abort();
+    provider_task.abort();
+    database.close().await.unwrap();
+}

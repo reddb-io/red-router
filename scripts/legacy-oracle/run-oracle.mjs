@@ -80,6 +80,7 @@ const ORACLES = {
   "fish-audio": { script: "fish-audio-oracle", arg: "root-url", hooks: FULL, out: `${src}/fish_audio_oracle.json` },
   "speech-providers": { script: "speech-providers-oracle", arg: "root-url", hooks: FULL, out: `${src}/speech_providers_oracle.json` },
   "video-generation": { script: "video-generation-oracle", arg: "root-url", hooks: FULL, out: `${src}/video_generation_oracle.json` },
+  "video-novita": { script: "video-novita-oracle", arg: "root-url", hooks: FULL, out: `${src}/video_novita_oracle.json` },
   "text-completion": { script: "text-completion-oracle", arg: "root-url", hooks: FULL, out: `${src}/text_completion_oracle.json` },
   "codebuddy": { script: "codebuddy-oracle", arg: "source:open-sse", hooks: [], out: `${src}/codebuddy_oracle.json` },
   "fallback-cooldown": { script: "af-cooldown", arg: "root-url", hooks: FULL, out: `${src}/fallback_cooldown_oracle.json` },
