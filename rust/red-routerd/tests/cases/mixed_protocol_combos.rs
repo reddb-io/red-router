@@ -247,7 +247,7 @@ async fn a_chat_combo_mixes_accounts_of_every_translated_protocol() {
                 "scopes":["inference:chat"],
                 "allowed_endpoints":["chat"],
                 "max_tokens_per_day":1_000_000,
-                "reservation_tokens":10
+                "reservation_tokens":1_000
             }))
             .send()
             .await

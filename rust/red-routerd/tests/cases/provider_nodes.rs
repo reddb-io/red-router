@@ -90,7 +90,9 @@ async fn reusable_provider_definitions_keep_account_credentials_and_shared_trans
     assert!(db.upsert_provider_node(&stale_update, Some(stale.revision)).await.is_err());
     assert_eq!(chat_model(&client, &base, CLIENT_KEY, "node-combo").await.status(), StatusCode::OK);
     assert_eq!(seen.lock().unwrap().last().unwrap().2.as_deref(), Some("second-shared"));
-    node["protocol"] = "anthropic".into();
+    // A chat combo translates for an Anthropic account (cases/mixed_protocol_combos.rs);
+    // a protocol without a chat translation would leave the combo without its target.
+    node["protocol"] = "openai-embeddings".into();
     assert_eq!(client.put(&endpoint).bearer_auth(ADMIN_KEY).json(&node).send().await.unwrap().status(), StatusCode::CONFLICT);
     assert_eq!(db.provider_nodes().await.unwrap()[0].protocol, "openai");
     let db2 = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
