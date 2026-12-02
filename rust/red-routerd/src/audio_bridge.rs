@@ -504,12 +504,10 @@ pub(crate) async fn run<H: AudioHost>(
             model: "unavailable".to_owned(),
         };
     };
-    let cache_bounds = runtime.cache_enabled.then(|| {
-        (
-            runtime.cache_ttl_minutes * 60_000.0,
-            runtime.cache_max_entries,
-        )
-    });
+    let cache_bounds = runtime.cache_enabled.then_some((
+        runtime.cache_ttl_minutes * 60_000.0,
+        runtime.cache_max_entries,
+    ));
     let results =
         futures_util::future::join_all(limited.iter().enumerate().map(|(index, part)| {
             let stt_model = &stt_model;
