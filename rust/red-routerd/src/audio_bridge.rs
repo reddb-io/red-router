@@ -238,8 +238,9 @@ pub(crate) fn select_model(
     }
     TRANSCRIPTION_MODELS
         .iter()
+        .copied()
         .find(|candidate| usable(candidate) == Some(true))
-        .map(|candidate| (*candidate).to_owned())
+        .map(str::to_owned)
 }
 
 /// Node's lenient `Buffer.from(text, "base64")`: URL-safe letters accepted,

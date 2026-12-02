@@ -20,8 +20,9 @@
 //! Native equivalents of the legacy collaborators:
 //! - Capabilities, combos and "usable credentials" come from the calling
 //!   key's own model listing ([`VisionCatalog`], built from the daemon's
-//!   `/v1/models` rows): a model is usable when the key can list it, sees
-//!   when its row (else the bundled model specs) says so, and a combo's
+//!   `/v1/models` rows): a model is usable when the key lists it or another
+//!   model of its provider (the legacy check was per provider connection),
+//!   sees when its row (else the bundled model specs) says so, and a combo's
 //!   members are its listed `members`. Native combos only target provider
 //!   models, so the legacy `combo-ref` recursion and the model-to-combo
 //!   mappings have no counterpart; account lockouts are left to the router.
