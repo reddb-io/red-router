@@ -1,0 +1,1657 @@
+{
+ "cases": [
+  {
+   "kind": "credential-kind",
+   "input": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+   "looksLikeServiceAccountJson": true,
+   "isExpressApiKey": false
+  },
+  {
+   "kind": "credential-kind",
+   "input": "  {\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}\n",
+   "looksLikeServiceAccountJson": true,
+   "isExpressApiKey": false
+  },
+  {
+   "kind": "credential-kind",
+   "input": "AIzaSyExpressKey",
+   "looksLikeServiceAccountJson": false,
+   "isExpressApiKey": true
+  },
+  {
+   "kind": "credential-kind",
+   "input": "  ",
+   "looksLikeServiceAccountJson": false,
+   "isExpressApiKey": false
+  },
+  {
+   "kind": "credential-kind",
+   "input": "",
+   "looksLikeServiceAccountJson": false,
+   "isExpressApiKey": false
+  },
+  {
+   "kind": "credential-kind",
+   "input": "[1,2]",
+   "looksLikeServiceAccountJson": false,
+   "isExpressApiKey": true
+  },
+  {
+   "kind": "credential-kind",
+   "input": "\"quoted\"",
+   "looksLikeServiceAccountJson": false,
+   "isExpressApiKey": true
+  },
+  {
+   "kind": "credential-kind",
+   "input": "42",
+   "looksLikeServiceAccountJson": false,
+   "isExpressApiKey": true
+  },
+  {
+   "kind": "credential-kind",
+   "input": "null",
+   "looksLikeServiceAccountJson": false,
+   "isExpressApiKey": true
+  },
+  {
+   "kind": "credential-kind",
+   "input": "{}",
+   "looksLikeServiceAccountJson": true,
+   "isExpressApiKey": false
+  },
+  {
+   "kind": "credential-kind",
+   "input": "{not json",
+   "looksLikeServiceAccountJson": false,
+   "isExpressApiKey": true
+  },
+  {
+   "kind": "credential-kind",
+   "input": "AQ.Ab8RN6express",
+   "looksLikeServiceAccountJson": false,
+   "isExpressApiKey": true
+  },
+  {
+   "kind": "parse-error",
+   "input": "{not json",
+   "error": "Vertex AI requires a valid Service Account JSON as the API key"
+  },
+  {
+   "kind": "parse-error",
+   "input": "{\"web\":{\"client_id\":\"x\"}}",
+   "error": "OAuth client JSON is not a Service Account key; create a Service Account JSON key or provide an OAuth access token"
+  },
+  {
+   "kind": "parse-error",
+   "input": "{\"installed\":{\"client_id\":\"x\"}}",
+   "error": "OAuth client JSON is not a Service Account key; create a Service Account JSON key or provide an OAuth access token"
+  },
+  {
+   "kind": "parse-error",
+   "input": "{\"client_email\":\"a@b\"}",
+   "error": "Service Account JSON is missing required fields (client_email or private_key)"
+  },
+  {
+   "kind": "parse-error",
+   "input": "{\"private_key\":\"k\"}",
+   "error": "Service Account JSON is missing required fields (client_email or private_key)"
+  },
+  {
+   "kind": "parse-error",
+   "input": "{}",
+   "error": "Service Account JSON is missing required fields (client_email or private_key)"
+  },
+  {
+   "kind": "parse-error",
+   "input": "{\"client_email\":\"\",\"private_key\":\"k\"}",
+   "error": "Service Account JSON is missing required fields (client_email or private_key)"
+  },
+  {
+   "kind": "mint",
+   "name": "mint",
+   "nowMs": 1800000000000,
+   "clientEmail": "svc@sa-project.iam.gserviceaccount.com",
+   "privateKeyId": "kid-123",
+   "scopes": [
+    "https://www.googleapis.com/auth/cloud-platform",
+    "https://www.googleapis.com/auth/generative-language.retriever"
+   ],
+   "payload": {
+    "iss": "svc@sa-project.iam.gserviceaccount.com",
+    "sub": "svc@sa-project.iam.gserviceaccount.com",
+    "aud": "https://oauth2.googleapis.com/token",
+    "iat": 1800000000,
+    "exp": 1800003600,
+    "scope": "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/generative-language.retriever"
+   },
+   "header": {
+    "alg": "RS256",
+    "kid": "kid-123"
+   },
+   "assertionStub": "assertion-stub-1",
+   "exchange": {
+    "url": "https://oauth2.googleapis.com/token",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/x-www-form-urlencoded"
+    },
+    "body": "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=assertion-stub-1"
+   },
+   "token": "ya29.minted",
+   "cachedExpiresAtMs": 1800003600000
+  },
+  {
+   "kind": "cache",
+   "name": "cache",
+   "steps": [
+    {
+     "offsetMs": 0,
+     "fetched": true,
+     "token": "ya29.first"
+    },
+    {
+     "offsetMs": 1000,
+     "fetched": false,
+     "token": "ya29.first"
+    },
+    {
+     "offsetMs": 3539999,
+     "fetched": false,
+     "token": "ya29.first"
+    },
+    {
+     "offsetMs": 3540000,
+     "fetched": true,
+     "token": "ya29.second"
+    }
+   ],
+   "expiresAtMs": 7140000
+  },
+  {
+   "kind": "exchange-error",
+   "name": "rejected",
+   "error": "Failed to exchange JWT for Vertex access token: 400 {\"error\":\"invalid_grant\",\"error_description\":\"Invalid JWT Signature.\"}"
+  },
+  {
+   "kind": "exchange-error",
+   "name": "no-token",
+   "error": "Vertex AI token exchange succeeded but no access_token found"
+  },
+  {
+   "kind": "model",
+   "model": "gemini-2.5-pro",
+   "normalized": "gemini-2.5-pro",
+   "transport": "gemini",
+   "targetFormat": null,
+   "express": true
+  },
+  {
+   "kind": "model",
+   "model": "vertex/gemini-2.5-flash",
+   "normalized": "gemini-2.5-flash",
+   "transport": "gemini",
+   "targetFormat": null,
+   "express": true
+  },
+  {
+   "kind": "model",
+   "model": "vp/claude-opus-4-5",
+   "normalized": "claude-opus-4-5",
+   "transport": "anthropic",
+   "targetFormat": "claude",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "google/gemini-2.5-pro",
+   "normalized": "gemini-2.5-pro",
+   "transport": "gemini",
+   "targetFormat": null,
+   "express": true
+  },
+  {
+   "kind": "model",
+   "model": "anthropic/claude-sonnet-4-5",
+   "normalized": "claude-sonnet-4-5",
+   "transport": "anthropic",
+   "targetFormat": "claude",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "mistralai/mistral-medium-3",
+   "normalized": "mistral-medium-3",
+   "transport": "mistral",
+   "targetFormat": "openai",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "publishers/google/models/gemini-2.5-pro",
+   "normalized": "gemini-2.5-pro",
+   "transport": "gemini",
+   "targetFormat": null,
+   "express": true
+  },
+  {
+   "kind": "model",
+   "model": "projects/p/locations/us-east5/publishers/anthropic/models/claude-opus-4-1@20250805",
+   "normalized": "claude-opus-4-1@20250805",
+   "transport": "anthropic",
+   "targetFormat": "claude",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "meta/models/llama-4-maverick",
+   "normalized": "meta/llama-4-maverick",
+   "transport": "openai",
+   "targetFormat": "openai",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "grok-4.3",
+   "normalized": "xai/grok-4.3",
+   "transport": "openai",
+   "targetFormat": "openai",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "xai/grok-4.6",
+   "normalized": "xai/grok-4.6",
+   "transport": "openai",
+   "targetFormat": "openai",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "deepseek-v3.2-maas",
+   "normalized": "deepseek-ai/deepseek-v3.2-maas",
+   "transport": "openai",
+   "targetFormat": "openai",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "qwen3-coder",
+   "normalized": "qwen/qwen3-coder",
+   "transport": "openai",
+   "targetFormat": "openai",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "llama-3.3-70b",
+   "normalized": "meta/llama-3.3-70b",
+   "transport": "openai",
+   "targetFormat": "openai",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "glm-5-maas",
+   "normalized": "zai-org/glm-5-maas",
+   "transport": "openai",
+   "targetFormat": "openai",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "gpt-oss-120b-maas",
+   "normalized": "openai/gpt-oss-120b-maas",
+   "transport": "openai",
+   "targetFormat": "openai",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "kimi-k2",
+   "normalized": "moonshotai/kimi-k2",
+   "transport": "openai",
+   "targetFormat": "openai",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "minimax-m2",
+   "normalized": "minimaxai/minimax-m2",
+   "transport": "openai",
+   "targetFormat": "openai",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "deepseek-ai/deepseek-v3.2-maas",
+   "normalized": "deepseek-ai/deepseek-ai/deepseek-v3.2-maas",
+   "transport": "openai",
+   "targetFormat": "openai",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "mistral-small-2503",
+   "normalized": "mistral-small-2503",
+   "transport": "mistral",
+   "targetFormat": "openai",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": "Claude-Haiku-4-5",
+   "normalized": "Claude-Haiku-4-5",
+   "transport": "anthropic",
+   "targetFormat": "claude",
+   "express": false
+  },
+  {
+   "kind": "model",
+   "model": " gemini-2.5-flash ",
+   "normalized": "gemini-2.5-flash",
+   "transport": "gemini",
+   "targetFormat": null,
+   "express": true
+  },
+  {
+   "kind": "model",
+   "model": "codestral-2",
+   "normalized": "codestral-2",
+   "transport": "gemini",
+   "targetFormat": null,
+   "express": false
+  },
+  {
+   "kind": "url",
+   "set": "sa",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "gemini-2.5-pro",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/us-central1/publishers/google/models/gemini-2.5-pro:generateContent"
+  },
+  {
+   "kind": "url",
+   "set": "sa",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "gemini-2.5-pro",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/us-central1/publishers/google/models/gemini-2.5-pro:streamGenerateContent?alt=sse"
+  },
+  {
+   "kind": "url",
+   "set": "sa",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "claude-opus-4-5",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/us-central1/publishers/anthropic/models/claude-opus-4-5:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "sa",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "claude-opus-4-5",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/us-central1/publishers/anthropic/models/claude-opus-4-5:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "sa",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "mistral-medium-3",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/us-central1/publishers/mistralai/models/mistral-medium-3:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "sa",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "mistral-medium-3",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/us-central1/publishers/mistralai/models/mistral-medium-3:streamRawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "sa",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "xai/grok-4.6",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "sa",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "xai/grok-4.6",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "sa",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "sa",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "saConfigured",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "projectId": "configured",
+     "region": "europe-west4"
+    }
+   },
+   "model": "gemini-2.5-pro",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/google/models/gemini-2.5-pro:generateContent"
+  },
+  {
+   "kind": "url",
+   "set": "saConfigured",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "projectId": "configured",
+     "region": "europe-west4"
+    }
+   },
+   "model": "gemini-2.5-pro",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/google/models/gemini-2.5-pro:streamGenerateContent?alt=sse"
+  },
+  {
+   "kind": "url",
+   "set": "saConfigured",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "projectId": "configured",
+     "region": "europe-west4"
+    }
+   },
+   "model": "claude-opus-4-5",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/anthropic/models/claude-opus-4-5:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "saConfigured",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "projectId": "configured",
+     "region": "europe-west4"
+    }
+   },
+   "model": "claude-opus-4-5",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/anthropic/models/claude-opus-4-5:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "saConfigured",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "projectId": "configured",
+     "region": "europe-west4"
+    }
+   },
+   "model": "mistral-medium-3",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/mistralai/models/mistral-medium-3:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "saConfigured",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "projectId": "configured",
+     "region": "europe-west4"
+    }
+   },
+   "model": "mistral-medium-3",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/europe-west4/publishers/mistralai/models/mistral-medium-3:streamRawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "saConfigured",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "projectId": "configured",
+     "region": "europe-west4"
+    }
+   },
+   "model": "xai/grok-4.6",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "saConfigured",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "projectId": "configured",
+     "region": "europe-west4"
+    }
+   },
+   "model": "xai/grok-4.6",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "saConfigured",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "projectId": "configured",
+     "region": "europe-west4"
+    }
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "saConfigured",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"project_id\":\"sa-project\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "projectId": "configured",
+     "region": "europe-west4"
+    }
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/sa-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "saNoProject",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "project": "alt-project"
+    }
+   },
+   "model": "gemini-2.5-pro",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/alt-project/locations/us-central1/publishers/google/models/gemini-2.5-pro:generateContent"
+  },
+  {
+   "kind": "url",
+   "set": "saNoProject",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "project": "alt-project"
+    }
+   },
+   "model": "gemini-2.5-pro",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/alt-project/locations/us-central1/publishers/google/models/gemini-2.5-pro:streamGenerateContent?alt=sse"
+  },
+  {
+   "kind": "url",
+   "set": "saNoProject",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "project": "alt-project"
+    }
+   },
+   "model": "claude-opus-4-5",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/alt-project/locations/us-central1/publishers/anthropic/models/claude-opus-4-5:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "saNoProject",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "project": "alt-project"
+    }
+   },
+   "model": "claude-opus-4-5",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/alt-project/locations/us-central1/publishers/anthropic/models/claude-opus-4-5:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "saNoProject",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "project": "alt-project"
+    }
+   },
+   "model": "mistral-medium-3",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/alt-project/locations/us-central1/publishers/mistralai/models/mistral-medium-3:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "saNoProject",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "project": "alt-project"
+    }
+   },
+   "model": "mistral-medium-3",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/alt-project/locations/us-central1/publishers/mistralai/models/mistral-medium-3:streamRawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "saNoProject",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "project": "alt-project"
+    }
+   },
+   "model": "xai/grok-4.6",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/alt-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "saNoProject",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "project": "alt-project"
+    }
+   },
+   "model": "xai/grok-4.6",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/alt-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "saNoProject",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "project": "alt-project"
+    }
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/alt-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "saNoProject",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}",
+    "providerSpecificData": {
+     "project": "alt-project"
+    }
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/alt-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "saNothing",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "gemini-2.5-pro",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/unknown-project/locations/us-central1/publishers/google/models/gemini-2.5-pro:generateContent"
+  },
+  {
+   "kind": "url",
+   "set": "saNothing",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "gemini-2.5-pro",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/unknown-project/locations/us-central1/publishers/google/models/gemini-2.5-pro:streamGenerateContent?alt=sse"
+  },
+  {
+   "kind": "url",
+   "set": "saNothing",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "claude-opus-4-5",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/unknown-project/locations/us-central1/publishers/anthropic/models/claude-opus-4-5:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "saNothing",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "claude-opus-4-5",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/unknown-project/locations/us-central1/publishers/anthropic/models/claude-opus-4-5:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "saNothing",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "mistral-medium-3",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/unknown-project/locations/us-central1/publishers/mistralai/models/mistral-medium-3:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "saNothing",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "mistral-medium-3",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/unknown-project/locations/us-central1/publishers/mistralai/models/mistral-medium-3:streamRawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "saNothing",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "xai/grok-4.6",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/unknown-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "saNothing",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "xai/grok-4.6",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/unknown-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "saNothing",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/unknown-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "saNothing",
+   "credentials": {
+    "apiKey": "{\"type\":\"service_account\",\"private_key_id\":\"kid-123\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nstub\\n-----END PRIVATE KEY-----\\n\",\"client_email\":\"svc@sa-project.iam.gserviceaccount.com\"}"
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/unknown-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "express",
+   "credentials": {
+    "apiKey": "AIza/Express+Key="
+   },
+   "model": "gemini-2.5-pro",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-pro:generateContent?key=AIza%2FExpress%2BKey%3D"
+  },
+  {
+   "kind": "url",
+   "set": "express",
+   "credentials": {
+    "apiKey": "AIza/Express+Key="
+   },
+   "model": "gemini-2.5-pro",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-pro:streamGenerateContent?alt=sse&key=AIza%2FExpress%2BKey%3D"
+  },
+  {
+   "kind": "url",
+   "set": "express",
+   "credentials": {
+    "apiKey": "AIza/Express+Key="
+   },
+   "model": "claude-opus-4-5",
+   "stream": false,
+   "error": "Vertex partner models require project-scoped credentials; Express API keys support Gemini models only"
+  },
+  {
+   "kind": "url",
+   "set": "express",
+   "credentials": {
+    "apiKey": "AIza/Express+Key="
+   },
+   "model": "claude-opus-4-5",
+   "stream": true,
+   "error": "Vertex partner models require project-scoped credentials; Express API keys support Gemini models only"
+  },
+  {
+   "kind": "url",
+   "set": "express",
+   "credentials": {
+    "apiKey": "AIza/Express+Key="
+   },
+   "model": "mistral-medium-3",
+   "stream": false,
+   "error": "Vertex partner models require project-scoped credentials; Express API keys support Gemini models only"
+  },
+  {
+   "kind": "url",
+   "set": "express",
+   "credentials": {
+    "apiKey": "AIza/Express+Key="
+   },
+   "model": "mistral-medium-3",
+   "stream": true,
+   "error": "Vertex partner models require project-scoped credentials; Express API keys support Gemini models only"
+  },
+  {
+   "kind": "url",
+   "set": "express",
+   "credentials": {
+    "apiKey": "AIza/Express+Key="
+   },
+   "model": "xai/grok-4.6",
+   "stream": false,
+   "error": "Vertex partner models require project-scoped credentials; Express API keys support Gemini models only"
+  },
+  {
+   "kind": "url",
+   "set": "express",
+   "credentials": {
+    "apiKey": "AIza/Express+Key="
+   },
+   "model": "xai/grok-4.6",
+   "stream": true,
+   "error": "Vertex partner models require project-scoped credentials; Express API keys support Gemini models only"
+  },
+  {
+   "kind": "url",
+   "set": "express",
+   "credentials": {
+    "apiKey": "AIza/Express+Key="
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": false,
+   "error": "Vertex partner models require project-scoped credentials; Express API keys support Gemini models only"
+  },
+  {
+   "kind": "url",
+   "set": "express",
+   "credentials": {
+    "apiKey": "AIza/Express+Key="
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": true,
+   "error": "Vertex partner models require project-scoped credentials; Express API keys support Gemini models only"
+  },
+  {
+   "kind": "url",
+   "set": "expressProject",
+   "credentials": {
+    "apiKey": "AIza/Express+Key=",
+    "providerSpecificData": {
+     "projectId": "express-project",
+     "region": "asia-northeast1"
+    }
+   },
+   "model": "gemini-2.5-pro",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/express-project/locations/asia-northeast1/publishers/google/models/gemini-2.5-pro:generateContent?key=AIza%2FExpress%2BKey%3D"
+  },
+  {
+   "kind": "url",
+   "set": "expressProject",
+   "credentials": {
+    "apiKey": "AIza/Express+Key=",
+    "providerSpecificData": {
+     "projectId": "express-project",
+     "region": "asia-northeast1"
+    }
+   },
+   "model": "gemini-2.5-pro",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/express-project/locations/asia-northeast1/publishers/google/models/gemini-2.5-pro:streamGenerateContent?alt=sse&key=AIza%2FExpress%2BKey%3D"
+  },
+  {
+   "kind": "url",
+   "set": "expressProject",
+   "credentials": {
+    "apiKey": "AIza/Express+Key=",
+    "providerSpecificData": {
+     "projectId": "express-project",
+     "region": "asia-northeast1"
+    }
+   },
+   "model": "claude-opus-4-5",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/express-project/locations/asia-northeast1/publishers/anthropic/models/claude-opus-4-5:rawPredict?key=AIza%2FExpress%2BKey%3D"
+  },
+  {
+   "kind": "url",
+   "set": "expressProject",
+   "credentials": {
+    "apiKey": "AIza/Express+Key=",
+    "providerSpecificData": {
+     "projectId": "express-project",
+     "region": "asia-northeast1"
+    }
+   },
+   "model": "claude-opus-4-5",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/express-project/locations/asia-northeast1/publishers/anthropic/models/claude-opus-4-5:rawPredict?key=AIza%2FExpress%2BKey%3D"
+  },
+  {
+   "kind": "url",
+   "set": "expressProject",
+   "credentials": {
+    "apiKey": "AIza/Express+Key=",
+    "providerSpecificData": {
+     "projectId": "express-project",
+     "region": "asia-northeast1"
+    }
+   },
+   "model": "mistral-medium-3",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/express-project/locations/asia-northeast1/publishers/mistralai/models/mistral-medium-3:rawPredict?key=AIza%2FExpress%2BKey%3D"
+  },
+  {
+   "kind": "url",
+   "set": "expressProject",
+   "credentials": {
+    "apiKey": "AIza/Express+Key=",
+    "providerSpecificData": {
+     "projectId": "express-project",
+     "region": "asia-northeast1"
+    }
+   },
+   "model": "mistral-medium-3",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/express-project/locations/asia-northeast1/publishers/mistralai/models/mistral-medium-3:streamRawPredict?key=AIza%2FExpress%2BKey%3D"
+  },
+  {
+   "kind": "url",
+   "set": "expressProject",
+   "credentials": {
+    "apiKey": "AIza/Express+Key=",
+    "providerSpecificData": {
+     "projectId": "express-project",
+     "region": "asia-northeast1"
+    }
+   },
+   "model": "xai/grok-4.6",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/express-project/locations/global/endpoints/openapi/chat/completions?key=AIza%2FExpress%2BKey%3D"
+  },
+  {
+   "kind": "url",
+   "set": "expressProject",
+   "credentials": {
+    "apiKey": "AIza/Express+Key=",
+    "providerSpecificData": {
+     "projectId": "express-project",
+     "region": "asia-northeast1"
+    }
+   },
+   "model": "xai/grok-4.6",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/express-project/locations/global/endpoints/openapi/chat/completions?key=AIza%2FExpress%2BKey%3D"
+  },
+  {
+   "kind": "url",
+   "set": "expressProject",
+   "credentials": {
+    "apiKey": "AIza/Express+Key=",
+    "providerSpecificData": {
+     "projectId": "express-project",
+     "region": "asia-northeast1"
+    }
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/express-project/locations/global/endpoints/openapi/chat/completions?key=AIza%2FExpress%2BKey%3D"
+  },
+  {
+   "kind": "url",
+   "set": "expressProject",
+   "credentials": {
+    "apiKey": "AIza/Express+Key=",
+    "providerSpecificData": {
+     "projectId": "express-project",
+     "region": "asia-northeast1"
+    }
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/express-project/locations/global/endpoints/openapi/chat/completions?key=AIza%2FExpress%2BKey%3D"
+  },
+  {
+   "kind": "url",
+   "set": "expressConnectionProject",
+   "credentials": {
+    "apiKey": "AIzaKey",
+    "projectId": "connection-project"
+   },
+   "model": "gemini-2.5-pro",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/connection-project/locations/us-central1/publishers/google/models/gemini-2.5-pro:generateContent?key=AIzaKey"
+  },
+  {
+   "kind": "url",
+   "set": "expressConnectionProject",
+   "credentials": {
+    "apiKey": "AIzaKey",
+    "projectId": "connection-project"
+   },
+   "model": "gemini-2.5-pro",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/connection-project/locations/us-central1/publishers/google/models/gemini-2.5-pro:streamGenerateContent?alt=sse&key=AIzaKey"
+  },
+  {
+   "kind": "url",
+   "set": "expressConnectionProject",
+   "credentials": {
+    "apiKey": "AIzaKey",
+    "projectId": "connection-project"
+   },
+   "model": "claude-opus-4-5",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/connection-project/locations/us-central1/publishers/anthropic/models/claude-opus-4-5:rawPredict?key=AIzaKey"
+  },
+  {
+   "kind": "url",
+   "set": "expressConnectionProject",
+   "credentials": {
+    "apiKey": "AIzaKey",
+    "projectId": "connection-project"
+   },
+   "model": "claude-opus-4-5",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/connection-project/locations/us-central1/publishers/anthropic/models/claude-opus-4-5:rawPredict?key=AIzaKey"
+  },
+  {
+   "kind": "url",
+   "set": "expressConnectionProject",
+   "credentials": {
+    "apiKey": "AIzaKey",
+    "projectId": "connection-project"
+   },
+   "model": "mistral-medium-3",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/connection-project/locations/us-central1/publishers/mistralai/models/mistral-medium-3:rawPredict?key=AIzaKey"
+  },
+  {
+   "kind": "url",
+   "set": "expressConnectionProject",
+   "credentials": {
+    "apiKey": "AIzaKey",
+    "projectId": "connection-project"
+   },
+   "model": "mistral-medium-3",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/connection-project/locations/us-central1/publishers/mistralai/models/mistral-medium-3:streamRawPredict?key=AIzaKey"
+  },
+  {
+   "kind": "url",
+   "set": "expressConnectionProject",
+   "credentials": {
+    "apiKey": "AIzaKey",
+    "projectId": "connection-project"
+   },
+   "model": "xai/grok-4.6",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/connection-project/locations/global/endpoints/openapi/chat/completions?key=AIzaKey"
+  },
+  {
+   "kind": "url",
+   "set": "expressConnectionProject",
+   "credentials": {
+    "apiKey": "AIzaKey",
+    "projectId": "connection-project"
+   },
+   "model": "xai/grok-4.6",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/connection-project/locations/global/endpoints/openapi/chat/completions?key=AIzaKey"
+  },
+  {
+   "kind": "url",
+   "set": "expressConnectionProject",
+   "credentials": {
+    "apiKey": "AIzaKey",
+    "projectId": "connection-project"
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/connection-project/locations/global/endpoints/openapi/chat/completions?key=AIzaKey"
+  },
+  {
+   "kind": "url",
+   "set": "expressConnectionProject",
+   "credentials": {
+    "apiKey": "AIzaKey",
+    "projectId": "connection-project"
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/connection-project/locations/global/endpoints/openapi/chat/completions?key=AIzaKey"
+  },
+  {
+   "kind": "url",
+   "set": "bearer",
+   "credentials": {
+    "accessToken": "ya29.given",
+    "providerSpecificData": {
+     "projectId": "bearer-project"
+    }
+   },
+   "model": "gemini-2.5-pro",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/bearer-project/locations/us-central1/publishers/google/models/gemini-2.5-pro:generateContent"
+  },
+  {
+   "kind": "url",
+   "set": "bearer",
+   "credentials": {
+    "accessToken": "ya29.given",
+    "providerSpecificData": {
+     "projectId": "bearer-project"
+    }
+   },
+   "model": "gemini-2.5-pro",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/bearer-project/locations/us-central1/publishers/google/models/gemini-2.5-pro:streamGenerateContent?alt=sse"
+  },
+  {
+   "kind": "url",
+   "set": "bearer",
+   "credentials": {
+    "accessToken": "ya29.given",
+    "providerSpecificData": {
+     "projectId": "bearer-project"
+    }
+   },
+   "model": "claude-opus-4-5",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/bearer-project/locations/us-central1/publishers/anthropic/models/claude-opus-4-5:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "bearer",
+   "credentials": {
+    "accessToken": "ya29.given",
+    "providerSpecificData": {
+     "projectId": "bearer-project"
+    }
+   },
+   "model": "claude-opus-4-5",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/bearer-project/locations/us-central1/publishers/anthropic/models/claude-opus-4-5:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "bearer",
+   "credentials": {
+    "accessToken": "ya29.given",
+    "providerSpecificData": {
+     "projectId": "bearer-project"
+    }
+   },
+   "model": "mistral-medium-3",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/bearer-project/locations/us-central1/publishers/mistralai/models/mistral-medium-3:rawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "bearer",
+   "credentials": {
+    "accessToken": "ya29.given",
+    "providerSpecificData": {
+     "projectId": "bearer-project"
+    }
+   },
+   "model": "mistral-medium-3",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/bearer-project/locations/us-central1/publishers/mistralai/models/mistral-medium-3:streamRawPredict"
+  },
+  {
+   "kind": "url",
+   "set": "bearer",
+   "credentials": {
+    "accessToken": "ya29.given",
+    "providerSpecificData": {
+     "projectId": "bearer-project"
+    }
+   },
+   "model": "xai/grok-4.6",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/bearer-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "bearer",
+   "credentials": {
+    "accessToken": "ya29.given",
+    "providerSpecificData": {
+     "projectId": "bearer-project"
+    }
+   },
+   "model": "xai/grok-4.6",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/bearer-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "bearer",
+   "credentials": {
+    "accessToken": "ya29.given",
+    "providerSpecificData": {
+     "projectId": "bearer-project"
+    }
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": false,
+   "url": "https://aiplatform.googleapis.com/v1/projects/bearer-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "url",
+   "set": "bearer",
+   "credentials": {
+    "accessToken": "ya29.given",
+    "providerSpecificData": {
+     "projectId": "bearer-project"
+    }
+   },
+   "model": "deepseek-v3.2-maas",
+   "stream": true,
+   "url": "https://aiplatform.googleapis.com/v1/projects/bearer-project/locations/global/endpoints/openapi/chat/completions"
+  },
+  {
+   "kind": "headers",
+   "credentials": {
+    "accessToken": "ya29.given"
+   },
+   "stream": true,
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer ya29.given",
+    "Accept": "text/event-stream"
+   }
+  },
+  {
+   "kind": "headers",
+   "credentials": {
+    "accessToken": "ya29.given"
+   },
+   "stream": false,
+   "headers": {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer ya29.given"
+   }
+  },
+  {
+   "kind": "headers",
+   "credentials": {
+    "apiKey": "AIzaKey"
+   },
+   "stream": true,
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/event-stream"
+   }
+  },
+  {
+   "kind": "headers",
+   "credentials": {},
+   "stream": false,
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  {
+   "kind": "execute",
+   "name": "claude-messages",
+   "model": "vertex/claude-opus-4-5",
+   "stream": false,
+   "input": {
+    "model": "claude-opus-4-5",
+    "max_tokens": 100,
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "hi",
+        "cache_control": {
+         "type": "ephemeral",
+         "ttl": "1h"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "sent": {
+    "model": "claude-opus-4-5",
+    "body": {
+     "max_tokens": 100,
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "hi",
+         "cache_control": {
+          "type": "ephemeral",
+          "ttl": "1h"
+         }
+        }
+       ]
+      }
+     ],
+     "anthropic_version": "vertex-2023-10-16"
+    },
+    "stream": false
+   },
+   "answerContentType": "application/json",
+   "answer": "{\"ok\":true}"
+  },
+  {
+   "kind": "execute",
+   "name": "claude-ttl-legacy-model",
+   "model": "claude-3-5-sonnet-v2@20241022",
+   "stream": false,
+   "input": {
+    "model": "x",
+    "anthropic_version": "custom",
+    "system": [
+     {
+      "type": "text",
+      "text": "s",
+      "cache_control": {
+       "type": "ephemeral",
+       "ttl": "1h"
+      }
+     }
+    ],
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "hi",
+        "cache_control": {
+         "type": "ephemeral",
+         "ttl": "1h"
+        }
+       }
+      ]
+     }
+    ],
+    "tools": [
+     {
+      "name": "t",
+      "input_schema": {},
+      "cache_control": {
+       "type": "ephemeral",
+       "ttl": "1h"
+      }
+     }
+    ]
+   },
+   "sent": {
+    "model": "claude-3-5-sonnet-v2@20241022",
+    "body": {
+     "anthropic_version": "custom",
+     "system": [
+      {
+       "type": "text",
+       "text": "s",
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      }
+     ],
+     "messages": [
+      {
+       "role": "user",
+       "content": [
+        {
+         "type": "text",
+         "text": "hi",
+         "cache_control": {
+          "type": "ephemeral"
+         }
+        }
+       ]
+      }
+     ],
+     "tools": [
+      {
+       "name": "t",
+       "input_schema": {},
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      }
+     ]
+    },
+    "stream": false
+   },
+   "answerContentType": "application/json",
+   "answer": "{\"ok\":true}"
+  },
+  {
+   "kind": "execute",
+   "name": "claude-gemini-shaped",
+   "model": "claude-sonnet-4-5",
+   "stream": false,
+   "input": {
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "a"
+       },
+       {
+        "text": "b"
+       }
+      ]
+     },
+     {
+      "role": "model",
+      "parts": [
+       {
+        "text": "c"
+       }
+      ]
+     }
+    ],
+    "systemInstruction": {
+     "parts": [
+      {
+       "text": "sys"
+      }
+     ]
+    },
+    "generationConfig": {
+     "maxOutputTokens": 77
+    }
+   },
+   "sent": {
+    "model": "claude-sonnet-4-5",
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "ab"
+      },
+      {
+       "role": "assistant",
+       "content": "c"
+      }
+     ],
+     "max_tokens": 77,
+     "system": "sys",
+     "anthropic_version": "vertex-2023-10-16"
+    },
+    "stream": false
+   },
+   "answerContentType": "application/json",
+   "answer": "{\"ok\":true}"
+  },
+  {
+   "kind": "execute",
+   "name": "claude-stream-synthesized",
+   "model": "claude-opus-4-5",
+   "stream": true,
+   "input": {
+    "model": "claude-opus-4-5",
+    "max_tokens": 10,
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ]
+   },
+   "sent": {
+    "model": "claude-opus-4-5",
+    "body": {
+     "max_tokens": 10,
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "anthropic_version": "vertex-2023-10-16"
+    },
+    "stream": true
+   },
+   "answerContentType": "text/event-stream",
+   "answer": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-opus-4-5\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":0,\"cache_read_input_tokens\":2}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hmm\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"get\",\"input\":{}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"q\\\":1}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":3,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":3}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+  },
+  {
+   "kind": "execute",
+   "name": "claude-stream-minimal",
+   "model": "claude-opus-4-5",
+   "stream": true,
+   "input": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "max_tokens": 1
+   },
+   "sent": {
+    "model": "claude-opus-4-5",
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "max_tokens": 1,
+     "anthropic_version": "vertex-2023-10-16"
+    },
+    "stream": true
+   },
+   "answerContentType": "text/event-stream",
+   "answer": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1800000000000\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":0,\"output_tokens\":0}}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":0}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+  },
+  {
+   "kind": "execute",
+   "name": "gemini-model-normalized",
+   "model": "vertex/gemini-2.5-pro",
+   "stream": true,
+   "input": {
+    "model": "google/gemini-2.5-pro",
+    "contents": []
+   },
+   "sent": {
+    "model": "gemini-2.5-pro",
+    "body": {
+     "model": "gemini-2.5-pro",
+     "contents": []
+    },
+    "stream": true
+   },
+   "answerContentType": "application/json",
+   "answer": "{\"ok\":true}"
+  },
+  {
+   "kind": "execute",
+   "name": "maas-model-normalized",
+   "model": "grok-4.3",
+   "stream": false,
+   "input": {
+    "model": "grok-4.3",
+    "messages": []
+   },
+   "sent": {
+    "model": "xai/grok-4.3",
+    "body": {
+     "model": "xai/grok-4.3",
+     "messages": []
+    },
+    "stream": false
+   },
+   "answerContentType": "application/json",
+   "answer": "{\"ok\":true}"
+  }
+ ]
+}

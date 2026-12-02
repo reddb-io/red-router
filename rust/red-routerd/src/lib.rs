@@ -75,7 +75,9 @@ pub mod fastllm_supervisor;
 mod fish_audio;
 mod gitlab_duo;
 mod global_settings;
+mod google_service_account;
 mod guardrail_filters;
+// The Vertex AI service-account account (rows 4, 5 and 11).
 mod guardrail_pii;
 mod guardrails;
 mod icon_url;
@@ -150,6 +152,7 @@ mod openai_content;
 mod opencode_geo_block;
 pub mod opencode_go;
 mod tenant_password;
+mod vertex;
 mod web_tools;
 // The preset helpers are only called by the tests; the dashboard fills presets.
 #[cfg_attr(not(test), allow(dead_code))]

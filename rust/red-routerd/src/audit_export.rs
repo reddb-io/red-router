@@ -1,7 +1,7 @@
+use crate::google_service_account;
 use crate::storage::{Database, StoredAuditOutboxEvent, StoredUsageExport, StoredUsageExportEvent};
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use futures_util::StreamExt;
-use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use reqwest::{Client, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -17,7 +17,6 @@ use zeroize::Zeroizing;
 
 const BIGQUERY_SCOPE: &str = "https://www.googleapis.com/auth/bigquery";
 const BIGQUERY_API: &str = "https://bigquery.googleapis.com/bigquery/v2/";
-const GOOGLE_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 const MAX_BATCH_BYTES: usize = 9 * 1024 * 1024;
 const MAX_BATCH_ROWS: usize = 500;
@@ -40,37 +39,6 @@ pub struct BigQueryAuditConfig {
     pub api_key_ids: Vec<String>,
 }
 
-#[derive(Deserialize)]
-struct RawServiceAccountKey {
-    #[serde(default)]
-    r#type: String,
-    client_email: String,
-    private_key: String,
-    #[serde(default = "default_token_uri")]
-    token_uri: String,
-}
-
-struct ServiceAccountKey {
-    client_email: String,
-    private_key: Zeroizing<String>,
-}
-
-#[derive(Serialize)]
-struct ServiceAccountClaims<'a> {
-    iss: &'a str,
-    scope: &'static str,
-    aud: &'a str,
-    iat: i64,
-    exp: i64,
-}
-
-#[derive(Deserialize)]
-struct TokenResponse {
-    access_token: String,
-    #[serde(default = "default_token_ttl")]
-    expires_in: i64,
-}
-
 struct CachedToken {
     value: Zeroizing<String>,
     expires_at_unix_ms: i64,
@@ -78,7 +46,7 @@ struct CachedToken {
 
 pub struct BigQueryAuditSink {
     config: BigQueryAuditConfig,
-    key: ServiceAccountKey,
+    key: google_service_account::ServiceAccountKey,
     client: Client,
     token: Mutex<Option<CachedToken>>,
     api_base: Url,
@@ -191,21 +159,37 @@ impl BigQueryAuditConfig {
 impl BigQueryAuditSink {
     pub fn new(config: BigQueryAuditConfig) -> Result<Self, &'static str> {
         config.validate()?;
-        let raw: RawServiceAccountKey = serde_json::from_str(config.service_account_json.as_str())
-            .map_err(|_| "BigQuery service account JSON is invalid")?;
-        if !raw.r#type.is_empty() && raw.r#type != "service_account" {
+        let mut key = google_service_account::parse_key(config.service_account_json.as_str())
+            .map_err(|error| match error {
+                google_service_account::KeyError::OAuthClient => {
+                    "BigQuery credential must be a service account"
+                }
+                google_service_account::KeyError::NotJson
+                | google_service_account::KeyError::MissingFields => {
+                    "BigQuery service account JSON is invalid"
+                }
+            })?;
+        if key
+            .key_type
+            .as_deref()
+            .is_some_and(|kind| !kind.is_empty() && kind != "service_account")
+        {
             return Err("BigQuery credential must be a service account");
         }
-        if raw.client_email.is_empty() || raw.client_email.len() > 320 {
+        if key.client_email.len() > 320 {
             return Err("BigQuery service account email is invalid");
         }
-        let encoded_private_key = Zeroizing::new(raw.private_key);
-        let private_key = Zeroizing::new(encoded_private_key.replace("\\n", "\n"));
-        if private_key.len() > 64 * 1024 {
+        key.private_key = Zeroizing::new(key.private_key.replace("\\n", "\n"));
+        if key.private_key.len() > 64 * 1024 {
             return Err("BigQuery private key is too large");
         }
-        let token_uri = Url::parse(&raw.token_uri).map_err(|_| "BigQuery token URI is invalid")?;
-        if token_uri.as_str() != GOOGLE_TOKEN_URI {
+        let token_uri = Url::parse(
+            key.token_uri
+                .as_deref()
+                .unwrap_or(google_service_account::TOKEN_URI),
+        )
+        .map_err(|_| "BigQuery token URI is invalid")?;
+        if token_uri.as_str() != google_service_account::TOKEN_URI {
             return Err("BigQuery token URI is not allowed");
         }
         let client = Client::builder()
@@ -215,10 +199,7 @@ impl BigQueryAuditSink {
             .map_err(|_| "cannot initialize BigQuery audit client")?;
         Ok(Self {
             config,
-            key: ServiceAccountKey {
-                client_email: raw.client_email,
-                private_key,
-            },
+            key,
             client,
             token: Mutex::new(None),
             api_base: Url::parse(BIGQUERY_API).map_err(|_| "BigQuery API URL is invalid")?,
@@ -233,51 +214,47 @@ impl BigQueryAuditSink {
                 return Ok(token.value.clone());
             }
         }
-        let now_seconds = now_unix_ms / 1_000;
-        let claims = ServiceAccountClaims {
-            iss: &self.key.client_email,
-            scope: BIGQUERY_SCOPE,
-            aud: self.token_uri.as_str(),
-            iat: now_seconds,
-            exp: now_seconds.saturating_add(3_600),
-        };
-        let key = EncodingKey::from_rsa_pem(self.key.private_key.as_bytes())
-            .map_err(|_| "BigQuery private key is invalid")?;
-        let assertion = Zeroizing::new(
-            encode(&Header::new(Algorithm::RS256), &claims, &key)
-                .map_err(|_| "cannot sign BigQuery service account assertion")?,
-        );
-        let form = {
-            let mut serializer = url::form_urlencoded::Serializer::new(String::new());
-            serializer.append_pair("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer");
-            serializer.append_pair("assertion", assertion.as_str());
-            serializer.finish()
-        };
-        let response = self
-            .client
-            .post(self.token_uri.clone())
-            .header("content-type", "application/x-www-form-urlencoded")
-            .body(form)
-            .send()
-            .await
-            .map_err(|_| "BigQuery token exchange unavailable")?;
-        if !response.status().is_success() {
-            return Err("BigQuery token exchange rejected");
-        }
-        let body = response
-            .bytes()
-            .await
-            .map_err(|_| "cannot read BigQuery token response")?;
-        if body.len() > MAX_RESPONSE_BYTES {
-            return Err("BigQuery token response is too large");
-        }
-        let response: TokenResponse =
-            serde_json::from_slice(&body).map_err(|_| "BigQuery token response is invalid")?;
-        if response.access_token.is_empty() || response.access_token.len() > 16 * 1024 {
-            return Err("BigQuery access token is invalid");
-        }
-        let ttl_ms = response.expires_in.clamp(60, 3_600).saturating_mul(1_000);
-        let value = Zeroizing::new(response.access_token);
+        let assertion = google_service_account::sign_assertion(
+            &self.key,
+            &google_service_account::AssertionShape {
+                scope: BIGQUERY_SCOPE,
+                legacy_vertex: false,
+            },
+            now_unix_ms / 1_000,
+        )
+        .map_err(|error| match error {
+            google_service_account::SignError::InvalidKey => "BigQuery private key is invalid",
+            google_service_account::SignError::Sign => {
+                "cannot sign BigQuery service account assertion"
+            }
+        })?;
+        let response = google_service_account::exchange(
+            &self.client,
+            self.token_uri.clone(),
+            assertion.as_str(),
+            MAX_RESPONSE_BYTES,
+        )
+        .await
+        .map_err(|error| match error {
+            google_service_account::ExchangeError::Unavailable { .. } => {
+                "BigQuery token exchange unavailable"
+            }
+            google_service_account::ExchangeError::Rejected { .. } => {
+                "BigQuery token exchange rejected"
+            }
+            google_service_account::ExchangeError::Unreadable { .. } => {
+                "BigQuery token response is too large"
+            }
+            google_service_account::ExchangeError::Invalid { .. } => {
+                "BigQuery token response is invalid"
+            }
+        })?;
+        let ttl_ms = response
+            .expires_in
+            .unwrap_or(3_600)
+            .clamp(60, 3_600)
+            .saturating_mul(1_000);
+        let value = response.access_token;
         *cached = Some(CachedToken {
             value: value.clone(),
             expires_at_unix_ms: now_unix_ms.saturating_add(ttl_ms),
@@ -2609,14 +2586,6 @@ fn random_owner() -> Result<String, &'static str> {
     let mut bytes = [0_u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| "cannot generate audit sink owner")?;
     Ok(hex::encode(bytes))
-}
-
-fn default_token_uri() -> String {
-    GOOGLE_TOKEN_URI.to_owned()
-}
-
-fn default_token_ttl() -> i64 {
-    3_600
 }
 
 #[cfg(test)]

@@ -552,6 +552,19 @@ pub async fn adopt_qoder_cn(
 }
 
 /// Adopt GitHub sessions only when the GitHub token can refresh Copilot directly.
+/// Adopt a staged Vertex AI connection (`vertex` or `vertex-partner`, an
+/// API key connection holding a service-account key file) without
+/// contacting Google: the key file becomes the refresh credential and the
+/// first bearer is minted at the first refresh.
+pub async fn adopt_vertex(
+    destination: &Path,
+    id: &str,
+    storage_key: &str,
+    legacy_key: &str,
+) -> Result<ProviderImport, &'static str> {
+    adopt_oauth(destination, id, storage_key, legacy_key, "vertex").await
+}
+
 pub async fn adopt_github(
     destination: &Path,
     id: &str,
@@ -606,13 +619,16 @@ async fn adopt_oauth(
         let staged_provider = text("provider")?;
         // A Cursor user API key connection is the legacy `cursor-api` provider.
         let cursor_api_key = provider == "cursor" && staged_provider == Some("cursor-api");
+        // A Vertex connection (legacy `vertex` or `vertex-partner`) is an API key
+        // connection whose key is a service-account key file.
+        let vertex = provider == "vertex";
         // A Qoder account authenticates with its key or token and never refreshes natively.
         let qoder_family = matches!(provider, "qoder" | "qoder-cn");
         // A GitLab personal access token connection is the legacy `gitlab` provider.
         let gitlab_pat = provider == "gitlab-duo" && staged_provider == Some("gitlab");
         // A Kimi Coding API key connection is the legacy `kimi-coding-apikey` provider.
         let kimi_api_key = provider == "kimi-coding" && staged_provider == Some(crate::kimi_coding::API_KEY_PROVIDER);
-        let provider_matches = staged_provider == Some(provider) || (provider == "agy" && staged_provider == Some("antigravity")) || cursor_api_key || kimi_api_key || gitlab_pat || (provider == "qoder-cn" && staged_provider == Some("qdcn"));
+        let provider_matches = staged_provider == Some(provider) || (provider == "agy" && staged_provider == Some("antigravity")) || cursor_api_key || kimi_api_key || gitlab_pat || (provider == "qoder-cn" && staged_provider == Some("qdcn")) || (vertex && staged_provider == Some("vertex-partner"));
         let ide_profile = provider == "agy" && staged_provider == Some("antigravity");
         // A Kiro API key login (legacy /api/oauth/kiro/api-key) is stored as an API key
         // connection, or as an OAuth one by older imports, with authMethod "api_key".
@@ -622,7 +638,7 @@ async fn adopt_oauth(
                 .is_some_and(|data| data.get("authMethod").and_then(serde_json::Value::as_str) == Some("api_key"));
         // A Muse Code connection is a device login (oauth) or a pasted META_API_KEY (apikey).
         let muse_api_key = provider == "muse-code" && text("auth_type")? == Some("apikey");
-        let auth_type_matches = if cursor_api_key || kimi_api_key || gitlab_pat { text("auth_type")? == Some("apikey") } else if qoder_family { matches!(text("auth_type")?, Some("oauth" | "apikey")) } else { text("auth_type")? == Some("oauth") || (kiro_api_key && text("auth_type")? == Some("apikey")) || muse_api_key };
+        let auth_type_matches = if cursor_api_key || kimi_api_key || gitlab_pat || vertex { text("auth_type")? == Some("apikey") } else if qoder_family { matches!(text("auth_type")?, Some("oauth" | "apikey")) } else { text("auth_type")? == Some("oauth") || (kiro_api_key && text("auth_type")? == Some("apikey")) || muse_api_key };
         if text("id")? != Some(id) || !provider_matches || !auth_type_matches { return Err("staged provider is not the expected OAuth session"); }
         let active = match object.get("is_active").and_then(serde_json::Value::as_i64) { Some(0) => false, Some(1) => true, _ => return Err("invalid staged provider status") };
         let priority = match object.get("priority") {
@@ -667,7 +683,7 @@ async fn adopt_oauth(
         // A transient cooldown (rate_limited_until) and the last error's
         // diagnostics are runtime health, not configuration: the adopted
         // connection starts with fresh availability state.
-        if !kiro_api_key && !cursor_api_key && !qoder_family && !gitlab_pat && !kimi_api_key && !muse_api_key && text("api_key")?.is_some_and(|value| !value.trim().is_empty()) { return Err("legacy provider configuration requires migration"); }
+        if !kiro_api_key && !cursor_api_key && !qoder_family && !gitlab_pat && !kimi_api_key && !muse_api_key && !vertex && text("api_key")?.is_some_and(|value| !value.trim().is_empty()) { return Err("legacy provider configuration requires migration"); }
         // The account group is a label with no routing effect (provider_groups).
         let group = legacy_group(text("group")?)?;
         let terminal = terminal_status_code(text("test_status")?)?;
@@ -697,6 +713,9 @@ async fn adopt_oauth(
         } else if kimi_api_key {
             let stored = text("api_key")?.filter(|value| !value.is_empty()).ok_or("legacy Kimi Coding API key is missing")?;
             crate::product::decrypt(stored, Some(legacy_key))?
+        } else if vertex {
+            let stored = text("api_key")?.filter(|value| !value.trim().is_empty()).ok_or("legacy Vertex credential is missing")?;
+            crate::product::decrypt(stored, Some(legacy_key))?
         } else if kiro_api_key || qoder_family {
             match text("api_key")?.filter(|value| !value.is_empty()) {
                 Some(stored) => crate::product::decrypt(stored, Some(legacy_key))?,
@@ -724,7 +743,8 @@ async fn adopt_oauth(
         let cursor_bearer_only = provider == "cursor" && !cursor_api_key && text("refresh_token")?.filter(|value| !value.is_empty()).is_none();
         let refresh = if provider == "github" {
             Zeroizing::new(access.to_string())
-        } else if kiro_api_key || qoder_family || gitlab_pat || kimi_api_key {
+        } else if kiro_api_key || qoder_family || gitlab_pat || kimi_api_key || vertex {
+            // A Vertex key file is read beside the metadata below.
             Zeroizing::new(String::new())
         } else if cursor_api_key {
             Zeroizing::new(access.to_string())
@@ -751,6 +771,8 @@ async fn adopt_oauth(
         let mut muse_static = false;
         // A GitLab account's completions endpoint follows its instance.
         let mut gitlab_upstream: Option<String> = None;
+        // A Vertex account's Gemini endpoint follows its project and region.
+        let mut vertex_upstream: Option<String> = None;
         let (access, refresh, session, parsed_expiry, parsed_email, upstream) = if provider == "codex" {
             let id_token = token("id_token")?;
             let parsed = crate::control_plane::parse_codex_auth(serde_json::json!({"auth_mode":"chatgpt", "tokens": {"access_token":access.as_str(),"refresh_token":refresh.as_str(),"id_token":id_token.as_str()}}))?;
@@ -914,6 +936,17 @@ async fn adopt_oauth(
             let session = Zeroizing::new(serde_json::json!({"cursor":specific,"apiKey":cursor_api_key}).to_string());
             if session.len() > 65_536 { return Err("legacy Cursor identity is too large"); }
             (access, refresh, session, expiry, None, crate::cursor::API_URL)
+        } else if vertex {
+            // Legacy VertexExecutor: the key file mints the bearer, its project_id wins
+            // over the connection's project, and the region defaults to us-central1.
+            for column in ["access_token", "refresh_token", "id_token"] {
+                if text(column)?.is_some_and(|value| !value.is_empty()) { return Err("legacy Vertex identity requires migration"); }
+            }
+            let adopted = crate::vertex::adopt(access.as_str(), text("project_id")?.map(str::trim), specific)?;
+            let session = Zeroizing::new(adopted.session().to_string());
+            vertex_upstream = Some(crate::vertex::gemini_base_url(&adopted.project, &adopted.region));
+            // No bearer yet: it is due for the mint at once.
+            (Zeroizing::new(crate::vertex::PENDING_ACCESS_TOKEN.to_owned()), adopted.service_account, session, 1, Some(adopted.client_email), crate::google_service_account::TOKEN_URI)
         } else if provider == "gitlab-duo" {
             // Legacy gitlab-duo mapTokens keeps the instance, the GitLab user and the cached
             // direct-access grant; refreshGitLabDuoToken reads the instance and an optional
@@ -1170,7 +1203,7 @@ async fn adopt_oauth(
         let mut expires = i64::try_from(parsed_expiry).map_err(|_| "invalid legacy OAuth expiry")?;
         if expires <= 0 { return Err("invalid legacy OAuth expiry"); }
         for field in ["expires_at", "token_expires_at"] {
-            if kiro_api_key || cursor_api_key || qoder_family || gitlab_pat || kimi_api_key || muse_static { break; }
+            if kiro_api_key || cursor_api_key || qoder_family || gitlab_pat || kimi_api_key || muse_static || vertex { break; }
             if let Some(value) = text(field)?.filter(|value| !value.trim().is_empty()) {
                 let parsed = time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).map_err(|_| "invalid legacy OAuth expiry")?;
                 let candidate = parsed.unix_timestamp();
@@ -1189,13 +1222,17 @@ async fn adopt_oauth(
         let session_cipher = crate::control_plane::encrypt(session.as_str(), &format!("{id}:oauth-session"), storage_key)?;
         sqlx::query("CREATE TABLE IF NOT EXISTS redrouter_legacy_provider_migration (provider_id TEXT PRIMARY KEY,source_enabled BIGINT NOT NULL)").execute(&mut db).await.map_err(|_| "cannot initialize provider migration state")?;
         sqlx::query("INSERT INTO redrouter_legacy_provider_migration VALUES (?,?)").bind(id).bind(i64::from(active)).execute(&mut db).await.map_err(|_| "provider migration state already exists")?;
-        let upstream = kiro_upstream.as_deref().or(muse_upstream.as_deref()).or(gitlab_upstream.as_deref()).unwrap_or(upstream);
-        let native_provider = if kimi_api_key { crate::kimi_coding::API_KEY_PROVIDER } else if gitlab_pat { "gitlab" } else { provider };
+        let upstream = kiro_upstream.as_deref().or(muse_upstream.as_deref()).or(gitlab_upstream.as_deref()).or(vertex_upstream.as_deref()).unwrap_or(upstream);
+        let native_provider = if kimi_api_key { crate::kimi_coding::API_KEY_PROVIDER } else if gitlab_pat { "gitlab" } else if vertex { staged_provider.unwrap_or(provider) } else { provider };
         sqlx::query("INSERT INTO redrouter_control_providers VALUES (?,?,?,?,0,1)").bind(id).bind(native_provider).bind(upstream).bind(access_cipher).execute(&mut db).await.map_err(|_| "cannot write OAuth provider")?;
         if matches!(provider, "kiro" | "cursor" | "gitlab-duo" | "qoder-cn") {
             // generateAssistantResponse, the Cursor API host, GitLab Code Suggestions and the Qoder
             // CN gateway are not OpenAI paths: the chat protocol is explicit.
             sqlx::query("INSERT INTO redrouter_control_provider_protocols (record_id,provider_id,protocol,revision) VALUES (?,?,'openai',1)").bind(format!("{id}:1")).bind(id).execute(&mut db).await.map_err(|_| "cannot write provider protocol")?;
+        }
+        if vertex {
+            // The legacy registry format is Gemini (generateContent on the publisher endpoint).
+            sqlx::query("INSERT INTO redrouter_control_provider_protocols (record_id,provider_id,protocol,revision) VALUES (?,?,'gemini',1)").bind(format!("{id}:1")).bind(id).execute(&mut db).await.map_err(|_| "cannot write provider protocol")?;
         }
         if provider == "kimi-coding" {
             // The legacy Kimi registry format is Claude: Messages requests pass through and chat

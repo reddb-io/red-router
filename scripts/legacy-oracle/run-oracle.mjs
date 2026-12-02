@@ -57,6 +57,7 @@ const ORACLES = {
   "web-tools": { script: "web-tools-oracle", arg: "source:open-sse", hooks: [], out: `${src}/web_tools_oracle.json` },
   "cursor-text": { script: "cursor-text-oracle", arg: "source:open-sse", hooks: [], out: `${src}/cursor_text_oracle.json` },
   "kimi-coding": { script: "kimi-coding-oracle", arg: "source:open-sse", hooks: [], out: `${src}/kimi_coding_oracle.json` },
+  "vertex": { script: "vertex-oracle", arg: "root-path", hooks: [], out: `${src}/vertex_oracle.json` },
   "gitlab-duo": { script: "gitlab-duo-oracle", arg: "root-path", hooks: [], out: `${src}/gitlab_duo_oracle.json` },
   "qoder": { script: "qoder-oracle", arg: "root-url", hooks: FULL, out: `${src}/qoder_oracle.json` },
   "codex-instructions": { script: "codex-instructions", arg: "module-url:open-sse/config/codexInstructions.ts", hooks: [], out: `${src}/codex_instructions.json` },

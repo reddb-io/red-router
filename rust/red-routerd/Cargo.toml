@@ -66,6 +66,9 @@ num-bigint = "0.4"
 zip = { version = "=9.5.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
+# Test RSA keys for the Google service-account assertions (already locked
+# through jsonwebtoken); no key material is committed.
+aws-lc-rs = "1.19"
 tempfile = "3"
 
 # scrypt protects stored credentials (N = 2^14, r = 8). Unoptimized, one
