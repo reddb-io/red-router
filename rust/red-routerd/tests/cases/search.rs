@@ -138,7 +138,15 @@ async fn search_accounts_fail_over_and_cache_like_the_legacy_route() {
         [("q=rust+lang&count=5".to_owned(), "brave-secret".to_owned())]
     );
 
-    // An identical request is answered from the cache, without usage.
+    // Serper's 500 cooled its account down, so the next request selects
+    // Brave directly (a different cache key, like the legacy route), and an
+    // identical request after it is answered from the cache, without usage.
+    let (status, body) = search(searcher, serde_json::json!({"query":"rust lang"})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["provider"], "brave-search");
+    assert_eq!(body["cached"], false);
+    assert_eq!(serper_bodies.lock().unwrap().len(), 1);
+    assert_eq!(brave_queries.lock().unwrap().len(), 2);
     let (status, body) = search(searcher, serde_json::json!({"query":"rust lang"})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["cached"], true);
@@ -147,7 +155,7 @@ async fn search_accounts_fail_over_and_cache_like_the_legacy_route() {
         serde_json::json!({"queries_used":0,"search_cost_usd":0})
     );
     assert_eq!(serper_bodies.lock().unwrap().len(), 1);
-    assert_eq!(brave_queries.lock().unwrap().len(), 1);
+    assert_eq!(brave_queries.lock().unwrap().len(), 2);
 
     // Serper's 500 cooled its account down, so an explicit request for it
     // answers the legacy rate-limited 429 without calling it.
