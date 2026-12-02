@@ -20,7 +20,7 @@
 
 use serde_json::{json, Value};
 use std::error::Error;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use std::io::{BufRead, Write};
 
 use crate::control_plane::mcp_server::{
     STDIO_HEARTBEAT_MS, STDIO_PID_HEADER, STDIO_SESSION_HEADER,
@@ -150,18 +150,29 @@ pub async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         }
     });
     eprintln!("[MCP] red-routerd MCP bridge (stdio transport) relaying to {base}");
-    let mut lines = BufReader::new(tokio::io::stdin()).lines();
-    let mut stdout = tokio::io::stdout();
+    // Standard input is read on its own thread (blocking reads), one line
+    // at a time, in order.
+    let (lines, mut incoming) = tokio::sync::mpsc::unbounded_channel::<std::io::Result<String>>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            let failed = line.is_err();
+            if lines.send(line).is_err() || failed {
+                break;
+            }
+        }
+    });
     let result = async {
-        while let Some(line) = lines.next_line().await? {
+        while let Some(line) = incoming.recv().await {
+            let line = line?;
             let line = line.trim();
             if line.is_empty() {
                 continue;
             }
             if let Some(reply) = relay_line(&relay, line).await {
-                stdout.write_all(reply.as_bytes()).await?;
-                stdout.write_all(b"\n").await?;
-                stdout.flush().await?;
+                let mut stdout = std::io::stdout().lock();
+                stdout.write_all(reply.as_bytes())?;
+                stdout.write_all(b"\n")?;
+                stdout.flush()?;
             }
         }
         Ok::<(), Box<dyn Error + Send + Sync>>(())
