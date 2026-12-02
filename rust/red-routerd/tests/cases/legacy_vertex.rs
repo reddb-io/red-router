@@ -251,7 +251,7 @@ async fn staged_vertex_service_account_mints_its_bearer_and_serves_gemini() {
             client
                 .put(format!("{base}/api/admin/combos/{id}"))
                 .bearer_auth(ADMIN_KEY)
-                .json(&serde_json::json!({"strategy":"priority","targets":[{"provider_id":"vertex-staged","model":model}]}))
+                .json(&serde_json::json!({"strategy":"priority","protocol":"gemini","targets":[{"provider_id":"vertex-staged","model":model}]}))
                 .send()
                 .await
                 .unwrap()
