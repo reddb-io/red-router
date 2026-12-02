@@ -65,5 +65,23 @@ async fn the_video_runtime_status_answers_loopback_admins() {
         assert_eq!(status["available"], false);
         assert!(status["reason"].is_string());
     }
+
+    // Legacy stats route: management auth, in-memory counters per modality.
+    let stats_url = format!("http://{address}/api/modality-bridge/stats");
+    let unauthenticated = client.get(&stats_url).send().await.unwrap();
+    assert_eq!(unauthenticated.status(), StatusCode::UNAUTHORIZED);
+    let response = client
+        .get(&stats_url)
+        .bearer_auth(ADMIN_KEY)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let stats: serde_json::Value = response.json().await.unwrap();
+    for modality in ["vision", "audio", "video"] {
+        assert_eq!(stats[modality]["attempts"], 0, "{modality}");
+        assert_eq!(stats[modality]["lastUsedAt"], serde_json::Value::Null);
+    }
     server.abort();
 }
