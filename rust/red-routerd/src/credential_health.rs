@@ -296,6 +296,25 @@ struct Timing {
     next_attempt_unix_ms: u64,
 }
 
+/// Legacy `credential.health.changed`, emitted after every recorded probe.
+fn health_changed(provider_id: &str, provider: &str, old_status: &str, new_status: &str) {
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        });
+    crate::live_events::publish(
+        "credential.health.changed",
+        serde_json::json!({
+            "connectionId": provider_id,
+            "provider": provider,
+            "oldStatus": old_status,
+            "newStatus": new_status,
+            "timestamp": timestamp,
+        }),
+    );
+}
+
 /// Scheduler and cache state, in memory like the legacy.
 #[derive(Default)]
 pub(crate) struct State {
@@ -324,6 +343,15 @@ impl State {
         interval_ms: u64,
     ) -> bool {
         let now = started_unix_ms.saturating_add(latency_ms);
+        // Legacy `getCredentialHealth(id)?.status` before the probe: the
+        // cached status while it is fresh.
+        let old_status = self
+            .health
+            .get(provider_id)
+            .filter(|health| {
+                started_unix_ms <= health.checked_at_unix_ms.saturating_add(CACHE_TTL_MS)
+            })
+            .map_or("unknown", |health| health.status);
         match probe {
             Probe::Skipped => false,
             Probe::Unsupported => {
@@ -363,6 +391,7 @@ impl State {
                     latency_ms,
                     checked_at_unix_ms: now,
                 });
+                health_changed(provider_id, provider, old_status, "active");
                 false
             }
             Probe::Invalid { error, kind, .. } => {
@@ -389,6 +418,7 @@ impl State {
                     latency_ms,
                     checked_at_unix_ms: now,
                 });
+                health_changed(provider_id, provider, old_status, "error");
                 true
             }
         }

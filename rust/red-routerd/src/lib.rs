@@ -113,6 +113,7 @@ pub mod legacy_tenant_users;
 pub mod legacy_usage_sinks;
 pub mod legacy_video_jobs;
 pub mod legacy_webhooks;
+pub mod live_events;
 mod log_redaction;
 mod login_guard;
 mod memory;
@@ -495,9 +496,63 @@ struct RequestLogger {
     pending: std::sync::Arc<std::sync::Mutex<Option<request_log::Pending>>>,
     /// The routing strategy of the request's routing events.
     strategy: &'static str,
+    /// The combo a combo request's dashboard events name.
+    combo_name: Option<String>,
+    /// When the request began (legacy combo `startTime`).
+    started: std::time::Instant,
+    /// The attempt the live dashboard shows in flight.
+    live_attempt: std::sync::Mutex<Option<live_events::AttemptStart>>,
+}
+
+impl Drop for RequestLogger {
+    fn drop(&mut self) {
+        // An attempt the request abandoned before it was recorded still ends
+        // on the dashboard, so its in-flight entry does not latch.
+        let open = self.live_attempt.get_mut().ok().and_then(Option::take);
+        if let Some(open) = open {
+            live_events::attempt_finished(
+                &open,
+                None,
+                "Request aborted",
+                self.combo_name.as_deref(),
+                u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            );
+        }
+    }
 }
 
 impl RequestLogger {
+    /// Legacy chat core `request.started` and, inside a combo,
+    /// `combo.target.attempt` for the attempt about to be sent.
+    fn start_attempt(&self, target_index: usize, provider: Option<&str>, model: &str) {
+        let start = live_events::AttemptStart {
+            id: format!(
+                "{}-{}",
+                self.request_id,
+                self.attempts.load(std::sync::atomic::Ordering::Relaxed)
+            ),
+            target_index,
+            provider: provider.unwrap_or_default().to_owned(),
+            model: model.to_owned(),
+            started: std::time::Instant::now(),
+        };
+        live_events::attempt_started(&start, self.combo_name.as_deref(), self.strategy);
+        let previous = self
+            .live_attempt
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.replace(start));
+        if let Some(previous) = previous {
+            live_events::attempt_finished(
+                &previous,
+                None,
+                "Request aborted",
+                self.combo_name.as_deref(),
+                u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            );
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn record(
         &self,
@@ -512,6 +567,20 @@ impl RequestLogger {
         let attempt = self
             .attempts
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let live = self
+            .live_attempt
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take());
+        if let Some(live) = live {
+            live_events::attempt_finished(
+                &live,
+                Some(status),
+                error,
+                self.combo_name.as_deref(),
+                u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            );
+        }
         // A later attempt means the earlier success was not the answer.
         let earlier = self.pending.lock().ok().and_then(|mut slot| slot.take());
         if let Some(mut earlier) = earlier {
@@ -10849,6 +10918,9 @@ async fn proxy_attempts(
                 Some(route) if combo_route => route.strategy.as_str(),
                 _ => "direct",
             },
+            combo_name: combo_route.then(|| requested_model.clone()),
+            started: request_started,
+            live_attempt: std::sync::Mutex::new(None),
         })
     });
     // Legacy enforceOutputTokenBudget: a chat-like request is checked against
@@ -12672,6 +12744,19 @@ async fn proxy_attempts(
             .map(|counter| ProviderLoadGuard::new(counter).tracked(in_flight_entry));
         let mut include_antigravity_project = true;
         let attempt_started = std::time::Instant::now();
+        if let Some(logger) = request_logger.as_ref() {
+            logger.start_attempt(
+                offset,
+                target
+                    .and_then(|target| target.provider_name.as_deref())
+                    .or_else(|| {
+                        live_provider
+                            .as_ref()
+                            .and_then(|provider| provider.provider_name.as_deref())
+                    }),
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            );
+        }
         // Legacy codexTransport = "websocket": the shaped request goes over the
         // Codex Responses WebSocket (not for compaction).
         let codex_websocket_attempt = codex_attempt
