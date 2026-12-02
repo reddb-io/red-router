@@ -28,7 +28,7 @@
 //! budget guard, routing strategy, combo tests, provider metrics, the
 //! compression settings and statistics, combo metrics and creation, the
 //! models catalog, resilience profiles, the database check, the fastest
-//! model ranking and the 1proxy tools) read and write native state with
+//! model ranking, the 1proxy tools and the tool search) read and write native state with
 //! the legacy result shapes. The other legacy tools (`UNPORTED_TOOLS`) are
 //! refused by name.
 //!
@@ -148,14 +148,53 @@ pub(crate) const STDIO_PID_HEADER: &str = "x-mcp-stdio-pid";
 pub(crate) const STDIO_HEARTBEAT_MS: i64 = 5_000;
 const STDIO_STALE_MS: i64 = 3 * STDIO_HEARTBEAT_MS;
 
-/// The legacy tools not served, refused by name: the LiteLLM pricing sync
-/// (the router has no LiteLLM source; its pricing keeps the imported synced
-/// layer and the operator overrides) and the RTK raw-output sample mining
-/// (raw-output retention is not ported, so there are no samples).
-const UNPORTED_TOOLS: [&str; 3] = [
-    "omniroute_sync_pricing",
-    "omniroute_rtk_discover",
-    "omniroute_rtk_learn",
+const PRICING: &str = "the router has no LiteLLM pricing source; its pricing keeps the imported synced layer and the operator overrides";
+const RTK: &str = "RTK raw-output retention is not ported, so there are no samples to mine";
+const RADAR: &str = "the Radar free-model catalog is not ported";
+const NOTION: &str = "the Notion integration is not ported (no native Notion credentials)";
+const OBSIDIAN: &str =
+    "the Obsidian integration is not ported (no native Obsidian vault or sync settings)";
+const CORPUS: &str = "the local corpus is not ported (no native corpus directory settings)";
+/// The legacy tools not served, refused by name with the reason: the
+/// LiteLLM pricing sync, the RTK raw-output sample mining, the Radar
+/// catalog and the Notion, Obsidian and local corpus context sources (whose
+/// settings the cutover refuses).
+const UNPORTED_TOOLS: [(&str, &str); 35] = [
+    ("omniroute_sync_pricing", PRICING),
+    ("omniroute_rtk_discover", RTK),
+    ("omniroute_rtk_learn", RTK),
+    ("omniroute_radar_catalog", RADAR),
+    ("notion_append_blocks", NOTION),
+    ("notion_get_database", NOTION),
+    ("notion_get_page", NOTION),
+    ("notion_list_block_children", NOTION),
+    ("notion_query_database", NOTION),
+    ("notion_search", NOTION),
+    ("obsidian_append_note", OBSIDIAN),
+    ("obsidian_check_status", OBSIDIAN),
+    ("obsidian_delete_note", OBSIDIAN),
+    ("obsidian_execute_command", OBSIDIAN),
+    ("obsidian_get_active_file", OBSIDIAN),
+    ("obsidian_get_document_map", OBSIDIAN),
+    ("obsidian_get_note_metadata", OBSIDIAN),
+    ("obsidian_get_periodic_note", OBSIDIAN),
+    ("obsidian_get_tags", OBSIDIAN),
+    ("obsidian_list_commands", OBSIDIAN),
+    ("obsidian_list_vault", OBSIDIAN),
+    ("obsidian_move_note", OBSIDIAN),
+    ("obsidian_open_file", OBSIDIAN),
+    ("obsidian_patch_note", OBSIDIAN),
+    ("obsidian_read_note", OBSIDIAN),
+    ("obsidian_search_simple", OBSIDIAN),
+    ("obsidian_search_structured", OBSIDIAN),
+    ("obsidian_sync_conflicts", OBSIDIAN),
+    ("obsidian_sync_resolve_conflict", OBSIDIAN),
+    ("obsidian_sync_status", OBSIDIAN),
+    ("obsidian_sync_trigger", OBSIDIAN),
+    ("obsidian_write_note", OBSIDIAN),
+    ("local_corpus_read", CORPUS),
+    ("local_corpus_search", CORPUS),
+    ("local_corpus_status", CORPUS),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -970,10 +1009,11 @@ pub(crate) async fn handle_message(message: &Value, context: &ToolContext) -> Op
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             let Some(tool) = served_tools().find(|tool| tool.name == name) else {
-                let message = if UNPORTED_TOOLS.contains(&name) {
-                    format!("MCP error -32602: Tool {name} is not available in this router yet")
-                } else {
-                    format!("MCP error -32602: Tool {name} not found")
+                let message = match UNPORTED_TOOLS.iter().find(|(tool, _)| *tool == name) {
+                    Some((_, reason)) => format!(
+                        "MCP error -32602: Tool {name} is not available in this router: {reason}"
+                    ),
+                    None => format!("MCP error -32602: Tool {name} not found"),
                 };
                 return Some(fail(id, -32602, &message));
             };
@@ -3152,6 +3192,12 @@ mod tests {
         assert_eq!(invalid["result"]["isError"], true);
         let unported = call("omniroute_sync_pricing", json!({}), "mcp-test-key").await;
         assert_eq!(unported["error"]["code"], -32602);
+        assert!(unported["error"]["message"]
+            .as_str()
+            .unwrap()
+            .ends_with(PRICING));
+        let radar = call("omniroute_radar_catalog", json!({}), "mcp-test-key").await;
+        assert!(radar["error"]["message"].as_str().unwrap().ends_with(RADAR));
         let listed = handle_message(
             &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
             &context("k"),
