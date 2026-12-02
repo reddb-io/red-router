@@ -1363,6 +1363,7 @@ mod tests {
         let context = Context::new(
             &settings,
             None,
+            &[],
             &json!({}),
             &axum::http::HeaderMap::new(),
             true,
@@ -1393,6 +1394,7 @@ mod tests {
         let context = Context::new(
             &assigned,
             Some("k"),
+            &[],
             &json!({}),
             &axum::http::HeaderMap::new(),
             true,
@@ -1470,6 +1472,7 @@ mod tests {
         let context = Context::new(
             &settings,
             None,
+            &[],
             &opt_out,
             &axum::http::HeaderMap::new(),
             false,
