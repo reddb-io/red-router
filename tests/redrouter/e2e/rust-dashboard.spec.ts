@@ -1,9 +1,26 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Route } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { build } from "vite";
+
+// The model catalog page also mounts the custom-models, aliases and capability-override panels.
+// Every fixture that renders it answers those panels with empty lists so their own error alerts
+// never compete with the catalog assertions.
+const MODEL_PANEL_FIXTURES: Record<string, unknown> = {
+  "/api/admin/model-aliases": { aliases: [], total: 0, offset: 0, limit: 50 },
+  "/api/admin/provider-models": { models: [], total: 0, offset: 0, limit: 50 },
+  "/api/admin/model-capability-overrides": { overrides: [] },
+};
+
+async function fulfillModelPanels(route: Route): Promise<boolean> {
+  const request = route.request();
+  const json = MODEL_PANEL_FIXTURES[new URL(request.url()).pathname];
+  if (!json) return false;
+  await route.fulfill({ json });
+  return true;
+}
 
 let directory: string;
 let server: Server;
@@ -130,14 +147,7 @@ test("playground sends a multi-turn conversation using the supplied client key",
 test("static dashboard uses Rust session and API routes", async ({ page, context }) => {
   const calls: Array<{ path: string; csrf: string | undefined }> = [];
   await page.route("**/api/**", async (route) => {
-    if (new URL(route.request().url()).pathname === "/api/admin/model-aliases") {
-      await route.fulfill({ json: { aliases: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
-    if (new URL(route.request().url()).pathname === "/api/admin/provider-models") {
-      await route.fulfill({ json: { models: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
+    if (await fulfillModelPanels(route)) return;
 
     const path = new URL(route.request().url()).pathname;
     calls.push({ path, csrf: route.request().headers()["x-red-router-csrf"] });
@@ -436,14 +446,7 @@ test("static dashboard manages OIDC through Rust without exposing or clearing th
   let saved: Record<string, unknown> | undefined;
   await context.addCookies([{ name: "redrouter_admin_csrf", value: "fixture-csrf", url: origin }]);
   await page.route("**/api/**", async (route) => {
-    if (new URL(route.request().url()).pathname === "/api/admin/model-aliases") {
-      await route.fulfill({ json: { aliases: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
-    if (new URL(route.request().url()).pathname === "/api/admin/provider-models") {
-      await route.fulfill({ json: { models: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
+    if (await fulfillModelPanels(route)) return;
 
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -523,14 +526,7 @@ test("static dashboard browses and refreshes the Rust models.dev catalog", async
   await context.addCookies([{ name: "redrouter_admin_csrf", value: "fixture-csrf", url: origin }]);
   let refreshes = 0;
   await page.route("**/api/**", async (route) => {
-    if (new URL(route.request().url()).pathname === "/api/admin/model-aliases") {
-      await route.fulfill({ json: { aliases: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
-    if (new URL(route.request().url()).pathname === "/api/admin/provider-models") {
-      await route.fulfill({ json: { models: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
+    if (await fulfillModelPanels(route)) return;
 
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -616,14 +612,7 @@ test("catalog pagination, filtering, unknown prices and provider failure recover
     cost: { input: index },
   }));
   await page.route("**/api/**", async (route) => {
-    if (new URL(route.request().url()).pathname === "/api/admin/model-aliases") {
-      await route.fulfill({ json: { aliases: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
-    if (new URL(route.request().url()).pathname === "/api/admin/provider-models") {
-      await route.fulfill({ json: { models: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
+    if (await fulfillModelPanels(route)) return;
 
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/auth/config")
@@ -682,14 +671,7 @@ test("static dashboard reads staged historical costs from the Rust API", async (
   await context.addCookies([{ name: "redrouter_admin_csrf", value: "fixture-csrf", url: origin }]);
   const queries: string[] = [];
   await page.route("**/api/**", async (route) => {
-    if (new URL(route.request().url()).pathname === "/api/admin/model-aliases") {
-      await route.fulfill({ json: { aliases: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
-    if (new URL(route.request().url()).pathname === "/api/admin/provider-models") {
-      await route.fulfill({ json: { models: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
+    if (await fulfillModelPanels(route)) return;
 
     const request = route.request();
     const url = new URL(request.url());
@@ -756,14 +738,7 @@ test("global catalog search paginates on the server and keeps provider identity"
   }));
   let failNext = true;
   await page.route("**/api/**", async (route) => {
-    if (new URL(route.request().url()).pathname === "/api/admin/model-aliases") {
-      await route.fulfill({ json: { aliases: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
-    if (new URL(route.request().url()).pathname === "/api/admin/provider-models") {
-      await route.fulfill({ json: { models: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
+    if (await fulfillModelPanels(route)) return;
 
     const url = new URL(route.request().url());
     if (url.pathname === "/api/auth/config") {
@@ -882,14 +857,7 @@ test("editing a restricted empty key preserves denial until explicitly changed",
   };
   const writes: Record<string, unknown>[] = [];
   await page.route("**/api/**", async (route) => {
-    if (new URL(route.request().url()).pathname === "/api/admin/model-aliases") {
-      await route.fulfill({ json: { aliases: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
-    if (new URL(route.request().url()).pathname === "/api/admin/provider-models") {
-      await route.fulfill({ json: { models: [], total: 0, offset: 0, limit: 50 } });
-      return;
-    }
+    if (await fulfillModelPanels(route)) return;
 
     const request = route.request();
     const path = new URL(request.url()).pathname;
