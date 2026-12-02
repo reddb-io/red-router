@@ -1128,12 +1128,10 @@ pub(crate) async fn run<H: VisionHost>(
         last_user_text(messages),
         runtime.task_aware,
     );
-    let cache_bounds = runtime.cache_enabled.then(|| {
-        (
-            runtime.cache_ttl_minutes * 60_000.0,
-            runtime.cache_max_entries,
-        )
-    });
+    let cache_bounds = runtime.cache_enabled.then_some((
+        runtime.cache_ttl_minutes * 60_000.0,
+        runtime.cache_max_entries,
+    ));
     let results =
         futures_util::future::join_all(limited.iter().enumerate().map(|(index, part)| {
             let prompt = &prompt;
@@ -1380,6 +1378,8 @@ mod tests {
     }
 
     type Answer = Result<(u16, String), String>;
+    type Scripted<'a> = (&'a str, Result<(u16, &'a str), &'a str>);
+    type Row<'a> = (&'a str, Option<bool>, Option<&'a [&'a str]>);
 
     struct FakeHost {
         answers: Mutex<Vec<(String, Answer)>>,
@@ -1387,7 +1387,7 @@ mod tests {
     }
 
     impl FakeHost {
-        fn new(answers: Vec<(&str, Result<(u16, &str), &str>)>) -> Self {
+        fn new(answers: Vec<Scripted>) -> Self {
             Self {
                 answers: Mutex::new(
                     answers
@@ -1429,7 +1429,7 @@ mod tests {
         }
     }
 
-    fn catalog(principal: &str, rows: &[(&str, Option<bool>, Option<&[&str]>)]) -> VisionCatalog {
+    fn catalog(principal: &str, rows: &[Row]) -> VisionCatalog {
         VisionCatalog {
             principal: principal.to_owned(),
             rows: Some(
@@ -1515,7 +1515,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_text_only_model_is_rerouted_unless_its_key_can_use_it() {
-        let rows: &[(&str, Option<bool>, Option<&[&str]>)] = &[
+        let rows: &[Row] = &[
             ("deepseek/deepseek-chat", Some(false), None),
             ("zai/glm-4.5v", Some(true), None),
             ("gemini/gemini-2.5-flash", Some(true), None),
