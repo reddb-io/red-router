@@ -94,6 +94,14 @@ pub struct StoredProviderModel {
     pub headers_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compat: Option<ModelCompat>,
+    /// The endpoints a custom model serves (legacy `supportedEndpoints`);
+    /// empty is the chat-only default.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supported_endpoints: Vec<String>,
+    /// The generation preset of a custom video model (legacy
+    /// `generationConfig.preset`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation_preset: Option<String>,
     /// Encrypted upstream request headers for this model (legacy
     /// `upstreamHeaders`), bound to the record ID. Values are write-only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -324,6 +332,8 @@ mod tests {
             visibility_only: false,
             headers_only: false,
             compat: None,
+            supported_endpoints: Vec::new(),
+            generation_preset: None,
             headers_ciphertext: None,
             revision: 1,
         };

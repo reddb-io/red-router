@@ -1129,7 +1129,7 @@ async fn custom_node_models_import_formats_that_dispatch_as_chat() {
     .unwrap();
     sqlx::raw_sql("CREATE TABLE key_value (namespace TEXT, key TEXT, value TEXT, PRIMARY KEY(namespace,key)); CREATE TABLE provider_nodes (id TEXT PRIMARY KEY, type TEXT, name TEXT, prefix TEXT, base_url TEXT, tenant_id TEXT);").execute(&mut input).await.unwrap();
     sqlx::query("INSERT INTO provider_nodes VALUES (?,'openai-compatible','Gateway','acme-gateway','https://gateway.example/v1','acme')").bind(id).execute(&mut input).await.unwrap();
-    sqlx::query("INSERT INTO key_value VALUES ('customModels',?,?)").bind(id).bind(r#"[{"id":"responses-model","name":"Responses","source":"manual","apiFormat":"responses","supportedEndpoints":["chat"]},{"id":"openai-model","source":"manual","apiFormat":"chat-completions","targetFormat":"openai"},{"id":"auto-model","source":"manual","targetFormat":""}]"#).execute(&mut input).await.unwrap();
+    sqlx::query("INSERT INTO key_value VALUES ('customModels',?,?)").bind(id).bind(r#"[{"id":"responses-model","name":"Responses","source":"manual","apiFormat":"responses","supportedEndpoints":["chat"]},{"id":"openai-model","source":"manual","apiFormat":"chat-completions","targetFormat":"openai"},{"id":"auto-model","source":"manual","targetFormat":""},{"id":"video-model","source":"manual","apiFormat":"video","supportedEndpoints":["videos"],"generationConfig":{"preset":"muapi-video-job"}}]"#).execute(&mut input).await.unwrap();
     input.close().await.unwrap();
     let file = Url::from_file_path(&destination).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
@@ -1152,17 +1152,30 @@ async fn custom_node_models_import_formats_that_dispatch_as_chat() {
         .await
         .unwrap();
     let report = legacy_models::import(&source, &destination).await.unwrap();
-    assert_eq!(report.imported, 3);
+    assert_eq!(report.imported, 4);
     let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
-    let mut ids: Vec<String> = db
-        .provider_models()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|model| model.metadata.id)
-        .collect();
+    let models = db.provider_models().await.unwrap();
+    // A custom model's endpoints and generation preset import with it; a
+    // chat-only list stays the native default.
+    for model in &models {
+        let video = model.metadata.id == "video-model";
+        assert_eq!(model.supported_endpoints, ["videos"][..usize::from(video)]);
+        assert_eq!(
+            model.generation_preset.as_deref(),
+            video.then_some("muapi-video-job")
+        );
+    }
+    let mut ids: Vec<String> = models.into_iter().map(|model| model.metadata.id).collect();
     ids.sort();
-    assert_eq!(ids, ["auto-model", "openai-model", "responses-model"]);
+    assert_eq!(
+        ids,
+        [
+            "auto-model",
+            "openai-model",
+            "responses-model",
+            "video-model"
+        ]
+    );
     db.close().await.unwrap();
     let mut input = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
         .await

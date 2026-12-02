@@ -17,6 +17,63 @@ pub(crate) struct ModelOverrides {
     compat: HashMap<String, crate::storage::ModelCompat>,
     /// The operator capability overrides (legacy `model_capability_overrides`).
     capabilities: super::model_capability_overrides::CapabilityOverrides,
+    /// What the custom models declare beyond chat, keyed by record ID.
+    endpoints: HashMap<String, CustomEndpoints>,
+}
+
+/// The endpoints a custom model serves and its generation preset (legacy
+/// `supportedEndpoints` and `generationConfig.preset`).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CustomEndpoints {
+    pub(crate) supported: Vec<String>,
+    pub(crate) preset: Option<String>,
+}
+
+/// Legacy `MODEL_SUPPORTED_ENDPOINT_VALUES`, the persisted `video` and
+/// `audio` spellings included.
+const ENDPOINT_VALUES: [&str; 10] = [
+    "chat",
+    "embeddings",
+    "rerank",
+    "images",
+    "videos",
+    "audio-speech",
+    "audio-transcriptions",
+    "images-generations",
+    "video",
+    "audio",
+];
+/// The legacy `generationConfig.preset` values the model API accepts.
+const GENERATION_PRESETS: [&str; 5] = [
+    "agnes-video-job",
+    "agnes-video-2.5-job",
+    "muapi-video-job",
+    "sora-job",
+    "openai-video",
+];
+const MAX_ENDPOINTS: usize = 16;
+const MAX_PRESET_BYTES: usize = 64;
+
+/// The endpoints a stored or imported custom model may declare: the legacy
+/// endpoint names, and a preset of any bounded name (an unknown one answers
+/// the legacy `Unknown video job preset` when the model is used).
+pub(crate) fn validate_stored_endpoints(
+    endpoints: &[String],
+    preset: Option<&str>,
+) -> Result<(), &'static str> {
+    if endpoints.len() > MAX_ENDPOINTS
+        || endpoints
+            .iter()
+            .any(|endpoint| !ENDPOINT_VALUES.contains(&endpoint.as_str()))
+    {
+        return Err("unknown model endpoint");
+    }
+    if preset.is_some_and(|preset| {
+        preset.is_empty() || preset.len() > MAX_PRESET_BYTES || preset.chars().any(char::is_control)
+    }) {
+        return Err("unknown model generation preset");
+    }
+    Ok(())
 }
 
 /// Associated data that binds a model's encrypted headers to its record ID
@@ -395,6 +452,20 @@ impl ModelOverrides {
                 validate_compat(compat)?;
                 snapshot.compat.insert(record.id.clone(), compat.clone());
             }
+            if !record.supported_endpoints.is_empty() || record.generation_preset.is_some() {
+                validate_stored_endpoints(
+                    &record.supported_endpoints,
+                    record.generation_preset.as_deref(),
+                )
+                .map_err(|_| "Invalid provider model storage")?;
+                snapshot.endpoints.insert(
+                    record.id.clone(),
+                    CustomEndpoints {
+                        supported: record.supported_endpoints.clone(),
+                        preset: record.generation_preset.clone(),
+                    },
+                );
+            }
             if record.headers_only {
                 continue;
             }
@@ -451,6 +522,20 @@ impl ModelOverrides {
     /// The operator capability overrides.
     pub(crate) fn capabilities(&self) -> &super::model_capability_overrides::CapabilityOverrides {
         &self.capabilities
+    }
+
+    /// What the organization's custom model declares when it serves the
+    /// endpoint (legacy `supportedEndpoints.includes(endpoint)`).
+    pub(crate) fn custom_endpoint_model(
+        &self,
+        tenant: &str,
+        provider: &str,
+        model: &str,
+        endpoint: &str,
+    ) -> Option<&CustomEndpoints> {
+        self.endpoints
+            .get(&record_id(tenant, provider, model))
+            .filter(|declared| declared.supported.iter().any(|served| served == endpoint))
     }
 
     pub(crate) fn is_hidden(&self, tenant: &str, provider: &str, model: &str) -> bool {
@@ -511,6 +596,12 @@ pub struct ModelInput {
     visibility_only: Option<bool>,
     headers_only: Option<bool>,
     compat: Option<crate::storage::ModelCompat>,
+    /// The endpoints the custom model serves; omitted keeps the stored list
+    /// and an empty list is the chat-only default.
+    supported_endpoints: Option<Vec<String>>,
+    /// The generation preset; omitted keeps the stored one and an empty
+    /// string clears it.
+    generation_preset: Option<String>,
     revision: Option<String>,
 }
 
@@ -558,7 +649,7 @@ fn view(
     );
     Ok(
         serde_json::json!({"id":model.id,"tenant_id":model.tenant_id,"provider":model.provider,
-        "metadata":model.metadata,"effective":effective,"hidden":model.hidden,"visibility_only":model.visibility_only,"headers_only":model.headers_only,"compat":model.compat,"revision":model.revision.to_string()}),
+        "metadata":model.metadata,"effective":effective,"hidden":model.hidden,"visibility_only":model.visibility_only,"headers_only":model.headers_only,"compat":model.compat,"supported_endpoints":model.supported_endpoints,"generation_preset":model.generation_preset,"revision":model.revision.to_string()}),
     )
 }
 
@@ -693,6 +784,29 @@ impl ControlPlane {
             }
             None => existing.and_then(|model| model.compat.clone()),
         };
+        let supported_endpoints = match input.supported_endpoints {
+            Some(endpoints) => endpoints,
+            None => existing
+                .map(|model| model.supported_endpoints.clone())
+                .unwrap_or_default(),
+        };
+        let generation_preset = match input.generation_preset {
+            Some(preset) => Some(preset).filter(|preset| !preset.is_empty()),
+            None => existing.and_then(|model| model.generation_preset.clone()),
+        };
+        validate_stored_endpoints(&supported_endpoints, generation_preset.as_deref())?;
+        // An edit may keep an imported preset, but a new one is a legacy name.
+        if generation_preset.as_deref().is_some_and(|preset| {
+            !GENERATION_PRESETS.contains(&preset)
+                && existing.and_then(|model| model.generation_preset.as_deref()) != Some(preset)
+        }) {
+            return Err("unknown model generation preset");
+        }
+        if (visibility_only || headers_only)
+            && (!supported_endpoints.is_empty() || generation_preset.is_some())
+        {
+            return Err("Visibility-only and headers-only entries cannot declare endpoints");
+        }
         let record = StoredProviderModel {
             id,
             tenant_id: tenant.to_owned(),
@@ -702,6 +816,8 @@ impl ControlPlane {
             visibility_only,
             headers_only,
             compat,
+            supported_endpoints,
+            generation_preset,
             // Metadata edits keep the model's encrypted request headers.
             headers_ciphertext: existing.and_then(|model| model.headers_ciphertext.clone()),
             revision: revision()?,
@@ -1159,6 +1275,8 @@ mod tests {
             visibility_only: true,
             headers_only: false,
             compat: None,
+            supported_endpoints: Vec::new(),
+            generation_preset: None,
             headers_ciphertext: None,
             revision: 1,
         };

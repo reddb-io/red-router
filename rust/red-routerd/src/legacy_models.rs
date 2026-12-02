@@ -593,7 +593,7 @@ pub async fn import_with_key(
                 // A custom row's own headers replace any compatibility entry's
                 // (legacy getModelUpstreamExtraHeaders reads the row first).
                 let row_settings = compat_settings(object);
-                if object.keys().any(|key| !matches!(key.as_str(), "id" | "name" | "source" | "apiFormat" | "targetFormat" | "supportedEndpoints" | "inputTokenLimit" | "outputTokenLimit" | "supportsThinking" | "supportsVision" | "isFree" | "isHidden")
+                if object.keys().any(|key| !matches!(key.as_str(), "id" | "name" | "source" | "apiFormat" | "targetFormat" | "supportedEndpoints" | "generationConfig" | "inputTokenLimit" | "outputTokenLimit" | "supportsThinking" | "supportsVision" | "isFree" | "isHidden")
                     && !(row_settings.is_some() && is_compat_setting(key))) {
                     return Err("legacy model settings require migration");
                 }
@@ -611,9 +611,36 @@ pub async fn import_with_key(
                 // as an unset field, so they import without a setting. Any other
                 // format changes the upstream protocol and stays refused.
                 let chat_node = nodes.contains_key(&legacy_provider);
+                // Legacy `supportedEndpoints` and `generationConfig.preset`
+                // import with the model; a list of just `chat` (or none) is
+                // the native chat-only default.
+                let supported_endpoints = match object.get("supportedEndpoints") {
+                    None | Some(serde_json::Value::Null) => Vec::new(),
+                    Some(value) => {
+                        let listed: Vec<String> = serde_json::from_value(value.clone()).map_err(|_| "legacy model routing or provenance requires migration")?;
+                        if listed == ["chat"] { Vec::new() } else { listed }
+                    }
+                };
+                let generation_preset = match object.get("generationConfig") {
+                    None | Some(serde_json::Value::Null) => None,
+                    Some(value) => {
+                        let config = value.as_object().ok_or("legacy model settings require migration")?;
+                        if config.keys().any(|key| key != "preset") { return Err("legacy model settings require migration"); }
+                        match config.get("preset") {
+                            None | Some(serde_json::Value::Null) => None,
+                            Some(preset) => Some(preset.as_str().ok_or("legacy model settings require migration")?.to_owned()),
+                        }
+                    }
+                };
+                provider_models::validate_stored_endpoints(&supported_endpoints, generation_preset.as_deref()).map_err(|_| "legacy model routing or provenance requires migration")?;
+                // A model that does not serve chat carries a media `apiFormat`
+                // (legacy `addCustomModel`), which no chat request reads.
+                let media_format = !supported_endpoints.is_empty()
+                    && !supported_endpoints.iter().any(|endpoint| endpoint == "chat")
+                    && object.get("apiFormat").and_then(|v| v.as_str()).is_some_and(|format| matches!(format, "embeddings" | "rerank" | "audio-transcriptions" | "audio-speech" | "images-generations" | "video"));
+                let api_format = if media_format { None } else { object.get("apiFormat") };
                 if object.get("source").is_some_and(|v| v.as_str() != Some("manual"))
-                    || !legacy_wire_format_is_chat(object.get("apiFormat"), object.get("targetFormat"), chat_node)
-                    || object.get("supportedEndpoints").is_some_and(|v| v != &serde_json::json!(["chat"])) {
+                    || !legacy_wire_format_is_chat(api_format, object.get("targetFormat"), chat_node) {
                     return Err("legacy model routing or provenance requires migration");
                 }
                 let id = object.get("id").and_then(|v| v.as_str()).ok_or("invalid legacy model")?;
@@ -671,7 +698,7 @@ pub async fn import_with_key(
                         Some(provider_models::encrypt_header_document(&identity, document.clone(), key).await.map_err(|_| "legacy model headers require migration")?)
                     }
                 };
-                let record = StoredProviderModel { id: identity.clone(), tenant_id: tenant.clone(), provider: provider.clone(), metadata, hidden, visibility_only: false, headers_only: false, compat: row_compat, headers_ciphertext, revision: 1 };
+                let record = StoredProviderModel { id: identity.clone(), tenant_id: tenant.clone(), provider: provider.clone(), metadata, hidden, visibility_only: false, headers_only: false, compat: row_compat, supported_endpoints, generation_preset, headers_ciphertext, revision: 1 };
                 let namespace = serde_json::to_string(&(&record.tenant_id, &record.provider, &record.metadata.id)).map_err(|_| "invalid model identity")?;
                 let document = serde_json::to_string(&record).map_err(|_| "invalid legacy model")?;
                 let inserted = sqlx::query("INSERT INTO redrouter_control_provider_models (id,tenant_id,namespace,config_json,revision) VALUES (?,?,?,?,1) ON CONFLICT DO NOTHING").bind(&identity).bind(&tenant).bind(&namespace).bind(&document).execute(&mut *target).await.map_err(|_| "cannot import model")?.rows_affected();
@@ -719,7 +746,7 @@ pub async fn import_with_key(
             let metadata: ModelMetadata = serde_json::from_value(serde_json::json!({"id":&id}))
                 .map_err(|_| "invalid legacy model")?;
             provider_models::validate_metadata(&metadata)?;
-            let record = StoredProviderModel { id: identity.clone(), tenant_id: tenant.clone(), provider: (*provider).to_owned(), metadata, hidden, visibility_only: true, headers_only: false, compat: None, headers_ciphertext: None, revision: 1 };
+            let record = StoredProviderModel { id: identity.clone(), tenant_id: tenant.clone(), provider: (*provider).to_owned(), metadata, hidden, visibility_only: true, headers_only: false, compat: None, supported_endpoints: Vec::new(), generation_preset: None, headers_ciphertext: None, revision: 1 };
             visibility_records.insert(identity, record);
             }
             }
@@ -744,7 +771,7 @@ pub async fn import_with_key(
                     let metadata: ModelMetadata = serde_json::from_value(serde_json::json!({"id":&id}))
                         .map_err(|_| "invalid legacy model")?;
                     provider_models::validate_metadata(&metadata)?;
-                    visibility_records.insert(identity.clone(), StoredProviderModel { id: identity.clone(), tenant_id: tenant.clone(), provider: provider.clone(), metadata, hidden: false, visibility_only: false, headers_only: true, compat: None, headers_ciphertext: None, revision: 1 });
+                    visibility_records.insert(identity.clone(), StoredProviderModel { id: identity.clone(), tenant_id: tenant.clone(), provider: provider.clone(), metadata, hidden: false, visibility_only: false, headers_only: true, compat: None, supported_endpoints: Vec::new(), generation_preset: None, headers_ciphertext: None, revision: 1 });
                 }
                 if !compat.is_empty() {
                     let record = visibility_records.get_mut(&identity).ok_or("invalid legacy model")?;
