@@ -28,6 +28,8 @@ pub(crate) struct ClientPolicy {
     allowed_combos: Option<Vec<String>>,
     catalog: crate::client_key_catalog::CatalogPolicy,
     limits: crate::client_key_limits::KeyRuntimeLimits,
+    /// The model gate of the key's active legacy key groups.
+    group_gate: Option<crate::control_plane::key_groups::GroupGate>,
     allowed_models: Option<Vec<String>>,
     allowed_endpoints: Vec<String>,
     blocked_models: Vec<String>,
@@ -63,6 +65,7 @@ pub(crate) struct StoredPolicy {
     pub allowed_combos: Option<Vec<String>>,
     pub catalog: crate::client_key_catalog::CatalogPolicy,
     pub limits: crate::client_key_limits::KeyRuntimeLimits,
+    pub group_gate: Option<crate::control_plane::key_groups::GroupGate>,
     pub key_hash: [u8; 32],
     pub enabled: bool,
     pub expires_at_unix: Option<u64>,
@@ -279,6 +282,7 @@ impl ClientPolicies {
                 allowed_combos: None,
                 catalog: crate::client_key_catalog::CatalogPolicy::default(),
                 limits: crate::client_key_limits::KeyRuntimeLimits::default(),
+                group_gate: None,
                 allowed_models: None,
                 allowed_endpoints: Vec::new(),
                 blocked_models: Vec::new(),
@@ -342,6 +346,7 @@ impl ClientPolicies {
                     allowed_combos: policy.allowed_combos,
                     catalog: policy.catalog,
                     limits: policy.limits,
+                    group_gate: policy.group_gate,
                     allowed_endpoints: policy.allowed_endpoints,
                     blocked_models: policy.blocked_models,
                     allowed_provider_ids: policy.allowed_provider_ids,
@@ -488,6 +493,7 @@ impl ClientPolicies {
                 allowed_combos: None,
                 catalog: crate::client_key_catalog::CatalogPolicy::default(),
                 limits: crate::client_key_limits::KeyRuntimeLimits::default(),
+                group_gate: None,
                 allowed_models,
                 allowed_endpoints,
                 blocked_models,
@@ -627,6 +633,10 @@ impl ClientPolicy {
     }
 
     pub(crate) fn route_allowed(&self, model: &str) -> bool {
+        self.route_pattern_allowed(model) && self.group_model_allowed(model)
+    }
+
+    fn route_pattern_allowed(&self, model: &str) -> bool {
         !self.model_blocked(model)
             && self
                 .allowed_routes
@@ -634,10 +644,43 @@ impl ClientPolicy {
                 .is_none_or(|patterns| patterns.iter().any(|p| matches_pattern(p, model)))
     }
 
+    /// Legacy `hasModelRestrictions`: the request path consults
+    /// `isModelAllowedForKey`, and with it the key-group gate, only for a key
+    /// with its own model restrictions.
+    fn has_model_restrictions(&self) -> bool {
+        self.allowed_models.is_some()
+            || !self.blocked_models.is_empty()
+            || self.catalog.public_models_only
+    }
+
+    /// The key-group gate on a requested or dispatched model id (legacy
+    /// `isModelAllowedForKey` → `checkKeyModelAccess`). Combos are never
+    /// judged by groups.
+    fn group_model_allowed(&self, model: &str) -> bool {
+        self.group_gate
+            .as_ref()
+            .is_none_or(|gate| !self.has_model_restrictions() || gate.allows_model(model))
+    }
+
+    /// Whether the key's `/v1/models` lists this model row: the legacy
+    /// listing filters every model row through `isModelAllowedForKey` on its
+    /// full id or its raw model, so the group gate applies to every grouped
+    /// key there.
+    pub(crate) fn group_lists_model(&self, id: &str) -> bool {
+        self.group_gate.as_ref().is_none_or(|gate| {
+            gate.allows_model(id)
+                || id
+                    .split_once('/')
+                    .is_some_and(|(_, root)| gate.allows_model(root))
+        })
+    }
+
     pub(crate) fn combo_allowed(&self, combo: &str) -> bool {
         match &self.allowed_combos {
             None if self.model_matching.legacy() => true,
-            None => self.route_allowed(combo) && self.route_allowed(combo_name(combo)),
+            None => {
+                self.route_pattern_allowed(combo) && self.route_pattern_allowed(combo_name(combo))
+            }
             Some(grants) => grants
                 .iter()
                 .any(|rule| rule == "combo/*" || combo_name(rule) == combo_name(combo)),
@@ -759,6 +802,7 @@ impl ClientPolicy {
                 .allowed_models
                 .as_ref()
                 .is_none_or(|patterns| self.model_matching.matches(patterns, model))
+            && self.group_model_allowed(model)
     }
 
     pub(crate) fn model_blocked(&self, model: &str) -> bool {
