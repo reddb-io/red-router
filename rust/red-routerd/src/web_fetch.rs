@@ -177,12 +177,11 @@ pub(crate) fn parse_request(body: &Value) -> Option<FetchRequest> {
     };
     let depth = match object.get("depth") {
         None => 0,
-        Some(value) => match js_integer(value)? {
-            number if number == 0.0 => 0,
-            number if number == 1.0 => 1,
-            number if number == 2.0 => 2,
-            _ => return None,
-        },
+        // The literals 0, 1 and 2.
+        Some(value) => {
+            let number = js_integer(value).filter(|number| (0.0..=2.0).contains(number))?;
+            number as u8
+        }
     };
     let wait_for_selector = optional_string("wait_for_selector").ok()?;
     if wait_for_selector
@@ -679,16 +678,16 @@ fn upstream_label(provider: &str) -> &'static str {
 }
 
 /// `response.json()` of a successful answer.
-fn parse_json(body: &[u8]) -> Result<Value, Outcome> {
+fn parse_json(body: &[u8]) -> Result<Value, Box<Outcome>> {
     serde_json::from_slice(body).map_err(|_| {
-        failure(
+        Box::new(failure(
             502,
             if body.is_empty() {
                 "Unexpected end of JSON input"
             } else {
                 "Invalid JSON response"
             },
-        )
+        ))
     })
 }
 
@@ -759,7 +758,7 @@ pub(crate) fn interpret(
             let json = match parse_json(body) {
                 Ok(Value::Null) => return null_read("data"),
                 Ok(json) => json,
-                Err(outcome) => return outcome,
+                Err(outcome) => return *outcome,
             };
             let data = field(&json, "data").cloned().unwrap_or_else(|| json!({}));
             let content = field(&data, "content")
@@ -827,7 +826,7 @@ pub(crate) fn interpret(
         _ => {
             let json = match parse_json(body) {
                 Ok(json) => json,
-                Err(outcome) => return outcome,
+                Err(outcome) => return *outcome,
             };
             interpret_json(provider, call, &json, &metadata, &fetched)
         }
