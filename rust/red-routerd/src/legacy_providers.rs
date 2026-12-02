@@ -1179,12 +1179,25 @@ pub async fn import(
         // Cloudflare Workers AI keeps its account ID in the specific data;
         // it builds the transport URL and is not a routing rule.
         let mut specific_data = text("provider_specific_data")?;
-        let mut cloudflare_url = None;
+        let mut fixed_url = None;
         if provider == "cloudflare-ai" {
             let mut value: serde_json::Value = serde_json::from_str(specific_data.as_deref().unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
             let account = value.as_object_mut().and_then(|object| object.remove("accountId"));
             let account = account.as_ref().and_then(serde_json::Value::as_str).ok_or("legacy Cloudflare account ID is missing")?;
-            cloudflare_url = Some(crate::product_provider::cloudflare_chat_url(account).ok_or("invalid legacy Cloudflare account ID")?);
+            fixed_url = Some(crate::product_provider::cloudflare_chat_url(account).ok_or("invalid legacy Cloudflare account ID")?);
+            specific_data = Some(value.to_string());
+        }
+        // A web fetch or search account keeps its provider's API base; a
+        // self-hosted Firecrawl base (`providerSpecificData.baseUrl`) carries
+        // over, as the legacy firecrawl executor reads it.
+        if crate::search_providers::is_search_only(&provider) {
+            let mut value: serde_json::Value = serde_json::from_str(specific_data.as_deref().filter(|raw| !raw.trim().is_empty()).unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
+            let base = value.as_object_mut().and_then(|object| object.remove("baseUrl"));
+            let base = match base.as_ref().and_then(serde_json::Value::as_str).map(str::trim) {
+                Some(base) if provider == "firecrawl" && !base.is_empty() => crate::search_providers::normalize_base_url(base).map_err(|_| "invalid legacy provider base URL")?,
+                _ => crate::search_providers::default_base_url(&provider).unwrap_or_default().to_owned(),
+            };
+            fixed_url = Some(base);
             specific_data = Some(value.to_string());
         }
         let model_rules = crate::control_plane::provider_rules::parse_legacy(specific_data.as_deref())?;
@@ -1242,7 +1255,7 @@ pub async fn import(
         let tenant = text("tenant_id")?.ok_or("legacy provider tenant is missing")?;
         let tenant_exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_control_tenants WHERE id=? AND enabled=1").bind(&tenant).fetch_one(&mut *target).await.map_err(|_| "destination tenant schema unavailable")?;
         if tenant_exists != 1 { return Err("legacy provider tenant is unavailable"); }
-        let node = if crate::product_provider::chat_url(&provider).is_some() || cloudflare_url.is_some() {
+        let node = if crate::product_provider::chat_url(&provider).is_some() || fixed_url.is_some() {
             None
         } else {
             Some(compatible_node(&mut target, &provider, &tenant).await?)
@@ -1256,7 +1269,7 @@ pub async fn import(
             ),
             None => (
                 provider.clone(),
-                match cloudflare_url {
+                match fixed_url {
                     Some(url) => url,
                     None => crate::product_provider::chat_url(&provider)
                         .ok_or("legacy provider transport is unsupported")?

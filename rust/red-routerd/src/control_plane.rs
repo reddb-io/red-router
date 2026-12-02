@@ -28,6 +28,12 @@ pub mod payload_rules_api;
 pub mod prometheus_metrics;
 #[path = "provider_headers.rs"]
 pub mod provider_headers;
+#[path = "route_key_policy.rs"]
+mod route_key_policy;
+#[path = "search.rs"]
+pub mod search;
+#[path = "web_fetch.rs"]
+pub mod web_fetch;
 #[path = "webhooks.rs"]
 pub mod webhooks;
 
@@ -5095,13 +5101,6 @@ impl ControlPlane {
         attribution: &crate::native_usage::UsageAttribution,
     ) -> Result<(String, Option<crate::native_usage::UnitPrice>), &'static str> {
         let (provider, model) = target;
-        let usage = self
-            .0
-            .native_usage
-            .read()
-            .await
-            .clone()
-            .ok_or("native usage storage unavailable")?;
         let price = if legacy_free {
             Some(crate::native_usage::UnitPrice {
                 per_unit: 0.0,
@@ -5110,6 +5109,27 @@ impl ControlPlane {
         } else {
             self.native_unit_price(provider, model, kind).await?
         };
+        self.begin_priced_unit_usage(identity, (provider, model), price, attribution)
+            .await
+    }
+
+    /// Reserve a unit-priced attempt at a known unit price (none when the
+    /// catalog has no price).
+    pub(crate) async fn begin_priced_unit_usage(
+        &self,
+        identity: &crate::policy::ClientIdentity,
+        target: (&str, &str),
+        price: Option<crate::native_usage::UnitPrice>,
+        attribution: &crate::native_usage::UsageAttribution,
+    ) -> Result<(String, Option<crate::native_usage::UnitPrice>), &'static str> {
+        let (provider, model) = target;
+        let usage = self
+            .0
+            .native_usage
+            .read()
+            .await
+            .clone()
+            .ok_or("native usage storage unavailable")?;
         let shared_reservation = usage
             .shared_budget_reservation(&identity.tenant_id, &identity.id, attribution)
             .await?;
@@ -5306,6 +5326,7 @@ impl ControlPlane {
                 "input_cost_per_video_per_second",
             ],
             UsageKind::Tokens => return Err("token usage has no unit price"),
+            UsageKind::Search => return Err("search usage is priced by the search registry"),
         };
         let normalized = model.rsplit('/').next().unwrap_or(model);
         let pool = self
@@ -7556,6 +7577,20 @@ impl ControlPlane {
             input.protocol = Some(node.protocol);
         }
         validate_provider(&input.provider)?;
+        // A web fetch or search provider keeps its API base, not a chat
+        // endpoint; an empty one takes the provider's public API.
+        let search_only = crate::search_providers::is_search_only(&input.provider);
+        if search_only {
+            if node_id.is_some() || input.credential_type != "static" {
+                return Err("web fetch and search providers take a static API key");
+            }
+            input.upstream_url = match input.upstream_url.trim() {
+                "" => crate::search_providers::default_base_url(&input.provider)
+                    .unwrap_or_default()
+                    .to_owned(),
+                configured => crate::search_providers::normalize_base_url(configured)?,
+            };
+        }
         if input.upstream_url.len() > 2048 {
             return Err("provider upstream URL is too long");
         }
@@ -7601,7 +7636,13 @@ impl ControlPlane {
                 .map(|provider| provider.protocol.clone())
                 .unwrap_or_else(|| "auto".to_owned())
         });
-        ProviderProtocol::from_configuration(&input.upstream_url, &protocol)?;
+        if search_only {
+            if protocol != "auto" {
+                return Err("web fetch and search providers own their API protocol");
+            }
+        } else {
+            ProviderProtocol::from_configuration(&input.upstream_url, &protocol)?;
+        }
         if input.credential_type == "oauth" && protocol != "auto" {
             return Err("OAuth connections own their upstream protocol");
         }
@@ -7776,16 +7817,24 @@ impl ControlPlane {
             return Err("provider credential is already expired");
         }
         // Resolve and pin DNS before changing durable or live configuration.
-        let live = ProxyState::live_provider(
-            &input.upstream_url,
-            api_key.as_str(),
-            self.0.allow_private,
-            auth_scheme,
-            expires_at_unix,
-            &protocol,
-            node_id.is_some(),
-        )
-        .await?;
+        // A web fetch or search account never becomes a chat client; its
+        // host is resolved and checked on each call.
+        let live = if search_only {
+            None
+        } else {
+            Some(
+                ProxyState::live_provider(
+                    &input.upstream_url,
+                    api_key.as_str(),
+                    self.0.allow_private,
+                    auth_scheme,
+                    expires_at_unix,
+                    &protocol,
+                    node_id.is_some(),
+                )
+                .await?,
+            )
+        };
         let tenant_id = input
             .tenant_id
             .as_deref()
@@ -7814,7 +7863,7 @@ impl ControlPlane {
         {
             return Err("provider tenant is unavailable");
         }
-        if input.enabled {
+        if let (true, Some(live)) = (input.enabled, live.as_ref()) {
             self.ensure_provider_protocol_compatible(id, tenant_id, live.protocol)
                 .await?;
         } else {
@@ -15318,6 +15367,8 @@ fn validate_endpoint_list(values: &[String]) -> Result<(), &'static str> {
                     | "video"
                     | "files"
                     | "batches"
+                    | "web-fetch"
+                    | "search"
             )
         })
     {
