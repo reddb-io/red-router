@@ -318,8 +318,11 @@ pub(crate) async fn probe_runtime() -> VideoRuntimeStatus {
 /// JavaScript `Number.prototype.toFixed(3)` for the non-negative values the
 /// runtime formats (ties round up, as the specification picks the larger).
 pub(crate) fn to_fixed3(value: f64) -> String {
+    // An exact tie is a multiple of 1/16 (2000 = 16 * 125), where both
+    // products below are exact; every other value formats from its exact
+    // binary expansion, as JavaScript does.
     let scaled = value * 1000.0;
-    if scaled.fract() == 0.5 {
+    if (value * 16.0).fract() == 0.0 && scaled.fract() == 0.5 {
         format!("{:.3}", (scaled.floor() + 1.0) / 1000.0)
     } else {
         format!("{value:.3}")
