@@ -51,6 +51,9 @@ const MAX_VIDEO_DOWNLOAD: usize = 256 * 1024 * 1024;
 /// is not served: Veo AI Free drives a web session through its executor.
 /// ComfyUI and SD WebUI run at their account's operator-configured base.
 const LOCAL_ENGINES: [&str; 1] = ["veoaifree-web"];
+/// The legacy registry's `unsupportedReason` of Google Flow, whose handler
+/// fails fast once the Antigravity credential is found.
+const GOOGLE_FLOW_UNSUPPORTED: &str = "Google Flow video generation requires a browser-session transport (Flow/Cloud Code session with reCAPTCHA) and is not supported over the stored OAuth bearer. Generate video via labs.google/flow directly for now.";
 /// The legacy endpoint category of `/v1/videos` (`endpointCategories.ts`).
 const VIDEO_CATEGORY: &str = "video";
 /// Legacy `handleXaiVideoGeneration` defaults.
@@ -2333,7 +2336,17 @@ async fn generate(state: ProxyState, request: Request) -> Response {
         Ok(leased) => leased,
         Err(_) => return storage_unavailable(),
     };
-    let credential = if crate::media_providers::is_media_only(provider) {
+    let credential = if provider == "googleflow" {
+        // Legacy resolveVideoCredentialProvider: Google Flow presents the
+        // Antigravity Google OAuth credential (any usable account).
+        let tenant = policy
+            .identity()
+            .map_or("red", |identity| identity.tenant_id.as_ref());
+        match control.media_account(tenant, "agy").await {
+            Ok(account) => account.map(Credential::Media),
+            Err(reason) => return crate::error(StatusCode::SERVICE_UNAVAILABLE, reason),
+        }
+    } else if crate::media_providers::is_media_only(provider) {
         let tenant = policy
             .identity()
             .map_or("red", |identity| identity.tenant_id.as_ref());
@@ -2359,6 +2372,9 @@ async fn generate(state: ProxyState, request: Request) -> Response {
             &format!("No credentials for video provider: {provider}"),
         );
     };
+    if provider == "googleflow" {
+        return fail(501, GOOGLE_FLOW_UNSUPPORTED);
+    }
     if let Some(format) = unsupported_format(provider) {
         return fail(400, &format!("Unsupported video format: {format}"));
     }

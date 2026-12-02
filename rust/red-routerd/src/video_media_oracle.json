@@ -2245,6 +2245,316 @@
       }
     },
     {
+      "model": "nanogpt/veo-3",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://nano-gpt.com/api/v1/video/generations",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"created\":9,\"data\":[{\"url\":\"https://cdn.example/n.mp4\"}]}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://nano-gpt.com/api/v1/video/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"veo-3\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": 9,
+          "data": [
+            {
+              "url": "https://cdn.example/n.mp4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "nanogpt/veo-3",
+      "body": {
+        "prompt": "a fox",
+        "duration": 5
+      },
+      "base": "https://nano-gpt.com/api/v1/video/generations",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":[{\"b64_json\":\"QQ==\"}],\"created\":0}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://nano-gpt.com/api/v1/video/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"veo-3\",\"prompt\":\"a fox\",\"duration\":5}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": [
+            {
+              "b64_json": "QQ=="
+            }
+          ]
+        }
+      }
+    },
+    {
+      "model": "nanogpt/kling",
+      "body": {
+        "prompt": "a fox",
+        "duration": "5"
+      },
+      "base": "https://nano-gpt.com/api/v1/video/generations",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://nano-gpt.com/api/v1/video/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"kling\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": []
+        }
+      }
+    },
+    {
+      "model": "nanogpt/kling",
+      "body": {
+        "prompt": "a fox",
+        "duration": 2.5
+      },
+      "base": "https://nano-gpt.com/api/v1/video/generations",
+      "responses": [
+        {
+          "status": 200,
+          "body": "{\"data\":null,\"created\":\"\"}"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://nano-gpt.com/api/v1/video/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"kling\",\"prompt\":\"a fox\",\"duration\":2.5}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": []
+        }
+      }
+    },
+    {
+      "model": "nanogpt/kling",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://nano-gpt.com/api/v1/video/generations",
+      "responses": [
+        {
+          "status": 200,
+          "body": "[1]"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://nano-gpt.com/api/v1/video/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"kling\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": true,
+        "data": {
+          "created": "now",
+          "data": []
+        }
+      }
+    },
+    {
+      "model": "nanogpt/kling",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://nano-gpt.com/api/v1/video/generations",
+      "responses": [
+        {
+          "status": 200,
+          "body": "null"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://nano-gpt.com/api/v1/video/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"kling\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video provider error: Cannot read properties of null (reading 'created')"
+      }
+    },
+    {
+      "model": "nanogpt/kling",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://nano-gpt.com/api/v1/video/generations",
+      "responses": [
+        {
+          "status": 200,
+          "body": ""
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://nano-gpt.com/api/v1/video/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"kling\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video provider error: Unexpected end of JSON input"
+      }
+    },
+    {
+      "model": "nanogpt/kling",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://nano-gpt.com/api/v1/video/generations",
+      "responses": [
+        {
+          "status": 200,
+          "body": "oops"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://nano-gpt.com/api/v1/video/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"kling\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video provider error: Unexpected token 'o', \"oops\" is not valid JSON"
+      }
+    },
+    {
+      "model": "nanogpt/kling",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://nano-gpt.com/api/v1/video/generations",
+      "responses": [
+        {
+          "status": 404,
+          "body": "<html>missing</html>"
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://nano-gpt.com/api/v1/video/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"kling\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 404,
+        "error": "<html>missing</html>"
+      }
+    },
+    {
+      "model": "nanogpt/kling",
+      "body": {
+        "prompt": "a fox"
+      },
+      "base": "https://nano-gpt.com/api/v1/video/generations",
+      "responses": [
+        {
+          "throw": true
+        }
+      ],
+      "requests": [
+        {
+          "method": "POST",
+          "url": "https://nano-gpt.com/api/v1/video/generations",
+          "headers": {
+            "content-type": "application/json",
+            "authorization": "Bearer secret"
+          },
+          "body": "{\"model\":\"kling\",\"prompt\":\"a fox\"}"
+        }
+      ],
+      "result": {
+        "success": false,
+        "status": 502,
+        "error": "Video provider error: fetch failed"
+      }
+    },
+    {
       "model": "alibaba/happyhorse-1.1-t2v",
       "body": {
         "prompt": "a fox",

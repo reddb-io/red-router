@@ -131,6 +131,17 @@ const cases = [
   ["deepinfra/Wan-AI/Wan2.2-T2V-A14B", { prompt: "a fox" }, [ok({ error: "", detail: "d", message: "m" })]],
   ["deepinfra/Wan-AI/Wan2.2-T2V-A14B", { prompt: "a fox" }, [ok({ message: { message: "nested" } })]],
   ["deepinfra/Wan-AI/Wan2.2-T2V-A14B", { prompt: "a fox" }, [{ throw: true }]],
+  // nanogpt: the OpenAI-format video endpoint with the chat key.
+  ["nanogpt/veo-3", { prompt: "a fox" }, [ok({ created: 9, data: [{ url: "https://cdn.example/n.mp4" }] })]],
+  ["nanogpt/veo-3", { prompt: "a fox", duration: 5 }, [ok({ data: [{ b64_json: "QQ==" }], created: 0 })]],
+  ["nanogpt/kling", { prompt: "a fox", duration: "5" }, [ok({})]],
+  ["nanogpt/kling", { prompt: "a fox", duration: 2.5 }, [ok({ data: null, created: "" })]],
+  ["nanogpt/kling", { prompt: "a fox" }, [ok([1])]],
+  ["nanogpt/kling", { prompt: "a fox" }, [ok("null")]],
+  ["nanogpt/kling", { prompt: "a fox" }, [ok("")]],
+  ["nanogpt/kling", { prompt: "a fox" }, [ok("oops")]],
+  ["nanogpt/kling", { prompt: "a fox" }, [status(404, "<html>missing</html>")]],
+  ["nanogpt/kling", { prompt: "a fox" }, [{ throw: true }]],
   // DashScope (alibaba, qwen-cloud and the coding plans)
   ["alibaba/happyhorse-1.1-t2v", { prompt: "a fox", size: "1920x1080", duration: 5, seed: 3, watermark: false, prompt_extend: true, shot_type: " multi ", negative_prompt: " ugly " }, [ok({ output: { task_id: "d1" } }), ok({ output: { task_status: "RUNNING" } }), ok({ output: { task_status: "SUCCEEDED", video_url: "https://cdn.example/a.mp4" } })]],
   ["alibaba/happyhorse-1.1-i2v", { image_url: "https://cdn.example/i.png" }, [ok({ output: { task_id: "d2" } }), ok({ output: { task_status: "FAILED", message: "moderated" } })]],

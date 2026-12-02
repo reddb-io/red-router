@@ -12490,6 +12490,7 @@ include!("cases/media_check_order.rs");
 include!("cases/video_generation.rs");
 include!("cases/music_generation.rs");
 include!("cases/image_upscale.rs");
+include!("cases/video_remainder.rs");
 include!("cases/session_leases.rs");
 include!("cases/relay.rs");
 include!("cases/text_completions.rs");
