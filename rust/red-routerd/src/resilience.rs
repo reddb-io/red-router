@@ -669,6 +669,7 @@ fn api_key_provider(provider: &str) -> bool {
             | "cursor"
             | "codebuddy-cn"
             | "codebuddy-intl"
+            | "muse-code"
     )
 }
 

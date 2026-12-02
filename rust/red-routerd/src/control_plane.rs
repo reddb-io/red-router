@@ -73,6 +73,8 @@ pub mod log_export;
 pub mod managed_model_aliases;
 #[path = "memories.rs"]
 pub mod memories;
+#[path = "muse_code_refresh.rs"]
+mod muse_code_refresh;
 #[path = "pricing.rs"]
 pub mod pricing;
 #[path = "proxy_health.rs"]
@@ -348,6 +350,7 @@ struct OAuthRefreshConfig {
     cursor_endpoint: reqwest::Url,
     codebuddy_cn_endpoint: reqwest::Url,
     codebuddy_intl_endpoint: reqwest::Url,
+    muse_code_endpoint: reqwest::Url,
     /// The test server standing in for every Kiro refresh endpoint.
     kiro_test_endpoint: Option<reqwest::Url>,
     xai_endpoint: reqwest::Url,
@@ -2203,6 +2206,8 @@ impl OAuthRefreshConfig {
                 crate::codebuddy::Edition::Intl.refresh_url(),
             )
             .map_err(|_| "invalid CodeBuddy international refresh URL")?,
+            muse_code_endpoint: reqwest::Url::parse(crate::muse_code::MINT_URL)
+                .map_err(|_| "invalid Muse Code key mint URL")?,
             kiro_test_endpoint: None,
             xai_endpoint: reqwest::Url::parse(XAI_OAUTH_TOKEN_URL)
                 .map_err(|_| "invalid xAI OAuth token URL")?,
@@ -2320,6 +2325,10 @@ impl OAuthRefreshConfig {
         codebuddy_intl_endpoint.set_path("/codebuddy-intl-refresh");
         codebuddy_intl_endpoint.set_query(None);
         codebuddy_intl_endpoint.set_fragment(None);
+        let mut muse_code_endpoint = codex_endpoint.clone();
+        muse_code_endpoint.set_path("/muse-code-key");
+        muse_code_endpoint.set_query(None);
+        muse_code_endpoint.set_fragment(None);
         let mut xai_endpoint = codex_endpoint.clone();
         xai_endpoint.set_path("/xai-token");
         xai_endpoint.set_query(None);
@@ -2360,6 +2369,7 @@ impl OAuthRefreshConfig {
             cursor_endpoint,
             codebuddy_cn_endpoint,
             codebuddy_intl_endpoint,
+            muse_code_endpoint,
             kiro_test_endpoint,
             xai_endpoint,
             xai_client_id: "test-xai-client".to_owned(),
@@ -3765,6 +3775,7 @@ impl ControlPlane {
         // A GitHub account renews its GitHub token first when it is due (legacy
         // refreshGitHubToken), then mints the Copilot token from it.
         let mut kiro_client = None;
+        let mut muse_minted = None;
         let (exchanged, github_renewed) = if oauth.oauth_provider == "github" {
             match self
                 .exchange_github_with_renewal(&provider, refresh_token.as_str())
@@ -3780,6 +3791,14 @@ impl ControlPlane {
             {
                 Ok((tokens, client)) => {
                     kiro_client = client;
+                    (Ok(tokens), None)
+                }
+                Err(failure) => (Err(failure), None),
+            }
+        } else if oauth.oauth_provider == "muse-code" {
+            match self.exchange_muse_code_token(refresh_token.as_str()).await {
+                Ok((tokens, minted)) => {
+                    muse_minted = Some(minted);
                     (Ok(tokens), None)
                 }
                 Err(failure) => (Err(failure), None),
@@ -3852,6 +3871,10 @@ impl ControlPlane {
                 if let Some(client) = kiro_client.as_ref() {
                     // The re-registered OIDC client refreshes the next time.
                     self.persist_kiro_client(&provider, client).await?;
+                }
+                if let Some(minted) = muse_minted.as_ref() {
+                    // The mint's base URL and account fields replace the session's.
+                    self.persist_muse_code_mint(&provider, minted).await?;
                 }
                 if let Some(project) = agy_project.as_deref() {
                     // Best effort, as the legacy persistence: the rotated token stands either way.
@@ -7836,6 +7859,7 @@ impl ControlPlane {
                         | "cursor"
                         | "codebuddy-cn"
                         | "codebuddy-intl"
+                        | "muse-code"
                 ) {
                     return Err("unsupported OAuth provider");
                 }
@@ -12427,6 +12451,7 @@ impl ControlPlane {
                         | "cursor"
                         | "codebuddy-cn"
                         | "codebuddy-intl"
+                        | "muse-code"
                 ) || record.generation < 0
                     || record.refresh_token_ciphertext.is_empty()
                 {
@@ -15990,6 +16015,7 @@ fn oauth_rotation_group(provider: &str, provider_id: &str) -> Result<String, &'s
         // Not grouped by the legacy serializer: each gateway refreshes on its own lane.
         "codebuddy-cn" => "codebuddy-cn",
         "codebuddy-intl" => "codebuddy-intl",
+        "muse-code" => "muse-code-dca",
         _ => return Err("unsupported OAuth provider"),
     }
     .to_owned())
@@ -16533,6 +16559,7 @@ fn oauth_terminal_error(provider: &str, status: u16, code: &str) -> bool {
         "cursor" => crate::cursor::terminal_refresh_status(status),
         // Legacy refreshCodebuddy*Token returns a retryable null on every failure.
         "codebuddy-cn" | "codebuddy-intl" => false,
+        "muse-code" => crate::muse_code::terminal_mint_status(status),
         "kiro" => matches!(
             code,
             "InvalidGrantException" | "ExpiredTokenException" | "invalid_grant" | "invalid_client"
