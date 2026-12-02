@@ -103,9 +103,16 @@ fn rpc_error(status: StatusCode, code: i64, message: &str, challenge: bool) -> R
     response
 }
 
-/// The legacy LOCAL_ONLY tier: only a loopback socket peer reaches the route.
-/// A request without a socket peer is refused (fail closed).
+/// The legacy LOCAL_ONLY tier (`LOCAL_ONLY_API_PATTERNS` and the client API
+/// policy's `isLoopbackRequest`): only a loopback socket peer reaches the
+/// route, and not through a reverse proxy, whose forwarding headers
+/// (`x-forwarded-for`, `x-real-ip`) make the socket peer the proxy hop. A
+/// request without a socket peer is refused (fail closed).
 fn loopback_peer(request: &Request) -> bool {
+    let headers = request.headers();
+    if headers.contains_key("x-forwarded-for") || headers.contains_key("x-real-ip") {
+        return false;
+    }
     request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
@@ -2475,6 +2482,17 @@ mod tests {
             .extensions_mut()
             .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 9))));
         assert!(loopback_peer(&local));
+        let mut proxied = Request::new(axum::body::Body::empty());
+        proxied
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 9))));
+        proxied
+            .headers_mut()
+            .insert("x-forwarded-for", HeaderValue::from_static("203.0.113.9"));
+        assert!(
+            !loopback_peer(&proxied),
+            "a proxied loopback peer is not local"
+        );
         let mut mapped = Request::new(axum::body::Body::empty());
         mapped.extensions_mut().insert(ConnectInfo(
             "[::ffff:127.0.0.1]:9".parse::<SocketAddr>().unwrap(),
