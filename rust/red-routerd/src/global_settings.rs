@@ -91,6 +91,8 @@
 //!   subjects) and has no identity binding gets an `admin` binding for the
 //!   default tenant at once, as the legacy router admits every such identity
 //!   as the instance admin.
+//! - `a2a_enabled`: the legacy `a2aEnabled` (off by default), which opens the
+//!   A2A JSON-RPC endpoint (`a2a`).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -136,6 +138,7 @@ pub(crate) const COMPRESSION: &str = "compression";
 pub(crate) const CONTEXT_WINDOW_CHECKS_DISABLED: &str = "context_window_checks_disabled";
 pub(crate) const REQUIRE_LOGIN: &str = "require_login";
 pub(crate) const OIDC_JIT_ADMIN: &str = "oidc_jit_admin";
+pub(crate) const A2A_ENABLED: &str = "a2a_enabled";
 
 /// The `response_cache` setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -304,6 +307,7 @@ pub(crate) struct Snapshot {
     context_window_checks_disabled: Option<bool>,
     login_not_required: bool,
     oidc_jit_admin: bool,
+    a2a_enabled: bool,
 }
 
 impl Snapshot {
@@ -452,6 +456,11 @@ impl Snapshot {
     /// as an instance admin at its first sign-in.
     pub(crate) fn oidc_jit_admin(&self) -> bool {
         self.oidc_jit_admin
+    }
+
+    /// Whether the A2A endpoints run tasks (legacy `a2aEnabled`).
+    pub(crate) fn a2a_enabled(&self) -> bool {
+        self.a2a_enabled
     }
 
     /// Whether the credential masker guardrail is on.
@@ -633,6 +642,10 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_boolean()
             .then_some(value)
             .ok_or("invalid OIDC just-in-time admin switch"),
+        A2A_ENABLED => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid A2A switch"),
         STRIP_MODEL_PREFIX => value
             .is_boolean()
             .then_some(value)
@@ -841,6 +854,9 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             OIDC_JIT_ADMIN => {
                 snapshot.oidc_jit_admin = value == Value::Bool(true);
+            }
+            A2A_ENABLED => {
+                snapshot.a2a_enabled = value == Value::Bool(true);
             }
             STRIP_MODEL_PREFIX => {
                 snapshot.strip_model_prefix = value == Value::Bool(true);
@@ -1070,6 +1086,10 @@ mod tests {
         ]);
         let login = super::snapshot(&stored).unwrap();
         assert!(!login.require_login() && login.oidc_jit_admin());
+        assert!(validate(A2A_ENABLED, json!("on")).is_err());
+        assert!(!Snapshot::default().a2a_enabled());
+        let stored = BTreeMap::from([(A2A_ENABLED.to_owned(), json!(true))]);
+        assert!(super::snapshot(&stored).unwrap().a2a_enabled());
         assert_eq!(Snapshot::default().context_window_checks_disabled(), None);
         let stored = BTreeMap::from([(CONTEXT_WINDOW_CHECKS_DISABLED.to_owned(), json!(false))]);
         assert_eq!(

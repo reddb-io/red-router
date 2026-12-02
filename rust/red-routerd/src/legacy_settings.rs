@@ -1105,6 +1105,14 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
                 SettingClass::AtDefault
             };
         }
+        // The A2A endpoints (the `a2a_enabled` global setting).
+        "a2aEnabled" => {
+            return if parse_value(raw) == Value::Bool(true) {
+                SettingClass::Imported
+            } else {
+                SettingClass::AtDefault
+            };
+        }
         "comboAutoPromoteEnabled" => {
             return if parse_value(raw) == Value::Bool(true) {
                 SettingClass::Imported
@@ -1549,6 +1557,12 @@ pub async fn import(
             crate::global_settings::CREDENTIAL_REDACTION,
             Value::Bool(true),
         ));
+    }
+    if rows
+        .iter()
+        .any(|(key, raw)| key == "a2aEnabled" && parse_value(raw) == Value::Bool(true))
+    {
+        global.push((crate::global_settings::A2A_ENABLED, Value::Bool(true)));
     }
     let setting = |name: &str| {
         rows.iter()
@@ -2047,10 +2061,8 @@ mod tests {
             classify("connectionAwareExpansion", "false"),
             SettingClass::AtDefault
         );
-        assert!(matches!(
-            classify("a2aEnabled", "true"),
-            SettingClass::Refused { .. }
-        ));
+        assert_eq!(classify("a2aEnabled", "true"), SettingClass::Imported);
+        assert_eq!(classify("a2aEnabled", "false"), SettingClass::AtDefault);
         assert_eq!(classify("theme", "\"dark\""), SettingClass::Dashboard);
         assert_eq!(classify("debugMode", "true"), SettingClass::Dashboard);
         assert_eq!(

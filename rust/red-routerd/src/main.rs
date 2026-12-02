@@ -1086,6 +1086,8 @@ async fn run(
             control.spawn_log_export();
             // Legacy startSubscriptionScheduler: due proxy subscriptions refresh.
             control.spawn_proxy_subscriptions();
+            // Legacy A2A cleanupExpired: unfinished tasks fail, history is purged.
+            control.spawn_a2a_task_sweep();
         }
         // Environment values seed an empty authority only. A deliberately disabled
         // account must remain disabled after restart, even if seed secrets remain.
