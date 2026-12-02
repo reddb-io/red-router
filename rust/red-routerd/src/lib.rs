@@ -238,6 +238,9 @@ mod usage_client_filter;
 pub mod usage_command;
 mod usage_outbox;
 mod usage_stream;
+// The video bridge pipeline (row 15) consumes the extraction half.
+#[allow(dead_code)]
+mod video_bridge_runtime;
 mod webhook_integrations;
 mod wildcard_router;
 mod ws_bridge;
@@ -4056,6 +4059,11 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/v1/agents/health",
             get(control_plane::cloud_agents_api::health),
+        )
+        // The modality bridges.
+        .route(
+            "/api/modality-bridge/video/runtime",
+            get(control_plane::modality_bridge_api::video_runtime),
         )
         // The ACP CLI agent registry.
         .route(

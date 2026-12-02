@@ -12513,6 +12513,7 @@ include!("cases/a2a.rs");
 include!("cases/conductor.rs");
 include!("cases/cloud_agents.rs");
 include!("cases/acp_agents.rs");
+include!("cases/modality_bridge.rs");
 include!("cases/mcp_key_server.rs");
 include!("cases/mcp_server.rs");
 

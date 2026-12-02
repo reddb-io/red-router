@@ -95,6 +95,8 @@ pub mod mcp_server;
 pub mod memories;
 #[path = "memory_vectors.rs"]
 pub mod memory_vectors;
+#[path = "modality_bridge_api.rs"]
+pub mod modality_bridge_api;
 #[path = "muse_code_refresh.rs"]
 mod muse_code_refresh;
 #[path = "pricing.rs"]
