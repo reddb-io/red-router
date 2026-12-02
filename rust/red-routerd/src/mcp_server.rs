@@ -178,6 +178,7 @@ fn auth_error(status: StatusCode, message: &'static str) -> Response {
 
 /// Legacy `requireManagementAuth` with `acceptMcpConnectScope`: the instance
 /// admin, or a client key whose scopes include `manage` (or `admin`).
+#[allow(clippy::result_large_err)]
 async fn authenticate(
     state: &ProxyState,
     control: &ControlPlane,
@@ -225,6 +226,7 @@ async fn authenticate(
 }
 
 /// Auth, then the `mcp_enabled` and `mcp_transport` gates.
+#[allow(clippy::result_large_err)]
 async fn admit(state: &ProxyState, headers: &HeaderMap, mode: Mode) -> Result<Caller, Response> {
     let Some(control) = state.control_plane.clone() else {
         return Err(api_error(
