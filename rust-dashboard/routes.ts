@@ -9,6 +9,7 @@ export type SpaPageId =
   | "compression"
   | "keys"
   | "budgets"
+  | "pricing"
   | "quota-share"
   | "usage-sinks"
   | "webhooks"
@@ -19,12 +20,15 @@ export type SpaPageId =
   | "audit"
   | "guardrails"
   | "memory"
+  | "a2a"
+  | "acp-agents"
   | "oidc"
   | "access-tokens"
   | "proxies"
   | "settings"
   | "setup"
-  | "translator";
+  | "translator"
+  | "skills";
 
 export interface SpaPageRoute {
   id: SpaPageId;
@@ -124,6 +128,12 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     aliases: ["/dashboard/costs/budget", "/observe/costs/budget"],
   },
   {
+    id: "pricing",
+    path: "/dashboard/costs/pricing",
+    label: "Pricing",
+    aliases: ["/dashboard/settings/pricing", "/observe/costs/pricing"],
+  },
+  {
     id: "quota-share",
     path: "/dashboard/costs/quota-share",
     label: "Quota sharing",
@@ -198,6 +208,17 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     label: "Memory",
   },
   {
+    id: "a2a",
+    path: "/dashboard/a2a",
+    label: "A2A",
+  },
+  {
+    id: "acp-agents",
+    path: "/dashboard/acp-agents",
+    label: "ACP agents",
+    aliases: ["/agents/acp-agents"],
+  },
+  {
     id: "oidc",
     path: "/dashboard/oidc",
     label: "Single sign-on",
@@ -244,6 +265,11 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/translator",
     label: "Translator",
     aliases: ["/tools/translator"],
+  },
+  {
+    id: "skills",
+    path: "/dashboard/skills",
+    label: "Skills",
   },
 ] as const;
 

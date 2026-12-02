@@ -1,0 +1,1149 @@
+{
+ "cases": {
+  "issue": [
+   {
+    "body": {
+     "name": "ci"
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "ci",
+      "provider": "",
+      "accountId": ""
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "provider": "openai",
+     "accountId": "acct-1",
+     "idempotencyKey": "abc",
+     "dailyBudget": 10,
+     "hourlyBudget": 1
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "ci",
+      "provider": "openai",
+      "accountId": "acct-1",
+      "idempotencyKey": "abc",
+      "dailyBudget": 10,
+      "hourlyBudget": 1
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "extra": true
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "ci",
+      "provider": "",
+      "accountId": ""
+     }
+    }
+   },
+   {
+    "body": {},
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "name",
+        "message": "Invalid input: expected string, received undefined"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": ""
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "name",
+        "message": "Too small: expected string to have >=1 characters"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "provider": "",
+      "accountId": ""
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "name",
+        "message": "Too big: expected string to have <=120 characters"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "provider": "",
+      "accountId": ""
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "provider": "",
+      "accountId": ""
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "provider": "",
+      "accountId": ""
+     }
+    }
+   },
+   {
+    "body": {
+     "name": 5
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "name",
+        "message": "Invalid input: expected string, received number"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": null
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "name",
+        "message": "Invalid input: expected string, received null"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "provider": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "ci",
+      "provider": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "accountId": ""
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "provider": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "provider",
+        "message": "Too big: expected string to have <=80 characters"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "provider": null
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "provider",
+        "message": "Invalid input: expected string, received null"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "accountId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "accountId",
+        "message": "Too big: expected string to have <=120 characters"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "idempotencyKey": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "ci",
+      "provider": "",
+      "accountId": "",
+      "idempotencyKey": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "idempotencyKey": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "idempotencyKey",
+        "message": "Too big: expected string to have <=256 characters"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "idempotencyKey": ""
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "ci",
+      "provider": "",
+      "accountId": "",
+      "idempotencyKey": ""
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "idempotencyKey": null
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "idempotencyKey",
+        "message": "Invalid input: expected string, received null"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01T00:00:00Z"
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "ci",
+      "provider": "",
+      "accountId": "",
+      "expiresAt": "2030-01-01T00:00:00Z"
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01T00:00:00.123Z"
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "ci",
+      "provider": "",
+      "accountId": "",
+      "expiresAt": "2030-01-01T00:00:00.123Z"
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01T00:00:00.123456789Z"
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "ci",
+      "provider": "",
+      "accountId": "",
+      "expiresAt": "2030-01-01T00:00:00.123456789Z"
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01T00:00:00+02:00"
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "ci",
+      "provider": "",
+      "accountId": "",
+      "expiresAt": "2030-01-01T00:00:00+02:00"
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01T00:00:00-0530"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01T00:00:00+02"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01T00:00Z"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01T00:00:00"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01 00:00:00Z"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-13-01T00:00:00Z"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-02-30T00:00:00Z"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01T24:00:00Z"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01T23:59:60Z"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01t00:00:00z"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "2030-01-01T00:00:00.Z"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": "+2030-01-01T00:00:00Z"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "expiresAt": 5
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "expiresAt",
+        "message": "Invalid input: expected string, received number"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "dailyBudget": 0
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "dailyBudget",
+        "message": "Too small: expected number to be >0"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "dailyBudget": -1
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "dailyBudget",
+        "message": "Too small: expected number to be >0"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "dailyBudget": 1.5
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "dailyBudget",
+        "message": "Invalid input: expected int, received number"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "dailyBudget": -1.5
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "dailyBudget",
+        "message": "Invalid input: expected int, received number"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "dailyBudget": 1000
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "ci",
+      "provider": "",
+      "accountId": "",
+      "dailyBudget": 1000
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "dailyBudget": 9007199254740991
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "name": "ci",
+      "provider": "",
+      "accountId": "",
+      "dailyBudget": 9007199254740991
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "dailyBudget": 9007199254740992
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "dailyBudget",
+        "message": "Too big: expected int to be <=9007199254740991"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "dailyBudget": 1e+300
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "dailyBudget",
+        "message": "Too big: expected int to be <=9007199254740991"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "dailyBudget": "5"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "dailyBudget",
+        "message": "Invalid input: expected number, received string"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "dailyBudget": null
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "dailyBudget",
+        "message": "Invalid input: expected number, received null"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "ci",
+     "hourlyBudget": 0.5
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "hourlyBudget",
+        "message": "Invalid input: expected int, received number"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "name": "",
+     "provider": 3,
+     "dailyBudget": 0,
+     "hourlyBudget": "x",
+     "expiresAt": "bad"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "name",
+        "message": "Too small: expected string to have >=1 characters"
+       },
+       {
+        "field": "provider",
+        "message": "Invalid input: expected string, received number"
+       },
+       {
+        "field": "expiresAt",
+        "message": "Invalid ISO datetime"
+       },
+       {
+        "field": "dailyBudget",
+        "message": "Too small: expected number to be >0"
+       },
+       {
+        "field": "hourlyBudget",
+        "message": "Invalid input: expected number, received string"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": [],
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "",
+        "message": "Invalid input: expected object, received array"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": "text",
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "",
+        "message": "Invalid input: expected object, received string"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": null,
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "",
+        "message": "Invalid input: expected object, received null"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": 5,
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "",
+        "message": "Invalid input: expected object, received number"
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "limits": [
+   {
+    "body": {},
+    "result": {
+     "success": true,
+     "data": {}
+    }
+   },
+   {
+    "body": {
+     "maxActiveKeys": 3,
+     "dailyIssueLimit": 10,
+     "hourlyIssueLimit": 2
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "maxActiveKeys": 3,
+      "dailyIssueLimit": 10,
+      "hourlyIssueLimit": 2
+     }
+    }
+   },
+   {
+    "body": {
+     "maxActiveKeys": null,
+     "dailyIssueLimit": null,
+     "hourlyIssueLimit": null
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "maxActiveKeys": null,
+      "dailyIssueLimit": null,
+      "hourlyIssueLimit": null
+     }
+    }
+   },
+   {
+    "body": {
+     "maxActiveKeys": 0
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "maxActiveKeys",
+        "message": "Too small: expected number to be >0"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "maxActiveKeys": -2
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "maxActiveKeys",
+        "message": "Too small: expected number to be >0"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "maxActiveKeys": 2.5
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "maxActiveKeys",
+        "message": "Invalid input: expected int, received number"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "dailyIssueLimit": "3"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "dailyIssueLimit",
+        "message": "Invalid input: expected number, received string"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "hourlyIssueLimit": true
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "hourlyIssueLimit",
+        "message": "Invalid input: expected number, received boolean"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "hourlyIssueLimit": 9007199254740992
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "hourlyIssueLimit",
+        "message": "Too big: expected int to be <=9007199254740991"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": {
+     "maxActiveKeys": 1,
+     "other": "x"
+    },
+    "result": {
+     "success": true,
+     "data": {
+      "maxActiveKeys": 1
+     }
+    }
+   },
+   {
+    "body": {
+     "maxActiveKeys": 0,
+     "dailyIssueLimit": 1.5,
+     "hourlyIssueLimit": "x"
+    },
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "maxActiveKeys",
+        "message": "Too small: expected number to be >0"
+       },
+       {
+        "field": "dailyIssueLimit",
+        "message": "Invalid input: expected int, received number"
+       },
+       {
+        "field": "hourlyIssueLimit",
+        "message": "Invalid input: expected number, received string"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": [],
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "",
+        "message": "Invalid input: expected object, received array"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": null,
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "",
+        "message": "Invalid input: expected object, received null"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "body": "x",
+    "result": {
+     "success": false,
+     "error": {
+      "message": "Invalid request",
+      "details": [
+       {
+        "field": "",
+        "message": "Invalid input: expected object, received string"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ }
+}

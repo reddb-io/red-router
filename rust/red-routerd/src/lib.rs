@@ -1,7 +1,10 @@
 //! RedRouter's Rust proxy and production-backend migration target.
+mod a2a;
+mod a2a_skills;
 mod account_health;
 pub mod account_rotation;
 pub mod accounting;
+mod acp;
 mod anthropic_stream;
 pub mod antigravity_headers;
 mod antigravity_translation;
@@ -23,6 +26,7 @@ pub mod claude_classifier_compat;
 pub mod client_key_catalog;
 pub mod client_key_limits;
 mod cline;
+mod codebuddy;
 mod codex_identity;
 mod codex_request;
 mod codex_stream_peek;
@@ -62,6 +66,7 @@ pub mod error_text_classification;
 pub mod fastllm_control;
 pub mod fastllm_plan;
 pub mod fastllm_supervisor;
+mod gitlab_duo;
 mod global_settings;
 mod guardrail_filters;
 mod guardrail_pii;
@@ -74,9 +79,11 @@ mod in_flight;
 pub mod ip_utils;
 pub mod json_hash;
 mod kafka_export;
+mod kimi_coding;
 mod kiro;
 mod kiro_eventstream;
 mod kiro_stream;
+pub mod legacy_a2a;
 pub mod legacy_aliases;
 pub mod legacy_archive;
 pub mod legacy_batches;
@@ -99,8 +106,10 @@ pub mod legacy_providers;
 pub mod legacy_proxy_registry;
 pub mod legacy_quota;
 pub mod legacy_quota_pools;
+pub mod legacy_registered_keys;
 pub mod legacy_routing;
 pub mod legacy_settings;
+pub mod legacy_skills;
 pub mod legacy_tables;
 pub mod legacy_tenant_users;
 pub mod legacy_usage_sinks;
@@ -109,6 +118,7 @@ pub mod legacy_webhooks;
 mod log_redaction;
 mod login_guard;
 mod memory;
+mod memory_tools;
 mod mistral_ambiguous_auth;
 mod model_alias_response;
 mod model_endpoint_policy;
@@ -116,6 +126,7 @@ mod model_permissions;
 mod model_scope_providers;
 pub mod model_specs;
 mod moderations;
+mod muse_code;
 mod native_usage;
 mod no_thinking_alias;
 pub mod non_retryable_upstream;
@@ -140,12 +151,15 @@ pub mod product_provider;
 pub mod prometheus_text;
 mod provider_cooldown;
 pub mod provider_error_rules;
+mod provider_images;
 mod provider_inference;
 mod provider_quota;
 mod provider_routes;
 pub mod proxy_echo_target;
 pub mod proxy_family;
 pub mod public_error;
+mod qoder;
+mod qoder_cn;
 pub mod quota_reset_parsing;
 pub mod quota_text_cooldowns;
 mod reasoning_input_policy;
@@ -157,6 +171,7 @@ mod request_dedup;
 mod request_log;
 mod request_queue;
 mod request_resource_errors;
+mod request_tool_loop;
 mod resilience;
 // The exact-match response cache rules; the fuzzy-cache helpers are not
 // used yet.
@@ -175,13 +190,18 @@ pub mod responses_tool_identity;
 pub mod retained_size;
 mod role_normalizer;
 mod route_explain;
+mod routing_events;
 #[cfg_attr(not(test), allow(dead_code))]
 mod routing_policy;
+mod search_providers;
 pub mod self_service;
 mod session_stickiness;
 pub mod shared_budget;
 pub mod shared_usage;
 mod shared_wallet_credits;
+mod skill_builtins;
+mod skill_injection;
+mod skills;
 pub mod spa;
 mod spend_windows;
 pub mod storage;
@@ -194,6 +214,11 @@ mod strip_model_prefix;
 mod text_completion;
 mod token_count;
 mod tool_call_ids;
+mod tool_fence;
+// The loop keeps the legacy result fields (usage, termination) it does not
+// report yet.
+#[cfg_attr(not(test), allow(dead_code))]
+mod tool_loop;
 mod tool_schemas;
 mod translation;
 mod upstream_error_payload;
@@ -204,6 +229,7 @@ mod usage_outbox;
 mod usage_stream;
 mod webhook_integrations;
 mod wildcard_router;
+mod ws_bridge;
 use axum::{
     body::{to_bytes, Body, Bytes},
     extract::{Path, Request, State},
@@ -468,6 +494,8 @@ struct RequestLogger {
     attempts: std::sync::atomic::AtomicI64,
     /// The last successful attempt, written when the response body ends.
     pending: std::sync::Arc<std::sync::Mutex<Option<request_log::Pending>>>,
+    /// The routing strategy of the request's routing events.
+    strategy: &'static str,
 }
 
 impl RequestLogger {
@@ -515,6 +543,7 @@ impl RequestLogger {
                     self.control.clone(),
                     attempt,
                     started,
+                    self.strategy,
                 ));
                 return;
             }
@@ -2307,6 +2336,24 @@ impl ProxyState {
                 protocol = ProviderProtocol::OpenAiToResponses;
             }
         }
+        // Legacy KimiExecutor.buildUrl and buildHeaders: the Claude format posts
+        // to `/messages?beta=true` with x-api-key, the OpenAI format to chat
+        // completions with a bearer.
+        if kimi_coding::is_kimi_coding(provider.provider_name.as_deref())
+            && matches!(
+                protocol,
+                ProviderProtocol::OpenAi
+                    | ProviderProtocol::Anthropic
+                    | ProviderProtocol::OpenAiToAnthropic
+            )
+        {
+            kimi_coding::transport(
+                &mut upstream,
+                protocol != ProviderProtocol::OpenAi,
+                &mut auth_scheme,
+                &mut provider_key,
+            );
+        }
         // An image request to a chat provider goes to its sibling images endpoint.
         // Antigravity generates images with its non-streaming call.
         if protocol == ProviderProtocol::AntigravityImages {
@@ -3741,6 +3788,49 @@ pub fn router(state: ProxyState) -> Router {
             "/api/analytics/compression",
             get(control_plane::compression_analytics::get_compression_analytics),
         )
+        // Skills, also under the admin prefix the dashboard calls.
+        .route(
+            "/api/skills",
+            get(control_plane::skill_registry::list_skills),
+        )
+        .route(
+            "/api/skills/install",
+            post(control_plane::skill_registry::install_skill),
+        )
+        .route(
+            "/api/skills/marketplace/install",
+            post(control_plane::skill_registry::install_marketplace_skill),
+        )
+        .route(
+            "/api/skills/executions",
+            get(control_plane::skill_registry::list_skill_executions),
+        )
+        .route(
+            "/api/skills/{id}",
+            put(control_plane::skill_registry::update_skill)
+                .delete(control_plane::skill_registry::delete_skill),
+        )
+        .route(
+            "/api/admin/skills",
+            get(control_plane::skill_registry::list_skills),
+        )
+        .route(
+            "/api/admin/skills/install",
+            post(control_plane::skill_registry::install_skill),
+        )
+        .route(
+            "/api/admin/skills/marketplace/install",
+            post(control_plane::skill_registry::install_marketplace_skill),
+        )
+        .route(
+            "/api/admin/skills/executions",
+            get(control_plane::skill_registry::list_skill_executions),
+        )
+        .route(
+            "/api/admin/skills/{id}",
+            put(control_plane::skill_registry::update_skill)
+                .delete(control_plane::skill_registry::delete_skill),
+        )
         .route(
             "/api/guardrails",
             get(control_plane::guardrail_events::get_guardrails),
@@ -3757,6 +3847,56 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/admin/guardrails/events",
             get(control_plane::guardrail_events::get_guardrail_events),
+        )
+        // The A2A JSON-RPC endpoint, Agent Cards and task routes.
+        .route(
+            "/a2a",
+            post(control_plane::a2a_tasks::json_rpc)
+                .options(control_plane::a2a_tasks::json_rpc_options),
+        )
+        .route(
+            "/.well-known/agent.json",
+            get(control_plane::a2a_tasks::agent_card),
+        )
+        .route(
+            "/.well-known/agent-card.json",
+            get(control_plane::a2a_tasks::agent_card_v1),
+        )
+        .route("/api/a2a/status", get(control_plane::a2a_tasks::status))
+        .route(
+            "/api/a2a/tasks",
+            get(control_plane::a2a_tasks::list_tasks).post(control_plane::a2a_tasks::delegate_task),
+        )
+        .route(
+            "/api/a2a/tasks/history",
+            get(control_plane::a2a_tasks::task_history),
+        )
+        .route(
+            "/api/a2a/tasks/updates",
+            get(control_plane::a2a_tasks::task_updates),
+        )
+        .route(
+            "/api/a2a/tasks/{id}",
+            get(control_plane::a2a_tasks::get_task),
+        )
+        .route(
+            "/api/a2a/tasks/{id}/cancel",
+            post(control_plane::a2a_tasks::cancel),
+        )
+        .route(
+            "/api/settings/a2a",
+            get(control_plane::a2a_tasks::get_settings).put(control_plane::a2a_tasks::put_settings),
+        )
+        .route(
+            "/api/admin/settings/a2a",
+            get(control_plane::a2a_tasks::get_settings).put(control_plane::a2a_tasks::put_settings),
+        )
+        // The ACP CLI agent registry.
+        .route(
+            "/api/acp/agents",
+            get(control_plane::acp_agents::list)
+                .post(control_plane::acp_agents::add)
+                .delete(control_plane::acp_agents::remove),
         )
         .route(
             "/api/memory",
@@ -3790,6 +3930,19 @@ pub fn router(state: ProxyState) -> Router {
             "/api/admin/settings/memory",
             get(control_plane::memories::get_memory_settings)
                 .put(control_plane::memories::put_memory_settings),
+        )
+        .route(
+            "/api/pricing",
+            get(control_plane::pricing::get_pricing)
+                .patch(control_plane::pricing::patch_pricing)
+                .delete(control_plane::pricing::delete_pricing),
+        )
+        // The same routes under the admin prefix the dashboard calls.
+        .route(
+            "/api/admin/pricing",
+            get(control_plane::pricing::get_pricing)
+                .patch(control_plane::pricing::patch_pricing)
+                .delete(control_plane::pricing::delete_pricing),
         )
         .route(
             "/api/context/analytics/engine",
@@ -3951,6 +4104,17 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/audio/translations", post(audio_translations))
         .route("/v1/moderations", post(moderations_handler))
         .route("/v1/rerank", post(rerank))
+        .route(
+            "/v1/search",
+            post(control_plane::search::search)
+                .get(control_plane::search::list_search_providers)
+                .options(control_plane::search::search_options),
+        )
+        .route(
+            "/v1/web/fetch",
+            post(control_plane::web_fetch::web_fetch)
+                .options(control_plane::web_fetch::web_fetch_options),
+        )
         .route("/v1/messages", post(messages))
         .route(
             "/v1/providers/{provider}/chat/completions",
@@ -3970,6 +4134,21 @@ pub fn router(state: ProxyState) -> Router {
             post(token_count::responses_input_tokens),
         )
         .route("/v1/me/status", get(self_service::me_status))
+        // Registered key provisioning (legacy `/api/v1/registered-keys` and
+        // its issuance limits), under both the `/v1` and `/api/v1` paths.
+        .merge(registered_key_routes())
+        .route("/v1/explain/routing", get(routing_events::explain_routing))
+        // Legacy `/v1/ws`: the handshake contract and the WebSocket session.
+        .route("/v1/ws", get(ws_bridge::ws_route))
+        .route("/api/v1/ws", get(ws_bridge::ws_route))
+        .route(
+            "/v1/providers/{provider}/images/generations",
+            post(provider_images::provider_images_generations),
+        )
+        .route(
+            "/api/v1/explain/routing",
+            get(routing_events::explain_routing),
+        )
         .route("/v1/antigravity", post(antigravity))
         .route("/v1beta/models/{model_action}", post(gemini))
         // CLI access tokens: verified and scope-checked per route before any
@@ -3979,6 +4158,37 @@ pub fn router(state: ProxyState) -> Router {
             control_plane::cli_tokens::gate,
         ))
         .with_state(state)
+}
+
+/// Legacy registered key provisioning routes.
+fn registered_key_routes() -> Router<ProxyState> {
+    use control_plane::registered_keys as keys;
+    let mut routes = Router::new();
+    for prefix in ["/v1", "/api/v1"] {
+        routes = routes
+            .route(
+                &format!("{prefix}/registered-keys"),
+                get(keys::list).post(keys::create),
+            )
+            .route(
+                &format!("{prefix}/registered-keys/{{id}}"),
+                get(keys::get).delete(keys::revoke_key),
+            )
+            .route(
+                &format!("{prefix}/registered-keys/{{id}}/revoke"),
+                post(keys::revoke_key),
+            )
+            .route(&format!("{prefix}/quotas/check"), get(keys::check))
+            .route(
+                &format!("{prefix}/providers/{{provider}}/limits"),
+                get(keys::get_provider_limits).put(keys::put_provider_limits),
+            )
+            .route(
+                &format!("{prefix}/accounts/{{id}}/limits"),
+                get(keys::get_account_limits).put(keys::put_account_limits),
+            );
+    }
+    routes
 }
 
 /// Attach a validated static dashboard build without putting Next.js on the
@@ -8454,6 +8664,8 @@ async fn proxy_request(
     // Headers the attempts add to the answer (the compression plan, the
     // Codex turn state).
     let extra_headers = std::sync::Arc::new(std::sync::Mutex::new(HeaderMap::new()));
+    let shape = request_tool_loop::RequestShape::of(&request);
+    let loop_state = state.clone();
     let response = proxy_attempts(
         state,
         request,
@@ -8464,8 +8676,22 @@ async fn proxy_request(
         extra_headers.clone(),
     )
     .await;
+    // Legacy applyServerOwnedToolLoopIfNeeded: an armed request whose
+    // answering connection is known runs the loop instead of the
+    // single-shot calls.
+    let armed = hooks.tool_loop.lock().ok().and_then(|mut slot| slot.take());
+    let answered_by = hooks.answered_by.lock().ok().and_then(|slot| slot.clone());
+    let response = if armed.is_some() && answered_by.is_some() {
+        if let Ok(mut slot) = hooks.skills.lock() {
+            *slot = None;
+        }
+        request_tool_loop::run(response, armed, answered_by, &loop_state, protocol, &shape).await
+    } else {
+        response
+    };
     let response = store_cached_response(response, &hooks.cache).await;
-    let mut response = tap_memory_extraction(response, &hooks.memory);
+    let response = tap_memory_extraction(response, &hooks.memory);
+    let mut response = run_skill_calls(response, &hooks.skills).await;
     if let Ok(mut extra) = extra_headers.lock() {
         for (name, value) in std::mem::take(&mut *extra) {
             if let Some(name) = name {
@@ -8492,6 +8718,78 @@ struct CacheWrite {
 struct AnswerHooks {
     cache: std::sync::Mutex<Option<CacheWrite>>,
     memory: std::sync::Mutex<Option<control_plane::memories::ExtractionWrite>>,
+    skills: std::sync::Mutex<Option<SkillCalls>>,
+    /// The server-owned tool loop, when the request is armed for it.
+    tool_loop: std::sync::Mutex<Option<request_tool_loop::Armed>>,
+    /// The connection and model that answered.
+    answered_by: std::sync::Mutex<Option<(Arc<str>, String)>>,
+}
+
+/// A non-streaming chat answer whose skill calls run server-side.
+struct SkillCalls {
+    control: control_plane::ControlPlane,
+    api_key_id: String,
+    session_id: String,
+    provider: skill_injection::ToolProvider,
+    /// Memory is on: the memory tools' calls run too.
+    memory_tools: bool,
+}
+
+/// The longest answer read for skill calls; a longer one passes untouched.
+const MAX_SKILL_ANSWER_BYTES: usize = 8 << 20;
+
+/// Legacy `handleToolCallExecution` on a successful non-streaming answer:
+/// the calls of skills the key sees run and their results join the answer
+/// (after the answer guardrails, which the legacy ran afterwards).
+async fn run_skill_calls(
+    response: Response,
+    slot: &std::sync::Mutex<Option<SkillCalls>>,
+) -> Response {
+    let Some(calls) = slot.lock().ok().and_then(|mut slot| slot.take()) else {
+        return response;
+    };
+    let json = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.trim_start().starts_with("application/json"));
+    if response.status() != StatusCode::OK || !json {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let mut stream = body.into_data_stream();
+    let mut buffered = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let Ok(chunk) = chunk else {
+            return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
+        };
+        buffered.extend_from_slice(&chunk);
+        if buffered.len() > MAX_SKILL_ANSWER_BYTES {
+            let head = futures_util::stream::once(std::future::ready(Ok::<_, axum::Error>(
+                Bytes::from(buffered),
+            )));
+            return Response::from_parts(parts, Body::from_stream(head.chain(stream)));
+        }
+    }
+    let Ok(mut answer) = serde_json::from_slice::<serde_json::Value>(&buffered) else {
+        return Response::from_parts(parts, Body::from(buffered));
+    };
+    if !calls
+        .control
+        .run_skill_calls(
+            &mut answer,
+            calls.provider,
+            &calls.api_key_id,
+            &calls.session_id,
+            calls.memory_tools,
+        )
+        .await
+    {
+        return Response::from_parts(parts, Body::from(buffered));
+    }
+    parts.headers.remove(header::CONTENT_LENGTH);
+    let body = serde_json::to_vec(&answer).unwrap_or(buffered);
+    Response::from_parts(parts, Body::from(body))
 }
 
 /// The longest answer copied for memory extraction.
@@ -8750,6 +9048,11 @@ async fn proxy_attempts(
 ) -> Response {
     let request_started = std::time::Instant::now();
     let original_headers = request.headers().clone();
+    // A server-owned tool loop follow-up leg (`request_tool_loop`).
+    let follow_up = request
+        .extensions()
+        .get::<request_tool_loop::FollowUpLeg>()
+        .cloned();
     let responses_compact = request
         .extensions()
         .get::<codex_request::CompactResponses>()
@@ -9052,6 +9355,7 @@ async fn proxy_attempts(
     let guardrail_context = guardrails::Context::new(
         &guardrail_settings,
         guardrail_key_id.as_deref(),
+        policy.key_groups(),
         &parsed,
         &original_headers,
         credential_redaction,
@@ -9810,6 +10114,7 @@ async fn proxy_attempts(
     let wants_stream = parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true);
     if let (Some(control), Some(identity)) = (&state.control_plane, policy.identity()) {
         if !policy.runtime_limits().response_cache_bypass
+            && follow_up.is_none()
             && (!wants_stream || protocol == ProviderProtocol::OpenAi)
             && response_cache::can_use_exact_cache(&original_headers)
             && response_cache::cacheable_for_read(&parsed, &original_headers)
@@ -9880,6 +10185,127 @@ async fn proxy_attempts(
         _ => None,
     };
     let mut memory_unrouted_injected = false;
+    // Legacy injectMemoryAndSkills (chatCore): with memory on, the memory
+    // tools (`memory_save`, `memory_update`, `memory_search`,
+    // `memory_delete`) and, with skills on, the skills a client key sees
+    // are offered as tools on its non-streaming chat requests and their
+    // calls run server-side on the answer (`x-omniroute-no-memory` opts
+    // out, as it clears the legacy memory owner); every request's tools are
+    // then sorted by name. Responses requests are not offered these tools
+    // (the legacy wrote chat-format tools into their body).
+    let mut tool_loop_armed: Option<request_tool_loop::Armed> = None;
+    if matches!(
+        protocol,
+        ProviderProtocol::OpenAi | ProviderProtocol::Anthropic | ProviderProtocol::OpenAiResponses
+    ) {
+        if let (Some(control), Some(identity)) = (&state.control_plane, policy.identity()) {
+            if protocol != ProviderProtocol::OpenAiResponses
+                && parsed.get("stream").and_then(serde_json::Value::as_bool) != Some(true)
+                && !memory::no_memory_requested(&original_headers)
+                && follow_up.is_none()
+            {
+                let format = if protocol == ProviderProtocol::Anthropic {
+                    "claude"
+                } else {
+                    "openai"
+                };
+                let memory_on = control.memory_settings().await.enabled;
+                let memory_names = if memory_on {
+                    memory_tools::inject_into(
+                        &mut parsed,
+                        skill_injection::ToolProvider::for_format(format),
+                    )
+                } else {
+                    Vec::new()
+                };
+                let mut skill_names = Vec::new();
+                let skills = control
+                    .offered_skills(identity.id.as_ref())
+                    .await
+                    .filter(|skills| !skills.is_empty());
+                if let Some(skills) = &skills {
+                    let visible: Vec<&control_plane::skill_registry::Skill> =
+                        skills.iter().collect();
+                    skill_names = skill_injection::inject_into(
+                        &mut parsed,
+                        &visible,
+                        format,
+                        Some(requested_model.as_str()),
+                    );
+                }
+                if memory_on || skills.is_some() {
+                    // Legacy pipelineSessionId: the caller's session, else a
+                    // fresh request id.
+                    let session_id = original_headers
+                        .get("x-omniroute-session-id")
+                        .and_then(|value| value.to_str().ok())
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_owned)
+                        .or_else(|| request_uuid_v4().ok());
+                    // Legacy shouldRunServerOwnedToolLoop: with the flag on,
+                    // the loop owns the injected tools' calls.
+                    if let Some(session_id) = &session_id {
+                        if control.skills_settings().await.server_tool_loop_enabled() {
+                            tool_loop_armed = Some(request_tool_loop::Armed {
+                                control: control.clone(),
+                                format: if format == "claude" {
+                                    tool_loop::SourceFormat::Claude
+                                } else {
+                                    tool_loop::SourceFormat::OpenAi
+                                },
+                                ownership: tool_loop::Ownership {
+                                    builtin_names: memory_names.clone(),
+                                    custom_names: skill_names.clone(),
+                                    custom_enabled: skills.is_some(),
+                                },
+                                tools: control_plane::skill_registry::LoopTools {
+                                    api_key_id: identity.id.to_string(),
+                                    session_id: session_id.clone(),
+                                    request_identity: String::new(),
+                                    memory_tools: memory_on,
+                                    skills: skills.clone().unwrap_or_default(),
+                                },
+                                source_body: serde_json::Value::Null,
+                            });
+                        }
+                    }
+                    if let (Some(session_id), Ok(mut slot)) =
+                        (session_id, answer_hooks.skills.lock())
+                    {
+                        *slot = Some(SkillCalls {
+                            control: control.clone(),
+                            api_key_id: identity.id.to_string(),
+                            session_id,
+                            provider: skill_injection::ToolProvider::for_format(format),
+                            memory_tools: memory_on,
+                        });
+                    }
+                }
+            }
+        }
+        if let Some(tools) = parsed
+            .get_mut("tools")
+            .and_then(serde_json::Value::as_array_mut)
+        {
+            skill_injection::sort_tools(tools);
+        }
+    }
+    // The loop resumes from the post-injection body, which also keys its
+    // execution fence (legacy derivePostInjectionRequestIdentity).
+    if let Some(mut armed) = tool_loop_armed {
+        if let Ok(request_id) = request_uuid_v4() {
+            armed.tools.request_identity = tool_loop::request_identity(
+                &armed.tools.api_key_id,
+                request_tool_loop::stable_request_id(&original_headers),
+                &request_id,
+                &parsed,
+            );
+            armed.source_body = parsed.clone();
+            if let Ok(mut slot) = answer_hooks.tool_loop.lock() {
+                *slot = Some(armed);
+            }
+        }
+    }
     // Legacy prompt compression (chatCore): with the setting on, a
     // `messages[]` body (or a Responses `input`, through the legacy body
     // adaptation) runs the plan's engines before translation, after the
@@ -9958,6 +10384,19 @@ async fn proxy_attempts(
             "All permitted route targets are at their concurrency cap",
         );
     }
+    // A tool loop follow-up leg stays on the connection and model that
+    // answered the first leg (legacy LEASE_CONNECTION_MISMATCH otherwise).
+    if let Some(leg) = &follow_up {
+        eligible.retain(|target| {
+            target.provider_id.as_deref() == Some(&*leg.provider_id) && target.model == leg.model
+        });
+        if eligible.is_empty() {
+            return error(
+                StatusCode::CONFLICT,
+                "Follow-up connection does not match initial connection",
+            );
+        }
+    }
     if let Some(target) = product_target {
         parsed["model"] = serde_json::Value::String(target);
     }
@@ -9967,7 +10406,13 @@ async fn proxy_attempts(
         .iter()
         .find(|target| target.protocol == ProviderProtocol::OpenAiToAnthropic);
     let _translated_validation = if let Some(target) = translation_target {
-        match translation::request(&parsed, &target.model) {
+        // A Kimi account maps the thinking fields the translator refuses.
+        let kimi_body = kimi_coding::is_kimi_coding(target.provider_name.as_deref()).then(|| {
+            let mut body = parsed.clone();
+            kimi_coding::take_translated_thinking(&mut body, target.provider_name.as_deref());
+            body
+        });
+        match translation::request(kimi_body.as_ref().unwrap_or(&parsed), &target.model) {
             Ok(value) => Some(value),
             Err(_) => {
                 return error(
@@ -10354,6 +10799,11 @@ async fn proxy_attempts(
             stream: parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true),
             attempts: std::sync::atomic::AtomicI64::new(0),
             pending: pending_log.clone(),
+            // Legacy `isCombo ? comboStrategy : "direct"`.
+            strategy: match route {
+                Some(route) if combo_route => route.strategy.as_str(),
+                _ => "direct",
+            },
         })
     });
     // Legacy enforceOutputTokenBudget: a chat-like request is checked against
@@ -11097,8 +11547,18 @@ async fn proxy_attempts(
                     );
                     serde_json::to_vec(&value).map_err(|_| ())
                 } else if translate_anthropic {
+                    // Legacy applyKimiCodingThinking: a Kimi account maps the
+                    // client's thinking fields onto the Messages body.
+                    let kimi_thinking = kimi_coding::take_translated_thinking(
+                        &mut attempt_parsed,
+                        target.provider_name.as_deref(),
+                    );
                     translation::request_capped(&attempt_parsed, &target.model, budget_output_cap)
                         .and_then(|mut value| {
+                            kimi_coding::apply_translated_thinking(
+                                &mut value,
+                                kimi_thinking.as_ref(),
+                            );
                             claude_adaptive_thinking::normalize_attempt_body(
                                 &mut value,
                                 &target.model,
@@ -11387,6 +11847,35 @@ async fn proxy_attempts(
                 }
             }
         }
+        // Legacy CodeBuddy executors: both gateways only stream, so the shaped
+        // request goes streaming and a client that asked for one object gets
+        // the stream folded back like a Cline answer.
+        let codebuddy_edition = if attempt_protocol == ProviderProtocol::OpenAi {
+            codebuddy::Edition::of(
+                target
+                    .and_then(|target| target.provider_name.as_deref())
+                    .or_else(|| {
+                        live_provider
+                            .as_ref()
+                            .and_then(|provider| provider.provider_name.as_deref())
+                    }),
+            )
+        } else {
+            None
+        };
+        if let Some(edition) = codebuddy_edition {
+            let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&payload) else {
+                return error(StatusCode::BAD_REQUEST, "Invalid request body");
+            };
+            cline_folded |= edition.shape(&mut value);
+            payload = match serde_json::to_vec(&value) {
+                Ok(shaped) => shaped,
+                Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
+            };
+        }
+        let codebuddy_headers = codebuddy_edition.map(|edition| {
+            edition.headers(parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true))
+        });
         // Legacy KiroExecutor: the chat request is translated to a
         // CodeWhisperer conversation and the event stream answer back; a
         // client that asked for one object gets the stream folded.
@@ -11483,6 +11972,141 @@ async fn proxy_attempts(
             ) {
                 Ok(turn) => cursor_turn = Some(turn),
                 Err(message) => return error(StatusCode::BAD_REQUEST, message),
+            }
+        }
+        // Legacy KimiExecutor.transformRequest: the tool message names and the
+        // thinking policy of the protocol the Kimi account is reached with.
+        let kimi_attempt = matches!(
+            attempt_protocol,
+            ProviderProtocol::OpenAi
+                | ProviderProtocol::Anthropic
+                | ProviderProtocol::OpenAiToAnthropic
+        ) && kimi_coding::is_kimi_coding(
+            target
+                .and_then(|target| target.provider_name.as_deref())
+                .or_else(|| {
+                    live_provider
+                        .as_ref()
+                        .and_then(|provider| provider.provider_name.as_deref())
+                }),
+        );
+        if kimi_attempt {
+            payload = match kimi_coding::shape_payload(
+                &payload,
+                attempt_protocol == ProviderProtocol::OpenAi,
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            ) {
+                Ok(payload) => payload,
+                Err(()) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
+            };
+        }
+        // Legacy GitlabExecutor: the chat request becomes one Code Suggestions
+        // generation request (the messages flattened into one prompt), and the
+        // completion is answered as OpenAI chunks or one completion.
+        let gitlab_attempt = attempt_protocol == ProviderProtocol::OpenAi
+            && matches!(
+                target
+                    .and_then(|target| target.provider_name.as_deref())
+                    .or_else(|| {
+                        live_provider
+                            .as_ref()
+                            .and_then(|provider| provider.provider_name.as_deref())
+                    }),
+                Some("gitlab-duo" | "gitlab")
+            )
+            && url.path().ends_with(gitlab_duo::COMPLETIONS_PATH);
+        let mut gitlab_stream = false;
+        if gitlab_attempt {
+            let Ok(value) = serde_json::from_slice::<serde_json::Value>(&payload) else {
+                return error(StatusCode::BAD_REQUEST, "Invalid request body");
+            };
+            if let Some(message) = gitlab_duo::refusal(&value) {
+                return error(StatusCode::BAD_REQUEST, message);
+            }
+            gitlab_stream = value.get("stream").and_then(serde_json::Value::as_bool) == Some(true);
+            // The adopted account carries no file context: the legacy defaults apply.
+            payload = match serde_json::to_vec(&gitlab_duo::request_body(
+                &value,
+                &serde_json::Value::Null,
+            )) {
+                Ok(payload) => payload,
+                Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
+            };
+        }
+        // Legacy buildMonolithHeaders: a JSON answer, assigned over the client's Accept.
+        let gitlab_headers = gitlab_attempt.then(|| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
+            headers
+        });
+        // Legacy QoderExecutor: a DashScope key goes to DashScope's
+        // OpenAI-compatible endpoint with the Qwen Code identity, the model
+        // mapped and a forced tool choice neutralised while thinking.
+        let qoder_provider = target
+            .and_then(|target| target.provider_name.as_deref())
+            .or_else(|| {
+                live_provider
+                    .as_ref()
+                    .and_then(|provider| provider.provider_name.as_deref())
+            });
+        let qoder_attempt =
+            attempt_protocol == ProviderProtocol::OpenAi && qoder_provider == Some("qoder");
+        if qoder_attempt {
+            let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(&payload) else {
+                return error(StatusCode::BAD_REQUEST, "Invalid request body");
+            };
+            qoder::shape_body(
+                &mut value,
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            );
+            payload = match serde_json::to_vec(&value) {
+                Ok(payload) => payload,
+                Err(_) => return error(StatusCode::BAD_REQUEST, "Invalid request body"),
+            };
+        }
+        // Legacy QoderCnExecutor: the chat request becomes one signed,
+        // Encode=1 agent-chat payload built from the account's live model
+        // config; the envelope stream answers as OpenAI chunks or one
+        // completion.
+        let qoder_cn_attempt =
+            attempt_protocol == ProviderProtocol::OpenAi && qoder_provider == Some("qoder-cn");
+        let mut qoder_cn_request: Option<(HeaderMap, String, bool)> = None;
+        if qoder_cn_attempt {
+            let provider_id = target
+                .and_then(|target| target.provider_id.as_deref())
+                .or_else(|| {
+                    live_provider
+                        .as_ref()
+                        .and_then(|provider| provider.provider_id.as_deref())
+                })
+                .unwrap_or_default();
+            let account = match &state.control_plane {
+                Some(control) => control.qoder_cn_account(provider_id).await,
+                None => qoder_cn::Account::default(),
+            };
+            match qoder_cn::prepare(
+                client,
+                url,
+                provider_key.to_str().unwrap_or_default(),
+                &account,
+                &payload,
+                target.map_or(model.as_str(), |target| target.model.as_str()),
+            )
+            .await
+            {
+                Ok(prepared) => {
+                    payload = prepared.body;
+                    qoder_cn_request = Some((prepared.headers, prepared.model, prepared.fold));
+                }
+                Err(failure) => {
+                    if failure.status != 400 && offset + 1 < attempts {
+                        continue;
+                    }
+                    return error(
+                        StatusCode::from_u16(failure.status).unwrap_or(StatusCode::BAD_GATEWAY),
+                        failure.message,
+                    );
+                }
             }
         }
         let kiro_headers = if kiro_attempt {
@@ -11595,6 +12219,19 @@ async fn proxy_attempts(
                     .as_ref()
                     .and_then(|provider| provider.provider_id.as_deref())
             });
+        // Legacy translator applyReasoningInputPolicy: the Responses body sent
+        // to Muse Code carries replayed reasoning as opaque state only.
+        if attempt_provider_name == Some("muse-code")
+            && matches!(
+                attempt_protocol,
+                ProviderProtocol::OpenAiResponses | ProviderProtocol::OpenAiToResponses
+            )
+        {
+            payload = match muse_code::apply_reasoning_policy(&payload) {
+                Ok(payload) => payload,
+                Err(()) => return error(StatusCode::BAD_REQUEST, "Invalid Muse Code request body"),
+            };
+        }
         if let Some(identity) = claude_identity {
             if !matches!(
                 attempt_protocol,
@@ -11629,6 +12266,10 @@ async fn proxy_attempts(
             None
         };
         let mut target_url = url.clone();
+        // Legacy CHAT_URL: the CN agent chat answers on its fixed query.
+        if qoder_cn_attempt {
+            target_url.set_query(Some(qoder_cn::CHAT_QUERY));
+        }
         // Legacy CodexExecutor.buildUrl: compaction goes to /responses/compact.
         if codex_attempt && responses_compact {
             let base = target_url.path().trim_end_matches('/').to_owned();
@@ -11827,6 +12468,24 @@ async fn proxy_attempts(
             // Assigned, so the Kiro event-stream Accept replaces the client's.
             if let Some(headers) = kiro_headers.as_ref() {
                 upstream = upstream.headers(headers.clone());
+            }
+            // Assigned: the CodeBuddy client identity replaces the client's.
+            if let Some(headers) = codebuddy_headers.as_ref() {
+                upstream = upstream.headers(headers.clone());
+            }
+            // Legacy registry extraHeaders: the Muse CLI inference User-Agent.
+            if attempt_provider_name == Some("muse-code") {
+                upstream = upstream.headers(muse_code::inference_headers());
+            }
+            if let Some(headers) = gitlab_headers.as_ref() {
+                upstream = upstream.headers(headers.clone());
+            }
+            // Assigned: the COSY Authorization replaces the bearer.
+            if let Some((headers, _, _)) = qoder_cn_request.as_ref() {
+                upstream = upstream.headers(headers.clone());
+            }
+            if qoder_attempt {
+                upstream = upstream.headers(qoder::headers());
             }
             if let Some(headers) = target
                 .map(|t| &t.custom_headers)
@@ -12129,6 +12788,15 @@ async fn proxy_attempts(
             );
         }
         let response = match response {
+            Ok(response) if gitlab_attempt && response.status().is_success() => {
+                Ok(gitlab_duo::translate_response(
+                    response,
+                    target.map_or(model.as_str(), |target| target.model.as_str()),
+                    gitlab_stream,
+                    HEADER_TIMEOUT,
+                )
+                .await)
+            }
             Ok(response) if kiro_attempt && response.status().is_success() => {
                 Ok(kiro_stream::translate_response(
                     response,
@@ -12137,6 +12805,18 @@ async fn proxy_attempts(
                     kiro_tool_names.clone(),
                 ))
             }
+            response => response,
+        };
+        let response = match response {
+            Ok(response) if qoder_attempt && response.status().is_success() => {
+                Ok(qoder::unwrap_envelope(response).await)
+            }
+            Ok(response) if response.status().is_success() => match qoder_cn_request.as_ref() {
+                Some((_, label, fold)) => {
+                    Ok(qoder_cn::translate_response(response, label, *fold).await)
+                }
+                None => Ok(response),
+            },
             response => response,
         };
         let response = match response {
@@ -12255,6 +12935,7 @@ async fn proxy_attempts(
         let attempt_replay = (stream_recovery.active()
             && !codex_websocket_attempt
             && !kiro_attempt
+            && !qoder_cn_attempt
             && !cursor_attempt)
             .then(|| {
                 (
@@ -12876,6 +13557,9 @@ async fn proxy_attempts(
                 .clone()
                 .map(|provider_id| (provider_id, target.model.clone()))
         });
+        if let Ok(mut slot) = answer_hooks.answered_by.lock() {
+            slot.clone_from(&final_target_identity);
+        }
         final_accounting = accounting_attempt;
         final_provider_name = provider_name.map(str::to_ascii_lowercase);
         final_served_model = response
@@ -13079,7 +13763,11 @@ async fn proxy_attempts(
     } else {
         response
     };
-    // Legacy runPostCallHooks on a passthrough JSON answer.
+    // Legacy runPostCallHooks on a passthrough JSON answer. Legacy chatCore
+    // records the usage before the post-call hooks run, so a blocked
+    // passthrough answer under token accounting is still billed: the block is
+    // held until the accounting below has recorded the answer.
+    let mut passthrough_block = None;
     let response = if guardrail_context.response_guardrails_active()
         && response.status().is_success()
         && !final_translated
@@ -13120,10 +13808,15 @@ async fn proxy_attempts(
                     post_guardrails.events,
                     guardrail_key_id.as_deref(),
                 );
-                if let Some(blocked) = &post_guardrails.blocked {
-                    return guardrail_block_response(blocked);
-                }
-                if post_guardrails.modified {
+                if let Some(blocked) = post_guardrails.blocked {
+                    match &final_accounting {
+                        Some(attempt) if !attempt.is_media() => {
+                            passthrough_block = Some(blocked);
+                            bytes
+                        }
+                        _ => return guardrail_block_response(&blocked),
+                    }
+                } else if post_guardrails.modified {
                     serde_json::to_vec(&value).unwrap_or(bytes)
                 } else {
                     bytes
@@ -13543,6 +14236,9 @@ async fn proxy_attempts(
             let status = response.status();
             let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
             if accounting_stream {
+                if let Some(blocked) = &passthrough_block {
+                    return guardrail_block_response(blocked);
+                }
                 let Some(response) = response.into_streaming() else {
                     return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
                 };
@@ -13731,6 +14427,9 @@ async fn proxy_attempts(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "Usage accounting unavailable",
                 );
+            }
+            if let Some(blocked) = &passthrough_block {
+                return guardrail_block_response(blocked);
             }
             // Legacy filterUsageForFormat: internal usage fields never reach the client.
             let bytes = usage_client_filter::json_body(&bytes).unwrap_or(bytes);

@@ -1,0 +1,4920 @@
+{
+ "providers": [
+  "firecrawl",
+  "jina-reader",
+  "tavily-search",
+  "tinyfish",
+  "anysearch-search",
+  "context7",
+  "nimble-search",
+  "exa-search",
+  "ollama-cloud"
+ ],
+ "explicit_only": [
+  "context7"
+ ],
+ "schema": [
+  {
+   "body": {
+    "url": "https://example.com"
+   },
+   "ok": true,
+   "data": {
+    "url": "https://example.com",
+    "format": "markdown",
+    "max_characters": 0,
+    "depth": 0,
+    "include_metadata": false
+   }
+  },
+  {
+   "body": {
+    "url": "http://example.com/a?b=c",
+    "format": "html",
+    "depth": 2,
+    "max_characters": 10
+   },
+   "ok": true,
+   "data": {
+    "url": "http://example.com/a?b=c",
+    "format": "html",
+    "max_characters": 10,
+    "depth": 2,
+    "include_metadata": false
+   }
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "format": "text",
+    "include_metadata": true,
+    "wait_for_selector": "main"
+   },
+   "ok": true,
+   "data": {
+    "url": "https://example.com",
+    "format": "text",
+    "max_characters": 0,
+    "depth": 0,
+    "wait_for_selector": "main",
+    "include_metadata": true
+   }
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "provider": "jina"
+   },
+   "ok": true,
+   "data": {
+    "url": "https://example.com",
+    "provider": "jina",
+    "format": "markdown",
+    "max_characters": 0,
+    "depth": 0,
+    "include_metadata": false
+   }
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "provider": "firecrawl",
+    "model": "firecrawl/fetch"
+   },
+   "ok": true,
+   "data": {
+    "url": "https://example.com",
+    "model": "firecrawl/fetch",
+    "provider": "firecrawl",
+    "format": "markdown",
+    "max_characters": 0,
+    "depth": 0,
+    "include_metadata": false
+   }
+  },
+  {
+   "body": {
+    "url": "ftp://example.com"
+   },
+   "ok": true,
+   "data": {
+    "url": "ftp://example.com",
+    "format": "markdown",
+    "max_characters": 0,
+    "depth": 0,
+    "include_metadata": false
+   }
+  },
+  {
+   "body": {
+    "url": "not a url"
+   },
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "format": "pdf"
+   },
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "depth": 3
+   },
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "depth": 1.5
+   },
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "max_characters": -1
+   },
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "max_characters": 2.5
+   },
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "provider": "brave"
+   },
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "model": ""
+   },
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "model": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "wait_for_selector": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss"
+   },
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "include_metadata": "yes"
+   },
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": {
+    "url": "https://example.com",
+    "extra": 1
+   },
+   "ok": true,
+   "data": {
+    "url": "https://example.com",
+    "format": "markdown",
+    "max_characters": 0,
+    "depth": 0,
+    "include_metadata": false
+   }
+  },
+  {
+   "body": {},
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": [],
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": "https://example.com",
+   "ok": false,
+   "data": null
+  },
+  {
+   "body": null,
+   "ok": false,
+   "data": null
+  }
+ ],
+ "resolution": [
+  {
+   "provider": null,
+   "model": null,
+   "header": null,
+   "out": {
+    "ok": true,
+    "legacyResponse": false
+   }
+  },
+  {
+   "provider": null,
+   "model": null,
+   "header": "1",
+   "out": {
+    "ok": true,
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": null,
+   "header": "0",
+   "out": {
+    "ok": true,
+    "legacyResponse": false
+   }
+  },
+  {
+   "provider": null,
+   "model": "fetch-combo",
+   "header": null,
+   "out": {
+    "ok": true,
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "fetch-combo",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "fetch-combo",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "firecrawl",
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "firecrawl",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "firecrawl",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "firecrawl/fetch",
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "firecrawl/fetch",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "firecrawl/fetch",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "jina/fetch",
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "jina/fetch",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "jina/fetch",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "exa",
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "exa-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "exa",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "exa-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "exa",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "exa-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "tavily/fetch",
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "tavily-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "tavily/fetch",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "tavily-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "tavily/fetch",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "tavily-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "nope",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": null,
+   "model": "nope",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": null,
+   "model": "nope",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": null,
+   "model": "nope/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": null,
+   "model": "nope/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": null,
+   "model": "nope/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": null,
+   "model": "ollama-cloud/fetch",
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "ollama-cloud",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "ollama-cloud/fetch",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "ollama-cloud",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": null,
+   "model": "ollama-cloud/fetch",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "ollama-cloud",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": null,
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": null,
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": null,
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "fetch-combo",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "fetch-combo",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "fetch-combo",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "firecrawl",
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "firecrawl",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "firecrawl",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "firecrawl/fetch",
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "firecrawl/fetch",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "firecrawl/fetch",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "firecrawl",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "jina/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "jina/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "jina/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "exa",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "exa",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "exa",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "tavily/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "tavily/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "tavily/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "nope",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "nope",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "nope",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "nope/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "nope/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "nope/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "ollama-cloud/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "ollama-cloud/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "model": "ollama-cloud/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": null,
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "jina",
+   "model": null,
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "jina",
+   "model": null,
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "fetch-combo",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "fetch-combo",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "fetch-combo",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "firecrawl",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "firecrawl",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "firecrawl",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "firecrawl/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "firecrawl/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "firecrawl/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "jina/fetch",
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "jina/fetch",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "jina/fetch",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "exa",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "exa",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "exa",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "tavily/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "tavily/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "tavily/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "nope",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "nope",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "nope",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "nope/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "nope/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "nope/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "ollama-cloud/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "ollama-cloud/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina",
+   "model": "ollama-cloud/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": null,
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": null,
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": null,
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "fetch-combo",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "fetch-combo",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "fetch-combo",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "firecrawl",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "firecrawl",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "firecrawl",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "firecrawl/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "firecrawl/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "firecrawl/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "jina/fetch",
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "jina/fetch",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "jina/fetch",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "jina-reader",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "exa",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "exa",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "exa",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "tavily/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "tavily/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "tavily/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "nope",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "nope",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "nope",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "nope/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "nope/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "nope/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "ollama-cloud/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "ollama-cloud/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "model": "ollama-cloud/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": null,
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "exa-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "exa",
+   "model": null,
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "exa-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "exa",
+   "model": null,
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "exa-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "fetch-combo",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "fetch-combo",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "fetch-combo",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "firecrawl",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "firecrawl",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "firecrawl",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "firecrawl/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "firecrawl/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "firecrawl/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "jina/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "jina/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "jina/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "exa",
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "exa-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "exa",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "exa-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "exa",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "exa-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "tavily/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "tavily/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "tavily/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "nope",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "nope",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "nope",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "nope/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "nope/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "nope/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "ollama-cloud/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "ollama-cloud/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "exa",
+   "model": "ollama-cloud/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": null,
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "tavily-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": null,
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "tavily-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": null,
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "tavily-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "fetch-combo",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "fetch-combo",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "fetch-combo",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "firecrawl",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "firecrawl",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "firecrawl",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "firecrawl/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "firecrawl/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "firecrawl/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "jina/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "jina/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "jina/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "exa",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "exa",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "exa",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "tavily/fetch",
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "tavily-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "tavily/fetch",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "tavily-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "tavily/fetch",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "tavily-search",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "nope",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "nope",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "nope",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "nope/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "nope/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "nope/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "ollama-cloud/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "ollama-cloud/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "tavily",
+   "model": "ollama-cloud/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": null,
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "ollama-cloud",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": null,
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "ollama-cloud",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": null,
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "ollama-cloud",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "fetch-combo",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "fetch-combo",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "fetch-combo",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "firecrawl",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "firecrawl",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "firecrawl",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "firecrawl/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "firecrawl/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "firecrawl/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "jina/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "jina/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "jina/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "exa",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "exa",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "exa",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "tavily/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "tavily/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "tavily/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "nope",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "nope",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "nope",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "nope/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "nope/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "nope/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "ollama-cloud/fetch",
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "ollama-cloud",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "ollama-cloud/fetch",
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "ollama-cloud",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "ollama",
+   "model": "ollama-cloud/fetch",
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "ollama-cloud",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "context7",
+   "model": null,
+   "header": null,
+   "out": {
+    "ok": true,
+    "provider": "context7",
+    "legacyResponse": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": null,
+   "header": "1",
+   "out": {
+    "ok": true,
+    "provider": "context7",
+    "legacyResponse": true
+   }
+  },
+  {
+   "provider": "context7",
+   "model": null,
+   "header": "0",
+   "out": {
+    "ok": true,
+    "provider": "context7",
+    "legacyResponse": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "fetch-combo",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "fetch-combo",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "fetch-combo",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "firecrawl",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "firecrawl",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "firecrawl",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "firecrawl/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "firecrawl/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "firecrawl/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "jina/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "jina/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "jina/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "exa",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "exa",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "exa",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "tavily/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "tavily/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "tavily/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "nope",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "nope",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "nope",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "nope/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "nope/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "nope/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "ollama-cloud/fetch",
+   "header": null,
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "ollama-cloud/fetch",
+   "header": "1",
+   "out": {
+    "ok": false
+   }
+  },
+  {
+   "provider": "context7",
+   "model": "ollama-cloud/fetch",
+   "header": "0",
+   "out": {
+    "ok": false
+   }
+  }
+ ],
+ "nine_router": [
+  {
+   "provider": "exa-search",
+   "format": "text",
+   "metadata": {
+    "title": "T",
+    "description": "D"
+   },
+   "out": {
+    "provider": "exa",
+    "url": "https://example.com/page",
+    "title": "T",
+    "content": {
+     "format": "text",
+     "text": "héllo wörld",
+     "length": 11
+    },
+    "links": [
+     "https://example.com/a"
+    ],
+    "metadata": {
+     "author": null,
+     "published_at": null,
+     "language": null
+    },
+    "usage": {
+     "fetch_cost_usd": null
+    },
+    "metrics": {
+     "response_time_ms": 12,
+     "upstream_latency_ms": 7
+    }
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "format": "markdown",
+   "metadata": null,
+   "out": {
+    "provider": "firecrawl",
+    "url": "https://example.com/page",
+    "title": null,
+    "content": {
+     "format": "markdown",
+     "text": "héllo wörld",
+     "length": 11
+    },
+    "links": [
+     "https://example.com/a"
+    ],
+    "metadata": {
+     "author": null,
+     "published_at": null,
+     "language": null
+    },
+    "usage": {
+     "fetch_cost_usd": null
+    },
+    "metrics": {
+     "response_time_ms": 12,
+     "upstream_latency_ms": 7
+    }
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "format": "html",
+   "metadata": {
+    "title": null,
+    "description": null
+   },
+   "out": {
+    "provider": "tavily",
+    "url": "https://example.com/page",
+    "title": null,
+    "content": {
+     "format": "html",
+     "text": "héllo wörld",
+     "length": 11
+    },
+    "links": [
+     "https://example.com/a"
+    ],
+    "metadata": {
+     "author": null,
+     "published_at": null,
+     "language": null
+    },
+    "usage": {
+     "fetch_cost_usd": null
+    },
+    "metrics": {
+     "response_time_ms": 12,
+     "upstream_latency_ms": 7
+    }
+   }
+  },
+  {
+   "provider": "ollama-cloud",
+   "format": "markdown",
+   "metadata": {
+    "title": "Ollama"
+   },
+   "out": {
+    "provider": "ollama",
+    "url": "https://example.com/page",
+    "title": "Ollama",
+    "content": {
+     "format": "markdown",
+     "text": "héllo wörld",
+     "length": 11
+    },
+    "links": [
+     "https://example.com/a"
+    ],
+    "metadata": {
+     "author": null,
+     "published_at": null,
+     "language": null
+    },
+    "usage": {
+     "fetch_cost_usd": null
+    },
+    "metrics": {
+     "response_time_ms": 12,
+     "upstream_latency_ms": 7
+    }
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "format": "links",
+   "metadata": {
+    "title": "J",
+    "description": null,
+    "truncated": true
+   },
+   "out": {
+    "provider": "jina-reader",
+    "url": "https://example.com/page",
+    "title": "J",
+    "content": {
+     "format": "links",
+     "text": "héllo wörld",
+     "length": 11
+    },
+    "links": [
+     "https://example.com/a"
+    ],
+    "metadata": {
+     "author": null,
+     "published_at": null,
+     "language": null
+    },
+    "usage": {
+     "fetch_cost_usd": null
+    },
+    "metrics": {
+     "response_time_ms": 12,
+     "upstream_latency_ms": 7
+    }
+   }
+  }
+ ],
+ "limits": [
+  {
+   "max": 0,
+   "content": "abcdef",
+   "metadata": {
+    "title": "t",
+    "description": null
+   },
+   "out": {
+    "provider": "firecrawl",
+    "url": "https://example.com/page",
+    "content": "abcdef",
+    "links": [
+     "https://example.com/a"
+    ],
+    "metadata": {
+     "title": "t",
+     "description": null
+    },
+    "screenshot_url": null
+   }
+  },
+  {
+   "max": 3,
+   "content": "abcdef",
+   "metadata": {
+    "title": "t",
+    "description": null
+   },
+   "out": {
+    "provider": "firecrawl",
+    "url": "https://example.com/page",
+    "content": "abc",
+    "links": [
+     "https://example.com/a"
+    ],
+    "metadata": {
+     "title": "t",
+     "description": null,
+     "truncated": true
+    },
+    "screenshot_url": null
+   }
+  },
+  {
+   "max": 3,
+   "content": "abcdef",
+   "metadata": null,
+   "out": {
+    "provider": "firecrawl",
+    "url": "https://example.com/page",
+    "content": "abc",
+    "links": [
+     "https://example.com/a"
+    ],
+    "metadata": null,
+    "screenshot_url": null
+   }
+  },
+  {
+   "max": 6,
+   "content": "abcdef",
+   "metadata": null,
+   "out": {
+    "provider": "firecrawl",
+    "url": "https://example.com/page",
+    "content": "abcdef",
+    "links": [
+     "https://example.com/a"
+    ],
+    "metadata": null,
+    "screenshot_url": null
+   }
+  },
+  {
+   "max": 4,
+   "content": "añb€cd",
+   "metadata": null,
+   "out": {
+    "provider": "firecrawl",
+    "url": "https://example.com/page",
+    "content": "añb€",
+    "links": [
+     "https://example.com/a"
+    ],
+    "metadata": null,
+    "screenshot_url": null
+   }
+  }
+ ],
+ "executors": [
+  {
+   "provider": "firecrawl",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"markdown\":\"# Title\",\"html\":\"<h1>Title</h1>\",\"links\":[\"https://example.com/a\",7],\"screenshot\":\"https://shots.example/s.png\",\"metadata\":{\"title\":\"Example\",\"description\":42}}}"
+   },
+   "sent": {
+    "url": "https://api.firecrawl.dev/v1/scrape",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown"
+     ]
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "firecrawl",
+     "url": "https://example.com/page",
+     "content": "# Title",
+     "links": [
+      "https://example.com/a",
+      "7"
+     ],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "request": {
+    "format": "markdown",
+    "include_metadata": true,
+    "depth": 2,
+    "wait_for_selector": "main"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"markdown\":\"# Title\",\"html\":\"<h1>Title</h1>\",\"links\":[\"https://example.com/a\",7],\"screenshot\":\"https://shots.example/s.png\",\"metadata\":{\"title\":\"Example\",\"description\":42}}}"
+   },
+   "sent": {
+    "url": "https://api.firecrawl.dev/v1/scrape",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown"
+     ],
+     "maxDepth": 2,
+     "waitFor": "main"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "firecrawl",
+     "url": "https://example.com/page",
+     "content": "# Title",
+     "links": [
+      "https://example.com/a",
+      "7"
+     ],
+     "metadata": {
+      "title": "Example",
+      "description": "42"
+     },
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "request": {
+    "format": "html",
+    "include_metadata": true
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"markdown\":\"# Title\",\"html\":\"<h1>Title</h1>\",\"links\":[\"https://example.com/a\",7],\"screenshot\":\"https://shots.example/s.png\",\"metadata\":{\"title\":\"Example\",\"description\":42}}}"
+   },
+   "sent": {
+    "url": "https://api.firecrawl.dev/v1/scrape",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "html"
+     ]
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "firecrawl",
+     "url": "https://example.com/page",
+     "content": "<h1>Title</h1>",
+     "links": [
+      "https://example.com/a",
+      "7"
+     ],
+     "metadata": {
+      "title": "Example",
+      "description": "42"
+     },
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "request": {
+    "format": "links"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"markdown\":\"# Title\",\"html\":\"<h1>Title</h1>\",\"links\":[\"https://example.com/a\",7],\"screenshot\":\"https://shots.example/s.png\",\"metadata\":{\"title\":\"Example\",\"description\":42}}}"
+   },
+   "sent": {
+    "url": "https://api.firecrawl.dev/v1/scrape",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "links"
+     ]
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "firecrawl",
+     "url": "https://example.com/page",
+     "content": "[\"https://example.com/a\",7]",
+     "links": [
+      "https://example.com/a",
+      "7"
+     ],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "request": {
+    "format": "screenshot"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"markdown\":\"# Title\",\"html\":\"<h1>Title</h1>\",\"links\":[\"https://example.com/a\",7],\"screenshot\":\"https://shots.example/s.png\",\"metadata\":{\"title\":\"Example\",\"description\":42}}}"
+   },
+   "sent": {
+    "url": "https://api.firecrawl.dev/v1/scrape",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "screenshot"
+     ]
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "firecrawl",
+     "url": "https://example.com/page",
+     "content": "# Title",
+     "links": [
+      "https://example.com/a",
+      "7"
+     ],
+     "metadata": null,
+     "screenshot_url": "https://shots.example/s.png"
+    }
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"content\":\"fallback content\"}}"
+   },
+   "sent": {
+    "url": "https://api.firecrawl.dev/v1/scrape",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown"
+     ]
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "firecrawl",
+     "url": "https://example.com/page",
+     "content": "fallback content",
+     "links": [],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":null}"
+   },
+   "sent": {
+    "url": "https://api.firecrawl.dev/v1/scrape",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown"
+     ]
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "firecrawl",
+     "url": "https://example.com/page",
+     "content": "",
+     "links": [],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {},
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"markdown\":\"# Title\",\"html\":\"<h1>Title</h1>\",\"links\":[\"https://example.com/a\",7],\"screenshot\":\"https://shots.example/s.png\",\"metadata\":{\"title\":\"Example\",\"description\":42}}}"
+   },
+   "sent": null,
+   "result": {
+    "success": false,
+    "status": 401,
+    "error": "Firecrawl API key required"
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "baseUrl": "http://127.0.0.1:3002/"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"markdown\":\"# Title\",\"html\":\"<h1>Title</h1>\",\"links\":[\"https://example.com/a\",7],\"screenshot\":\"https://shots.example/s.png\",\"metadata\":{\"title\":\"Example\",\"description\":42}}}"
+   },
+   "sent": {
+    "url": "http://127.0.0.1:3002/v1/scrape",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown"
+     ]
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "firecrawl",
+     "url": "https://example.com/page",
+     "content": "# Title",
+     "links": [
+      "https://example.com/a",
+      "7"
+     ],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "k",
+    "providerSpecificData": {
+     "baseUrl": " https://fc.internal/// "
+    }
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"markdown\":\"# Title\",\"html\":\"<h1>Title</h1>\",\"links\":[\"https://example.com/a\",7],\"screenshot\":\"https://shots.example/s.png\",\"metadata\":{\"title\":\"Example\",\"description\":42}}}"
+   },
+   "sent": {
+    "url": "https://fc.internal/v1/scrape",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer k",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown"
+     ]
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "firecrawl",
+     "url": "https://example.com/page",
+     "content": "# Title",
+     "links": [
+      "https://example.com/a",
+      "7"
+     ],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 429,
+    "contentType": "text/plain",
+    "body": "rate limited"
+   },
+   "sent": {
+    "url": "https://api.firecrawl.dev/v1/scrape",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown"
+     ]
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 429,
+    "error": "Firecrawl error 429: rate limited"
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 500,
+    "contentType": "text/plain",
+    "body": ""
+   },
+   "sent": {
+    "url": "https://api.firecrawl.dev/v1/scrape",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown"
+     ]
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 500,
+    "error": "Firecrawl error 500:"
+   }
+  },
+  {
+   "provider": "firecrawl",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 402,
+    "contentType": "text/plain",
+    "body": "Payment required: sk-abcdefghijklmnopqrstuvwxyz0123456789"
+   },
+   "sent": {
+    "url": "https://api.firecrawl.dev/v1/scrape",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown"
+     ]
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 402,
+    "error": "Firecrawl error 402: Payment required: [REDACTED]"
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"content\":\"jina body\",\"title\":\"JT\",\"description\":\"JD\",\"links\":[\"l1\"]}}"
+   },
+   "sent": {
+    "url": "https://r.jina.ai/https%3A%2F%2Fexample.com%2Fpage",
+    "method": "GET",
+    "headers": {
+     "Accept": "application/json",
+     "Authorization": "Bearer secret-key",
+     "X-Return-Format": "markdown"
+    },
+    "body": null
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "jina-reader",
+     "url": "https://example.com/page",
+     "content": "jina body",
+     "links": [],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "request": {
+    "format": "markdown",
+    "include_metadata": true
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"text\":\"jina text\",\"title\":\"JT\"}}"
+   },
+   "sent": {
+    "url": "https://r.jina.ai/https%3A%2F%2Fexample.com%2Fpage",
+    "method": "GET",
+    "headers": {
+     "Accept": "application/json",
+     "Authorization": "Bearer secret-key",
+     "X-Return-Format": "markdown",
+     "X-With-Generated-Alt": "true"
+    },
+    "body": null
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "jina-reader",
+     "url": "https://example.com/page",
+     "content": "jina text",
+     "links": [],
+     "metadata": {
+      "title": "JT",
+      "description": null
+     },
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "request": {
+    "format": "links"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"content\":\"c\",\"links\":[\"l1\",2]}}"
+   },
+   "sent": {
+    "url": "https://r.jina.ai/https%3A%2F%2Fexample.com%2Fpage",
+    "method": "GET",
+    "headers": {
+     "Accept": "application/json",
+     "Authorization": "Bearer secret-key",
+     "X-Gather-All-Links-At-The-End": "true",
+     "X-Return-Format": "markdown"
+    },
+    "body": null
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "jina-reader",
+     "url": "https://example.com/page",
+     "content": "c",
+     "links": [
+      "l1",
+      "2"
+     ],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "request": {
+    "format": "html"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "text/html",
+    "body": "<p>plain</p>"
+   },
+   "sent": {
+    "url": "https://r.jina.ai/https%3A%2F%2Fexample.com%2Fpage",
+    "method": "GET",
+    "headers": {
+     "Accept": "application/json",
+     "Authorization": "Bearer secret-key",
+     "X-Return-Format": "html"
+    },
+    "body": null
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "jina-reader",
+     "url": "https://example.com/page",
+     "content": "<p>plain</p>",
+     "links": [],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "request": {
+    "format": "screenshot"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "text/plain",
+    "body": "shot"
+   },
+   "sent": {
+    "url": "https://r.jina.ai/https%3A%2F%2Fexample.com%2Fpage",
+    "method": "GET",
+    "headers": {
+     "Accept": "application/json",
+     "Authorization": "Bearer secret-key",
+     "X-Return-Format": "markdown"
+    },
+    "body": null
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "jina-reader",
+     "url": "https://example.com/page",
+     "content": "shot",
+     "links": [],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {},
+   "upstream": {
+    "status": 200,
+    "contentType": "text/plain",
+    "body": "x"
+   },
+   "sent": null,
+   "result": {
+    "success": false,
+    "status": 401,
+    "error": "Jina Reader API key required"
+   }
+  },
+  {
+   "provider": "jina-reader",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 403,
+    "contentType": "text/plain",
+    "body": "forbidden"
+   },
+   "sent": {
+    "url": "https://r.jina.ai/https%3A%2F%2Fexample.com%2Fpage",
+    "method": "GET",
+    "headers": {
+     "Accept": "application/json",
+     "Authorization": "Bearer secret-key",
+     "X-Return-Format": "markdown"
+    },
+    "body": null
+   },
+   "result": {
+    "success": false,
+    "status": 403,
+    "error": "Jina Reader error 403: forbidden"
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"results\":[{\"raw_content\":\"raw\",\"content\":\"c\",\"links\":[\"a\"],\"title\":\"TT\"}]}"
+   },
+   "sent": {
+    "url": "https://api.tavily.com/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "api_key": "secret-key",
+     "urls": [
+      "https://example.com/page"
+     ],
+     "extract_depth": "basic"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "tavily-search",
+     "url": "https://example.com/page",
+     "content": "raw",
+     "links": [
+      "a"
+     ],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "request": {
+    "format": "html",
+    "include_metadata": true
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"results\":[{\"content\":\"only content\",\"title\":\"TT\"}]}"
+   },
+   "sent": {
+    "url": "https://api.tavily.com/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "api_key": "secret-key",
+     "urls": [
+      "https://example.com/page"
+     ],
+     "extract_depth": "basic"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "tavily-search",
+     "url": "https://example.com/page",
+     "content": "only content",
+     "links": [],
+     "metadata": {
+      "title": "TT",
+      "description": null
+     },
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "request": {
+    "format": "markdown",
+    "include_metadata": true
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"results\":[]}"
+   },
+   "sent": {
+    "url": "https://api.tavily.com/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "api_key": "secret-key",
+     "urls": [
+      "https://example.com/page"
+     ],
+     "extract_depth": "basic"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "tavily-search",
+     "url": "https://example.com/page",
+     "content": "",
+     "links": [],
+     "metadata": {
+      "title": null,
+      "description": null
+     },
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{}"
+   },
+   "sent": {
+    "url": "https://api.tavily.com/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "api_key": "secret-key",
+     "urls": [
+      "https://example.com/page"
+     ],
+     "extract_depth": "basic"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "tavily-search",
+     "url": "https://example.com/page",
+     "content": "",
+     "links": [],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {},
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{}"
+   },
+   "sent": null,
+   "result": {
+    "success": false,
+    "status": 401,
+    "error": "Tavily API key required"
+   }
+  },
+  {
+   "provider": "tavily-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 432,
+    "contentType": "text/plain",
+    "body": "quota"
+   },
+   "sent": {
+    "url": "https://api.tavily.com/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "api_key": "secret-key",
+     "urls": [
+      "https://example.com/page"
+     ],
+     "extract_depth": "basic"
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 432,
+    "error": "Tavily error 432: quota"
+   }
+  },
+  {
+   "provider": "tinyfish",
+   "request": {
+    "format": "markdown",
+    "include_metadata": true
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"results\":[{\"text\":\"tf text\",\"title\":\"TF\",\"description\":\"TD\"}]}"
+   },
+   "sent": {
+    "url": "https://api.fetch.tinyfish.ai",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json",
+     "X-API-Key": "secret-key"
+    },
+    "body": {
+     "urls": [
+      "https://example.com/page"
+     ],
+     "format": "markdown",
+     "ttl": 0
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "tinyfish",
+     "url": "https://example.com/page",
+     "content": "tf text",
+     "links": [],
+     "metadata": {
+      "title": "TF",
+      "description": "TD"
+     },
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "tinyfish",
+   "request": {
+    "format": "html"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"results\":[{\"title\":\"TF\"}]}"
+   },
+   "sent": {
+    "url": "https://api.fetch.tinyfish.ai",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json",
+     "X-API-Key": "secret-key"
+    },
+    "body": {
+     "urls": [
+      "https://example.com/page"
+     ],
+     "format": "html",
+     "ttl": 0
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "tinyfish",
+     "url": "https://example.com/page",
+     "content": "",
+     "links": [],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "tinyfish",
+   "request": {
+    "format": "links"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"results\":[],\"errors\":[{\"message\":\"blocked by robots\"}]}"
+   },
+   "sent": {
+    "url": "https://api.fetch.tinyfish.ai",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json",
+     "X-API-Key": "secret-key"
+    },
+    "body": {
+     "urls": [
+      "https://example.com/page"
+     ],
+     "format": "markdown",
+     "ttl": 0
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "blocked by robots"
+   }
+  },
+  {
+   "provider": "tinyfish",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"errors\":[{\"error\":\"dns failure\"}]}"
+   },
+   "sent": {
+    "url": "https://api.fetch.tinyfish.ai",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json",
+     "X-API-Key": "secret-key"
+    },
+    "body": {
+     "urls": [
+      "https://example.com/page"
+     ],
+     "format": "markdown",
+     "ttl": 0
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "dns failure"
+   }
+  },
+  {
+   "provider": "tinyfish",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{}"
+   },
+   "sent": {
+    "url": "https://api.fetch.tinyfish.ai",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json",
+     "X-API-Key": "secret-key"
+    },
+    "body": {
+     "urls": [
+      "https://example.com/page"
+     ],
+     "format": "markdown",
+     "ttl": 0
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "TinyFish could not fetch the requested URL"
+   }
+  },
+  {
+   "provider": "tinyfish",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {},
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{}"
+   },
+   "sent": null,
+   "result": {
+    "success": false,
+    "status": 401,
+    "error": "TinyFish API key required"
+   }
+  },
+  {
+   "provider": "tinyfish",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 403,
+    "contentType": "text/plain",
+    "body": "quota exhausted"
+   },
+   "sent": {
+    "url": "https://api.fetch.tinyfish.ai",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json",
+     "X-API-Key": "secret-key"
+    },
+    "body": {
+     "urls": [
+      "https://example.com/page"
+     ],
+     "format": "markdown",
+     "ttl": 0
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 403,
+    "error": "TinyFish error 403: quota exhausted"
+   }
+  },
+  {
+   "provider": "anysearch-search",
+   "request": {
+    "format": "markdown",
+    "include_metadata": true
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"code\":0,\"data\":{\"content\":\"any\",\"title\":\"AT\"}}"
+   },
+   "sent": {
+    "url": "https://api.anysearch.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "anysearch-search",
+     "url": "https://example.com/page",
+     "content": "any",
+     "links": [],
+     "metadata": {
+      "title": "AT",
+      "description": null
+     },
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "anysearch-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {},
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"content\":\"flat\",\"title\":\"AT\"}"
+   },
+   "sent": {
+    "url": "https://api.anysearch.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "anysearch-search",
+     "url": "https://example.com/page",
+     "content": "flat",
+     "links": [],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "anysearch-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"code\":7,\"error_code\":\"QUOTA_EXCEEDED\"}"
+   },
+   "sent": {
+    "url": "https://api.anysearch.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page"
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 402,
+    "error": "AnySearch extract failed: QUOTA_EXCEEDED"
+   }
+  },
+  {
+   "provider": "anysearch-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"code\":9,\"message\":\"bad url\"}"
+   },
+   "sent": {
+    "url": "https://api.anysearch.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page"
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 422,
+    "error": "AnySearch extract failed: bad url"
+   }
+  },
+  {
+   "provider": "anysearch-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"code\":3}"
+   },
+   "sent": {
+    "url": "https://api.anysearch.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page"
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 422,
+    "error": "AnySearch extract failed: 3"
+   }
+  },
+  {
+   "provider": "anysearch-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"code\":\"5\",\"data\":[1]}"
+   },
+   "sent": {
+    "url": "https://api.anysearch.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "anysearch-search",
+     "url": "https://example.com/page",
+     "content": "",
+     "links": [],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "anysearch-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 500,
+    "contentType": "text/plain",
+    "body": "boom"
+   },
+   "sent": {
+    "url": "https://api.anysearch.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page"
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 500,
+    "error": "AnySearch error 500: boom"
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"success\",\"data\":{\"markdown\":\"nm\",\"links\":[\"a\",3]}}"
+   },
+   "sent": {
+    "url": "https://sdk.nimbleway.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json",
+     "X-Client-Source": "omniroute"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown",
+      "links"
+     ],
+     "render": "auto"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "nimble-search",
+     "url": "https://example.com/page",
+     "content": "nm",
+     "links": [
+      "a",
+      "3"
+     ],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "request": {
+    "format": "markdown",
+    "include_metadata": true
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"markdown\":\"nm\",\"html\":\"<html><title> Nimble Page </title><meta name=\\\"description\\\" content=\\\"A desc\\\"></html>\"}}"
+   },
+   "sent": {
+    "url": "https://sdk.nimbleway.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json",
+     "X-Client-Source": "omniroute"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown",
+      "links",
+      "html"
+     ],
+     "render": "auto"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "nimble-search",
+     "url": "https://example.com/page",
+     "content": "nm",
+     "links": [],
+     "metadata": {
+      "title": "Nimble Page",
+      "description": "A desc"
+     },
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "request": {
+    "format": "html",
+    "include_metadata": true
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"html\":\"<meta name='description' content='single'>\"}}"
+   },
+   "sent": {
+    "url": "https://sdk.nimbleway.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json",
+     "X-Client-Source": "omniroute"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "html",
+      "links"
+     ],
+     "render": "auto"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "nimble-search",
+     "url": "https://example.com/page",
+     "content": "<meta name='description' content='single'>",
+     "links": [],
+     "metadata": {
+      "title": null,
+      "description": "single"
+     },
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "request": {
+    "format": "links"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"links\":[\"x\"]}}"
+   },
+   "sent": {
+    "url": "https://sdk.nimbleway.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json",
+     "X-Client-Source": "omniroute"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "links"
+     ],
+     "render": "auto"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "nimble-search",
+     "url": "https://example.com/page",
+     "content": "[\"x\"]",
+     "links": [
+      "x"
+     ],
+     "metadata": null,
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "request": {
+    "format": "screenshot"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"screenshot\":\"iVBOR\"}}"
+   },
+   "sent": {
+    "url": "https://sdk.nimbleway.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json",
+     "X-Client-Source": "omniroute"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "screenshot",
+      "links"
+     ],
+     "render": "auto"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "nimble-search",
+     "url": "https://example.com/page",
+     "content": "",
+     "links": [],
+     "metadata": null,
+     "screenshot_url": "data:image/png;base64,iVBOR"
+    }
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "request": {
+    "format": "screenshot"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"screenshot\":\"data:image/jpeg;base64,abc\"}}"
+   },
+   "sent": {
+    "url": "https://sdk.nimbleway.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json",
+     "X-Client-Source": "omniroute"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "screenshot",
+      "links"
+     ],
+     "render": "auto"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "nimble-search",
+     "url": "https://example.com/page",
+     "content": "",
+     "links": [],
+     "metadata": null,
+     "screenshot_url": "data:image/jpeg;base64,abc"
+    }
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "request": {
+    "format": "screenshot"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"links\":[]}}"
+   },
+   "sent": {
+    "url": "https://sdk.nimbleway.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json",
+     "X-Client-Source": "omniroute"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "screenshot",
+      "links"
+     ],
+     "render": "auto"
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Nimble returned no screenshot content for the request"
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"failed\",\"data\":{\"markdown\":\"x\"}}"
+   },
+   "sent": {
+    "url": "https://sdk.nimbleway.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json",
+     "X-Client-Source": "omniroute"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown",
+      "links"
+     ],
+     "render": "auto"
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Nimble extraction did not succeed: failed"
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status_code\":404,\"data\":{\"markdown\":\"x\"}}"
+   },
+   "sent": {
+    "url": "https://sdk.nimbleway.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json",
+     "X-Client-Source": "omniroute"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown",
+      "links"
+     ],
+     "render": "auto"
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Nimble extraction did not succeed: status 404"
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"data\":{\"html\":\"x\"}}"
+   },
+   "sent": {
+    "url": "https://sdk.nimbleway.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json",
+     "X-Client-Source": "omniroute"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown",
+      "links"
+     ],
+     "render": "auto"
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Nimble returned no markdown content for the request"
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {},
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{}"
+   },
+   "sent": null,
+   "result": {
+    "success": false,
+    "status": 401,
+    "error": "Nimble API key required"
+   }
+  },
+  {
+   "provider": "nimble-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 401,
+    "contentType": "text/plain",
+    "body": "bad key"
+   },
+   "sent": {
+    "url": "https://sdk.nimbleway.com/v1/extract",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json",
+     "X-Client-Source": "omniroute"
+    },
+    "body": {
+     "url": "https://example.com/page",
+     "formats": [
+      "markdown",
+      "links"
+     ],
+     "render": "auto"
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 401,
+    "error": "Nimble error 401: bad key"
+   }
+  },
+  {
+   "provider": "exa-search",
+   "request": {
+    "format": "markdown",
+    "include_metadata": true
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"results\":[{\"text\":\"exa text\",\"title\":\"ET\"}]}"
+   },
+   "sent": {
+    "url": "https://api.exa.ai/contents",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-api-key": "secret-key"
+    },
+    "body": {
+     "ids": [
+      "https://example.com/page"
+     ],
+     "text": true
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "exa-search",
+     "url": "https://example.com/page",
+     "content": "exa text",
+     "links": [],
+     "metadata": {
+      "title": "ET",
+      "description": null
+     },
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "exa-search",
+   "request": {
+    "format": "markdown",
+    "include_metadata": true
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"results\":[{\"text\":\"exa text\",\"title\":\"\"}]}"
+   },
+   "sent": {
+    "url": "https://api.exa.ai/contents",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-api-key": "secret-key"
+    },
+    "body": {
+     "ids": [
+      "https://example.com/page"
+     ],
+     "text": true
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "exa-search",
+     "url": "https://example.com/page",
+     "content": "exa text",
+     "links": [],
+     "metadata": {
+      "title": null,
+      "description": null
+     },
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "exa-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"results\":[]}"
+   },
+   "sent": {
+    "url": "https://api.exa.ai/contents",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-api-key": "secret-key"
+    },
+    "body": {
+     "ids": [
+      "https://example.com/page"
+     ],
+     "text": true
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Exa fetch returned an invalid result"
+   }
+  },
+  {
+   "provider": "exa-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"results\":[{\"title\":\"no text\"}]}"
+   },
+   "sent": {
+    "url": "https://api.exa.ai/contents",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-api-key": "secret-key"
+    },
+    "body": {
+     "ids": [
+      "https://example.com/page"
+     ],
+     "text": true
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Exa fetch returned an invalid result"
+   }
+  },
+  {
+   "provider": "exa-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "not json"
+   },
+   "sent": {
+    "url": "https://api.exa.ai/contents",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-api-key": "secret-key"
+    },
+    "body": {
+     "ids": [
+      "https://example.com/page"
+     ],
+     "text": true
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Exa fetch failed"
+   }
+  },
+  {
+   "provider": "exa-search",
+   "request": {
+    "format": "html"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{}"
+   },
+   "sent": null,
+   "result": {
+    "success": false,
+    "status": 400,
+    "error": "Exa fetch supports only markdown text"
+   }
+  },
+  {
+   "provider": "exa-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {},
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{}"
+   },
+   "sent": null,
+   "result": {
+    "success": false,
+    "status": 401,
+    "error": "Exa API key required"
+   }
+  },
+  {
+   "provider": "exa-search",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 429,
+    "contentType": "text/plain",
+    "body": "slow down"
+   },
+   "sent": {
+    "url": "https://api.exa.ai/contents",
+    "method": "POST",
+    "headers": {
+     "Content-Type": "application/json",
+     "x-api-key": "secret-key"
+    },
+    "body": {
+     "ids": [
+      "https://example.com/page"
+     ],
+     "text": true
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 429,
+    "error": "Exa fetch returned HTTP 429"
+   }
+  },
+  {
+   "provider": "ollama-cloud",
+   "request": {
+    "format": "markdown",
+    "include_metadata": true
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"content\":\"ollama\",\"title\":\"OT\",\"links\":[\"a\"]}"
+   },
+   "sent": {
+    "url": "https://ollama.com/api/web_fetch",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "ollama-cloud",
+     "url": "https://example.com/page",
+     "content": "ollama",
+     "links": [
+      "a"
+     ],
+     "metadata": {
+      "title": "OT",
+      "description": null
+     },
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "ollama-cloud",
+   "request": {
+    "format": "markdown",
+    "include_metadata": true
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"content\":\"ollama\",\"title\":null}"
+   },
+   "sent": {
+    "url": "https://ollama.com/api/web_fetch",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page"
+    }
+   },
+   "result": {
+    "success": true,
+    "data": {
+     "provider": "ollama-cloud",
+     "url": "https://example.com/page",
+     "content": "ollama",
+     "links": [],
+     "metadata": {
+      "title": null,
+      "description": null
+     },
+     "screenshot_url": null
+    }
+   }
+  },
+  {
+   "provider": "ollama-cloud",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"content\":\"o\",\"links\":[1]}"
+   },
+   "sent": {
+    "url": "https://ollama.com/api/web_fetch",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page"
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Ollama Cloud web fetch returned an invalid result"
+   }
+  },
+  {
+   "provider": "ollama-cloud",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"title\":\"missing content\"}"
+   },
+   "sent": {
+    "url": "https://ollama.com/api/web_fetch",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page"
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 502,
+    "error": "Ollama Cloud web fetch returned an invalid result"
+   }
+  },
+  {
+   "provider": "ollama-cloud",
+   "request": {
+    "format": "links"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{}"
+   },
+   "sent": null,
+   "result": {
+    "success": false,
+    "status": 400,
+    "error": "Ollama Cloud web fetch supports only markdown text"
+   }
+  },
+  {
+   "provider": "ollama-cloud",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {},
+   "upstream": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{}"
+   },
+   "sent": null,
+   "result": {
+    "success": false,
+    "status": 401,
+    "error": "Ollama Cloud API key required"
+   }
+  },
+  {
+   "provider": "ollama-cloud",
+   "request": {
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": {
+    "status": 500,
+    "contentType": "text/plain",
+    "body": "down"
+   },
+   "sent": {
+    "url": "https://ollama.com/api/web_fetch",
+    "method": "POST",
+    "headers": {
+     "Authorization": "Bearer secret-key",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "url": "https://example.com/page"
+    }
+   },
+   "result": {
+    "success": false,
+    "status": 500,
+    "error": "Ollama Cloud web fetch returned HTTP 500"
+   }
+  },
+  {
+   "provider": "exa-search",
+   "request": {
+    "url": "mailto:a@example.com",
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": null,
+   "sent": null,
+   "result": {
+    "success": false,
+    "status": 400,
+    "error": "Exa fetch requires an HTTP or HTTPS URL"
+   }
+  },
+  {
+   "provider": "ollama-cloud",
+   "request": {
+    "url": "mailto:a@example.com",
+    "format": "markdown"
+   },
+   "credentials": {
+    "apiKey": "secret-key"
+   },
+   "upstream": null,
+   "sent": null,
+   "result": {
+    "success": false,
+    "status": 400,
+    "error": "Ollama Cloud web fetch requires an HTTP or HTTPS URL"
+   }
+  }
+ ]
+}

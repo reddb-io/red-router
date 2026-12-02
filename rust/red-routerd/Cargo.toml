@@ -56,7 +56,13 @@ zeroize = "1"
 # Cursor vision input: decode and JPEG-prep the client images (legacy sharp),
 # only the codecs the legacy Cursor path accepts.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+unicode-normalization = "0.1.26"
 sha2 = "0.10"
+# Qoder CN COSY signing: AES-128-CBC, MD5 and the raw RSA public operation
+# (crates already locked through aes-gcm, sqlx and jsonwebtoken).
+aes = "0.8"
+md-5 = "0.10"
+num-bigint = "0.4"
 zip = { version = "=9.5.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]

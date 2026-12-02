@@ -363,6 +363,104 @@ async fn adopts_a_claude_account_with_bootstrap_metadata_and_no_device_id() {
 /// OpenCode Go serves chat completions at its own base, so an API-key account
 /// of it adopts onto that endpoint; the models that need Messages or Responses
 /// are refused later, per model.
+// Web fetch accounts (legacy WEB_FETCH_PROVIDERS connections) import on their
+// provider's API base; a self-hosted Firecrawl base in the provider-specific
+// data carries over, and a malformed one refuses the import.
+#[tokio::test]
+async fn imports_web_fetch_accounts_on_their_provider_api_base() {
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("legacy.sqlite");
+    let dest = dir.path().join("rust.sqlite");
+    let mut input = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql("CREATE TABLE provider_connections (id TEXT PRIMARY KEY,provider TEXT,auth_type TEXT,name TEXT,display_name TEXT,email TEXT,is_active INTEGER,api_key TEXT,tenant_id TEXT,access_token TEXT,refresh_token TEXT,id_token TEXT,expires_at TEXT,token_expires_at TEXT,scope TEXT,project_id TEXT,provider_specific_data TEXT,rate_limited_until TEXT,per_key_proxy_enabled INTEGER,proxy_enabled INTEGER,max_concurrent INTEGER,quota_window_thresholds_json TEXT,rate_limit_overrides_json TEXT,default_model TEXT,\"group\" TEXT,test_status TEXT);")
+        .execute(&mut input).await.unwrap();
+    for (id, provider, specific) in [
+        (
+            "fc-1",
+            "firecrawl",
+            Some(r#"{"baseUrl":"http://127.0.0.1:3002/"}"#),
+        ),
+        ("jina-1", "jina-reader", None),
+        ("tavily-1", "tavily-search", Some("{}")),
+        (
+            "fc-bad",
+            "firecrawl",
+            Some(r#"{"baseUrl":"ftp://files.example"}"#),
+        ),
+    ] {
+        sqlx::query("INSERT INTO provider_connections (id,provider,auth_type,name,is_active,api_key,tenant_id,provider_specific_data) VALUES (?,?,'apikey',?,1,?,'red',?)")
+            .bind(id).bind(provider).bind(id).bind(legacy_ciphertext()).bind(specific)
+            .execute(&mut input).await.unwrap();
+    }
+    input.close().await.unwrap();
+    let file = Url::from_file_path(&dest).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    Database::connect(Backend::Sqlite, &url)
+        .await
+        .unwrap()
+        .close()
+        .await
+        .unwrap();
+    for id in ["fc-1", "jina-1", "tavily-1"] {
+        let report = legacy_providers::import(&source, &dest, id, STORAGE_KEY)
+            .await
+            .unwrap();
+        assert_eq!(report.imported, 1, "{id}");
+    }
+    assert_eq!(
+        legacy_providers::import(&source, &dest, "fc-bad", STORAGE_KEY)
+            .await
+            .err(),
+        Some("invalid legacy provider base URL")
+    );
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    let mut providers: Vec<_> = db
+        .providers()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|provider| {
+            (
+                provider.id,
+                provider.provider,
+                provider.upstream_url,
+                provider.protocol,
+            )
+        })
+        .collect();
+    providers.sort();
+    assert_eq!(
+        providers,
+        [
+            (
+                "fc-1".to_owned(),
+                "firecrawl".to_owned(),
+                "http://127.0.0.1:3002".to_owned(),
+                "auto".to_owned()
+            ),
+            (
+                "jina-1".to_owned(),
+                "jina-reader".to_owned(),
+                "https://r.jina.ai".to_owned(),
+                "auto".to_owned()
+            ),
+            (
+                "tavily-1".to_owned(),
+                "tavily-search".to_owned(),
+                "https://api.tavily.com".to_owned(),
+                "auto".to_owned()
+            ),
+        ]
+    );
+    db.close().await.unwrap();
+}
+
 #[tokio::test]
 async fn imports_an_opencode_go_account_on_its_chat_completions_endpoint() {
     let dir = TempDir::new().unwrap();

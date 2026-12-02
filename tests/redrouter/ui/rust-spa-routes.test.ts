@@ -3,7 +3,7 @@ import { resolveSpaPage, spaPageRoutes } from "../../../rust-dashboard/routes";
 
 describe("Rust SPA route compatibility", () => {
   it("owns a unique canonical route for every Rust dashboard surface", () => {
-    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(26);
+    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(30);
     expect(new Set(spaPageRoutes.map((page) => page.id)).size).toBe(spaPageRoutes.length);
     expect(new Set(spaPageRoutes.map((page) => page.path)).size).toBe(spaPageRoutes.length);
   });
@@ -23,14 +23,19 @@ describe("Rust SPA route compatibility", () => {
     ["/proxy/keys/routing", "keys"],
     ["/observe/costs/quota-share", "quota-share"],
     ["/dashboard/costs/budget", "budgets"],
+    ["/dashboard/costs/pricing", "pricing"],
+    ["/dashboard/settings/pricing", "pricing"],
     ["/observe/log-export", "usage-sinks"],
     ["/observe/webhooks", "webhooks"],
     ["/dashboard/webhooks", "webhooks"],
     ["/dashboard/settings/guardrails", "guardrails"],
     ["/dashboard/memory", "memory"],
+    ["/dashboard/a2a", "a2a"],
+    ["/agents/acp-agents", "acp-agents"],
     ["/observe/costs", "usage"],
     ["/observe/logs", "request-log"],
     ["/dashboard/logs", "request-log"],
+    ["/dashboard/skills", "skills"],
     ["/observe/logs/activity", "usage"],
     ["/system/organizations", "organizations"],
     ["/observe/audit/mcp", "audit"],

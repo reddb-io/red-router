@@ -2797,6 +2797,7 @@ dependencies = [
 name = "red-routerd"
 version = "0.1.0"
 dependencies = [
+ "aes 0.8.4",
  "aes-gcm 0.10.3",
  "axum",
  "base64 0.22.1",
@@ -2815,6 +2816,8 @@ dependencies = [
  "image",
  "jsonwebtoken",
  "libc",
+ "md-5",
+ "num-bigint",
  "percent-encoding",
  "rdkafka",
  "reddb-io-client",
@@ -2836,6 +2839,7 @@ dependencies = [
  "tokio-tungstenite",
  "tower",
  "tower-http",
+ "unicode-normalization",
  "url",
  "webpki-roots 1.0.11",
  "zeroize",

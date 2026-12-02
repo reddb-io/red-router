@@ -1,0 +1,983 @@
+{
+ "encode": [
+  {
+   "plain": "",
+   "encoded": ""
+  },
+  {
+   "plain": "a",
+   "encoded": "$p$#"
+  },
+  {
+   "plain": "ab",
+   "encoded": "$SB#"
+  },
+  {
+   "plain": "abc",
+   "encoded": "MSK#"
+  },
+  {
+   "plain": "hello world",
+   "encoded": "YuHp$Hq&J(WPHFru"
+  },
+  {
+   "plain": "{\"messages\":[{\"role\":\"user\",\"content\":\"你好\"}]}",
+   "encoded": "QwBMn*QG(&QPSWBE.Jep$$WrD,ByBEF^DxB*GoKMu(QwDSmYKtDxj^#SJLNYBySkr*NO"
+  },
+  {
+   "plain": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "encoded": "iImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiIm_$$iImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZmZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZiImZ"
+  }
+ ],
+ "rsaRaw": {
+  "block": "00024a6f94b9de04294e7398bde2082d52779cc1e60c31567ba0c5ea10355a7fa4c9ee14395e83a8cdf2183d6287acd1f61c41668bb0d5fa20456a8fb4d9fe24496e93b8dd03284d7297bce1072c51769bc0e50b30557a9fc4e90f34597ea3c8ed13385d82a7ccf1173c6186abd0f50030313233343536373839616263646566",
+  "encrypted": "c01732292e90cfea8e9d33c7c8dd8df615429166c5351a267a0aa6dabf3931a0929f6a27e606de4ff41da03c63037b2956208f4fe4b5d30c2c09f7c06cc6a76fad36d0ff6e8b9ff269163dcd240aee834c85a8623dece04d21408fd716d01cec83c6e8073a9359ea4187155907d4b9a027d1c696e9be97b700706a1681e39cb1"
+ },
+ "signing": [
+  {
+   "url": "https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation?FetchKeys=llm_model_result&AgentId=agent_common&Encode=1",
+   "body": "encoded-body",
+   "credential": {
+    "authToken": "dt-device-token",
+    "userId": "user-1",
+    "machineId": "11111111-2222-4333-8444-555555555555",
+    "email": "ada@example.com"
+   },
+   "headers": {
+    "Authorization": "Bearer COSY.eyJ2ZXJzaW9uIjoidjEiLCJyZXF1ZXN0SWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCJpbmZvIjoiWXRBSW1oRUJBbVFLdFNLSUJ2bWQrRkNXSGR1QnYzQ0hnMk9hd0RiRWVZQWcvUlVhemJwZ1ZHVmRyKzZWckNpekJqM2ptUitDdUpieGxETjg2YXNZTUpYR1ozYy9Cdk0vZDd4MHVZUSt0WXdZd01KMHgrTGFTcThUSzhyR0Q1S2lMdklXTFA3M0EzdklhREpzSy9ZblB3PT0iLCJjb3N5VmVyc2lvbiI6IjEuMC4wIiwiaWRlVmVyc2lvbiI6IiJ9.49bfe569ba69a7c415c47d51e1c61c09",
+    "Cosy-Key": "cgWJKjPaZTqwqdXFV3gZbYKuy5apZu9obgzgjHr/Fo6JkGjKAZvtGuvTWVY+ML0w9fUi7iHWcfSKrnl3pQQ8sSpqOEszZ86rYVpmtHsXPaP4aPxMX/7Bi/83jqX8+Mm2J6hMV3ReQSl2cI1/+CYFjTeI+qBtbFdxr0X9pdCcNMA=",
+    "Cosy-User": "user-1",
+    "Cosy-Date": "1767225600",
+    "Cosy-Version": "1.0.0",
+    "Cosy-Machineid": "11111111-2222-4333-8444-555555555555",
+    "Cosy-Machinetoken": "11111111-2222-4333-8444-555555555555",
+    "Cosy-Machinetype": "5",
+    "Cosy-Machineos": "x86_64_windows",
+    "Cosy-Clienttype": "5",
+    "Cosy-Clientip": "127.0.0.1",
+    "Cosy-Bodyhash": "f76226cd366680c0d545239af52099b8",
+    "Cosy-Bodylength": "12",
+    "Cosy-Sigpath": "/api/v2/service/pro/sse/agent_chat_generation",
+    "Cosy-Data-Policy": "disagree",
+    "Cosy-Organization-Id": "",
+    "Cosy-Organization-Tags": "",
+    "Login-Version": "v2",
+    "X-Request-Id": "00000000-0000-4000-8000-000000000003"
+   }
+  },
+  {
+   "url": "https://gateway.qoder.com.cn/algo/api/v2/model/list",
+   "body": "",
+   "credential": {
+    "authToken": "jt-job-token",
+    "userId": "user-2"
+   },
+   "headers": {
+    "Authorization": "Bearer COSY.eyJ2ZXJzaW9uIjoidjEiLCJyZXF1ZXN0SWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCJpbmZvIjoiLzgrNW5jdnNhN0pqV24rbTEwTWhuWWx5cCt2anpGTHFJYkI2OGRHTXNTekhTUEljS1B1SGoyNWFMSExmSWt3MGJRQnRBVlovZyt6cS9vU3VEUStxNGFaMHIyYnN3a05RemNLbzk0K1JhQ0NtN2tRUXpicy9HRmQ5NGl2S1pxeUQiLCJjb3N5VmVyc2lvbiI6IjEuMC4wIiwiaWRlVmVyc2lvbiI6IiJ9.3411ac299549e24d0d11f6706250129c",
+    "Cosy-Key": "Pk7PIzkEi5uB9361LwOc5xGq6+5H7MGZ53IJC8EcgnTgPA6JHEvL3kACsX6rBMhg34zmlWlrApN2aFOnGKy30cCr4A9eH+NlTqN6TX17UjRQXTzYSVGQx5uB36/8EGlVLysgH7AZaC9J2eFtmpkTjHk6AqOWri4GkpJG2HyE3z8=",
+    "Cosy-User": "user-2",
+    "Cosy-Date": "1767225600",
+    "Cosy-Version": "1.0.0",
+    "Cosy-Machineid": "00000000-0000-4000-8000-000000000003",
+    "Cosy-Machinetoken": "00000000-0000-4000-8000-000000000003",
+    "Cosy-Machinetype": "5",
+    "Cosy-Machineos": "x86_64_windows",
+    "Cosy-Clienttype": "5",
+    "Cosy-Clientip": "127.0.0.1",
+    "Cosy-Bodyhash": "d41d8cd98f00b204e9800998ecf8427e",
+    "Cosy-Bodylength": "0",
+    "Cosy-Sigpath": "/api/v2/model/list",
+    "Cosy-Data-Policy": "disagree",
+    "Cosy-Organization-Id": "",
+    "Cosy-Organization-Tags": "",
+    "Login-Version": "v2",
+    "X-Request-Id": "00000000-0000-4000-8000-000000000004"
+   }
+  }
+ ],
+ "requests": [
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "system",
+      "content": "Be brief."
+     },
+     {
+      "role": "developer",
+      "content": [
+       {
+        "type": "text",
+        "text": "Dev note"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": "Hello there"
+     }
+    ],
+    "max_tokens": 100
+   },
+   "config": {
+    "key": "qmodel",
+    "display_name": "Qwen3.7-Plus",
+    "enable": true,
+    "max_input_tokens": 100000,
+    "max_output_tokens": 4096,
+    "is_reasoning": true,
+    "source": "system"
+   },
+   "payload": {
+    "request_id": "00000000-0000-4000-8000-000000000001",
+    "request_set_id": "609309b7baa203e7",
+    "chat_record_id": "609309b7baa203e7",
+    "session_id": "66345d95a0b2dd3f",
+    "stream": true,
+    "chat_task": "FREE_INPUT",
+    "is_reply": true,
+    "is_retry": false,
+    "source": 1,
+    "version": "3",
+    "session_type": "qodercli",
+    "agent_id": "agent_common",
+    "task_id": "common",
+    "code_language": "",
+    "chat_prompt": "",
+    "image_urls": null,
+    "aliyun_user_type": "",
+    "system": "Be brief.",
+    "messages": [
+     {
+      "role": "developer",
+      "content": "Dev note"
+     },
+     {
+      "role": "user",
+      "content": "Hello there"
+     }
+    ],
+    "tools": [],
+    "parameters": {
+     "max_tokens": 100
+    },
+    "chat_context": {
+     "chatPrompt": "",
+     "imageUrls": null,
+     "extra": {
+      "context": [],
+      "modelConfig": {
+       "key": "qmodel",
+       "is_reasoning": true
+      },
+      "originalContent": "Hello there"
+     },
+     "features": [],
+     "text": "Hello there"
+    },
+    "model_config": {
+     "key": "qmodel",
+     "display_name": "Qwen3.7-Plus",
+     "enable": true,
+     "max_input_tokens": 100000,
+     "max_output_tokens": 4096,
+     "is_reasoning": true,
+     "source": "system"
+    },
+    "business": {
+     "product": "cli",
+     "version": "1.0.0",
+     "type": "agent",
+     "stage": "start",
+     "id": "00000000-0000-4000-8000-000000000002",
+     "name": "Hello there",
+     "begin_at": 1767225600000
+    }
+   },
+   "plaintextLength": 1084
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Look"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "https://example.com/a.png"
+        }
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": null,
+      "tool_calls": [
+       {
+        "id": "c1",
+        "type": "function",
+        "function": {
+         "name": "f",
+         "arguments": "{}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "c1",
+      "content": "result"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "f",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     }
+    ],
+    "max_completion_tokens": 9000
+   },
+   "config": {
+    "key": "qmodel",
+    "display_name": "Qwen3.7-Plus",
+    "enable": true,
+    "max_input_tokens": 10,
+    "max_output_tokens": 4096,
+    "is_reasoning": true,
+    "source": "system",
+    "context_config": [
+     {
+      "tokenCount": "32K"
+     },
+     {
+      "token_count": 1000000
+     },
+     {
+      "max_input_tokens": "5"
+     }
+    ]
+   },
+   "payload": {
+    "request_id": "00000000-0000-4000-8000-000000000001",
+    "request_set_id": "fd9169c10236b7ad",
+    "chat_record_id": "fd9169c10236b7ad",
+    "session_id": "66345d95a0b2dd3f",
+    "stream": true,
+    "chat_task": "FREE_INPUT",
+    "is_reply": true,
+    "is_retry": false,
+    "source": 1,
+    "version": "3",
+    "session_type": "qodercli",
+    "agent_id": "agent_common",
+    "task_id": "common",
+    "code_language": "",
+    "chat_prompt": "",
+    "image_urls": null,
+    "aliyun_user_type": "",
+    "system": "",
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Look"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "https://example.com/a.png"
+        }
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "",
+      "tool_calls": [
+       {
+        "id": "c1",
+        "type": "function",
+        "function": {
+         "name": "f",
+         "arguments": "{}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "content": "result",
+      "tool_call_id": "c1"
+     }
+    ],
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "f",
+       "parameters": {
+        "type": "object"
+       }
+      }
+     }
+    ],
+    "parameters": {
+     "max_tokens": 4096,
+     "context_length": 32000
+    },
+    "chat_context": {
+     "chatPrompt": "",
+     "imageUrls": null,
+     "extra": {
+      "context": [],
+      "modelConfig": {
+       "key": "qmodel",
+       "is_reasoning": true
+      },
+      "originalContent": "Look",
+      "ideModelConfigOverride": {
+       "max_input_tokens": 32000
+      }
+     },
+     "features": [],
+     "text": "Look"
+    },
+    "model_config": {
+     "key": "qmodel",
+     "display_name": "Qwen3.7-Plus",
+     "enable": true,
+     "max_input_tokens": 32000,
+     "max_output_tokens": 4096,
+     "is_reasoning": true,
+     "source": "system",
+     "context_config": [
+      {
+       "tokenCount": "32K"
+      },
+      {
+       "token_count": 1000000
+      },
+      {
+       "max_input_tokens": "5"
+      }
+     ]
+    },
+    "business": {
+     "product": "cli",
+     "version": "1.0.0",
+     "type": "agent",
+     "stage": "start",
+     "id": "00000000-0000-4000-8000-000000000002",
+     "name": "Look",
+     "begin_at": 1767225600000
+    }
+   },
+   "plaintextLength": 1512
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试"
+     }
+    ]
+   },
+   "config": {
+    "key": "qmodel",
+    "display_name": "Qwen3.7-Plus",
+    "enable": true,
+    "max_input_tokens": 10,
+    "max_output_tokens": 0,
+    "is_reasoning": true,
+    "source": "system",
+    "context_config": [
+     {
+      "tokenCount": "32K"
+     },
+     {
+      "token_count": 1000000
+     },
+     {
+      "max_input_tokens": "5"
+     }
+    ]
+   },
+   "payload": {
+    "request_id": "00000000-0000-4000-8000-000000000001",
+    "request_set_id": "7faf5b53714af935",
+    "chat_record_id": "7faf5b53714af935",
+    "session_id": "66345d95a0b2dd3f",
+    "stream": true,
+    "chat_task": "FREE_INPUT",
+    "is_reply": true,
+    "is_retry": false,
+    "source": 1,
+    "version": "3",
+    "session_type": "qodercli",
+    "agent_id": "agent_common",
+    "task_id": "common",
+    "code_language": "",
+    "chat_prompt": "",
+    "image_urls": null,
+    "aliyun_user_type": "",
+    "system": "",
+    "messages": [
+     {
+      "role": "user",
+      "content": "中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试"
+     }
+    ],
+    "tools": [],
+    "parameters": {
+     "max_tokens": 32768,
+     "context_length": 32000
+    },
+    "chat_context": {
+     "chatPrompt": "",
+     "imageUrls": null,
+     "extra": {
+      "context": [],
+      "modelConfig": {
+       "key": "qmodel",
+       "is_reasoning": true
+      },
+      "originalContent": "中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试",
+      "ideModelConfigOverride": {
+       "max_input_tokens": 32000
+      }
+     },
+     "features": [],
+     "text": "中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文测试"
+    },
+    "model_config": {
+     "key": "qmodel",
+     "display_name": "Qwen3.7-Plus",
+     "enable": true,
+     "max_input_tokens": 32000,
+     "max_output_tokens": 0,
+     "is_reasoning": true,
+     "source": "system",
+     "context_config": [
+      {
+       "tokenCount": "32K"
+      },
+      {
+       "token_count": 1000000
+      },
+      {
+       "max_input_tokens": "5"
+      }
+     ]
+    },
+    "business": {
+     "product": "cli",
+     "version": "1.0.0",
+     "type": "agent",
+     "stage": "start",
+     "id": "00000000-0000-4000-8000-000000000002",
+     "name": "中文测试中文测试中文测试中文测试中文测试中文测试中文测试中文",
+     "begin_at": 1767225600000
+    }
+   },
+   "plaintextLength": 2681
+  }
+ ],
+ "requestErrors": [
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "system",
+      "content": "only system"
+     }
+    ]
+   },
+   "error": "Qoder CN chat requires a non-system message"
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "file",
+        "file": {}
+       }
+      ]
+     }
+    ]
+   },
+   "error": "Qoder CN message contains an unsupported attachment"
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "http://example.com/a.png"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "error": "Qoder CN message contains an invalid image URL"
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "system",
+      "content": [
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "https://example.com/a.png"
+        }
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": "x"
+     }
+    ]
+   },
+   "error": "Qoder CN system images are unsupported"
+  },
+  {
+   "body": {
+    "messages": []
+   },
+   "error": "Qoder CN chat request or model config is invalid"
+  }
+ ],
+ "translated": {
+  "text": {
+   "input": "data: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{\\\"role\\\":\\\"assistant\\\",\\\"content\\\":\\\"Hel\\\"}}]}\"}\n\ndata: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{\\\"content\\\":\\\"lo\\\"}}]}\"}\n\ndata: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{},\\\"finish_reason\\\":\\\"stop\\\"}]}\"}\n\ndata: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[],\\\"usage\\\":{\\\"input_tokens\\\":5,\\\"output_tokens\\\":2,\\\"cache_read_input_tokens\\\":1}}\"}\n\ndata: [DONE]\n\n",
+   "status": 200,
+   "output": "data: {\"id\":\"cn-1\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"cn-1\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"lo\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"cn-1\",\"object\":\"chat.completion.chunk\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2,\"total_tokens\":7,\"prompt_tokens_details\":{\"cached_tokens\":1},\"cached_tokens\":1}}\n\ndata: [DONE]\n\n"
+  },
+  "reasoningAndTools": {
+   "input": "data: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{\\\"reasoning_content\\\":\\\"think\\\"}}]}\"}\n\ndata: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{\\\"tool_calls\\\":[{\\\"index\\\":0,\\\"id\\\":\\\"call_1\\\",\\\"type\\\":\\\"function\\\",\\\"function\\\":{\\\"name\\\":\\\"lookup\\\",\\\"arguments\\\":\\\"\\\"}}]}}]}\"}\n\ndata: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{\\\"tool_calls\\\":[{\\\"index\\\":0,\\\"function\\\":{\\\"arguments\\\":\\\"{\\\\\\\"q\\\\\\\":1}\\\"}}]}}]}\"}\n\ndata: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{\\\"finish_reason\\\":\\\"tool_calls\\\"}}]}\"}\n\ndata: {\"statusCodeValue\":200,\"body\":\"[DONE]\"}\n\n",
+   "status": 200,
+   "output": "data: {\"id\":\"cn-1\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"think\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"cn-1\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}\n\ndata: {\"id\":\"cn-1\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"q\\\":1}\"}}]},\"finish_reason\":null}]}\n\ndata: {\"id\":\"cn-1\",\"object\":\"chat.completion.chunk\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+  },
+  "firstFrameError": {
+   "input": "data: {\"statusCodeValue\":429,\"body\":\"slow down\"}\n\n",
+   "status": 429,
+   "output": "{\"error\":{\"message\":\"Qoder CN upstream status 429\",\"type\":\"rate_limit_error\",\"code\":\"rate_limit_exceeded\"}}"
+  },
+  "quota": {
+   "input": "data: {\"statusCodeValue\":500,\"body\":\"{\\\"code\\\":\\\"112\\\",\\\"message\\\":\\\"quota\\\"}\"}\n\n",
+   "status": 403,
+   "output": "{\"error\":{\"message\":\"Qoder CN quota is unavailable\",\"type\":\"permission_error\",\"code\":\"permission_denied\"}}"
+  },
+  "invalidStatus": {
+   "input": "data: {\"statusCodeValue\":302,\"body\":\"moved\"}\n\n",
+   "status": 502,
+   "output": "{\"error\":{\"message\":\"Qoder CN sent an invalid upstream status\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+  },
+  "midStreamError": {
+   "input": "data: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{\\\"content\\\":\\\"partial\\\"}}]}\"}\n\ndata: {\"statusCodeValue\":503,\"body\":\"busy\"}\n\n",
+   "status": 200,
+   "output": "data: {\"id\":\"cn-1\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"},\"finish_reason\":null}]}\n\ndata: {\"error\":{\"message\":\"Qoder CN upstream status 503\",\"type\":\"server_error\",\"code\":\"service_unavailable\"}}\n\ndata: [DONE]\n\n"
+  },
+  "noFinish": {
+   "input": "data: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{\\\"content\\\":\\\"cut\\\"}}]}\"}\n\n",
+   "status": 200,
+   "output": "data: {\"id\":\"cn-1\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"cut\"},\"finish_reason\":null}]}\n\ndata: {\"error\":{\"message\":\"Qoder CN SSE stream failed\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}\n\ndata: [DONE]\n\n"
+  },
+  "finishNoDone": {
+   "input": "data: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{\\\"content\\\":\\\"end\\\"}}]}\"}\n\ndata: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{},\\\"finish_reason\\\":\\\"length\\\"}]}\"}\n\n",
+   "status": 200,
+   "output": "data: {\"id\":\"cn-1\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"end\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"cn-1\",\"object\":\"chat.completion.chunk\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"
+  },
+  "usageAndFinish": {
+   "input": "data: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{\\\"content\\\":\\\"x\\\"}}]}\"}\n\ndata: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{},\\\"finish_reason\\\":\\\"stop\\\"}],\\\"usage\\\":{\\\"prompt_tokens\\\":3,\\\"completion_tokens\\\":4,\\\"reasoning_tokens\\\":1}}\"}\n\ndata: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{\\\"content\\\":\\\"ignored after terminal\\\"}}]}\"}\n\n",
+   "status": 200,
+   "output": "data: {\"id\":\"cn-1\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"cn-1\",\"object\":\"chat.completion.chunk\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":4,\"total_tokens\":7,\"reasoning_tokens\":1,\"completion_tokens_details\":{\"reasoning_tokens\":1}}}\n\ndata: [DONE]\n\n"
+  },
+  "malformed": {
+   "input": "data: {not json\n\n",
+   "status": 502,
+   "output": "{\"error\":{\"message\":\"Qoder CN sent malformed SSE JSON\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}"
+  },
+  "crlf": {
+   "input": "data: {\"statusCodeValue\":200,\"body\":\"{\\\"id\\\":\\\"cn-1\\\",\\\"created\\\":7,\\\"model\\\":\\\"qmodel\\\",\\\"choices\\\":[{\\\"index\\\":0,\\\"delta\\\":{\\\"content\\\":\\\"crlf\\\"}}]}\"}\r\n\r\ndata: [DONE]\r\n\r\n",
+   "status": 200,
+   "output": "data: {\"id\":\"cn-1\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"crlf\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"cn-1\",\"object\":\"chat.completion.chunk\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+  },
+  "httpError": {
+   "input": null,
+   "status": 401,
+   "output": "{\"error\":{\"message\":\"Qoder CN returned HTTP 401\",\"type\":\"authentication_error\",\"code\":\"invalid_api_key\"}}"
+  }
+ },
+ "executions": {
+  "folded": {
+   "stream": false,
+   "calls": [
+    {
+     "url": "https://gateway.qoder.com.cn/algo/api/v2/model/list",
+     "method": "GET"
+    },
+    {
+     "url": "https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation?FetchKeys=llm_model_result&AgentId=agent_common&Encode=1",
+     "method": "POST"
+    }
+   ],
+   "status": 200,
+   "output": "{\"id\":\"cn-1\",\"object\":\"chat.completion\",\"created\":7,\"model\":\"qoder-cn/qmodel\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hello\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2,\"total_tokens\":7,\"prompt_tokens_details\":{\"cached_tokens\":1},\"cached_tokens\":1}}",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/event-stream",
+    "Cache-Control": "no-cache",
+    "Accept-Encoding": "identity",
+    "X-Model-Key": "qmodel",
+    "X-Model-Source": "system",
+    "Cosy-User": "user-1",
+    "Cosy-Date": "1767225600",
+    "Cosy-Version": "1.0.0",
+    "Cosy-Machineid": "11111111-2222-4333-8444-555555555555",
+    "Cosy-Machinetoken": "11111111-2222-4333-8444-555555555555",
+    "Cosy-Machinetype": "5",
+    "Cosy-Machineos": "x86_64_windows",
+    "Cosy-Clienttype": "5",
+    "Cosy-Clientip": "127.0.0.1",
+    "Cosy-Bodyhash": "9e7374189f6adb9e59741be02d720f6f",
+    "Cosy-Bodylength": "1332",
+    "Cosy-Sigpath": "/api/v2/service/pro/sse/agent_chat_generation",
+    "Cosy-Data-Policy": "disagree",
+    "Cosy-Organization-Id": "",
+    "Cosy-Organization-Tags": "",
+    "Login-Version": "v2",
+    "X-Request-Id": "00000000-0000-4000-8000-000000000008"
+   }
+  },
+  "foldedTools": {
+   "stream": false,
+   "calls": [
+    {
+     "url": "https://gateway.qoder.com.cn/algo/api/v2/model/list",
+     "method": "GET"
+    },
+    {
+     "url": "https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation?FetchKeys=llm_model_result&AgentId=agent_common&Encode=1",
+     "method": "POST"
+    }
+   ],
+   "status": 200,
+   "output": "{\"id\":\"cn-1\",\"object\":\"chat.completion\",\"created\":7,\"model\":\"qoder-cn/qmodel\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"think\",\"tool_calls\":[{\"type\":\"function\",\"function\":{\"name\":\"lookup\",\"arguments\":\"{\\\"q\\\":1}\"},\"id\":\"call_1\"}]},\"finish_reason\":\"tool_calls\"}]}",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/event-stream",
+    "Cache-Control": "no-cache",
+    "Accept-Encoding": "identity",
+    "X-Model-Key": "qmodel",
+    "X-Model-Source": "system",
+    "Cosy-User": "user-1",
+    "Cosy-Date": "1767225600",
+    "Cosy-Version": "1.0.0",
+    "Cosy-Machineid": "11111111-2222-4333-8444-555555555555",
+    "Cosy-Machinetoken": "11111111-2222-4333-8444-555555555555",
+    "Cosy-Machinetype": "5",
+    "Cosy-Machineos": "x86_64_windows",
+    "Cosy-Clienttype": "5",
+    "Cosy-Clientip": "127.0.0.1",
+    "Cosy-Bodyhash": "9e7374189f6adb9e59741be02d720f6f",
+    "Cosy-Bodylength": "1332",
+    "Cosy-Sigpath": "/api/v2/service/pro/sse/agent_chat_generation",
+    "Cosy-Data-Policy": "disagree",
+    "Cosy-Organization-Id": "",
+    "Cosy-Organization-Tags": "",
+    "Login-Version": "v2",
+    "X-Request-Id": "00000000-0000-4000-8000-000000000008"
+   }
+  },
+  "foldedNoFinish": {
+   "stream": false,
+   "calls": [
+    {
+     "url": "https://gateway.qoder.com.cn/algo/api/v2/model/list",
+     "method": "GET"
+    },
+    {
+     "url": "https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation?FetchKeys=llm_model_result&AgentId=agent_common&Encode=1",
+     "method": "POST"
+    }
+   ],
+   "status": 502,
+   "output": "{\"error\":{\"message\":\"Qoder CN streaming completion failed\",\"type\":\"server_error\",\"code\":\"bad_gateway\"}}",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/event-stream",
+    "Cache-Control": "no-cache",
+    "Accept-Encoding": "identity",
+    "X-Model-Key": "qmodel",
+    "X-Model-Source": "system",
+    "Cosy-User": "user-1",
+    "Cosy-Date": "1767225600",
+    "Cosy-Version": "1.0.0",
+    "Cosy-Machineid": "11111111-2222-4333-8444-555555555555",
+    "Cosy-Machinetoken": "11111111-2222-4333-8444-555555555555",
+    "Cosy-Machinetype": "5",
+    "Cosy-Machineos": "x86_64_windows",
+    "Cosy-Clienttype": "5",
+    "Cosy-Clientip": "127.0.0.1",
+    "Cosy-Bodyhash": "9e7374189f6adb9e59741be02d720f6f",
+    "Cosy-Bodylength": "1332",
+    "Cosy-Sigpath": "/api/v2/service/pro/sse/agent_chat_generation",
+    "Cosy-Data-Policy": "disagree",
+    "Cosy-Organization-Id": "",
+    "Cosy-Organization-Tags": "",
+    "Login-Version": "v2",
+    "X-Request-Id": "00000000-0000-4000-8000-000000000008"
+   }
+  },
+  "streamed": {
+   "stream": true,
+   "calls": [
+    {
+     "url": "https://gateway.qoder.com.cn/algo/api/v2/model/list",
+     "method": "GET"
+    },
+    {
+     "url": "https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation?FetchKeys=llm_model_result&AgentId=agent_common&Encode=1",
+     "method": "POST"
+    }
+   ],
+   "status": 200,
+   "output": "data: {\"id\":\"cn-1\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hel\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"cn-1\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"lo\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"cn-1\",\"object\":\"chat.completion.chunk\",\"created\":7,\"model\":\"qmodel\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2,\"total_tokens\":7,\"prompt_tokens_details\":{\"cached_tokens\":1},\"cached_tokens\":1}}\n\ndata: [DONE]\n\n",
+   "headers": {
+    "Content-Type": "application/json",
+    "Accept": "text/event-stream",
+    "Cache-Control": "no-cache",
+    "Accept-Encoding": "identity",
+    "X-Model-Key": "qmodel",
+    "X-Model-Source": "system",
+    "Cosy-User": "user-1",
+    "Cosy-Date": "1767225600",
+    "Cosy-Version": "1.0.0",
+    "Cosy-Machineid": "11111111-2222-4333-8444-555555555555",
+    "Cosy-Machinetoken": "11111111-2222-4333-8444-555555555555",
+    "Cosy-Machinetype": "5",
+    "Cosy-Machineos": "x86_64_windows",
+    "Cosy-Clienttype": "5",
+    "Cosy-Clientip": "127.0.0.1",
+    "Cosy-Bodyhash": "9e7374189f6adb9e59741be02d720f6f",
+    "Cosy-Bodylength": "1332",
+    "Cosy-Sigpath": "/api/v2/service/pro/sse/agent_chat_generation",
+    "Cosy-Data-Policy": "disagree",
+    "Cosy-Organization-Id": "",
+    "Cosy-Organization-Tags": "",
+    "Login-Version": "v2",
+    "X-Request-Id": "00000000-0000-4000-8000-000000000008"
+   }
+  }
+ },
+ "dashscopeHeaders": {
+  "x-dashscope-authtype": "qwen-oauth",
+  "x-dashscope-cachecontrol": "enable",
+  "user-agent": "QwenCode/0.19.3 (linux; x64)",
+  "x-dashscope-useragent": "QwenCode/0.19.3 (linux; x64)",
+  "x-stainless-arch": "x64",
+  "x-stainless-lang": "js",
+  "x-stainless-os": "Linux"
+ },
+ "intl": [
+  {
+   "model": "qwen3.6-plus",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "stream": true,
+    "thinking": {
+     "type": "enabled"
+    },
+    "tool_choice": "required"
+   },
+   "credentials": {
+    "apiKey": "sk-dash"
+   },
+   "request": {
+    "url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer sk-dash",
+     "x-dashscope-authtype": "qwen-oauth",
+     "x-dashscope-cachecontrol": "enable",
+     "user-agent": "QwenCode/0.19.3 (linux; x64)",
+     "x-dashscope-useragent": "QwenCode/0.19.3 (linux; x64)",
+     "x-stainless-arch": "x64",
+     "x-stainless-lang": "js",
+     "x-stainless-os": "Linux"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "stream": true,
+     "thinking": {
+      "type": "enabled"
+     },
+     "tool_choice": "auto",
+     "model": "coder-model"
+    }
+   }
+  },
+  {
+   "model": "vision-model",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "enable_thinking": true,
+    "tool_choice": {
+     "type": "function",
+     "function": {
+      "name": "f"
+     }
+    }
+   },
+   "credentials": {
+    "accessToken": "oauth-token"
+   },
+   "request": {
+    "url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer oauth-token",
+     "x-dashscope-authtype": "qwen-oauth",
+     "x-dashscope-cachecontrol": "enable",
+     "user-agent": "QwenCode/0.19.3 (linux; x64)",
+     "x-dashscope-useragent": "QwenCode/0.19.3 (linux; x64)",
+     "x-stainless-arch": "x64",
+     "x-stainless-lang": "js",
+     "x-stainless-os": "Linux"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "enable_thinking": true,
+     "tool_choice": "auto",
+     "model": "qwen3-vl-plus"
+    }
+   }
+  },
+  {
+   "model": "qwen3.7-max",
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "hi"
+     }
+    ],
+    "tool_choice": "required"
+   },
+   "credentials": {
+    "apiKey": " sk-trim ",
+    "resourceUrl": "portal.example.com"
+   },
+   "request": {
+    "url": "https://portal.example.com/v1/chat/completions",
+    "headers": {
+     "Content-Type": "application/json",
+     "Authorization": "Bearer sk-trim",
+     "x-dashscope-authtype": "qwen-oauth",
+     "x-dashscope-cachecontrol": "enable",
+     "user-agent": "QwenCode/0.19.3 (linux; x64)",
+     "x-dashscope-useragent": "QwenCode/0.19.3 (linux; x64)",
+     "x-stainless-arch": "x64",
+     "x-stainless-lang": "js",
+     "x-stainless-os": "Linux"
+    },
+    "body": {
+     "messages": [
+      {
+       "role": "user",
+       "content": "hi"
+      }
+     ],
+     "tool_choice": "required",
+     "model": "qwen3.7-max"
+    }
+   }
+  }
+ ],
+ "envelopes": [
+  {
+   "input": "data: {\"statusCodeValue\":200,\"body\":\"{}\"}\n\ndata: [DONE]\n\n",
+   "status": 200,
+   "output": "data: {\"statusCodeValue\":200,\"body\":\"{}\"}\n\ndata: [DONE]\n\n"
+  },
+  {
+   "input": "data: {\"statusCodeValue\":401,\"body\":\"bad key\"}\n\n",
+   "status": 401,
+   "output": "{\"error\":{\"message\":\"[qoder error 401: bad key]\",\"type\":\"authentication_error\"}}"
+  },
+  {
+   "input": "data: {\"statusCodeValue\":302,\"body\":\"moved\"}\n\n",
+   "status": 502,
+   "output": "{\"error\":{\"message\":\"[qoder error 502: moved]\",\"type\":\"provider_error\"}}"
+  },
+  {
+   "input": "data: {\"statusCodeValue\":500,\"body\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n\n",
+   "status": 500,
+   "output": "{\"error\":{\"message\":\"[qoder error 500: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…]\",\"type\":\"provider_error\"}}"
+  },
+  {
+   "input": "data: {\"statusCodeValue\":429}\n\n",
+   "status": 429,
+   "output": "{\"error\":{\"message\":\"[qoder error 429: upstream status 429]\",\"type\":\"provider_error\"}}"
+  },
+  {
+   "input": "data: {broken\n\n",
+   "status": 200,
+   "output": "data: {broken\n\n"
+  },
+  {
+   "input": "data: [DONE]\n\n",
+   "status": 200,
+   "output": "data: [DONE]\n\n"
+  },
+  {
+   "input": "",
+   "status": 502,
+   "output": "{\"error\":{\"message\":\"[qoder] empty response\",\"type\":\"provider_error\"}}"
+  }
+ ]
+}

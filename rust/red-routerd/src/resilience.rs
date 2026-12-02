@@ -667,6 +667,11 @@ fn api_key_provider(provider: &str) -> bool {
             | "cline"
             | "kiro"
             | "cursor"
+            | "codebuddy-cn"
+            | "codebuddy-intl"
+            | "muse-code"
+            | "kimi-coding"
+            | "gitlab-duo"
     )
 }
 

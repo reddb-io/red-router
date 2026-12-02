@@ -26,6 +26,8 @@ mod client_key_catalog_storage;
 mod client_key_limits_storage;
 #[path = "global_settings_storage.rs"]
 mod global_settings_storage;
+#[path = "pricing_storage.rs"]
+mod pricing_storage;
 #[path = "provider_concurrency_storage.rs"]
 mod provider_concurrency_storage;
 pub(crate) use provider_concurrency_storage::MAX_PROVIDER_CONCURRENCY;
@@ -851,6 +853,7 @@ impl Database {
                         client_key_limits_storage::CREATE,
                         banned_signals_storage::CREATE,
                         global_settings_storage::CREATE,
+                        pricing_storage::CREATE,
                         CREATE_TENANTS,
                         CREATE_IDENTITY_BINDINGS,
                         CREATE_AUDIT_EVENTS,
@@ -1013,6 +1016,7 @@ impl Database {
                     .await?;
                 db.remote_schema_query(global_settings_storage::CREATE)
                     .await?;
+                db.remote_schema_query(pricing_storage::CREATE).await?;
                 db.remote_schema_query(CREATE_TENANTS).await?;
                 db.remote_schema_query(CREATE_IDENTITY_BINDINGS).await?;
                 db.remote_schema_query(CREATE_AUDIT_EVENTS).await?;
@@ -1150,6 +1154,7 @@ impl Database {
                     client_key_limits_storage::CREATE,
                     banned_signals_storage::CREATE,
                     global_settings_storage::CREATE,
+                    pricing_storage::CREATE,
                     CREATE_TENANTS,
                     CREATE_IDENTITY_BINDINGS,
                     CREATE_AUDIT_EVENTS,
@@ -1265,6 +1270,16 @@ impl Database {
                         crate::control_plane::memories::CREATE_FTS_INSERT,
                         crate::control_plane::memories::CREATE_FTS_DELETE,
                         crate::control_plane::memories::CREATE_FTS_UPDATE,
+                        crate::control_plane::a2a_tasks::CREATE_TASKS,
+                        crate::control_plane::a2a_tasks::CREATE_TASKS_CREATED_INDEX,
+                        crate::control_plane::a2a_tasks::CREATE_TASKS_STATE_INDEX,
+                        crate::control_plane::a2a_tasks::CREATE_EVENTS,
+                        crate::control_plane::a2a_tasks::CREATE_EVENTS_INDEX,
+                        crate::control_plane::skill_registry::CREATE,
+                        crate::control_plane::skill_registry::CREATE_KEY_INDEX,
+                        crate::control_plane::skill_registry::CREATE_EXECUTIONS,
+                        crate::control_plane::skill_registry::CREATE_EXECUTIONS_INDEX,
+                        crate::tool_fence::CREATE,
                         crate::control_plane::routing_api::CREATE_BINDINGS,
                         crate::control_plane::routing_api::CREATE_TENANT_POLICIES,
                         crate::control_plane::webhooks::CREATE,
@@ -1286,6 +1301,10 @@ impl Database {
                         crate::control_plane::quota_schedules::CREATE,
                         crate::control_plane::quota_schedules::CREATE_POOL_INDEX,
                         crate::control_plane::quota_share::CREATE_KEY_SCOPES,
+                        crate::control_plane::registered_keys::CREATE,
+                        crate::control_plane::registered_keys::CREATE_PROVIDER_INDEX,
+                        crate::control_plane::registered_keys::CREATE_ACCOUNT_INDEX,
+                        crate::control_plane::registered_keys::CREATE_LIMITS,
                     ] {
                         sqlx::query(statement)
                             .execute(&pool)
@@ -1423,7 +1442,10 @@ impl Database {
             .providers()
             .await?
             .into_iter()
-            .find(|provider| provider.enabled))
+            // A web fetch or search account never serves chat.
+            .find(|provider| {
+                provider.enabled && !crate::search_providers::is_search_only(&provider.provider)
+            }))
     }
 
     pub async fn upsert_provider(&self, provider: &StoredProvider) -> Result<(), &'static str> {

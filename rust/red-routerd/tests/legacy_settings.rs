@@ -39,16 +39,13 @@ async fn settings_inventory_classifies_rows_without_exposing_or_modifying_them()
         }
     );
     assert_eq!(report.settings["comboStrategy"], SettingClass::Dashboard);
-    assert!(matches!(
-        report.settings["a2aEnabled"],
-        SettingClass::Refused { .. }
-    ));
+    assert_eq!(report.settings["a2aEnabled"], SettingClass::Imported);
     // Internal and empty rows are skipped like the legacy loader does.
     assert!(!report.settings.contains_key("_internalCursor"));
     assert!(!report.settings.contains_key("nullValue"));
     let mut refused = report.refused().map(|(key, _)| key).collect::<Vec<_>>();
     refused.sort_unstable();
-    assert_eq!(refused, ["a2aEnabled", "unknownFutureSetting"]);
+    assert_eq!(refused, ["unknownFutureSetting"]);
     // The report names keys only, never stored values.
     let encoded = serde_json::to_string(&report).unwrap();
     assert!(!encoded.contains("secret"));
@@ -72,6 +69,8 @@ async fn resilience_settings_import_onto_native_runtime_settings_once() {
          INSERT INTO key_value VALUES
            ('settings','theme','\"dark\"'),
            ('settings','maxBodySizeMb','\"25.7\"'),
+           ('settings','skillsProvider','\"skillsmp\"'),
+           ('settings','skillsmpApiKey','\"\"'),
            ('settings','idempotencyWindowMs','1500.2'),
            ('settings','customSystemPromptEnabled','true'),
            ('settings','customSystemPrompt','\"Be terse.\"'),
@@ -79,6 +78,7 @@ async fn resilience_settings_import_onto_native_runtime_settings_once() {
            ('settings','memoryMaxTokens','500.4'),
            ('settings','memoryStrategy','\"recent\"'),
            ('settings','skillsEnabled','true'),
+           ('feature_flags','SERVER_OWNED_TOOL_LOOP_ENABLED','true'),
            ('settings','memoryEmbeddingSource','\"auto\"'),
            ('settings','qdrantEnabled','false'),
            ('settings','customBannedSignals','[\" Account Frozen \",\"\",\"tos strike\"]'),
@@ -115,6 +115,10 @@ async fn resilience_settings_import_onto_native_runtime_settings_once() {
         destination.custom_banned_signals().await.unwrap(),
         ["Account Frozen", "tos strike"]
     );
+    assert_eq!(
+        global["skills"],
+        serde_json::json!({"enabled":true,"provider":"skillsmp","serverToolLoop":true})
+    );
     let stored = destination.runtime_settings().await.unwrap().unwrap();
     assert!(stored.quota_preflight_enabled);
     assert_eq!(stored.quota_preflight_threshold_ppm, 50_000);
@@ -146,7 +150,7 @@ async fn resilience_settings_import_onto_native_runtime_settings_once() {
     let mut db = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
         .await
         .unwrap();
-    sqlx::query("INSERT INTO key_value VALUES ('settings','a2aEnabled','true')")
+    sqlx::query("INSERT INTO key_value VALUES ('settings','unknownFutureSetting','true')")
         .execute(&mut db)
         .await
         .unwrap();

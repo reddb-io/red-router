@@ -689,3 +689,57 @@ async fn enforced_spend_limits_import_as_spend_windows_and_dormant_ones_as_nothi
     assert!(second.get("weekly_spend_limit_microusd").is_none());
     db.close().await.unwrap();
 }
+
+#[tokio::test]
+async fn key_groups_import_in_legacy_order_only_when_they_leave_models_allowed() {
+    let (_dir, source, dest, url) = fixture().await;
+    let mut input = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        r#"
+        DROP TABLE key_group_members;
+        CREATE TABLE key_groups (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT, updated_at TEXT);
+        CREATE TABLE group_model_permissions (id TEXT PRIMARY KEY NOT NULL, group_id TEXT NOT NULL, model_pattern TEXT NOT NULL, provider TEXT, access_type TEXT NOT NULL DEFAULT 'allow', created_at TEXT);
+        CREATE TABLE key_group_members (key_id TEXT NOT NULL, group_id TEXT NOT NULL, created_at TEXT, PRIMARY KEY (key_id, group_id));
+        INSERT INTO key_groups (id, name, is_active) VALUES ('g-beta','Beta',1), ('g-alpha','Alpha',1), ('g-off','Aaa',0);
+        INSERT INTO key_group_members (key_id, group_id) VALUES ('first','g-beta'), ('first','g-alpha'), ('first','g-off'), ('gone','g-beta');
+        "#,
+    )
+    .execute(&mut input)
+    .await
+    .unwrap();
+    // A legacy group without an allow rule denies every model to its keys.
+    assert_eq!(
+        legacy_keys::import(&source, &dest).await.err(),
+        Some("legacy key group model permissions require migration; no keys imported")
+    );
+    sqlx::raw_sql("INSERT INTO group_model_permissions (id, group_id, model_pattern, provider, access_type) VALUES ('p1','g-alpha','*',NULL,'allow'), ('p2','g-beta','gpt-*','openai','deny')")
+        .execute(&mut input)
+        .await
+        .unwrap();
+    assert_eq!(
+        legacy_keys::import(&source, &dest).await.err(),
+        Some("legacy key group model permissions require migration; no keys imported")
+    );
+    // An inactive group's rules never apply.
+    sqlx::raw_sql("UPDATE group_model_permissions SET group_id='g-off' WHERE id='p2'")
+        .execute(&mut input)
+        .await
+        .unwrap();
+    input.close().await.unwrap();
+    legacy_keys::import(&source, &dest).await.unwrap();
+    let db = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    let keys = db.client_keys().await.unwrap();
+    let limits = |id: &str| {
+        let key = keys.iter().find(|key| key.id == id).unwrap();
+        serde_json::from_str::<serde_json::Value>(&key.limits_json).unwrap()
+    };
+    // Active groups only, by group name as the legacy lookup orders them.
+    assert_eq!(
+        limits("first")["groups"],
+        serde_json::json!(["g-alpha", "g-beta"])
+    );
+    assert!(limits("second").get("groups").is_none());
+    db.close().await.unwrap();
+}
