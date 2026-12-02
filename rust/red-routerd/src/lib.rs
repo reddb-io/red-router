@@ -3779,6 +3779,19 @@ pub fn router(state: ProxyState) -> Router {
                 .put(control_plane::memories::put_memory_settings),
         )
         .route(
+            "/api/pricing",
+            get(control_plane::pricing::get_pricing)
+                .patch(control_plane::pricing::patch_pricing)
+                .delete(control_plane::pricing::delete_pricing),
+        )
+        // The same routes under the admin prefix the dashboard calls.
+        .route(
+            "/api/admin/pricing",
+            get(control_plane::pricing::get_pricing)
+                .patch(control_plane::pricing::patch_pricing)
+                .delete(control_plane::pricing::delete_pricing),
+        )
+        .route(
             "/api/context/analytics/engine",
             get(control_plane::compression_analytics::get_engine_analytics),
         )
