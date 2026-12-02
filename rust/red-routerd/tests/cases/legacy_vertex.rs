@@ -238,7 +238,7 @@ async fn staged_vertex_service_account_mints_its_bearer_and_serves_gemini() {
     assert_eq!(status, StatusCode::OK, "{refreshed}");
     assert_eq!(mints.load(Ordering::SeqCst), 1, "{refreshed}");
     // The legacy holds the bearer an hour from the mint, not expires_in.
-    let expires = refreshed["expires_at_unix"].as_i64().unwrap();
+    let expires = refreshed["refresh"]["expires_at_unix"].as_i64().unwrap();
     assert!(
         (before + 3_590..=before + 3_700).contains(&expires),
         "{refreshed}"
