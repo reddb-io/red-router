@@ -17,6 +17,8 @@ use serde_json::{json, Map, Value};
 
 #[path = "video_media.rs"]
 pub(crate) mod media;
+#[path = "ocr.rs"]
+mod ocr;
 #[path = "image_upscale.rs"]
 mod upscale;
 
@@ -943,6 +945,11 @@ pub(crate) async fn fal_image_edit(
     input: crate::image_edit::EditInput,
 ) -> Response {
     upscale::fal_edit::edit(state, headers, input).await
+}
+
+/// `POST /v1/ocr` (see `ocr.rs`).
+pub async fn ocr_documents(State(state): State<ProxyState>, request: Request) -> Response {
+    ocr::ocr(state, request).await
 }
 
 /// `POST /v1/images/upscale` (see `image_upscale.rs`).

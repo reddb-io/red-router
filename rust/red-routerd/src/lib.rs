@@ -4334,6 +4334,9 @@ pub fn router(state: ProxyState) -> Router {
         .route("/v1/completions", post(completions))
         .route("/v1/responses/compact", post(responses_compact))
         .route("/v1/embeddings", post(embeddings))
+        // Legacy alias of `/v1/embeddings` for Jina-style clients.
+        .route("/v1/multimodal-embeddings", post(embeddings))
+        .route("/v1/ocr", post(control_plane::video_jobs::ocr_documents))
         .route("/v1/images/generations", post(images_generations))
         .route("/v1/images/edits", post(images_edits))
         .route(
