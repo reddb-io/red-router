@@ -250,7 +250,7 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
             />
           </label>
           <label className="block">
-            Name
+            Display name
             <input
               className={fieldClass}
               maxLength={80}
