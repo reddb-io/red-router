@@ -1100,6 +1100,17 @@ mod tests {
     }
 
     #[test]
+    fn execution_errors_map_to_the_legacy_answers() {
+        let unknown = ExecutionError::Unknown.error();
+        assert_eq!((unknown.status, unknown.code), (500, "TOOL_STATE_UNKNOWN"));
+        assert_eq!(unknown.message, "Tool execution state unknown");
+        assert_eq!(
+            ExecutionError::Unknown.termination().as_str(),
+            "execution_unknown"
+        );
+    }
+
+    #[test]
     fn results_are_bounded_like_the_legacy_serializer() {
         for case in oracle()["serialize"].as_array().unwrap() {
             let value = if case[0] == "__undefined__" {
