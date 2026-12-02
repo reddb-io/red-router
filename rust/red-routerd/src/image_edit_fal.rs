@@ -168,7 +168,7 @@ fn image_size(size: Option<&str>) -> String {
         return "\"auto\"".to_owned();
     }
     let mut parts = size.split('x');
-    let mut side = |raw: Option<&str>| {
+    let side = |raw: Option<&str>| {
         let value = raw.map_or(f64::NAN, js_text_number);
         if value.is_finite() && value > 0.0 {
             value
