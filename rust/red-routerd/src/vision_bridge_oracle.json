@@ -1,0 +1,1683 @@
+{
+ "extract": [
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": "plain text"
+     }
+    ]
+   },
+   "messages": {
+    "ok": []
+   },
+   "replaced": [
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "user",
+        "content": "plain text"
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "user",
+        "content": "plain text"
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "user",
+        "content": "plain text"
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "user",
+        "content": "plain text"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "system",
+      "content": "sys"
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "what is this?"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "https://example.com/a.png",
+         "detail": "low"
+        }
+       },
+       {
+        "type": "image_url",
+        "image_url": "data:image/jpeg;base64,abc"
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": ""
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "messages": {
+    "ok": [
+     {
+      "messageIndex": 1,
+      "partIndex": 1,
+      "imageUrl": "https://example.com/a.png",
+      "imageType": "image_url"
+     },
+     {
+      "messageIndex": 1,
+      "partIndex": 2,
+      "imageUrl": "data:image/jpeg;base64,abc",
+      "imageType": "image_url"
+     }
+    ]
+   },
+   "replaced": [
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "system",
+        "content": "sys"
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "what is this?"
+         },
+         {
+          "type": "image_url",
+          "image_url": {
+           "url": "https://example.com/a.png",
+           "detail": "low"
+          }
+         },
+         {
+          "type": "image_url",
+          "image_url": "data:image/jpeg;base64,abc"
+         },
+         {
+          "type": "image_url",
+          "image_url": {
+           "url": ""
+          }
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "system",
+        "content": "sys"
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "what is this?"
+         },
+         {
+          "type": "text",
+          "text": "[Image 1]: one"
+         },
+         {
+          "type": "image_url",
+          "image_url": "data:image/jpeg;base64,abc"
+         },
+         {
+          "type": "image_url",
+          "image_url": {
+           "url": ""
+          }
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "system",
+        "content": "sys"
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "what is this?"
+         },
+         {
+          "type": "text",
+          "text": "[Image 1]: one"
+         },
+         {
+          "type": "image_url",
+          "image_url": "data:image/jpeg;base64,abc"
+         },
+         {
+          "type": "image_url",
+          "image_url": {
+           "url": ""
+          }
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "system",
+        "content": "sys"
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "what is this?"
+         },
+         {
+          "type": "text",
+          "text": "a"
+         },
+         {
+          "type": "text",
+          "text": "b"
+         },
+         {
+          "type": "image_url",
+          "image_url": {
+           "url": ""
+          }
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "body": {
+    "input": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "input_text",
+        "text": "describe"
+       },
+       {
+        "type": "input_image",
+        "image_url": "https://example.com/b.png"
+       },
+       {
+        "type": "input_image",
+        "image_url": {
+         "url": "data:image/png;base64,iVBORw0KGgo="
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "messages": {
+    "ok": [
+     {
+      "messageIndex": 0,
+      "partIndex": 1,
+      "imageUrl": "https://example.com/b.png",
+      "imageType": "image_url"
+     },
+     {
+      "messageIndex": 0,
+      "partIndex": 2,
+      "imageUrl": "data:image/png;base64,iVBORw0KGgo=",
+      "imageType": "image_url"
+     }
+    ]
+   },
+   "replaced": [
+    {
+     "ok": {
+      "input": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "describe"
+         },
+         {
+          "type": "input_image",
+          "image_url": "https://example.com/b.png"
+         },
+         {
+          "type": "input_image",
+          "image_url": {
+           "url": "data:image/png;base64,iVBORw0KGgo="
+          }
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "input": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "describe"
+         },
+         {
+          "type": "input_text",
+          "text": "[Image 1]: one"
+         },
+         {
+          "type": "input_image",
+          "image_url": {
+           "url": "data:image/png;base64,iVBORw0KGgo="
+          }
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "input": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "describe"
+         },
+         {
+          "type": "input_text",
+          "text": "[Image 1]: one"
+         },
+         {
+          "type": "input_image",
+          "image_url": {
+           "url": "data:image/png;base64,iVBORw0KGgo="
+          }
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "input": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "input_text",
+          "text": "describe"
+         },
+         {
+          "type": "input_text",
+          "text": "a"
+         },
+         {
+          "type": "input_text",
+          "text": "b"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "media_type": "image/webp",
+         "data": "iVBORw0KGgo="
+        }
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "base64",
+         "data": "iVBORw0KGgo="
+        }
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "url",
+         "url": "https://example.com/c.gif"
+        }
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "url",
+         "url": ""
+        }
+       },
+       {
+        "type": "text",
+        "text": "data:image/png;base64,inline"
+       }
+      ]
+     }
+    ]
+   },
+   "messages": {
+    "ok": [
+     {
+      "messageIndex": 0,
+      "partIndex": 0,
+      "imageUrl": "data:image/webp;base64,iVBORw0KGgo=",
+      "imageType": "image"
+     },
+     {
+      "messageIndex": 0,
+      "partIndex": 1,
+      "imageUrl": "data:image/png;base64,iVBORw0KGgo=",
+      "imageType": "image"
+     },
+     {
+      "messageIndex": 0,
+      "partIndex": 2,
+      "imageUrl": "https://example.com/c.gif",
+      "imageType": "url"
+     }
+    ]
+   },
+   "replaced": [
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "image",
+          "source": {
+           "type": "base64",
+           "media_type": "image/webp",
+           "data": "iVBORw0KGgo="
+          }
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "base64",
+           "data": "iVBORw0KGgo="
+          }
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "url",
+           "url": "https://example.com/c.gif"
+          }
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "url",
+           "url": ""
+          }
+         },
+         {
+          "type": "text",
+          "text": "data:image/png;base64,inline"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "[Image 1]: one"
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "base64",
+           "data": "iVBORw0KGgo="
+          }
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "url",
+           "url": "https://example.com/c.gif"
+          }
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "url",
+           "url": ""
+          }
+         },
+         {
+          "type": "text",
+          "text": "data:image/png;base64,inline"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "[Image 1]: one"
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "base64",
+           "data": "iVBORw0KGgo="
+          }
+         },
+         {
+          "type": "text",
+          "text": "[Image 3]: three"
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "url",
+           "url": ""
+          }
+         },
+         {
+          "type": "text",
+          "text": "data:image/png;base64,inline"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "a"
+         },
+         {
+          "type": "text",
+          "text": "b"
+         },
+         {
+          "type": "text",
+          "text": "c"
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "url",
+           "url": ""
+          }
+         },
+         {
+          "type": "text",
+          "text": "data:image/png;base64,inline"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "body": {
+    "messages": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "tool_result",
+        "tool_use_id": "t1",
+        "content": [
+         {
+          "type": "text",
+          "text": "screenshot"
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "base64",
+           "media_type": "image/png",
+           "data": "iVBORw0KGgo="
+          }
+         },
+         {
+          "nested": {
+           "deeper": {
+            "type": "image_url",
+            "image_url": {
+             "url": "https://example.com/n.png"
+            }
+           }
+          }
+         }
+        ]
+       },
+       {
+        "type": "image_url",
+        "image_url": {
+         "url": "https://example.com/top.png"
+        }
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "input_audio",
+        "input_audio": {
+         "data": "AAAA",
+         "format": "wav"
+        }
+       },
+       {
+        "type": "audio_url",
+        "audio_url": {
+         "url": "https://example.com/a.mp3"
+        }
+       },
+       {
+        "type": "image",
+        "source": {
+         "type": "file",
+         "file_id": "f"
+        }
+       },
+       {
+        "type": "input_video",
+        "video_url": "https://example.com/v.mp4"
+       },
+       {
+        "image_url": "https://example.com/indicator.png"
+       },
+       "data:image/png;base64,bare"
+      ]
+     }
+    ]
+   },
+   "messages": {
+    "ok": [
+     {
+      "messageIndex": 0,
+      "partIndex": 0,
+      "imageUrl": "data:image/png;base64,iVBORw0KGgo=",
+      "imageType": "image",
+      "path": [
+       "content",
+       1
+      ]
+     },
+     {
+      "messageIndex": 0,
+      "partIndex": 0,
+      "imageUrl": "https://example.com/n.png",
+      "imageType": "image_url",
+      "path": [
+       "content",
+       2,
+       "nested",
+       "deeper"
+      ]
+     },
+     {
+      "messageIndex": 0,
+      "partIndex": 1,
+      "imageUrl": "https://example.com/top.png",
+      "imageType": "image_url"
+     }
+    ]
+   },
+   "replaced": [
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "t1",
+          "content": [
+           {
+            "type": "text",
+            "text": "screenshot"
+           },
+           {
+            "type": "image",
+            "source": {
+             "type": "base64",
+             "media_type": "image/png",
+             "data": "iVBORw0KGgo="
+            }
+           },
+           {
+            "nested": {
+             "deeper": {
+              "type": "image_url",
+              "image_url": {
+               "url": "https://example.com/n.png"
+              }
+             }
+            }
+           }
+          ]
+         },
+         {
+          "type": "image_url",
+          "image_url": {
+           "url": "https://example.com/top.png"
+          }
+         }
+        ]
+       },
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "ok"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "input_audio",
+          "input_audio": {
+           "data": "AAAA",
+           "format": "wav"
+          }
+         },
+         {
+          "type": "audio_url",
+          "audio_url": {
+           "url": "https://example.com/a.mp3"
+          }
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "file",
+           "file_id": "f"
+          }
+         },
+         {
+          "type": "input_video",
+          "video_url": "https://example.com/v.mp4"
+         },
+         {
+          "image_url": "https://example.com/indicator.png"
+         },
+         "data:image/png;base64,bare"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "t1",
+          "content": [
+           {
+            "type": "text",
+            "text": "screenshot"
+           },
+           {
+            "type": "text",
+            "text": "[Image 1]: one"
+           },
+           {
+            "nested": {
+             "deeper": {
+              "type": "image_url",
+              "image_url": {
+               "url": "https://example.com/n.png"
+              }
+             }
+            }
+           }
+          ]
+         },
+         {
+          "type": "image_url",
+          "image_url": {
+           "url": "https://example.com/top.png"
+          }
+         }
+        ]
+       },
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "ok"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "input_audio",
+          "input_audio": {
+           "data": "AAAA",
+           "format": "wav"
+          }
+         },
+         {
+          "type": "audio_url",
+          "audio_url": {
+           "url": "https://example.com/a.mp3"
+          }
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "file",
+           "file_id": "f"
+          }
+         },
+         {
+          "type": "input_video",
+          "video_url": "https://example.com/v.mp4"
+         },
+         {
+          "image_url": "https://example.com/indicator.png"
+         },
+         "data:image/png;base64,bare"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "t1",
+          "content": [
+           {
+            "type": "text",
+            "text": "screenshot"
+           },
+           {
+            "type": "text",
+            "text": "[Image 1]: one"
+           },
+           {
+            "nested": {
+             "deeper": {
+              "type": "image_url",
+              "image_url": {
+               "url": "https://example.com/n.png"
+              }
+             }
+            }
+           }
+          ]
+         },
+         {
+          "type": "text",
+          "text": "[Image 3]: three"
+         }
+        ]
+       },
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "ok"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "input_audio",
+          "input_audio": {
+           "data": "AAAA",
+           "format": "wav"
+          }
+         },
+         {
+          "type": "audio_url",
+          "audio_url": {
+           "url": "https://example.com/a.mp3"
+          }
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "file",
+           "file_id": "f"
+          }
+         },
+         {
+          "type": "input_video",
+          "video_url": "https://example.com/v.mp4"
+         },
+         {
+          "image_url": "https://example.com/indicator.png"
+         },
+         "data:image/png;base64,bare"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "tool_result",
+          "tool_use_id": "t1",
+          "content": [
+           {
+            "type": "text",
+            "text": "screenshot"
+           },
+           {
+            "type": "text",
+            "text": "a"
+           },
+           {
+            "nested": {
+             "deeper": {
+              "type": "text",
+              "text": "b"
+             }
+            }
+           }
+          ]
+         },
+         {
+          "type": "text",
+          "text": "c"
+         }
+        ]
+       },
+       {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "ok"
+         }
+        ]
+       },
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "input_audio",
+          "input_audio": {
+           "data": "AAAA",
+           "format": "wav"
+          }
+         },
+         {
+          "type": "audio_url",
+          "audio_url": {
+           "url": "https://example.com/a.mp3"
+          }
+         },
+         {
+          "type": "image",
+          "source": {
+           "type": "file",
+           "file_id": "f"
+          }
+         },
+         {
+          "type": "input_video",
+          "video_url": "https://example.com/v.mp4"
+         },
+         {
+          "image_url": "https://example.com/indicator.png"
+         },
+         "data:image/png;base64,bare"
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "body": {
+    "messages": [],
+    "input": [
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "input_image",
+        "image_url": "https://x/y.png"
+       }
+      ]
+     }
+    ]
+   },
+   "messages": {
+    "ok": []
+   },
+   "replaced": [
+    {
+     "ok": {
+      "messages": [],
+      "input": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "input_image",
+          "image_url": "https://x/y.png"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [],
+      "input": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "input_image",
+          "image_url": "https://x/y.png"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [],
+      "input": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "input_image",
+          "image_url": "https://x/y.png"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "ok": {
+      "messages": [],
+      "input": [
+       {
+        "role": "user",
+        "content": [
+         {
+          "type": "input_image",
+          "image_url": "https://x/y.png"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "body": {
+    "input": "just text"
+   },
+   "messages": {
+    "ok": []
+   },
+   "replaced": [
+    {
+     "ok": {
+      "input": "just text"
+     }
+    },
+    {
+     "ok": {
+      "input": "just text"
+     }
+    },
+    {
+     "ok": {
+      "input": "just text"
+     }
+    },
+    {
+     "ok": {
+      "input": "just text"
+     }
+    }
+   ]
+  }
+ ],
+ "prompts": [
+  {
+   "base": "Base prompt.",
+   "text": null,
+   "taskAware": true,
+   "out": "Base prompt."
+  },
+  {
+   "base": "Base prompt.",
+   "text": "   ",
+   "taskAware": true,
+   "out": "Base prompt."
+  },
+  {
+   "base": "Base prompt.",
+   "text": "What color is the car?",
+   "taskAware": true,
+   "out": "Base prompt.\n\nThe user asked: \"What color is the car?\". Focus your description on what is relevant to answering this, and transcribe any text visible in the image."
+  },
+  {
+   "base": "Base prompt.",
+   "text": "What color is the car?",
+   "taskAware": false,
+   "out": "Base prompt."
+  },
+  {
+   "base": "Base prompt.",
+   "text": "  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxé  ",
+   "taskAware": true,
+   "out": "Base prompt.\n\nThe user asked: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxé\". Focus your description on what is relevant to answering this, and transcribe any text visible in the image."
+  },
+  {
+   "base": "Base prompt.",
+   "text": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "taskAware": true,
+   "out": "Base prompt.\n\nThe user asked: \"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…\". Focus your description on what is relevant to answering this, and transcribe any text visible in the image."
+  },
+  {
+   "base": "Base prompt.",
+   "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+   "taskAware": true,
+   "out": "Base prompt.\n\nThe user asked: \"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀…\". Focus your description on what is relevant to answering this, and transcribe any text visible in the image."
+  }
+ ],
+ "models": [
+  {
+   "model": "",
+   "forced": false
+  },
+  {
+   "model": "kimi-k2.6",
+   "forced": false
+  },
+  {
+   "model": "opencode-go/kimi-k2.6",
+   "forced": true
+  },
+  {
+   "model": " OPENCODE-GO/GLM-5 ",
+   "forced": true
+  },
+  {
+   "model": "other/deepseek-v4-flash",
+   "forced": false
+  },
+  {
+   "model": "a/b/qwen3.6-plus",
+   "forced": false
+  },
+  {
+   "model": "opencode-zen/glm-5",
+   "forced": false
+  },
+  {
+   "model": "tokenrouter/deepseek-v4-pro",
+   "forced": true
+  },
+  {
+   "model": "openai/gpt-4o",
+   "forced": false
+  }
+ ],
+ "claudeWire": [
+  "agentrouter",
+  "anthropic",
+  "bailian-coding-plan",
+  "claude",
+  "devin-cli-agentic",
+  "kimi-coding",
+  "kimi-coding-apikey",
+  "tabitoken",
+  "wafer",
+  "zai"
+ ],
+ "claudeWireModels": [
+  {
+   "model": "zai/glm-5",
+   "claude": true
+  },
+  {
+   "model": "ZAI/glm",
+   "claude": true
+  },
+  {
+   "model": "minimax/m2",
+   "claude": false
+  },
+  {
+   "model": " anthropic /x",
+   "claude": true
+  },
+  {
+   "model": "openai/gpt-4o",
+   "claude": false
+  },
+  {
+   "model": "zai",
+   "claude": false
+  },
+  {
+   "model": "",
+   "claude": false
+  },
+  {
+   "model": "claude/sonnet",
+   "claude": true
+  }
+ ],
+ "cacheKeys": [
+  {
+   "ref": "https://example.com/a.png",
+   "prompt": "Describe.",
+   "model": "openai/gpt-4o-mini",
+   "options": null,
+   "key": "20c6ac94e6af20e857dd39dcf3ea8262e8c6ecd2671e3c406b30cb6f0f02cdb1"
+  },
+  {
+   "ref": "data:image/png;base64,abc",
+   "prompt": "Ünïcode prompt ✓",
+   "model": "m",
+   "options": {},
+   "key": "a672dab12393d6438ba1398a30e3c54fb8f89d5b1ce3a272172562899655949b"
+  },
+  {
+   "ref": "ref",
+   "prompt": "p",
+   "model": "m",
+   "options": {
+    "kind": "audio-transcript",
+    "version": "v2"
+   },
+   "key": "2625fa5b423aacd03af7a219d21cef47d1f849fd08031c2b30184b2d50cc9572"
+  },
+  {
+   "ref": "ref",
+   "prompt": "p",
+   "model": "m",
+   "options": {
+    "analysisMode": "focused",
+    "frameCount": 8,
+    "maxVideos": 1,
+    "contactSheet": true,
+    "focusStartSeconds": null,
+    "focusEndSeconds": 1.5,
+    "strategy": "uniform",
+    "transcript": "t",
+    "dedupThreshold": 0.92
+   },
+   "key": "e8c6ef83f45ab0001dbc4844a7ac765efce0e6a1cd8da8d9c523f744426ecb59"
+  }
+ ],
+ "answers": [
+  {
+   "raw": "",
+   "parsed": {
+    "ok": null
+   },
+   "extracted": {
+    "error": "Vision API returned empty or invalid response"
+   }
+  },
+  {
+   "raw": "   ",
+   "parsed": {
+    "ok": null
+   },
+   "extracted": {
+    "error": "Vision API returned empty or invalid response"
+   }
+  },
+  {
+   "raw": "{\"choices\":[{\"message\":{\"content\":\"  A cat.  \"}}]}",
+   "parsed": {
+    "ok": {
+     "choices": [
+      {
+       "message": {
+        "content": "  A cat.  "
+       }
+      }
+     ]
+    }
+   },
+   "extracted": {
+    "ok": "A cat."
+   }
+  },
+  {
+   "raw": "{\"choices\":[{\"message\":{\"content\":null,\"reasoning_content\":\" thinking \"}}]}",
+   "parsed": {
+    "ok": {
+     "choices": [
+      {
+       "message": {
+        "content": null,
+        "reasoning_content": " thinking "
+       }
+      }
+     ]
+    }
+   },
+   "extracted": {
+    "ok": "thinking"
+   }
+  },
+  {
+   "raw": "{\"choices\":[{\"message\":{\"content\":\"\",\"reasoning\":\" r \"}}]}",
+   "parsed": {
+    "ok": {
+     "choices": [
+      {
+       "message": {
+        "content": "",
+        "reasoning": " r "
+       }
+      }
+     ]
+    }
+   },
+   "extracted": {
+    "ok": "r"
+   }
+  },
+  {
+   "raw": "{\"choices\":[{\"message\":{\"content\":\"\"}}]}",
+   "parsed": {
+    "ok": {
+     "choices": [
+      {
+       "message": {
+        "content": ""
+       }
+      }
+     ]
+    }
+   },
+   "extracted": {
+    "error": "Vision API returned empty or invalid response"
+   }
+  },
+  {
+   "raw": "{\"error\":{\"message\":\"bad key\"}}",
+   "parsed": {
+    "ok": {
+     "error": {
+      "message": "bad key"
+     }
+    }
+   },
+   "extracted": {
+    "error": "Vision API error: bad key"
+   }
+  },
+  {
+   "raw": "{\"error\":{\"code\":1}}",
+   "parsed": {
+    "ok": {
+     "error": {
+      "code": 1
+     }
+    }
+   },
+   "extracted": {
+    "error": "Vision API error: {\"code\":1}"
+   }
+  },
+  {
+   "raw": "{\"summary\":{\"choices\":[{\"message\":{\"content\":\"wrapped\"}}]}}",
+   "parsed": {
+    "ok": {
+     "choices": [
+      {
+       "message": {
+        "content": "wrapped"
+       }
+      }
+     ]
+    }
+   },
+   "extracted": {
+    "ok": "wrapped"
+   }
+  },
+  {
+   "raw": "[1,2]",
+   "parsed": {
+    "ok": [
+     1,
+     2
+    ]
+   },
+   "extracted": {
+    "error": "Vision API returned invalid response"
+   }
+  },
+  {
+   "raw": "null",
+   "parsed": {
+    "ok": null
+   },
+   "extracted": {
+    "error": "Vision API returned invalid response"
+   }
+  },
+  {
+   "raw": "\"text\"",
+   "parsed": {
+    "ok": "text"
+   },
+   "extracted": {
+    "error": "Vision API returned invalid response"
+   }
+  },
+  {
+   "raw": "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\ndata: [DONE]",
+   "parsed": {
+    "ok": {
+     "choices": [
+      {
+       "message": {
+        "role": "assistant",
+        "content": "Hello"
+       }
+      }
+     ]
+    }
+   },
+   "extracted": {
+    "ok": "Hello"
+   }
+  },
+  {
+   "raw": "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"why \"}}]}\r\ndata: {\"choices\":[{\"delta\":{\"reasoning\":\"because\"}}]}",
+   "parsed": {
+    "ok": {
+     "choices": [
+      {
+       "message": {
+        "role": "assistant",
+        "content": "",
+        "reasoning_content": "why because"
+       }
+      }
+     ]
+    }
+   },
+   "extracted": {
+    "ok": "why because"
+   }
+  },
+  {
+   "raw": "data: {\"choices\":[{\"delta\":{}}]}",
+   "parsed": {
+    "ok": {
+     "choices": [
+      {
+       "message": {
+        "role": "assistant",
+        "content": ""
+       }
+      }
+     ]
+    }
+   },
+   "extracted": {
+    "error": "Vision API returned empty or invalid response"
+   }
+  },
+  {
+   "raw": "data: {\"error\":\"boom\"}",
+   "parsed": {
+    "error": "Vision API error: boom"
+   },
+   "extracted": {
+    "error": "Vision API error: boom"
+   }
+  },
+  {
+   "raw": "data: {\"error\":{\"message\":\"upstream down\"}}",
+   "parsed": {
+    "error": "Vision API error: upstream down"
+   },
+   "extracted": {
+    "error": "Vision API error: upstream down"
+   }
+  },
+  {
+   "raw": "data: {\"error\":{\"type\":\"x\"}}",
+   "parsed": {
+    "error": "Vision API error: {\"type\":\"x\"}"
+   },
+   "extracted": {
+    "error": "Vision API error: {\"type\":\"x\"}"
+   }
+  },
+  {
+   "raw": "data: {\"error\":7}",
+   "parsed": {
+    "error": "Vision API error: 7"
+   },
+   "extracted": {
+    "error": "Vision API error: 7"
+   }
+  },
+  {
+   "raw": "data: not json\ndata: {\"content\":[{\"type\":\"text\",\"text\":\"anthropic \"},{\"text\":\"text\"}]}",
+   "parsed": {
+    "ok": {
+     "content": [
+      {
+       "type": "text",
+       "text": "anthropic text"
+      }
+     ]
+    }
+   },
+   "extracted": {
+    "error": "Vision API returned empty or invalid response"
+   }
+  },
+  {
+   "raw": "data: {\"summary\":{\"choices\":[{\"message\":{\"content\":\"env\"}}]}}",
+   "parsed": {
+    "ok": {
+     "choices": [
+      {
+       "message": {
+        "role": "assistant",
+        "content": "env"
+       }
+      }
+     ]
+    }
+   },
+   "extracted": {
+    "ok": "env"
+   }
+  },
+  {
+   "raw": "data: {\"choices\":[{\"message\":{\"content\":\"full\",\"reasoning\":\"r\"}}]}",
+   "parsed": {
+    "ok": {
+     "choices": [
+      {
+       "message": {
+        "role": "assistant",
+        "content": "full",
+        "reasoning_content": "r"
+       }
+      }
+     ]
+    }
+   },
+   "extracted": {
+    "ok": "full"
+   }
+  },
+  {
+   "raw": "event: ping\nnothing here",
+   "parsed": {
+    "ok": null
+   },
+   "extracted": {
+    "error": "Vision API returned empty or invalid response"
+   }
+  },
+  {
+   "raw": "data: {\"content\":[{\"text\":\"a\"}],\"choices\":[{\"delta\":{\"content\":\"b\"}}]}",
+   "parsed": {
+    "ok": {
+     "choices": [
+      {
+       "message": {
+        "role": "assistant",
+        "content": "b"
+       }
+      }
+     ]
+    }
+   },
+   "extracted": {
+    "ok": "b"
+   }
+  }
+ ]
+}

@@ -13422,6 +13422,19 @@ impl ControlPlane {
         self.0.global_settings.read().await.credential_redaction()
     }
 
+    /// The modality bridge settings (the legacy `modalityBridge*` and
+    /// `visionBridge*` rows).
+    pub(crate) async fn modality_bridge_settings(
+        &self,
+    ) -> crate::modality_bridge::ModalityBridgeSettings {
+        self.0
+            .global_settings
+            .read()
+            .await
+            .modality_bridge()
+            .clone()
+    }
+
     /// The stored switch of the output-token budget's context window checks
     /// (legacy `DISABLE_CONTEXT_WINDOW_CHECKS`), when set.
     pub(crate) async fn context_window_checks_disabled(&self) -> Option<bool> {

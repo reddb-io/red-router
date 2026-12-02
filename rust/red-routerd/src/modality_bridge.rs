@@ -304,6 +304,25 @@ impl ModalityBridgeSettings {
         }
     }
 
+    /// Legacy `settings.visionBridgeRerouteTextOnly === true`: every
+    /// text-only route is rerouted to a seeing model.
+    pub(crate) fn vision_reroute_text_only(&self) -> bool {
+        self.0.get("visionBridgeRerouteTextOnly") == Some(&Value::Bool(true))
+    }
+
+    /// The operator's explicit vision model (legacy `rawConfiguredModel`):
+    /// the first non-blank `modalityBridgeVisionModel` or
+    /// `visionBridgeModel`, trimmed. Unlike [`Self::vision`] it has no
+    /// default, so a reroute picks the best seeing model when it is unset.
+    pub(crate) fn configured_vision_model(&self) -> Option<String> {
+        ["modalityBridgeVisionModel", "visionBridgeModel"]
+            .iter()
+            .find_map(|key| {
+                let trimmed = crate::vision_bridge::js_trim(self.0.get(*key)?.as_str()?);
+                (!trimmed.is_empty()).then(|| trimmed.to_owned())
+            })
+    }
+
     /// Legacy `resolveVideoAudioTranscriptionRuntimeSettings` (the operator
     /// half of the dual opt-in).
     pub(crate) fn video_audio_transcription(&self) -> bool {

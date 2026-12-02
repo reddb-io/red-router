@@ -357,7 +357,7 @@ async fn addresses(url: &reqwest::Url) -> Result<(Option<String>, Vec<SocketAddr
 
 /// Legacy `fetchImageBytes`: manual redirects, each hop re-checked; an
 /// `image/*` answer read up to the decode ceiling.
-async fn fetch(url: &str) -> Result<(Vec<u8>, String), String> {
+pub(crate) async fn fetch(url: &str) -> Result<(Vec<u8>, String), String> {
     let mut current = url.to_owned();
     for _ in 0..=MAX_REDIRECTS {
         let parsed = validate(&current).map_err(str::to_owned)?;
