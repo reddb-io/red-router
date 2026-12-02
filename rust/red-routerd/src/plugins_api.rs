@@ -31,7 +31,7 @@
 //! called the plugin), `onResponse` also receives the response at the top
 //! level beside the legacy `ctx.response`, credential headers are withheld
 //! from the request context, active plugins reload at startup instead of on
-//! the first request, `onStreamComplete` carries no usage yet, the marketplace
+//! the first request, the marketplace
 //! lists the seed registry only (the legacy custom registry URL setting is
 //! not ported) and its install answers a named refusal (the legacy
 //! downloaded an archive it never extracted, so no install succeeded), and
@@ -373,6 +373,36 @@ fn stage(root: &Path, found: &Discovered, replace: Option<&Path>) -> Result<Path
     Ok(destination)
 }
 
+/// How long `onStreamComplete` waits for the stream's usage settlement.
+const STREAM_USAGE_ATTEMPTS: usize = 20;
+const STREAM_USAGE_WAIT: Duration = Duration::from_millis(100);
+
+/// A settled usage row (input, output, reasoning, cache read, cache
+/// creation tokens) as the legacy `onStreamComplete` `usage`.
+type LedgerTokens = (
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+);
+
+fn stream_usage((input, output, reasoning, cache_read, cache_creation): LedgerTokens) -> Value {
+    let mut usage = Map::new();
+    for (key, value) in [
+        ("prompt_tokens", input),
+        ("completion_tokens", output),
+        ("reasoning_tokens", reasoning),
+        ("cache_read_input_tokens", cache_read),
+        ("cache_creation_input_tokens", cache_creation),
+    ] {
+        if let Some(value) = value {
+            usage.insert(key.to_owned(), json!(value));
+        }
+    }
+    Value::Object(usage)
+}
+
 /// The legacy `onRequest` context of a chat attempt; credential headers are
 /// withheld.
 pub(crate) fn request_context(
@@ -649,12 +679,38 @@ impl ControlPlane {
         self.emit_plugin_hook("onError", &payload).await;
     }
 
-    /// Legacy `runPluginOnStreamCompleteHook`: fire-and-forget.
-    pub(crate) fn plugin_on_stream_complete(&self, payload: Value) {
+    /// Legacy `runPluginOnStreamCompleteHook`: fire-and-forget, with the
+    /// usage of the attempt's settled usage row when it has one.
+    pub(crate) fn plugin_on_stream_complete(&self, mut payload: Value, usage_event_id: String) {
         let control = self.clone();
         tokio::spawn(async move {
+            if !usage_event_id.is_empty() {
+                if let Some(usage) = control.settled_stream_usage(&usage_event_id).await {
+                    payload["usage"] = usage;
+                }
+            }
             control.emit_plugin_hook("onStreamComplete", &payload).await;
         });
+    }
+
+    /// The settled usage row of a stream, in the legacy `usage` shape. The
+    /// settlement runs as the stream ends, so the row is awaited briefly.
+    async fn settled_stream_usage(&self, event_id: &str) -> Option<Value> {
+        let pool = self.plugin_pool().await.ok()?;
+        for _ in 0..STREAM_USAGE_ATTEMPTS {
+            let row: Option<LedgerTokens> = sqlx::query_as(
+                "SELECT tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_creation FROM redrouter_usage_ledger WHERE event_id = ?",
+            )
+            .bind(event_id)
+            .fetch_optional(pool)
+            .await
+            .ok()?;
+            if let Some(tokens) = row {
+                return Some(stream_usage(tokens));
+            }
+            tokio::time::sleep(STREAM_USAGE_WAIT).await;
+        }
+        None
     }
 
     fn lifecycle_payload(manifest: &Value) -> Value {
@@ -1337,6 +1393,19 @@ mod tests {
         assert!(!root.path().join("evil").exists());
         let missing = discover(&source.path().join("empty")).unwrap_err();
         assert!(missing.starts_with("No valid plugin found in "));
+    }
+
+    #[test]
+    fn settled_usage_takes_the_legacy_stream_shape() {
+        assert_eq!(
+            stream_usage((Some(10), Some(4), None, Some(2), Some(0))),
+            json!({
+                "prompt_tokens": 10,
+                "completion_tokens": 4,
+                "cache_read_input_tokens": 2,
+                "cache_creation_input_tokens": 0
+            })
+        );
     }
 
     #[test]
