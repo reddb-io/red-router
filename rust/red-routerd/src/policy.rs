@@ -811,6 +811,11 @@ impl ClientPolicy {
         self.scopes.iter().any(|held| held == scope)
     }
 
+    /// The key's scopes (the management MCP server's per-tool scopes).
+    pub(crate) fn scopes(&self) -> &[String] {
+        &self.scopes
+    }
+
     /// The provider records the key is pinned to; empty means every one.
     pub(crate) fn allowed_provider_ids(&self) -> &[String] {
         &self.allowed_provider_ids

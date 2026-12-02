@@ -33,9 +33,15 @@ async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     const MANAGE_KEY: &str = "mcp-server-manage-key-1234567890";
     const PLAIN_KEY: &str = "mcp-server-plain-key-1234567890";
+    const CONNECT_KEY: &str = "mcp-server-connect-key-1234567890";
     for (id, key, scopes) in [
         ("mcp-manage", MANAGE_KEY, serde_json::json!(["manage"])),
         ("mcp-plain", PLAIN_KEY, serde_json::json!([])),
+        (
+            "mcp-connect",
+            CONNECT_KEY,
+            serde_json::json!(["mcp:connect", "read:compression"]),
+        ),
     ] {
         let response = client
             .put(format!("{base}/api/admin/client-keys/{id}"))
@@ -111,7 +117,7 @@ async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
             .unwrap();
     assert_eq!(
         settings,
-        serde_json::json!({"enabled": true, "transport": "streamable-http"})
+        serde_json::json!({"enabled": true, "transport": "streamable-http", "enforceScopes": false})
     );
 
     // A request without a session must be an initialize.
@@ -239,6 +245,140 @@ async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
         .unwrap()
         .status(),
         StatusCode::NOT_FOUND
+    );
+
+    // Every tool call is audited (management auth only), with the caller key.
+    let admin_get = |path: &str| {
+        client
+            .get(format!("{base}{path}"))
+            .bearer_auth(ADMIN_KEY)
+            .send()
+    };
+    let audit: serde_json::Value = admin_get("/api/mcp/audit")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(audit["total"], 2, "{audit}");
+    assert!(audit["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|entry| entry["apiKeyId"] == "mcp-manage" && entry["success"] == true));
+    let filtered: serde_json::Value = admin_get("/api/mcp/audit?tool=omniroute_ccr_store&limit=0")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(filtered["total"], 1);
+    assert_eq!(filtered["limit"], 1);
+    assert_eq!(
+        filtered["entries"][0]["inputHash"].as_str().unwrap().len(),
+        64
+    );
+    let stats: serde_json::Value = admin_get("/api/mcp/audit/stats")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(stats["totalCalls"], 2);
+    assert_eq!(stats["successRate"], 1.0);
+    assert_eq!(
+        client
+            .get(format!("{base}/api/mcp/audit"))
+            .bearer_auth(CONNECT_KEY)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    // The narrow mcp:connect scope opens the MCP routes and status only.
+    let status: serde_json::Value = client
+        .get(format!("{base}/api/mcp/status"))
+        .bearer_auth(CONNECT_KEY)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(status["online"], true);
+    assert_eq!(status["transport"], "streamable-http");
+    assert_eq!(status["scopesEnforced"], false);
+    assert_eq!(status["activity"]["totalCalls24h"], 2);
+    assert_eq!(
+        client
+            .get(format!("{base}/api/admin/client-keys"))
+            .bearer_auth(CONNECT_KEY)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    // With enforcement on, a tool needs its scopes.
+    assert_eq!(
+        configure(serde_json::json!({"enforceScopes": true}))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let opened = post(CONNECT_KEY, None, initialize.clone()).await.unwrap();
+    assert_eq!(opened.status(), StatusCode::OK);
+    let session = opened.headers()["mcp-session-id"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let denied = event(
+        post(
+            CONNECT_KEY,
+            Some(session.clone()),
+            tool(
+                8,
+                "omniroute_ccr_store",
+                serde_json::json!({"content": "x"}),
+            ),
+        )
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap(),
+    );
+    assert_eq!(denied["result"]["isError"], true);
+    assert!(denied["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("Error: Insufficient MCP scopes for omniroute_ccr_store. Missing: write:compression. Caller=mcp-connect, source=authInfo."));
+    let allowed = event(
+        post(
+            CONNECT_KEY,
+            Some(session),
+            tool(9, "omniroute_ccr_stats", serde_json::json!({})),
+        )
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap(),
+    );
+    assert!(allowed["result"].get("isError").is_none(), "{allowed}");
+    let refused: serde_json::Value = admin_get("/api/mcp/audit?success=false&apiKeyId=mcp-connect")
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(refused["total"], 1);
+    assert_eq!(
+        refused["entries"][0]["errorCode"],
+        "scope_denied:missing_scopes"
     );
     gateway_task.abort();
 }

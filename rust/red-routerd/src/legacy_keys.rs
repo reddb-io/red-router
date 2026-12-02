@@ -632,8 +632,9 @@ fn import_rate_rules(
 }
 
 /// The legacy key scopes as native scopes JSON: the self-service scopes
-/// (`self:usage`, `self:account-quota`) and the management scopes
-/// (`manage`, `admin`) have native equivalents.
+/// (`self:usage`, `self:account-quota`), the management scopes
+/// (`manage`, `admin`) and the management MCP scopes (`mcp:connect` and the
+/// per-tool scopes) have native equivalents.
 fn import_self_service_scopes(
     value: Option<&str>,
     usage_command: bool,
@@ -643,13 +644,14 @@ fn import_self_service_scopes(
         Some(raw) => serde_json::from_str(raw).map_err(|_| "invalid legacy key policy")?,
     };
     if scopes.iter().any(|scope| {
-        !matches!(
-            scope.as_str(),
-            crate::self_service::SELF_USAGE_SCOPE
-                | crate::self_service::SELF_ACCOUNT_QUOTA_SCOPE
-                | crate::self_service::MANAGE_SCOPE
-                | crate::self_service::ADMIN_SCOPE
-        )
+        !crate::control_plane::mcp_server::is_key_scope(scope)
+            && !matches!(
+                scope.as_str(),
+                crate::self_service::SELF_USAGE_SCOPE
+                    | crate::self_service::SELF_ACCOUNT_QUOTA_SCOPE
+                    | crate::self_service::MANAGE_SCOPE
+                    | crate::self_service::ADMIN_SCOPE
+            )
     }) {
         return Err("legacy key policy is unsupported; no keys imported");
     }

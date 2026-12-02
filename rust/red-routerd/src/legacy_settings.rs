@@ -1647,6 +1647,16 @@ pub async fn import(
     {
         global.push((crate::global_settings::MCP_TRANSPORT, transport));
     }
+    // Legacy `isFeatureFlagEnabled("OMNIROUTE_MCP_ENFORCE_SCOPES")`: a
+    // stored (non-empty) override wins over the environment.
+    if let Some((_, value)) = flags.iter().find(|(key, value)| {
+        key == crate::control_plane::mcp_server::ENFORCE_SCOPES_FLAG && !value.is_empty()
+    }) {
+        global.push((
+            crate::global_settings::MCP_ENFORCE_SCOPES,
+            Value::Bool(matches!(value.as_str(), "true" | "1" | "yes")),
+        ));
+    }
     if let Some(agents) = rows
         .iter()
         .find(|(key, _)| key == "customAgents")
@@ -2038,6 +2048,7 @@ async fn feature_flag_rows(path: &Path) -> Result<Vec<(String, String)>, &'stati
             if let Some(value) = value.filter(|_| {
                 crate::guardrails::LEGACY_FLAGS.contains(&key.as_str())
                     || key == crate::skills::TOOL_LOOP_FLAG
+                    || key == crate::control_plane::mcp_server::ENFORCE_SCOPES_FLAG
             }) {
                 flags.push((key, value));
             }
