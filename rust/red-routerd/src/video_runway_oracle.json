@@ -1,0 +1,267 @@
+{
+  "submit": [
+    {
+      "model": "gen4.5",
+      "body": {
+        "prompt": "a fox"
+      },
+      "path": "/text_to_video",
+      "payload": "{\"model\":\"gen4.5\",\"promptText\":\"a fox\",\"ratio\":\"1280:720\",\"duration\":5}"
+    },
+    {
+      "model": "gen4.5",
+      "body": {
+        "prompt": "a fox",
+        "aspect_ratio": "9:16",
+        "duration": 7.5,
+        "seed": -3.7
+      },
+      "path": "/text_to_video",
+      "payload": "{\"model\":\"gen4.5\",\"promptText\":\"a fox\",\"ratio\":\"720:1280\",\"duration\":8,\"seed\":0}"
+    },
+    {
+      "model": "gen4.5",
+      "body": {
+        "prompt": "a fox",
+        "aspectRatio": "720:1280",
+        "duration": 30
+      },
+      "path": "/text_to_video",
+      "payload": "{\"model\":\"gen4.5\",\"promptText\":\"a fox\",\"ratio\":\"720:1280\",\"duration\":10}"
+    },
+    {
+      "model": "gen4.5",
+      "body": {
+        "prompt": "a fox",
+        "aspect_ratio": 5,
+        "aspectRatio": "16:9",
+        "frames": 48,
+        "fps": 8
+      },
+      "path": "/text_to_video",
+      "payload": "{\"model\":\"gen4.5\",\"promptText\":\"a fox\",\"ratio\":\"1280:720\",\"duration\":6}"
+    },
+    {
+      "model": "gen4.5",
+      "body": {
+        "prompt": "a fox",
+        "size": "720x1280",
+        "frames": 10,
+        "fps": 0
+      },
+      "path": "/text_to_video",
+      "payload": "{\"model\":\"gen4.5\",\"promptText\":\"a fox\",\"ratio\":\"720:1280\",\"duration\":5}"
+    },
+    {
+      "model": "gen4.5",
+      "body": {
+        "prompt": "a fox",
+        "size": "1024x1024",
+        "duration": "6",
+        "seed": 42.9
+      },
+      "path": "/text_to_video",
+      "payload": "{\"model\":\"gen4.5\",\"promptText\":\"a fox\",\"ratio\":\"1280:720\",\"duration\":5,\"seed\":42}"
+    },
+    {
+      "model": "gen4.5",
+      "body": {
+        "prompt": "a fox",
+        "size": "x",
+        "duration": 1.4
+      },
+      "path": "/text_to_video",
+      "payload": "{\"model\":\"gen4.5\",\"promptText\":\"a fox\",\"ratio\":\"1280:720\",\"duration\":2}"
+    },
+    {
+      "model": "gen4.5",
+      "body": {
+        "prompt": "a fox",
+        "size": " 0x5",
+        "duration": 2.5
+      },
+      "path": "/text_to_video",
+      "payload": "{\"model\":\"gen4.5\",\"promptText\":\"a fox\",\"ratio\":\"1280:720\",\"duration\":3}"
+    },
+    {
+      "model": "gen4_turbo",
+      "body": {
+        "prompt": "a fox"
+      },
+      "error": "Runway model gen4_turbo requires promptImage for image-to-video generation"
+    },
+    {
+      "model": "gen4_turbo",
+      "body": {
+        "prompt": "a fox",
+        "image": "  https://cdn.example/a.png  "
+      },
+      "path": "/image_to_video",
+      "payload": "{\"model\":\"gen4_turbo\",\"promptText\":\"a fox\",\"ratio\":\"1280:720\",\"duration\":5,\"promptImage\":\"https://cdn.example/a.png\"}"
+    },
+    {
+      "model": "gen4_turbo",
+      "body": {
+        "prompt": "a fox",
+        "promptImage": "   ",
+        "image_url": "https://cdn.example/b.png"
+      },
+      "path": "/image_to_video",
+      "payload": "{\"model\":\"gen4_turbo\",\"promptText\":\"a fox\",\"ratio\":\"1280:720\",\"duration\":5,\"promptImage\":\"https://cdn.example/b.png\"}"
+    },
+    {
+      "model": "gen4_turbo",
+      "body": {
+        "prompt": "a fox",
+        "promptImage": [
+          {
+            "uri": "https://cdn.example/c.png",
+            "position": "first"
+          }
+        ]
+      },
+      "path": "/image_to_video",
+      "payload": "{\"model\":\"gen4_turbo\",\"promptText\":\"a fox\",\"ratio\":\"1280:720\",\"duration\":5,\"promptImage\":[{\"uri\":\"https://cdn.example/c.png\",\"position\":\"first\"}]}"
+    },
+    {
+      "model": "gen4_turbo",
+      "body": {
+        "prompt": "a fox",
+        "provider_options": {
+          "prompt_image": {
+            "uri": "x"
+          }
+        }
+      },
+      "path": "/image_to_video",
+      "payload": "{\"model\":\"gen4_turbo\",\"promptText\":\"a fox\",\"ratio\":\"1280:720\",\"duration\":5,\"promptImage\":{\"uri\":\"x\"}}"
+    },
+    {
+      "model": "gen4_turbo",
+      "body": {
+        "prompt": "a fox",
+        "image": 5,
+        "image_urls": [
+          "https://cdn.example/d.png"
+        ]
+      },
+      "path": "/image_to_video",
+      "payload": "{\"model\":\"gen4_turbo\",\"promptText\":\"a fox\",\"ratio\":\"1280:720\",\"duration\":5,\"promptImage\":[\"https://cdn.example/d.png\"]}"
+    },
+    {
+      "model": "gen4_turbo",
+      "body": {
+        "prompt": "a fox",
+        "imageUrls": [],
+        "provider_options": {
+          "imageUrls": [
+            "e"
+          ]
+        }
+      },
+      "path": "/image_to_video",
+      "payload": "{\"model\":\"gen4_turbo\",\"promptText\":\"a fox\",\"ratio\":\"1280:720\",\"duration\":5,\"promptImage\":[\"e\"]}"
+    }
+  ],
+  "answers": [
+    {
+      "task": {
+        "status": "SUCCEEDED",
+        "output": [
+          "https://cdn.example/1.mp4",
+          "",
+          5
+        ]
+      },
+      "failure": null,
+      "urls": [
+        "https://cdn.example/1.mp4"
+      ]
+    },
+    {
+      "task": {
+        "status": "SUCCEEDED",
+        "result": [
+          {
+            "url": "https://cdn.example/2.mp4"
+          },
+          {
+            "uri": "u"
+          },
+          {
+            "videoUrl": "v"
+          },
+          {
+            "video_url": "w"
+          },
+          {
+            "url": "",
+            "uri": "x"
+          },
+          null
+        ]
+      },
+      "failure": null,
+      "urls": [
+        "https://cdn.example/2.mp4",
+        "u",
+        "v",
+        "w",
+        "x"
+      ]
+    },
+    {
+      "task": {
+        "status": "SUCCEEDED",
+        "output": "x"
+      },
+      "failure": null,
+      "urls": []
+    },
+    {
+      "task": {
+        "status": "FAILED",
+        "failure": "  moderated  "
+      },
+      "failure": "moderated",
+      "urls": []
+    },
+    {
+      "task": {
+        "status": "FAILED",
+        "failure": {
+          "message": "",
+          "reason": "bad prompt"
+        }
+      },
+      "failure": "bad prompt",
+      "urls": []
+    },
+    {
+      "task": {
+        "status": "FAILED",
+        "failureReason": "",
+        "error": "boom"
+      },
+      "failure": "boom",
+      "urls": []
+    },
+    {
+      "task": {
+        "status": "FAILED",
+        "failure": {
+          "code": "SAFETY"
+        }
+      },
+      "failure": "SAFETY",
+      "urls": []
+    },
+    {
+      "task": {
+        "status": "FAILED"
+      },
+      "failure": null,
+      "urls": []
+    }
+  ]
+}

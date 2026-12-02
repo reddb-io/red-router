@@ -191,6 +191,7 @@ mod request_tool_loop;
 mod resilience;
 // The exact-match response cache rules; the fuzzy-cache helpers are not
 // used yet.
+mod media_providers;
 #[cfg_attr(not(test), allow(dead_code))]
 mod response_cache;
 mod responses_adapter;

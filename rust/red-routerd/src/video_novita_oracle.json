@@ -1,0 +1,261 @@
+{
+  "submit": [
+    {
+      "body": {
+        "prompt": "a fox"
+      },
+      "payload": "{\"prompt\":\"a fox\"}"
+    },
+    {
+      "body": {
+        "prompt": "a fox",
+        "negative_prompt": "blur",
+        "duration": 5,
+        "size": "1280x720"
+      },
+      "payload": "{\"prompt\":\"a fox\",\"negative_prompt\":\"blur\",\"duration\":5,\"width\":1280,\"height\":720}"
+    },
+    {
+      "body": {
+        "prompt": "a fox",
+        "negative_prompt": "",
+        "duration": 0,
+        "size": "1280*720"
+      },
+      "payload": "{\"prompt\":\"a fox\",\"width\":1280,\"height\":720}"
+    },
+    {
+      "body": {
+        "prompt": "a fox",
+        "duration": "5",
+        "size": "640 x 480x16"
+      },
+      "payload": "{\"prompt\":\"a fox\",\"width\":640,\"height\":480}"
+    },
+    {
+      "body": {
+        "prompt": "a fox",
+        "duration": 2.5,
+        "size": "wide"
+      },
+      "payload": "{\"prompt\":\"a fox\",\"duration\":2.5}"
+    },
+    {
+      "body": {
+        "prompt": "a fox",
+        "duration": -1,
+        "size": "99999999999999999999x1"
+      },
+      "payload": "{\"prompt\":\"a fox\",\"width\":100000000000000000000,\"height\":1}"
+    },
+    {
+      "body": {
+        "prompt": "a fox",
+        "negative_prompt": 7,
+        "size": " 1x1"
+      },
+      "payload": "{\"prompt\":\"a fox\"}"
+    },
+    {
+      "body": {
+        "prompt": "a fox",
+        "duration": 100000000000000000000,
+        "size": "12x34extra"
+      },
+      "payload": "{\"prompt\":\"a fox\",\"duration\":100000000000000000000,\"width\":12,\"height\":34}"
+    }
+  ],
+  "pollUrls": [
+    {
+      "taskId": "task-1",
+      "url": "https://api.novita.ai/v3/async/task-result?task_id=task-1"
+    },
+    {
+      "taskId": "a b/c?d",
+      "url": "https://api.novita.ai/v3/async/task-result?task_id=a%20b%2Fc%3Fd"
+    },
+    {
+      "taskId": "ü",
+      "url": "https://api.novita.ai/v3/async/task-result?task_id=%C3%BC"
+    }
+  ],
+  "results": [
+    {
+      "answer": {},
+      "result": {
+        "done": false,
+        "status": "UNKNOWN"
+      }
+    },
+    {
+      "answer": null,
+      "result": {
+        "done": false,
+        "status": "UNKNOWN"
+      }
+    },
+    {
+      "answer": [],
+      "result": {
+        "done": false,
+        "status": "UNKNOWN"
+      }
+    },
+    {
+      "answer": {
+        "task": {
+          "status": "TASK_STATUS_QUEUED"
+        }
+      },
+      "result": {
+        "done": false,
+        "status": "TASK_STATUS_QUEUED"
+      }
+    },
+    {
+      "answer": {
+        "task": {
+          "status": "TASK_STATUS_PROCESSING",
+          "progress_percent": 40
+        }
+      },
+      "result": {
+        "done": false,
+        "status": "TASK_STATUS_PROCESSING"
+      }
+    },
+    {
+      "answer": {
+        "task": {
+          "status": "TASK_STATUS_SUCCEED"
+        },
+        "videos": [
+          {
+            "video_url": "https://cdn.example/v.mp4"
+          }
+        ]
+      },
+      "result": {
+        "done": true,
+        "status": "TASK_STATUS_SUCCEED",
+        "videoUrl": "https://cdn.example/v.mp4"
+      }
+    },
+    {
+      "answer": {
+        "task": {
+          "status": "SUCCEEDED"
+        },
+        "videos": [
+          {
+            "video_url": ""
+          }
+        ]
+      },
+      "result": {
+        "done": true,
+        "status": "SUCCEEDED",
+        "errorMessage": "Novita task succeeded but returned no video_url"
+      }
+    },
+    {
+      "answer": {
+        "task": {
+          "status": "SUCCEED"
+        },
+        "videos": []
+      },
+      "result": {
+        "done": true,
+        "status": "SUCCEED",
+        "errorMessage": "Novita task succeeded but returned no video_url"
+      }
+    },
+    {
+      "answer": {
+        "task": {
+          "status": "TASK_STATUS_FAILED",
+          "reason": "moderated"
+        }
+      },
+      "result": {
+        "done": true,
+        "status": "TASK_STATUS_FAILED",
+        "errorMessage": "moderated"
+      }
+    },
+    {
+      "answer": {
+        "task": {
+          "status": "FAILED",
+          "reason": ""
+        }
+      },
+      "result": {
+        "done": true,
+        "status": "FAILED",
+        "errorMessage": "Novita video task FAILED"
+      }
+    },
+    {
+      "answer": {
+        "task": {
+          "status": "UNKNOWN_ERROR"
+        }
+      },
+      "result": {
+        "done": true,
+        "status": "UNKNOWN_ERROR",
+        "errorMessage": "Novita video task UNKNOWN_ERROR"
+      }
+    },
+    {
+      "answer": {
+        "task": {
+          "status": 3
+        }
+      },
+      "result": {
+        "done": false,
+        "status": "UNKNOWN"
+      }
+    },
+    {
+      "answer": {
+        "task": "x"
+      },
+      "result": {
+        "done": false,
+        "status": "UNKNOWN"
+      }
+    }
+  ],
+  "taskIds": [
+    {
+      "answer": {
+        "task_id": "t-1"
+      },
+      "taskId": "t-1"
+    },
+    {
+      "answer": {
+        "task_id": ""
+      },
+      "taskId": null
+    },
+    {
+      "answer": {
+        "task_id": 5
+      },
+      "taskId": null
+    },
+    {
+      "answer": {},
+      "taskId": null
+    },
+    {
+      "answer": null,
+      "taskId": null
+    }
+  ]
+}

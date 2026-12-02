@@ -7799,6 +7799,8 @@ impl ControlPlane {
         validate_provider(&input.provider)?;
         // A web fetch or search provider keeps its API base, not a chat
         // endpoint; an empty one takes the provider's public API.
+        // A media-only provider likewise keeps its media API base.
+        let media_base = crate::media_providers::default_base_url(&input.provider);
         let search_only = crate::search_providers::is_search_only(&input.provider);
         if search_only {
             if node_id.is_some() || input.credential_type != "static" {
@@ -7811,6 +7813,16 @@ impl ControlPlane {
                 configured => crate::search_providers::normalize_base_url(configured)?,
             };
         }
+        if let Some(default_base) = media_base {
+            if node_id.is_some() || input.credential_type != "static" {
+                return Err("media providers take a static API key");
+            }
+            input.upstream_url = match input.upstream_url.trim() {
+                "" => default_base.to_owned(),
+                configured => crate::search_providers::normalize_base_url(configured)?,
+            };
+        }
+        let api_only = search_only || media_base.is_some();
         // A speech-only account keeps its TTS endpoint (the legacy
         // audioRegistry speech entries) under the speech protocol; an empty
         // one takes the provider's public API.
@@ -7878,6 +7890,10 @@ impl ControlPlane {
         if search_only {
             if protocol != "auto" {
                 return Err("web fetch and search providers own their API protocol");
+            }
+        } else if media_base.is_some() {
+            if protocol != "auto" {
+                return Err("media providers own their API protocol");
             }
         } else {
             ProviderProtocol::from_configuration(&input.upstream_url, &protocol)?;
@@ -8063,7 +8079,7 @@ impl ControlPlane {
         // Resolve and pin DNS before changing durable or live configuration.
         // A web fetch or search account never becomes a chat client; its
         // host is resolved and checked on each call.
-        let live = if search_only {
+        let live = if api_only {
             None
         } else {
             Some(
