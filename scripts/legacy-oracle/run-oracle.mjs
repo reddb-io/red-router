@@ -32,6 +32,8 @@ const ORACLES = {
   "reasoning-fields": { script: "readable-oracle", arg: "module-url:open-sse/utils/reasoningFields.ts", hooks: FULL, out: `${src}/reasoning_fields_oracle.json` },
   "responses-request": { script: "resp-request-oracle", arg: "copy-url:open-sse/translator/request/openai-responses/toResponses.ts", hooks: ["ref-hooks", "ref-hooks-stub"], out: `${src}/responses_request_oracle.json` },
   "responses-stream-support": { script: "stream-support-oracle", arg: "root-url", hooks: FULL, out: `${src}/responses_stream_support_oracle.json` },
+  "anthropic-translation": { script: "anthropic-translation-oracle", arg: "root-url", hooks: FULL, out: `${src}/anthropic_translation_oracle.json` },
+  "claude-effort-models": { script: "claude-effort-models-oracle", arg: "root-url", hooks: FULL, out: `${src}/claude_effort_models.json` },
   "responses-tool-identity": { script: "tool-identity-oracle", arg: "root-url", hooks: FULL, out: `${src}/responses_tool_identity_oracle.json` },
   "responses-stream-pure": { script: "stream-pure-oracle", arg: "root-url", hooks: FULL, out: `${src}/responses_stream_pure_oracle.json` },
   "reasoning-replayable": { script: "replayable-oracle", arg: "source:open-sse/services/reasoningInputPolicy.ts", hooks: [], out: `${src}/reasoning_replayable_oracle.json` },
