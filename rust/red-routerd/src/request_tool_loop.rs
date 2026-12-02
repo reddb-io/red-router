@@ -165,7 +165,9 @@ impl Driver for Pipeline<'_> {
         calls: &[tool_loop::ToolCall],
     ) -> impl std::future::Future<Output = Result<Vec<tool_loop::Executed>, tool_loop::ExecutionError>>
            + Send {
-        self.armed.control.run_loop_calls(&self.armed.tools, calls)
+        self.armed
+            .control
+            .run_loop_calls(self.state, &self.armed.tools, calls)
     }
 
     // The trait states the future is Send; keep that explicit here.

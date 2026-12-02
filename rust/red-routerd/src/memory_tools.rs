@@ -217,6 +217,9 @@ async fn owned(pool: &AnyPool, id: &str, api_key_id: &str) -> Result<(), String>
 
 /// What a memory tool call runs with.
 pub(crate) struct Context<'a> {
+    /// The daemon, for the embeddings of the semantic and hybrid tiers;
+    /// without it `memory_search` stays on the keyword tier.
+    pub(crate) state: Option<&'a crate::ProxyState>,
     pub(crate) pool: &'a AnyPool,
     pub(crate) settings: &'a crate::memory::MemorySettings,
     pub(crate) api_key_id: &'a str,
@@ -315,7 +318,25 @@ async fn search(input: &Value, context: &Context<'_>) -> Result<Value, String> {
     let mut plan = crate::memory::retrieval_plan(&settings, query)
         .ok_or_else(|| "Memory retrieval failed".to_owned())?;
     plan.max_tokens = max_tokens;
-    let found = memories::retrieve(context.pool, context.api_key_id, &plan).await?;
+    // Legacy `retrieveMemories`: the semantic and hybrid tiers with an
+    // embeddings model, else (or when they cannot serve) the keyword tier.
+    let vectors = match context.state {
+        Some(state) => {
+            crate::control_plane::memory_vectors::retrieve(
+                state,
+                context.pool,
+                context.api_key_id,
+                &plan,
+                context.settings.embedding_provider_model.as_deref(),
+            )
+            .await
+        }
+        None => None,
+    };
+    let found = match vectors {
+        Some(found) => found,
+        None => memories::retrieve(context.pool, context.api_key_id, &plan).await?,
+    };
     let wanted = input.get("type").filter(|kind| !kind.is_null());
     let mut found: Vec<Memory> = found
         .into_iter()
