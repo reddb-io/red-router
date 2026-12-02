@@ -1094,7 +1094,9 @@ impl ControlPlane {
             .await
         {
             crate::control_plane::proxy_registry::AccountProxy::Direct => None,
-            crate::control_plane::proxy_registry::AccountProxy::Via(client, _) => Some(client),
+            crate::control_plane::proxy_registry::AccountProxy::Via(proxied, _) => {
+                Some(proxied.client)
+            }
             crate::control_plane::proxy_registry::AccountProxy::Blocked => {
                 return Err("upstream_unavailable")
             }

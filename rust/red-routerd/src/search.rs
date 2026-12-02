@@ -1885,7 +1885,7 @@ async fn send_to_provider(
                 format!("Search provider {} error: proxy unavailable", provider.id),
             ))
         }
-        super::proxy_registry::AccountProxy::Via(client, _) => client,
+        super::proxy_registry::AccountProxy::Via(proxied, _) => proxied.client,
         super::proxy_registry::AccountProxy::Direct => direct_client(&url, control.0.allow_private)
             .await
             .ok_or_else(|| transport(false))?,

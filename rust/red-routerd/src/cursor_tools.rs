@@ -6,9 +6,10 @@
 //! The client's OpenAI tools are declared to Cursor as one MCP server. Cursor
 //! either calls one of them (an MCP exec, surfaced as an OpenAI tool call) or
 //! reaches for one of its own built-in tools (read, write, grep, ls, fetch,
-//! shell and the PI family); a built-in request is surfaced as a call of a
-//! declared client tool only when that tool's schema can carry the request
-//! losslessly, and every other case keeps the fail-closed rejection. Pinned by
+//! shell, the PI family, git diff and the native TodoWrite); a built-in
+//! request is surfaced as a call of a declared client tool only when that
+//! tool's schema can carry the request losslessly, and every other case keeps
+//! the fail-closed rejection. Pinned by
 //! `cursor_tools_oracle.json`.
 
 use crate::cursor_proto::{self as proto, js_trim, ExecEvent, McpTool};
@@ -24,6 +25,7 @@ const LS_TOOL_NAMES: [&str; 5] = ["glob", "ls", "list", "list_dir", "list_direct
 const WRITE_TOOL_NAMES: [&str; 3] = ["write", "write_file", "create_file"];
 const FETCH_TOOL_NAMES: [&str; 3] = ["webfetch", "web_fetch", "fetch"];
 const READ_TOOL_NAMES: [&str; 2] = ["read", "read_file"];
+const TODO_WRITE_TOOL_NAMES: [&str; 2] = ["todowrite", "todo_write"];
 const BRIDGE_DESCRIPTION: &str = "Run Cursor-requested shell command";
 const ROOT_SCHEMA_KEYS: [&str; 9] = [
     "$schema",
@@ -607,6 +609,43 @@ fn fetch(url: &str, tools: &[Tool]) -> Option<Bridge> {
     None
 }
 
+/// Legacy `bridgeCursorGitDiff`: only the plain working-tree patch has a
+/// lossless client-side equivalent (`git diff HEAD --` in the request's
+/// directory through a declared shell tool).
+fn git_diff(event: &ExecEvent, tools: &[Tool]) -> Option<Bridge> {
+    let cwd = event.string(1);
+    if cwd.is_empty()
+        || !event.string(2).is_empty()
+        || !event.string(3).is_empty()
+        || event.varint(8) != 3
+        || event.len_count(5) > 0
+        || [4, 7, 9, 10, 11, 12, 13]
+            .iter()
+            .any(|number| event.varint(*number) != 0)
+        || event.has_any(&[6, 14, 15])
+    {
+        return None;
+    }
+    for (name, schema) in named(tools, &DIRECT_SHELL_TOOL_NAMES) {
+        let Some(command) = select_property(schema, &["command", "cmd"], Kind::String) else {
+            continue;
+        };
+        let Some(directory) = select_property(schema, &CWD_KEYS, Kind::String) else {
+            continue;
+        };
+        let mut args = Args::default();
+        args.set(&command, text("git diff HEAD --"));
+        args.set(&directory, text(&cwd));
+        if supports(property(schema, "description"), Kind::String) {
+            args.set("description", text("Inspect Cursor working-tree diff"));
+        }
+        if let Some(bridge) = args.call(name, schema) {
+            return Some(bridge);
+        }
+    }
+    None
+}
+
 /// Legacy `bridgeCursorBuiltinTool` for a shell request.
 fn shell(
     shell: &Shell,
@@ -774,8 +813,181 @@ pub(crate) fn bridge(
             )
         }
         kind if kind.starts_with("exec_pi_") => pi(event, tools),
+        "exec_git_diff" => git_diff(event, tools),
         _ => None,
     }
+}
+
+// ─── Native todo-write ──────────────────────────────────────────────────────
+
+/// The latest structured TodoWrite list of the history: each item's content
+/// and priority.
+pub(crate) type TodoHistory = Vec<(String, Option<String>)>;
+
+/// Legacy `extractLatestTodoHistory`: the priorities of the latest
+/// structured TodoWrite call in the OpenAI history (Cursor's native items have
+/// none). A malformed call on the way stops the search.
+pub(crate) fn todo_history(messages: Option<&JsJson>) -> Option<TodoHistory> {
+    let Some(JsJson::Array(messages)) = messages else {
+        return None;
+    };
+    for message in messages.iter().rev() {
+        if message.get("role").and_then(JsJson::as_str) != Some("assistant") {
+            continue;
+        }
+        let Some(JsJson::Array(calls)) = message.get("tool_calls") else {
+            continue;
+        };
+        for call in calls.iter().rev() {
+            let function = call
+                .get("function")
+                .filter(|function| matches!(function, JsJson::Object(_)))?;
+            let name = function
+                .get("name")
+                .and_then(JsJson::as_str)
+                .filter(|name| !name.is_empty())?;
+            let arguments = function.get("arguments").and_then(JsJson::as_str)?;
+            if !TODO_WRITE_TOOL_NAMES.contains(&name.to_lowercase().as_str()) {
+                continue;
+            }
+            let parsed: JsJson = serde_json::from_str(arguments).ok()?;
+            let Some(JsJson::Array(todos)) = parsed.get("todos") else {
+                return None;
+            };
+            let mut out: TodoHistory = Vec::new();
+            for todo in todos {
+                let content = todo
+                    .get("content")
+                    .and_then(JsJson::as_str)
+                    .filter(|content| !content.is_empty())?;
+                if out.iter().any(|(seen, _)| seen == content) {
+                    return None;
+                }
+                let priority = match todo.get("priority") {
+                    None => None,
+                    Some(JsJson::String(priority)) if !priority.is_empty() => {
+                        Some(priority.clone())
+                    }
+                    Some(_) => return None,
+                };
+                out.push((content.to_owned(), priority));
+            }
+            return Some(out);
+        }
+    }
+    None
+}
+
+/// Legacy `propertyAcceptsString`: a plain string property, or a string
+/// enum that lists the value.
+fn accepts_string(property: Option<&JsJson>, value: &str) -> bool {
+    let Some(property) = property.filter(|property| matches!(property, JsJson::Object(_))) else {
+        return false;
+    };
+    let keys: Vec<&str> = ["type", "enum"]
+        .into_iter()
+        .chain(ANNOTATION_KEYS)
+        .collect();
+    if !has_only(property, &keys) || property.get("type").and_then(JsJson::as_str) != Some("string")
+    {
+        return false;
+    }
+    match property.get("enum") {
+        None => true,
+        Some(JsJson::Array(entries)) => {
+            entries.iter().all(|entry| entry.as_str().is_some())
+                && entries.iter().any(|entry| entry.as_str() == Some(value))
+        }
+        Some(_) => false,
+    }
+}
+
+/// Legacy `bridgeCursorNativeTodoWrite`: Cursor's native TodoWrite as a
+/// declared TodoWrite call. A merge is bridged only when its contents are
+/// exactly the history's (a provable complete replacement).
+pub(crate) fn todo_write(
+    todo: &proto::TodoWrite,
+    tools: &[Tool],
+    history: Option<&TodoHistory>,
+) -> Option<Bridge> {
+    let mut contents: Vec<&str> = Vec::new();
+    for (content, _) in &todo.todos {
+        if contents.contains(&content.as_str()) {
+            return None;
+        }
+        contents.push(content.as_str());
+    }
+    let mut known: Vec<(&str, Option<&str>)> = Vec::new();
+    for (content, priority) in history.into_iter().flatten() {
+        if known.iter().any(|(seen, _)| seen == content) {
+            return None;
+        }
+        known.push((content.as_str(), priority.as_deref()));
+    }
+    if todo.merge
+        && (history.is_none()
+            || known.len() != contents.len()
+            || contents
+                .iter()
+                .any(|content| !known.iter().any(|(seen, _)| seen == content)))
+    {
+        return None;
+    }
+    let array: Vec<&str> = ["type", "items"]
+        .into_iter()
+        .chain(ANNOTATION_KEYS)
+        .collect();
+    'tools: for (name, schema) in named(tools, &TODO_WRITE_TOOL_NAMES) {
+        let Some(todos) = property(schema, "todos").filter(|todos| {
+            matches!(todos, JsJson::Object(_))
+                && has_only(todos, &array)
+                && todos.get("type").and_then(JsJson::as_str) == Some("array")
+                && matches!(todos.get("items"), Some(JsJson::Object(_)))
+        }) else {
+            continue;
+        };
+        let Some(item) = todos.get("items").and_then(object_schema) else {
+            continue;
+        };
+        let content_property = property(item, "content");
+        let status_property = property(item, "status");
+        if !matches!(content_property, Some(JsJson::Object(_)))
+            || !matches!(status_property, Some(JsJson::Object(_)))
+        {
+            continue;
+        }
+        let mut bridged = Vec::new();
+        for (content, status) in &todo.todos {
+            if !accepts_string(content_property, content)
+                || !accepts_string(status_property, status)
+            {
+                continue 'tools;
+            }
+            let mut args = Args::default();
+            args.set("content", text(content));
+            args.set("status", text(status));
+            let priority = known
+                .iter()
+                .find(|(seen, _)| seen == content)
+                .and_then(|(_, priority)| *priority)
+                .filter(|priority| !priority.is_empty());
+            if let Some(priority) = priority {
+                if accepts_string(property(item, "priority"), priority) {
+                    args.set("priority", text(priority));
+                }
+            }
+            if !has_all_required(item, &args) {
+                continue 'tools;
+            }
+            bridged.push(JsJson::Object(args.0));
+        }
+        let mut args = Args::default();
+        args.set("todos", JsJson::Array(bridged));
+        if let Some(bridge) = args.call(name, schema) {
+            return Some(bridge);
+        }
+    }
+    None
 }
 
 // ─── Held execs ─────────────────────────────────────────────────────────────
@@ -803,7 +1015,7 @@ impl Held {
     pub(crate) fn of(event: &ExecEvent) -> Option<Self> {
         let kind = match event.kind {
             "exec_read" | "exec_write" | "exec_grep" | "exec_ls" | "exec_fetch" | "exec_shell"
-            | "exec_shell_stream" | "exec_mini_swe_bash" => event.kind,
+            | "exec_shell_stream" | "exec_mini_swe_bash" | "exec_git_diff" => event.kind,
             kind if kind.starts_with("exec_pi_") => kind,
             _ => return None,
         };
@@ -844,6 +1056,7 @@ impl Held {
                 proto::pi_result(kind, id, exec_id, output, false)
             }
             "exec_fetch" => proto::fetch_success(id, exec_id, &self.url, output),
+            "exec_git_diff" => proto::git_diff_result(id, exec_id, output),
             "exec_grep" => proto::grep_success(
                 id,
                 exec_id,
@@ -968,6 +1181,7 @@ mod tests {
                 "11111111-2222-4333-8444-555555555555",
                 "66666666-7777-4888-9999-000000000000",
                 &defs,
+                &[],
             );
             assert_eq!(hex::encode(frame), str_of(set, "request"));
             assert_eq!(
@@ -1091,6 +1305,169 @@ mod tests {
             assert_eq!(
                 proto::looks_like_file_not_found(str_of(case, "text")),
                 case.get("notFound") == Some(&JsJson::Bool(true)),
+                "{}",
+                case.stringify()
+            );
+        }
+    }
+
+    #[test]
+    fn git_diff_requests_bridge_and_answer_like_the_legacy() {
+        let oracle = oracle();
+        let sets = tool_sets(&oracle);
+        for case in items(&oracle, "gitDiffBridges") {
+            let event = proto::decode_exec(&unhex(case, "payload"))
+                .unwrap()
+                .unwrap();
+            assert_eq!(event.kind, str_of(case, "kind"));
+            let tools = &sets
+                .iter()
+                .find(|(name, _)| name == str_of(case, "set"))
+                .unwrap()
+                .1;
+            let expected = case.get("bridge").unwrap();
+            match bridge(&event, tools, None) {
+                None => assert_eq!(expected, &JsJson::Null, "{}", case.stringify()),
+                Some(bridge) => {
+                    assert_eq!(bridge.name, str_of(expected, "toolName"));
+                    assert_eq!(
+                        bridge.arguments.stringify(),
+                        expected.get("arguments").unwrap().stringify(),
+                        "{}",
+                        case.stringify()
+                    );
+                    // The bridged request is held for the client's output.
+                    let held = Held::of(&event).unwrap();
+                    assert_eq!(
+                        held.answer("(no output)"),
+                        proto::git_diff_result(event.id, &event.exec_id, "(no output)")
+                    );
+                }
+            }
+        }
+        for case in items(&oracle, "gitDiffResults") {
+            assert_eq!(
+                hex::encode(proto::git_diff_result(3, "e", str_of(case, "output"))),
+                str_of(case, "frame"),
+                "{}",
+                case.stringify()
+            );
+        }
+    }
+
+    fn history_of(value: &JsJson) -> Option<TodoHistory> {
+        match value {
+            JsJson::Array(items) => Some(
+                items
+                    .iter()
+                    .map(|item| {
+                        (
+                            str_of(item, "content").to_owned(),
+                            item.get("priority")
+                                .and_then(JsJson::as_str)
+                                .map(str::to_owned),
+                        )
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn native_todo_writes_bridge_like_the_legacy() {
+        let oracle = oracle();
+        let sets: Vec<(String, Vec<Tool>)> = match oracle.get("todoSets") {
+            Some(JsJson::Object(sets)) => sets
+                .iter()
+                .map(|(name, tools)| (name.clone(), definitions(Some(tools))))
+                .collect(),
+            _ => panic!("todoSets is not an object"),
+        };
+        let histories: Vec<Option<TodoHistory>> = [
+            JsJson::Null,
+            serde_json::from_str(r#"[{"content":"Write tests","priority":"high"},{"content":"Ship","priority":"low"}]"#).unwrap(),
+            serde_json::from_str(r#"[{"content":"Write tests","priority":"urgent"}]"#).unwrap(),
+            serde_json::from_str(r#"[{"content":"Write tests"},{"content":"Ship","priority":"medium"},{"content":"Other","priority":"high"}]"#).unwrap(),
+            JsJson::Array(Vec::new()),
+        ]
+        .iter()
+        .map(history_of)
+        .collect();
+        for case in items(&oracle, "todos") {
+            let deltas = proto::decode_updates(&unhex(case, "payload")).unwrap();
+            let kinds: Vec<JsJson> = deltas
+                .iter()
+                .map(|delta| {
+                    JsJson::String(
+                        match delta {
+                            proto::Delta::TodoWrite(_) => "native_todo_write",
+                            proto::Delta::ToolCallCompleted => "tool_call_completed",
+                            other => panic!("unexpected {other:?}"),
+                        }
+                        .to_owned(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                &JsJson::Array(kinds),
+                case.get("kinds").unwrap(),
+                "{}",
+                case.stringify()
+            );
+            let todo = deltas.iter().find_map(|delta| match delta {
+                proto::Delta::TodoWrite(todo) => Some(todo),
+                _ => None,
+            });
+            let expected = case.get("todo").unwrap();
+            let Some(todo) = todo else {
+                assert_eq!(expected, &JsJson::Null, "{}", case.stringify());
+                continue;
+            };
+            assert_eq!(todo.id, str_of(expected, "toolCallId"));
+            assert_eq!(JsJson::Bool(todo.merge), *expected.get("merge").unwrap());
+            let todos: Vec<(String, String)> = items(expected, "todos")
+                .iter()
+                .map(|item| {
+                    (
+                        str_of(item, "content").to_owned(),
+                        str_of(item, "status").to_owned(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                todo.todos
+                    .iter()
+                    .map(|(content, status)| (content.clone(), (*status).to_owned()))
+                    .collect::<Vec<_>>(),
+                todos
+            );
+            for bridged in items(case, "bridges") {
+                let tools = &sets
+                    .iter()
+                    .find(|(name, _)| name == str_of(bridged, "set"))
+                    .unwrap()
+                    .1;
+                let index = bridged.get("history").and_then(JsJson::as_f64).unwrap() as usize;
+                let expected = bridged.get("bridge").unwrap();
+                match todo_write(todo, tools, histories[index].as_ref()) {
+                    None => assert_eq!(expected, &JsJson::Null, "{}", bridged.stringify()),
+                    Some(bridge) => {
+                        assert_eq!(bridge.name, str_of(expected, "toolName"));
+                        assert_eq!(
+                            bridge.arguments.stringify(),
+                            expected.get("arguments").unwrap().stringify(),
+                            "{}",
+                            bridged.stringify()
+                        );
+                    }
+                }
+            }
+        }
+        for case in items(&oracle, "todoHistoryCases") {
+            assert_eq!(
+                todo_history(case.get("messages")),
+                history_of(case.get("history").unwrap()),
                 "{}",
                 case.stringify()
             );

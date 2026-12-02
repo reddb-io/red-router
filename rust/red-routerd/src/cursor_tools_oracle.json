@@ -6189,5 +6189,3405 @@
    "text": "ok",
    "notFound": false
   }
- ]
+ ],
+ "gitDiffBridges": [
+  {
+   "payload": "121608077a06657865632d39e202090a052f7265706f4003",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121608077a06657865632d39e202090a052f7265706f4003",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": {
+    "toolName": "bash",
+    "arguments": {
+     "command": "git diff HEAD --",
+     "workdir": "/repo",
+     "description": "Inspect Cursor working-tree diff"
+    }
+   }
+  },
+  {
+   "payload": "121608077a06657865632d39e202090a052f7265706f4003",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121608077a06657865632d39e202090a052f7265706f4003",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": {
+    "toolName": "run_terminal_cmd",
+    "arguments": {
+     "cmd": "git diff HEAD --",
+     "cwd": "/repo"
+    }
+   }
+  },
+  {
+   "payload": "120f08077a06657865632d39e202024003",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "120f08077a06657865632d39e202024003",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "120f08077a06657865632d39e202024003",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "120f08077a06657865632d39e202024003",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121608077a06657865632d39e202090a052f7265706f4002",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121608077a06657865632d39e202090a052f7265706f4002",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121608077a06657865632d39e202090a052f7265706f4002",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121608077a06657865632d39e202090a052f7265706f4002",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121c08077a06657865632d39e2020f0a052f7265706f12046d61696e4003",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121c08077a06657865632d39e2020f0a052f7265706f12046d61696e4003",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121c08077a06657865632d39e2020f0a052f7265706f12046d61696e4003",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121c08077a06657865632d39e2020f0a052f7265706f12046d61696e4003",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121c08077a06657865632d39e2020f0a052f7265706f1a04626173654003",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121c08077a06657865632d39e2020f0a052f7265706f1a04626173654003",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121c08077a06657865632d39e2020f0a052f7265706f1a04626173654003",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121c08077a06657865632d39e2020f0a052f7265706f1a04626173654003",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121b08077a06657865632d39e2020e0a052f7265706f2a037372634003",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121b08077a06657865632d39e2020e0a052f7265706f2a037372634003",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121b08077a06657865632d39e2020e0a052f7265706f2a037372634003",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121b08077a06657865632d39e2020e0a052f7265706f2a037372634003",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f28014003",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f28014003",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": {
+    "toolName": "bash",
+    "arguments": {
+     "command": "git diff HEAD --",
+     "workdir": "/repo",
+     "description": "Inspect Cursor working-tree diff"
+    }
+   }
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f28014003",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f28014003",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": {
+    "toolName": "run_terminal_cmd",
+    "arguments": {
+     "cmd": "git diff HEAD --",
+     "cwd": "/repo"
+    }
+   }
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f20014003",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f20014003",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f20014003",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f20014003",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f380a4003",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f380a4003",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f380a4003",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f380a4003",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40034801",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40034801",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40034801",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40034801",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40035001",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40035001",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40035001",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40035001",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40035801",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40035801",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40035801",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40035801",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40036001",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40036001",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40036001",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40036001",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40036801",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40036801",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40036801",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40036801",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40033000",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40033000",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40033000",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40033000",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40037200",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40037200",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40037200",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40037200",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40037805",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40037805",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40037805",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f40037805",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f20004003",
+   "kind": "exec_git_diff",
+   "set": "weather",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f20004003",
+   "kind": "exec_git_diff",
+   "set": "opencode",
+   "bridge": {
+    "toolName": "bash",
+    "arguments": {
+     "command": "git diff HEAD --",
+     "workdir": "/repo",
+     "description": "Inspect Cursor working-tree diff"
+    }
+   }
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f20004003",
+   "kind": "exec_git_diff",
+   "set": "claude",
+   "bridge": null
+  },
+  {
+   "payload": "121808077a06657865632d39e2020b0a052f7265706f20004003",
+   "kind": "exec_git_diff",
+   "set": "odd",
+   "bridge": {
+    "toolName": "run_terminal_cmd",
+    "arguments": {
+     "cmd": "git diff HEAD --",
+     "cwd": "/repo"
+    }
+   }
+  }
+ ],
+ "gitDiffResults": [
+  {
+   "output": "",
+   "frame": "0000000010120e08037a0165e202060a0210012800"
+  },
+  {
+   "output": "  (no output)\n",
+   "frame": "0000000010120e08037a0165e202060a0210012800"
+  },
+  {
+   "output": "diff --git a/src/a.ts b/src/a.ts\nindex 1..2 100644\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,3 +1,4 @@ fn main\n line\n-old\n+new\n+added\n\\ No newline at end of file\n",
+   "frame": "000000007f127d08037a0165e202750a710a6d0a087372632f612e747312087372632f612e74731a530a2e4040202d312c33202b312c3420404020666e206d61696e0a206c696e650a2d6f6c640a2b6e65770a2b61646465641205206c696e6512042d6f6c6412042b6e657712062b616464656418012003280130042002280110012801"
+  },
+  {
+   "output": "diff --git a/x b/y\n--- /dev/null\n+++ b/y\n@@ -0,0 +1 @@\n+hello\ndiff --git a/z.md b/z.md\n--- a/z.md\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n",
+   "frame": "0000000077127508037a0165e2026d0a690a310a001201791a260a144040202d302c30202b312040400a2b68656c6c6f12062b68656c6c6f1800200028013001200128000a320a047a2e6d6412001a240a134040202d31202b302c302040400a2d676f6e6512052d676f6e6518012001280030002000280110012801"
+  },
+  {
+   "output": "diff --git a/a b/a\nnew file mode 100644\n--- /dev/null\n+++ b/a\n@@ -0,0 +1 @@\n+x\n",
+   "frame": "00000000332a31122f0803122b4769742064696666206f757470757420636f756c64206e6f74206265206465636f64656420736166656c79"
+  },
+  {
+   "output": "diff --git a/img.png b/img.png\nBinary files a/img.png and b/img.png differ\n",
+   "frame": "00000000332a31122f0803122b4769742064696666206f757470757420636f756c64206e6f74206265206465636f64656420736166656c79"
+  },
+  {
+   "output": "warning: something\ndiff --git a/a b/a\n",
+   "frame": "00000000332a31122f0803122b4769742064696666206f757470757420636f756c64206e6f74206265206465636f64656420736166656c79"
+  },
+  {
+   "output": "diff --git a/a b/a\n--- a/a\n+++ b/a\n",
+   "frame": "00000000332a31122f0803122b4769742064696666206f757470757420636f756c64206e6f74206265206465636f64656420736166656c79"
+  },
+  {
+   "output": "diff --git a/a b/a\n@@ -x +1 @@\n",
+   "frame": "00000000332a31122f0803122b4769742064696666206f757470757420636f756c64206e6f74206265206465636f64656420736166656c79"
+  },
+  {
+   "output": "diff --git a/nob\n@@ -1 +1 @@\n",
+   "frame": "00000000332a31122f0803122b4769742064696666206f757470757420636f756c64206e6f74206265206465636f64656420736166656c79"
+  },
+  {
+   "output": "\ndiff --git a/a b/a\n@@ -1 +1 @@\n-a\n+b\n context\n",
+   "frame": "0000000054125208037a0165e2024a0a460a420a01611201611a360a1a4040202d31202b312040400a2d610a2b620a20636f6e7465787412022d6112022b62120820636f6e7465787418012001280130012001280110012801"
+  },
+  {
+   "output": "diff --git a/é b/é\n@@ -12,0 +13,2 @@\n+é\n++x\n--y\n",
+   "frame": "0000000056125408037a0165e2024c0a480a440a02c3a91202c3a91a360a1d4040202d31322c30202b31332c322040400a2bc3a90a2b2b780a2d2d7912032bc3a912032b2b7812032d2d79180c2000280d30022002280110012801"
+  }
+ ],
+ "todoSets": {
+  "priorityRequired": [
+   {
+    "type": "function",
+    "function": {
+     "name": "todowrite",
+     "description": "todowrite tool",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "todos": {
+        "type": "array",
+        "description": "list",
+        "items": {
+         "type": "object",
+         "properties": {
+          "content": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string",
+           "enum": [
+            "pending",
+            "in_progress",
+            "completed",
+            "cancelled"
+           ]
+          },
+          "priority": {
+           "type": "string",
+           "enum": [
+            "high",
+            "medium",
+            "low"
+           ]
+          }
+         },
+         "required": [
+          "content",
+          "status",
+          "priority"
+         ]
+        }
+       }
+      },
+      "required": [
+       "todos"
+      ]
+     }
+    }
+   }
+  ],
+  "priorityOptional": [
+   {
+    "type": "function",
+    "function": {
+     "name": "TodoWrite",
+     "description": "TodoWrite tool",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "todos": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "content": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string",
+           "enum": [
+            "pending",
+            "in_progress",
+            "completed",
+            "cancelled"
+           ]
+          },
+          "priority": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "content",
+          "status"
+         ]
+        }
+       }
+      },
+      "required": [
+       "todos"
+      ]
+     }
+    }
+   }
+  ],
+  "noCancelled": [
+   {
+    "type": "function",
+    "function": {
+     "name": "todo_write",
+     "description": "todo_write tool",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "todos": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "content": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string",
+           "enum": [
+            "pending",
+            "in_progress",
+            "completed"
+           ]
+          }
+         },
+         "required": [
+          "content",
+          "status"
+         ]
+        }
+       }
+      }
+     }
+    }
+   }
+  ],
+  "activeForm": [
+   {
+    "type": "function",
+    "function": {
+     "name": "TodoWrite",
+     "description": "TodoWrite tool",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "todos": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "content": {
+           "type": "string",
+           "minLength": 1
+          },
+          "status": {
+           "type": "string",
+           "enum": [
+            "pending",
+            "in_progress",
+            "completed",
+            "cancelled"
+           ]
+          },
+          "activeForm": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "content",
+          "status",
+          "activeForm"
+         ]
+        }
+       }
+      },
+      "required": [
+       "todos"
+      ]
+     }
+    }
+   }
+  ],
+  "constrained": [
+   {
+    "type": "function",
+    "function": {
+     "name": "todowrite",
+     "description": "todowrite tool",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "todos": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+         "type": "object",
+         "properties": {
+          "content": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      },
+      "required": [
+       "todos"
+      ]
+     }
+    }
+   }
+  ],
+  "both": [
+   {
+    "type": "function",
+    "function": {
+     "name": "todowrite",
+     "description": "todowrite tool",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "todos": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "content": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string"
+          },
+          "id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "content",
+          "status",
+          "id"
+         ]
+        }
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "todo_write",
+     "description": "todo_write tool",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "todos": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "content": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      },
+      "required": [
+       "todos"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ "todos": [
+  {
+   "payload": "0a271a250a027431121f4a1d0a1b0a0f120b577269746520746573747318010a081204536869701802",
+   "kinds": [
+    "native_todo_write",
+    "tool_call_completed"
+   ],
+   "todo": {
+    "kind": "native_todo_write",
+    "toolCallId": "t1",
+    "merge": false,
+    "todos": [
+     {
+      "content": "Write tests",
+      "status": "pending"
+     },
+     {
+      "content": "Ship",
+      "status": "in_progress"
+     }
+    ]
+   },
+   "bridges": [
+    {
+     "set": "priorityRequired",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 1,
+     "bridge": {
+      "toolName": "todowrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending",
+         "priority": "high"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress",
+         "priority": "low"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityRequired",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 0,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 1,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending",
+         "priority": "high"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress",
+         "priority": "low"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 2,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending",
+         "priority": "urgent"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 3,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress",
+         "priority": "medium"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 4,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 0,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 1,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 2,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 3,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 4,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "activeForm",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 0,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 1,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 2,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 3,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 4,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        },
+        {
+         "content": "Ship",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "payload": "0a291a270a02743212214a1f0a1d0a0f120b577269746520746573747318030a0812045368697018041001",
+   "kinds": [
+    "native_todo_write",
+    "tool_call_completed"
+   ],
+   "todo": {
+    "kind": "native_todo_write",
+    "toolCallId": "t2",
+    "merge": true,
+    "todos": [
+     {
+      "content": "Write tests",
+      "status": "completed"
+     },
+     {
+      "content": "Ship",
+      "status": "cancelled"
+     }
+    ]
+   },
+   "bridges": [
+    {
+     "set": "priorityRequired",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 1,
+     "bridge": {
+      "toolName": "todowrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "completed",
+         "priority": "high"
+        },
+        {
+         "content": "Ship",
+         "status": "cancelled",
+         "priority": "low"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityRequired",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 1,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "completed",
+         "priority": "high"
+        },
+        {
+         "content": "Ship",
+         "status": "cancelled",
+         "priority": "low"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 1,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "completed"
+        },
+        {
+         "content": "Ship",
+         "status": "cancelled"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 4,
+     "bridge": null
+    }
+   ]
+  },
+  {
+   "payload": "0a1f1a1d0a02743312174a150a130a0f120b577269746520746573747318011001",
+   "kinds": [
+    "native_todo_write",
+    "tool_call_completed"
+   ],
+   "todo": {
+    "kind": "native_todo_write",
+    "toolCallId": "t3",
+    "merge": true,
+    "todos": [
+     {
+      "content": "Write tests",
+      "status": "pending"
+     }
+    ]
+   },
+   "bridges": [
+    {
+     "set": "priorityRequired",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 2,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending",
+         "priority": "urgent"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 2,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 2,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Write tests",
+         "status": "pending"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 4,
+     "bridge": null
+    }
+   ]
+  },
+  {
+   "payload": "0a201a1e0a02743412184a160a140a08120453616d6518010a08120453616d651802",
+   "kinds": [
+    "native_todo_write",
+    "tool_call_completed"
+   ],
+   "todo": {
+    "kind": "native_todo_write",
+    "toolCallId": "t4",
+    "merge": false,
+    "todos": [
+     {
+      "content": "Same",
+      "status": "pending"
+     },
+     {
+      "content": "Same",
+      "status": "in_progress"
+     }
+    ]
+   },
+   "bridges": [
+    {
+     "set": "priorityRequired",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "noCancelled",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 4,
+     "bridge": null
+    }
+   ]
+  },
+  {
+   "payload": "0a151a130a027435120d4a0b0a090a0712034261641805",
+   "kinds": [
+    "tool_call_completed"
+   ],
+   "todo": null,
+   "bridges": []
+  },
+  {
+   "payload": "0a121a100a027436120a4a080a060a0412001801",
+   "kinds": [
+    "tool_call_completed"
+   ],
+   "todo": null,
+   "bridges": []
+  },
+  {
+   "payload": "0a131a11120f4a0d0a0b0a0912054e6f2069641801",
+   "kinds": [
+    "tool_call_completed"
+   ],
+   "todo": null,
+   "bridges": []
+  },
+  {
+   "payload": "0a1b1a190a02743812134a110a0f0a0912055477696365180110001001",
+   "kinds": [
+    "tool_call_completed"
+   ],
+   "todo": null,
+   "bridges": []
+  },
+  {
+   "payload": "0a1e1a1c0a02743912164a140a120a0d12094d65726765206c656e1801120178",
+   "kinds": [
+    "tool_call_completed"
+   ],
+   "todo": null,
+   "bridges": []
+  },
+  {
+   "payload": "0a201a1e0a0374313012174a150a130a111205457874726118020a0469642d312009",
+   "kinds": [
+    "native_todo_write",
+    "tool_call_completed"
+   ],
+   "todo": {
+    "kind": "native_todo_write",
+    "toolCallId": "t10",
+    "merge": false,
+    "todos": [
+     {
+      "content": "Extra",
+      "status": "in_progress"
+     }
+    ]
+   },
+   "bridges": [
+    {
+     "set": "priorityRequired",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 0,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 1,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 2,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 3,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 4,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 0,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 1,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 2,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 3,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 4,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "activeForm",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 0,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 1,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 2,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 3,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 4,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Extra",
+         "status": "in_progress"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "payload": "0a1b1a190a0374313112123a100a0e0a0c12084e6f7420746f646f1801",
+   "kinds": [
+    "tool_call_completed"
+   ],
+   "todo": null,
+   "bridges": []
+  },
+  {
+   "payload": "0a181a160a02fffe12104a0e0a0c0a0a12064261642069641801",
+   "kinds": [
+    "tool_call_completed"
+   ],
+   "todo": null,
+   "bridges": []
+  },
+  {
+   "payload": "0a0d1a0b0a0374313312044a020a00",
+   "kinds": [
+    "native_todo_write",
+    "tool_call_completed"
+   ],
+   "todo": {
+    "kind": "native_todo_write",
+    "toolCallId": "t13",
+    "merge": false,
+    "todos": []
+   },
+   "bridges": [
+    {
+     "set": "priorityRequired",
+     "history": 0,
+     "bridge": {
+      "toolName": "todowrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "priorityRequired",
+     "history": 1,
+     "bridge": {
+      "toolName": "todowrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "priorityRequired",
+     "history": 2,
+     "bridge": {
+      "toolName": "todowrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "priorityRequired",
+     "history": 3,
+     "bridge": {
+      "toolName": "todowrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "priorityRequired",
+     "history": 4,
+     "bridge": {
+      "toolName": "todowrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 0,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 1,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 2,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 3,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 4,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 0,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 1,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 2,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 3,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 4,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "activeForm",
+     "history": 0,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "activeForm",
+     "history": 1,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "activeForm",
+     "history": 2,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "activeForm",
+     "history": 3,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "activeForm",
+     "history": 4,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "constrained",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 0,
+     "bridge": {
+      "toolName": "todowrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 1,
+     "bridge": {
+      "toolName": "todowrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 2,
+     "bridge": {
+      "toolName": "todowrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 3,
+     "bridge": {
+      "toolName": "todowrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 4,
+     "bridge": {
+      "toolName": "todowrite",
+      "arguments": {
+       "todos": []
+      }
+     }
+    }
+   ]
+  },
+  {
+   "payload": "0a201a1e0a0374313412174a150a1308040a0f120b566172696e7420746f646f1801",
+   "kinds": [
+    "tool_call_completed"
+   ],
+   "todo": null,
+   "bridges": []
+  },
+  {
+   "payload": "0a201a1e0a0374313512174a150a130a11120dc39c6ec3af636f646520e29c931803",
+   "kinds": [
+    "native_todo_write",
+    "tool_call_completed"
+   ],
+   "todo": {
+    "kind": "native_todo_write",
+    "toolCallId": "t15",
+    "merge": false,
+    "todos": [
+     {
+      "content": "Ünïcode ✓",
+      "status": "completed"
+     }
+    ]
+   },
+   "bridges": [
+    {
+     "set": "priorityRequired",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "priorityRequired",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "priorityOptional",
+     "history": 0,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 1,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 2,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 3,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "priorityOptional",
+     "history": 4,
+     "bridge": {
+      "toolName": "TodoWrite",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 0,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 1,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 2,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 3,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "noCancelled",
+     "history": 4,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "activeForm",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "activeForm",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 0,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 1,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 2,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 3,
+     "bridge": null
+    },
+    {
+     "set": "constrained",
+     "history": 4,
+     "bridge": null
+    },
+    {
+     "set": "both",
+     "history": 0,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 1,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 2,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 3,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "set": "both",
+     "history": 4,
+     "bridge": {
+      "toolName": "todo_write",
+      "arguments": {
+       "todos": [
+        {
+         "content": "Ünïcode ✓",
+         "status": "completed"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "todoHistoryCases": [
+  {
+   "messages": [],
+   "history": null
+  },
+  {
+   "messages": [
+    {
+     "role": "assistant",
+     "tool_calls": [
+      {
+       "id": "c",
+       "type": "function",
+       "function": {
+        "name": "todowrite",
+        "arguments": "{\"todos\":[{\"content\":\"A\",\"priority\":\"high\"},{\"content\":\"B\"}]}"
+       }
+      }
+     ]
+    }
+   ],
+   "history": [
+    {
+     "content": "A",
+     "priority": "high"
+    },
+    {
+     "content": "B"
+    }
+   ]
+  },
+  {
+   "messages": [
+    {
+     "role": "assistant",
+     "tool_calls": [
+      {
+       "id": "c",
+       "type": "function",
+       "function": {
+        "name": "TodoWrite",
+        "arguments": "{\"todos\":[{\"content\":\"Old\",\"priority\":\"low\"}]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": "next"
+    },
+    {
+     "role": "assistant",
+     "tool_calls": [
+      {
+       "id": "c",
+       "type": "function",
+       "function": {
+        "name": "todo_write",
+        "arguments": "{\"todos\":[{\"content\":\"New\",\"priority\":\"medium\"}]}"
+       }
+      },
+      {
+       "id": "c",
+       "type": "function",
+       "function": {
+        "name": "bash",
+        "arguments": "{\"command\":\"ls\"}"
+       }
+      }
+     ]
+    }
+   ],
+   "history": [
+    {
+     "content": "New",
+     "priority": "medium"
+    }
+   ]
+  },
+  {
+   "messages": [
+    {
+     "role": "assistant",
+     "tool_calls": [
+      {
+       "id": "c",
+       "type": "function",
+       "function": {
+        "name": "todowrite",
+        "arguments": "{\"todos\":[{\"content\":\"A\"},{\"content\":\"A\"}]}"
+       }
+      }
+     ]
+    }
+   ],
+   "history": null
+  },
+  {
+   "messages": [
+    {
+     "role": "assistant",
+     "tool_calls": [
+      {
+       "id": "c",
+       "type": "function",
+       "function": {
+        "name": "todowrite",
+        "arguments": "{\"todos\":[{\"content\":\"A\",\"priority\":\"\"}]}"
+       }
+      }
+     ]
+    }
+   ],
+   "history": null
+  },
+  {
+   "messages": [
+    {
+     "role": "assistant",
+     "tool_calls": [
+      {
+       "id": "c",
+       "type": "function",
+       "function": {
+        "name": "todowrite",
+        "arguments": "{\"todos\":[{\"content\":\"A\",\"priority\":null}]}"
+       }
+      }
+     ]
+    }
+   ],
+   "history": null
+  },
+  {
+   "messages": [
+    {
+     "role": "assistant",
+     "tool_calls": [
+      {
+       "id": "c",
+       "type": "function",
+       "function": {
+        "name": "todowrite",
+        "arguments": "{not json"
+       }
+      }
+     ]
+    }
+   ],
+   "history": null
+  },
+  {
+   "messages": [
+    {
+     "role": "assistant",
+     "tool_calls": [
+      {
+       "id": "c",
+       "type": "function",
+       "function": {
+        "name": "todowrite",
+        "arguments": "{\"items\":[]}"
+       }
+      }
+     ]
+    }
+   ],
+   "history": null
+  },
+  {
+   "messages": [
+    {
+     "role": "assistant",
+     "tool_calls": [
+      {
+       "id": "x",
+       "type": "function",
+       "function": {
+        "name": "",
+        "arguments": "{}"
+       }
+      }
+     ]
+    }
+   ],
+   "history": null
+  },
+  {
+   "messages": [
+    {
+     "role": "assistant",
+     "tool_calls": [
+      {
+       "id": "c",
+       "type": "function",
+       "function": {
+        "name": "todowrite",
+        "arguments": "{\"todos\":[{\"content\":\"Kept\"}]}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "tool_calls": [
+      {
+       "id": "x",
+       "function": {
+        "name": "bash"
+       }
+      }
+     ]
+    }
+   ],
+   "history": null
+  },
+  {
+   "messages": [
+    {
+     "role": "assistant",
+     "tool_calls": [
+      {
+       "id": "c",
+       "type": "function",
+       "function": {
+        "name": "todowrite",
+        "arguments": "{\"todos\":[]}"
+       }
+      }
+     ]
+    }
+   ],
+   "history": []
+  },
+  {
+   "messages": [
+    {
+     "role": "assistant",
+     "tool_calls": "nope"
+    },
+    {
+     "role": "tool",
+     "tool_calls": [
+      {
+       "id": "c",
+       "type": "function",
+       "function": {
+        "name": "todowrite",
+        "arguments": "{\"todos\":[{\"content\":\"T\"}]}"
+       }
+      }
+     ]
+    }
+   ],
+   "history": null
+  },
+  {
+   "messages": [
+    {
+     "role": "assistant",
+     "tool_calls": [
+      {
+       "id": "c",
+       "type": "function",
+       "function": {
+        "name": "todowrite",
+        "arguments": "{\"todos\":[{\"content\":5}]}"
+       }
+      }
+     ]
+    }
+   ],
+   "history": null
+  }
+ ],
+ "images": {
+  "dataUrls": [
+   {
+    "url": "data:image/png;base64,iVBORw0KGgo=",
+    "result": {
+     "data": "89504e470d0a1a0a",
+     "mimeType": "image/png"
+    }
+   },
+   {
+    "url": "data:image/png;base64,",
+    "result": {
+     "error": "Image data URL contains invalid base64 data."
+    }
+   },
+   {
+    "url": "data:text/plain;base64,QUJD",
+    "result": {
+     "error": "Image data URL must have an image/* media type."
+    }
+   },
+   {
+    "url": "data:image/png,abc",
+    "result": {
+     "error": "Image data URL must be base64-encoded."
+    }
+   },
+   {
+    "url": "data:;base64,QUJD",
+    "result": {
+     "error": "Image data URL must have an image/* media type."
+    }
+   },
+   {
+    "url": "data:IMAGE/PNG;BASE64,QUJD",
+    "result": {
+     "data": "414243",
+     "mimeType": "image/png"
+    }
+   },
+   {
+    "url": "data:image/png;base64,QU JD\nRA==",
+    "result": {
+     "data": "41424344",
+     "mimeType": "image/png"
+    }
+   },
+   {
+    "url": "data:image/png;base64,QUJ",
+    "result": {
+     "error": "Image data URL contains invalid base64 data."
+    }
+   },
+   {
+    "url": "data:image/png;base64,QR==",
+    "result": {
+     "error": "Image data URL contains invalid base64 data."
+    }
+   },
+   {
+    "url": "data:image/png;base64,QQ==",
+    "result": {
+     "data": "41",
+     "mimeType": "image/png"
+    }
+   },
+   {
+    "url": "data:image/png;base64,Q===",
+    "result": {
+     "error": "Image data URL contains invalid base64 data."
+    }
+   },
+   {
+    "url": "data:image/png;base64,QU-D",
+    "result": {
+     "error": "Image data URL contains invalid base64 data."
+    }
+   },
+   {
+    "url": "data:image/png",
+    "result": {
+     "error": "Image data URL is malformed."
+    }
+   },
+   {
+    "url": "data:image/png;charset=utf-8;base64,QUJD",
+    "result": {
+     "data": "414243",
+     "mimeType": "image/png"
+    }
+   },
+   {
+    "url": "data:image/png;base64,====",
+    "result": {
+     "error": "Image data URL contains invalid base64 data."
+    }
+   },
+   {
+    "url": "data:image/png;base64,QUJD ",
+    "result": {
+     "data": "414243",
+     "mimeType": "image/png"
+    }
+   },
+   {
+    "url": "data: image/webp ;base64,QUJD",
+    "result": {
+     "data": "414243",
+     "mimeType": "image/webp"
+    }
+   },
+   {
+    "url": "data:image/png;base64,QUJDRA=",
+    "result": {
+     "error": "Image data URL contains invalid base64 data."
+    }
+   }
+  ],
+  "sniff": [
+   {
+    "data": "89504e470d0a1a0a0000000d4948445200000280000001e0",
+    "format": "png",
+    "dims": {
+     "width": 640,
+     "height": 480
+    }
+   },
+   {
+    "data": "89504e470d0a1a0a0000000d4948445200000000000001e0",
+    "format": "png",
+    "dims": null
+   },
+   {
+    "data": "89504e470d0a1a0a",
+    "format": "png",
+    "dims": null
+   },
+   {
+    "data": "474946383961400030000000",
+    "format": "gif",
+    "dims": {
+     "width": 64,
+     "height": 48
+    }
+   },
+   {
+    "data": "474946383761",
+    "format": "gif",
+    "dims": null
+   },
+   {
+    "data": "524946460000000057454250565038580a000000100000003f00001f0000",
+    "format": "webp",
+    "dims": {
+     "width": 64,
+     "height": 32
+    }
+   },
+   {
+    "data": "52494646000000005745425056503820000000000000009d012a80020001",
+    "format": "webp",
+    "dims": {
+     "width": 640,
+     "height": 256
+    }
+   },
+   {
+    "data": "52494646000000005745425056503820000000000000009d012b80020001",
+    "format": "webp",
+    "dims": null
+   },
+   {
+    "data": "5249464600000000574542505650384c000000002f3f80ff000000000000",
+    "format": "webp",
+    "dims": {
+     "width": 64,
+     "height": 1023
+    }
+   },
+   {
+    "data": "5249464600000000574542505650384c000000002e3f80ff000000000000",
+    "format": "webp",
+    "dims": null
+   },
+   {
+    "data": "524946460000000057454250414243440000000000000000000000000000",
+    "format": "webp",
+    "dims": null
+   },
+   {
+    "data": "ffd8ffe000104a46494600010100000100010000ffc0001108000200030301220002110103110100",
+    "format": "jpeg",
+    "dims": {
+     "width": 3,
+     "height": 2
+    }
+   },
+   {
+    "data": "ffd8ffd0ffc2001108001000200301220002110103110100",
+    "format": "jpeg",
+    "dims": {
+     "width": 32,
+     "height": 16
+    }
+   },
+   {
+    "data": "ffd8ffe00001ffc000110800020003",
+    "format": "jpeg",
+    "dims": null
+   },
+   {
+    "data": "ffd8ffd9",
+    "format": "jpeg",
+    "dims": null
+   },
+   {
+    "data": "00010203",
+    "format": null,
+    "dims": null
+   }
+  ],
+  "extract": [
+   {
+    "content": "plain",
+    "urls": []
+   },
+   {
+    "content": [
+     {
+      "type": "text",
+      "text": "hi"
+     },
+     {
+      "type": "image_url",
+      "image_url": "data:image/png;base64,QUJD"
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "https://example.com/a.png",
+       "detail": "high"
+      }
+     }
+    ],
+    "urls": [
+     "data:image/png;base64,QUJD",
+     "https://example.com/a.png"
+    ]
+   },
+   {
+    "content": [
+     {
+      "type": "image_url",
+      "image_url": {}
+     },
+     {
+      "type": "image_url"
+     },
+     null,
+     "str",
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": 5
+      }
+     },
+     {
+      "type": "image_url",
+      "image_url": [
+       "x"
+      ]
+     }
+    ],
+    "urls": []
+   },
+   {
+    "content": [],
+    "urls": []
+   }
+  ],
+  "selected": [
+   {
+    "data": "ffd8ffe000104a46494600010100000100010000ffd9",
+    "mimeType": "image/jpeg",
+    "width": 3,
+    "height": 2,
+    "uuid": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    "body": "122461616161616161612d626262622d346363632d386464642d6565656565656565656565651a336174746163686d656e742d61616161616161612d626262622d346363632d386464642d6565656565656565656565652e6a70672204080310023a0a696d6167652f6a7065674a3a0a20d20f6ffd523b78a86cd2f916fa34af5d1918d75f7b142237c752ad6b254213ab1216ffd8ffe000104a46494600010100000100010000ffd9",
+    "blob": "d20f6ffd523b78a86cd2f916fa34af5d1918d75f7b142237c752ad6b254213ab"
+   },
+   {
+    "data": "78",
+    "mimeType": "image/webp",
+    "uuid": "u-1",
+    "body": "1203752d311a136174746163686d656e742d752d312e776562703a0a696d6167652f776562704a250a202d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881120178",
+    "blob": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+   },
+   {
+    "data": "676966",
+    "mimeType": "image/gif",
+    "width": 0,
+    "height": 5,
+    "uuid": "u-2",
+    "body": "1203752d321a126174746163686d656e742d752d322e6769663a09696d6167652f6769664a270a203b34c6906f7eece822ea010af5ad778c45f86cfbed167b84e33b9f3f293f98b81203676966",
+    "blob": "3b34c6906f7eece822ea010af5ad778c45f86cfbed167b84e33b9f3f293f98b8"
+   },
+   {
+    "data": "706e67",
+    "mimeType": "image/png",
+    "width": 7,
+    "height": 9,
+    "uuid": "u-3",
+    "body": "1203752d331a126174746163686d656e742d752d332e706e672204080710093a09696d6167652f706e674a270a208f8cbb7dcf46e0bc7d53265749a6c17d116093a6ba95e442764060c76fd4a86c1203706e67",
+    "blob": "8f8cbb7dcf46e0bc7d53265749a6c17d116093a6ba95e442764060c76fd4a86c"
+   },
+   {
+    "data": "6f6464",
+    "mimeType": "IMAGE/JPG",
+    "width": 1,
+    "height": 1,
+    "uuid": "u-4",
+    "body": "1203752d341a126174746163686d656e742d752d342e6a70672204080110013a09494d4147452f4a50474a270a20990cb8ebd0afb7150da453a213036a92f2c05e091df0d803e62d257ea7796c2712036f6464",
+    "blob": "990cb8ebd0afb7150da453a213036a92f2c05e091df0d803e62d257ea7796c27"
+   }
+  ],
+  "request": {
+   "data": "ffd8ffe000104a46494600010100000100010000ffd9",
+   "frame": "000000017c0af9020a0012e7010ae4010ae1010a086465736372696265122436363636363636362d373737372d343838382d393939392d3030303030303030303030301aac010aa901122461616161616161612d626262622d346363632d386464642d6565656565656565656565651a336174746163686d656e742d61616161616161612d626262622d346363632d386464642d6565656565656565656565652e6a70672204080310023a0a696d6167652f6a7065674a3a0a20d20f6ffd523b78a86cd2f916fa34af5d1918d75f7b142237c752ad6b254213ab1216ffd8ffe000104a46494600010100000100010000ffd920011a2a0a0c636f6d706f7365722d322e351a0c636f6d706f7365722d322e35220c636f6d706f7365722d322e3522002a2431313131313131312d323232322d343333332d383434342d3535353535353535353535354a0e0a0c636f6d706f7365722d322e35600082012431313131313131312d323232322d343333332d383434342d353535353535353535353535"
+  }
+ }
 }

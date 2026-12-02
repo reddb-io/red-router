@@ -552,7 +552,9 @@ async fn provider_count(
                 .await
             {
                 crate::control_plane::proxy_registry::AccountProxy::Direct => target.client.clone(),
-                crate::control_plane::proxy_registry::AccountProxy::Via(client, _) => client,
+                crate::control_plane::proxy_registry::AccountProxy::Via(proxied, _) => {
+                    proxied.client
+                }
                 // Legacy safeResolveProxy fails closed; the route falls back
                 // to the estimate.
                 crate::control_plane::proxy_registry::AccountProxy::Blocked => return None,

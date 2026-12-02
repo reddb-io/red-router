@@ -3390,7 +3390,7 @@ impl ControlPlane {
             .await
         {
             proxy_registry::AccountProxy::Direct => self.0.oauth_refresh_client.clone(),
-            proxy_registry::AccountProxy::Via(client, _) => client,
+            proxy_registry::AccountProxy::Via(proxied, _) => proxied.client,
             proxy_registry::AccountProxy::Blocked => return Err("unavailable"),
         };
         if oauth.oauth_provider == "agy" {
@@ -6028,7 +6028,13 @@ impl ControlPlane {
             return Err("invalid provider model");
         }
         let registered = crate::model_permissions::legacy_provider_id(prefix);
-        let provider = registered.unwrap_or(prefix);
+        // A legacy `cua/` (`cursor-api`) route names the native Cursor
+        // accounts: a Cursor API key adopts as one `cursor` provider.
+        let provider = match registered {
+            Some("cursor-api") => "cursor",
+            Some(canonical) => canonical,
+            None => prefix,
+        };
         if validate_provider(provider).is_err() {
             return Ok(None);
         }

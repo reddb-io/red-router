@@ -459,9 +459,10 @@ pub(crate) fn apply_effort(
 
 // ─── Request ────────────────────────────────────────────────────────────────
 
-/// Legacy `buildAgentRequestBody` for a turn without images or a system
-/// prompt blob: the AgentClientMessage run request in one Connect frame, the
-/// declared tools in `mcp_tools`.
+/// Legacy `buildAgentRequestBody` without a system prompt blob: the
+/// AgentClientMessage run request in one Connect frame, the declared tools in
+/// `mcp_tools` and the turn's images (`SelectedImage` bodies) in the user
+/// message's `selected_context`.
 pub(crate) fn run_request(
     model: &str,
     effort: Option<&str>,
@@ -469,14 +470,16 @@ pub(crate) fn run_request(
     conversation_id: &str,
     message_id: &str,
     tools: &[McpTool],
+    images: &[Vec<u8>],
 ) -> Vec<u8> {
     let (model, parameters) = apply_effort(resolve_model(model), effort);
+    let selected: Vec<Vec<u8>> = images.iter().map(|image| bytes_field(1, image)).collect();
     let user_message = message(
         1,
         &[
             string_field(1, user_text),
             string_field(2, message_id),
-            message(3, &[]),
+            message(3, &selected),
             uint_field(4, 1),
         ],
     );
@@ -952,6 +955,183 @@ pub(crate) fn pi_result(
     exec_answer(id, exec_id, 46 + index, result)
 }
 
+/// Legacy `encodeCursorExecThrow`.
+pub(crate) fn exec_throw(id: u64, reason: &str) -> Vec<u8> {
+    connect_frame(&message(
+        5,
+        &[message(2, &[uint_field(1, id), string_field(2, reason)])],
+    ))
+}
+
+/// One file of a textual `git diff`.
+struct FilePatch {
+    from: String,
+    to: String,
+    added: u64,
+    removed: u64,
+    hunks: Vec<Hunk>,
+}
+
+struct Hunk {
+    content: String,
+    lines: Vec<String>,
+    old_start: u64,
+    old_lines: u64,
+    new_start: u64,
+    new_lines: u64,
+}
+
+/// One to nine ASCII digits and the rest (`\d{1,9}` followed by a non-digit).
+fn hunk_number(text: &str) -> Option<(u64, &str)> {
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    if !(1..=9).contains(&digits) {
+        return None;
+    }
+    Some((text[..digits].parse().ok()?, &text[digits..]))
+}
+
+/// A hunk count: `,N`, or 1 when absent.
+fn hunk_count(text: &str) -> Option<(u64, &str)> {
+    match text.strip_prefix(',') {
+        Some(rest) => hunk_number(rest),
+        None => Some((1, text)),
+    }
+}
+
+/// `^@@ -(\d{1,9})(?:,(\d{1,9}))? \+(\d{1,9})(?:,(\d{1,9}))? @@`.
+fn hunk_header(line: &str) -> Option<(u64, u64, u64, u64)> {
+    let (old_start, rest) = hunk_number(line.strip_prefix("@@ -")?)?;
+    let (old_lines, rest) = hunk_count(rest)?;
+    let (new_start, rest) = hunk_number(rest.strip_prefix(" +")?)?;
+    let (new_lines, rest) = hunk_count(rest)?;
+    rest.starts_with(" @@")
+        .then_some((old_start, old_lines, new_start, new_lines))
+}
+
+/// Legacy `parseGitDiff`: plain textual patches only.
+fn parse_git_diff(output: &str) -> Result<Vec<FilePatch>, ()> {
+    const UNSUPPORTED: [&str; 8] = [
+        "old mode ",
+        "new mode ",
+        "new file mode ",
+        "deleted file mode ",
+        "rename from ",
+        "rename to ",
+        "copy from ",
+        "copy to ",
+    ];
+    let trimmed = js_trim(output);
+    if trimmed.is_empty() || trimmed == "(no output)" {
+        return Ok(Vec::new());
+    }
+    let mut files: Vec<FilePatch> = Vec::new();
+    let mut in_hunk = false;
+    for line in output.split('\n') {
+        if let Some(rest) = line.strip_prefix("diff --git a/") {
+            let boundary = rest.find(" b/").ok_or(())?;
+            files.push(FilePatch {
+                from: rest[..boundary].to_owned(),
+                to: rest[boundary + 3..].to_owned(),
+                added: 0,
+                removed: 0,
+                hunks: Vec::new(),
+            });
+            in_hunk = false;
+            continue;
+        }
+        let Some(file) = files.last_mut() else {
+            if !line.is_empty() {
+                return Err(());
+            }
+            continue;
+        };
+        if line.starts_with("Binary files ")
+            || line == "GIT binary patch"
+            || UNSUPPORTED.iter().any(|prefix| line.starts_with(prefix))
+        {
+            return Err(());
+        }
+        if let Some(from) = line.strip_prefix("--- ") {
+            file.from = if from == "/dev/null" {
+                String::new()
+            } else {
+                from.strip_prefix("a/").unwrap_or(from).to_owned()
+            };
+        } else if let Some(to) = line.strip_prefix("+++ ") {
+            file.to = if to == "/dev/null" {
+                String::new()
+            } else {
+                to.strip_prefix("b/").unwrap_or(to).to_owned()
+            };
+        } else if line.starts_with("@@ ") {
+            let (old_start, old_lines, new_start, new_lines) = hunk_header(line).ok_or(())?;
+            file.hunks.push(Hunk {
+                content: line.to_owned(),
+                lines: Vec::new(),
+                old_start,
+                old_lines,
+                new_start,
+                new_lines,
+            });
+            in_hunk = true;
+        } else if in_hunk
+            && (line.starts_with('+') || line.starts_with('-') || line.starts_with(' '))
+        {
+            if line.starts_with('+') {
+                file.added += 1;
+            }
+            if line.starts_with('-') {
+                file.removed += 1;
+            }
+            if let Some(hunk) = file.hunks.last_mut() {
+                hunk.lines.push(line.to_owned());
+                hunk.content.push('\n');
+                hunk.content.push_str(line);
+            }
+        }
+    }
+    if files.is_empty() || files.iter().any(|file| file.hunks.is_empty()) {
+        return Err(());
+    }
+    Ok(files)
+}
+
+/// Legacy `encodeGitDiffResult`: the client's `git diff` output as Cursor's
+/// GetDiffResponse, or an exec throw when it is not a plain textual patch.
+pub(crate) fn git_diff_result(id: u64, exec_id: &str, output: &str) -> Vec<u8> {
+    let Ok(files) = parse_git_diff(output) else {
+        return exec_throw(id, "Git diff output could not be decoded safely");
+    };
+    let mut diff: Vec<Vec<u8>> = files
+        .iter()
+        .map(|file| {
+            let mut parts = vec![string_field(1, &file.from), string_field(2, &file.to)];
+            for hunk in &file.hunks {
+                let mut fields = vec![string_field(1, &hunk.content)];
+                fields.extend(hunk.lines.iter().map(|line| string_field(2, line)));
+                fields.extend([
+                    uint_field(3, hunk.old_start),
+                    uint_field(4, hunk.old_lines),
+                    uint_field(5, hunk.new_start),
+                    uint_field(6, hunk.new_lines),
+                ]);
+                parts.push(message(3, &fields));
+            }
+            parts.push(uint_field(4, file.added));
+            parts.push(uint_field(5, file.removed));
+            message(1, &parts)
+        })
+        .collect();
+    // GitDiff.DIFF_TO_HEAD
+    diff.push(uint_field(2, 1));
+    exec_answer(
+        id,
+        exec_id,
+        44,
+        [message(1, &diff), bool_field(5, !files.is_empty())].concat(),
+    )
+}
+
 /// Legacy `looksLikeFileNotFound`.
 pub(crate) fn looks_like_file_not_found(content: &str) -> bool {
     let mut units = 0;
@@ -1003,12 +1183,101 @@ pub(crate) enum Delta {
     Heartbeat,
     ToolCallStarted,
     ToolCallCompleted,
+    /// Cursor's native TodoWrite completed (it precedes its
+    /// `ToolCallCompleted`).
+    TodoWrite(TodoWrite),
     KvServerMessage,
     Unknown(u64),
 }
 
-/// Legacy `decodeAgentServerMessage` (native todo-write completions are a
-/// tool bridge and stay with the tool calls).
+/// A native TodoWrite completion (legacy `NativeTodoWriteCompletion`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TodoWrite {
+    pub(crate) id: String,
+    pub(crate) merge: bool,
+    /// Each item's content and status.
+    pub(crate) todos: Vec<(String, &'static str)>,
+}
+
+/// The single member `number`, when it is length-delimited.
+fn unique_len<'a>(fields: &[Field<'a>], number: u64) -> Option<&'a [u8]> {
+    let mut matches = fields.iter().filter(|field| field.number() == number);
+    match (matches.next(), matches.next()) {
+        (Some(Field::Len(_, bytes)), None) => Some(bytes),
+        _ => None,
+    }
+}
+
+/// The single member `number`, when it is a varint.
+fn unique_varint(fields: &[Field<'_>], number: u64) -> Option<u64> {
+    let mut matches = fields.iter().filter(|field| field.number() == number);
+    match (matches.next(), matches.next()) {
+        (Some(Field::Varint(_, value)), None) => Some(*value),
+        _ => None,
+    }
+}
+
+fn non_empty_utf8(bytes: &[u8]) -> Option<String> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+/// Legacy `decodeNativeTodoWriteCompletion`: a ToolCallCompletedUpdate whose
+/// tool call is a TodoWrite with well-formed items, else none (a malformed
+/// message fails the frame, as the legacy decoder throws).
+fn native_todo_write(payload: &[u8]) -> Result<Option<TodoWrite>, ()> {
+    let completed = fields(payload)?;
+    let (Some(id), Some(call)) = (unique_len(&completed, 1), unique_len(&completed, 2)) else {
+        return Ok(None);
+    };
+    let Some(id) = non_empty_utf8(id) else {
+        return Ok(None);
+    };
+    let Some(todo) = unique_len(&fields(call)?, 9) else {
+        return Ok(None);
+    };
+    let Some(args) = unique_len(&fields(todo)?, 1) else {
+        return Ok(None);
+    };
+    let args = fields(args)?;
+    let merge = match args.iter().filter(|field| field.number() == 2).count() {
+        0 => false,
+        1 => match unique_varint(&args, 2) {
+            Some(value) => value != 0,
+            None => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    let mut todos = Vec::new();
+    for field in &args {
+        if field.number() != 1 {
+            continue;
+        }
+        let Field::Len(_, item) = field else {
+            return Ok(None);
+        };
+        let item = fields(item)?;
+        let (Some(content), Some(status)) = (unique_len(&item, 2), unique_varint(&item, 3)) else {
+            return Ok(None);
+        };
+        let status = match status {
+            1 => "pending",
+            2 => "in_progress",
+            3 => "completed",
+            4 => "cancelled",
+            _ => return Ok(None),
+        };
+        let Some(content) = non_empty_utf8(content) else {
+            return Ok(None);
+        };
+        todos.push((content, status));
+    }
+    Ok(Some(TodoWrite { id, merge, todos }))
+}
+
+/// Legacy `decodeAgentServerMessage`.
 pub(crate) fn decode_updates(payload: &[u8]) -> Result<Vec<Delta>, ()> {
     let mut out = Vec::new();
     for top in fields(payload)? {
@@ -1016,6 +1285,11 @@ pub(crate) fn decode_updates(payload: &[u8]) -> Result<Vec<Delta>, ()> {
             Field::Len(4, _) => out.push(Delta::KvServerMessage),
             Field::Len(1, updates) => {
                 for update in fields(updates)? {
+                    if let Field::Len(3, bytes) = &update {
+                        if let Some(todo) = native_todo_write(bytes)? {
+                            out.push(Delta::TodoWrite(todo));
+                        }
+                    }
                     out.push(match update {
                         Field::Len(1, bytes) => Delta::Text(string_of(bytes, 1)?),
                         Field::Len(4, bytes) => Delta::Thinking(string_of(bytes, 1)?),
@@ -1343,6 +1617,23 @@ impl ExecEvent {
         varint_of(&self.variant_bytes, number).unwrap_or(0)
     }
 
+    /// The number of length-delimited members `number` (a repeated string).
+    pub(crate) fn len_count(&self, number: u64) -> usize {
+        fields(&self.variant_bytes)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|field| matches!(field, Field::Len(n, _) if *n == number))
+            .count()
+    }
+
+    /// Whether any member is numbered in `numbers`.
+    pub(crate) fn has_any(&self, numbers: &[u64]) -> bool {
+        fields(&self.variant_bytes)
+            .unwrap_or_default()
+            .iter()
+            .any(|field| numbers.contains(&field.number()))
+    }
+
     /// The last varint member `number` (the legacy decoders overwrite).
     fn last_varint(&self, number: u64) -> Option<u64> {
         fields(&self.variant_bytes)
@@ -1511,16 +1802,10 @@ impl ExecEvent {
             0
         };
         if self.kind == "exec_git_diff" || (self.kind == "exec_execute_hook" && hook == 0) {
-            return Some(connect_frame(&message(
-                5,
-                &[message(
-                    2,
-                    &[
-                        uint_field(1, self.id),
-                        string_field(2, "This Cursor operation is unavailable in this client"),
-                    ],
-                )],
-            )));
+            return Some(exec_throw(
+                self.id,
+                "This Cursor operation is unavailable in this client",
+            ));
         }
         let unavailable = |field, text: &str| message(field, &[string_field(1, text)]);
         let result = match self.kind {
@@ -1593,6 +1878,7 @@ mod tests {
                 case["userText"].as_str().unwrap(),
                 case["conversationId"].as_str().unwrap(),
                 case["messageId"].as_str().unwrap(),
+                &[],
                 &[],
             );
             assert_eq!(
@@ -1698,6 +1984,7 @@ mod tests {
                     Delta::Heartbeat => serde_json::json!({"kind":"heartbeat"}),
                     Delta::ToolCallStarted => serde_json::json!({"kind":"tool_call_started"}),
                     Delta::ToolCallCompleted => serde_json::json!({"kind":"tool_call_completed"}),
+                    Delta::TodoWrite(todo) => serde_json::json!({"kind":"native_todo_write","toolCallId":todo.id,"merge":todo.merge,"todos":todo.todos.iter().map(|(content, status)| serde_json::json!({"content":content,"status":status})).collect::<Vec<_>>()}),
                     Delta::KvServerMessage => serde_json::json!({"kind":"kv_server_message"}),
                     Delta::Unknown(field) => serde_json::json!({"kind":"unknown","field":field}),
                 })

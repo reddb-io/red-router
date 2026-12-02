@@ -24,15 +24,23 @@
 //! answers the inline tool-call parser (`cursor_text`); prior assistant turns
 //! are scrubbed when the history is flattened.
 //!
-//! Narrower than the legacy: image input, the git diff and native todo-write
-//! bridges and the live model catalog are not ported; a request carrying
-//! images is refused, and the unbridged built-in requests are rejected as the
-//! legacy does when no client tool can take them.
+//! Images ride in the run request (`cursor_images`), Cursor's git diff and
+//! native TodoWrite requests become calls of a compatible declared shell or
+//! TodoWrite tool, the provider's custom headers reach the HTTP/2 request,
+//! and an account whose proxy is an HTTP or HTTPS registry entry opens the
+//! stream through a CONNECT tunnel (legacy `h2ProxyConnect`).
+//!
+//! Narrower than the legacy: the live model catalog is not ported, a SOCKS
+//! proxy is refused for the HTTP/2 stream (the legacy tunnels it), and the
+//! unbridged built-in requests are rejected as the legacy does when no client
+//! tool can take them.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::control_plane::proxy_registry::ProxyEndpoint;
+use crate::cursor_images::Image;
 use crate::cursor_proto::{self as proto, Delta, KvEvent, TurnUsage};
 use crate::cursor_text::{self as text, ComposerStream, Scrubber};
 use crate::cursor_tools::{self as tools, Held, Platform, Tool};
@@ -456,6 +464,9 @@ fn estimate_output_tokens(length: usize) -> u64 {
     }
 }
 
+/// A KV blob: its id and bytes.
+type Blob = (Vec<u8>, Vec<u8>);
+
 /// One Cursor turn, ready to send.
 pub(crate) struct Turn {
     frame: Vec<u8>,
@@ -473,11 +484,15 @@ pub(crate) struct Turn {
     follow_up: bool,
     /// Each `role: "tool"` message: its tool call id and text.
     results: Vec<(String, String)>,
+    /// The images' KV blobs, answered on the stream.
+    blobs: Vec<Blob>,
+    /// The latest structured TodoWrite list of the history.
+    todo_history: Option<tools::TodoHistory>,
 }
 
 /// Builds the run request of a chat request (legacy `buildRequest` without
-/// images or the live catalog). Images are refused.
-pub(crate) fn prepare(payload: &[u8], model: &str) -> Result<Turn, &'static str> {
+/// the live catalog) with the images `cursor_images::resolve` prepared.
+pub(crate) fn prepare(payload: &[u8], model: &str, images: &[Image]) -> Result<Turn, &'static str> {
     let body: JsJson = serde_json::from_slice(payload).map_err(|_| "Invalid request body")?;
     let choice = body.get("tool_choice");
     let declared = tools::definitions(body.get("tools"));
@@ -486,18 +501,6 @@ pub(crate) fn prepare(payload: &[u8], model: &str) -> Result<Turn, &'static str>
     } else {
         tools::defs(&declared)
     };
-    if let Some(JsJson::Array(messages)) = body.get("messages") {
-        let image = messages.iter().any(|message| {
-            role(message) == Some("user")
-                && matches!(message.get("content"), Some(JsJson::Array(parts)) if parts.iter().any(|part| {
-                    part.get("image_url").is_some()
-                        || part.get("type").and_then(JsJson::as_str).is_some_and(|kind| kind.contains("image"))
-                }))
-        });
-        if image {
-            return Err("Cursor image input is not supported by the native Cursor account yet");
-        }
-    }
     let effort = ["reasoning_effort", "reasoning", "output_config"]
         .iter()
         .enumerate()
@@ -538,6 +541,13 @@ pub(crate) fn prepare(payload: &[u8], model: &str) -> Result<Turn, &'static str>
         .collect();
     let follow_up = messages.last().and_then(role) == Some("tool")
         || results.iter().any(|(id, _)| !id.is_empty());
+    let (selected, blobs): (Vec<Vec<u8>>, Vec<Blob>) = images
+        .iter()
+        .map(|image| {
+            let (body, blob) = image.selected();
+            (body, (blob, image.data.clone()))
+        })
+        .unzip();
     Ok(Turn {
         frame: proto::run_request(
             model,
@@ -546,6 +556,7 @@ pub(crate) fn prepare(payload: &[u8], model: &str) -> Result<Turn, &'static str>
             &key,
             &message_id,
             &run_tools,
+            &selected,
         ),
         model: model.to_owned(),
         stream: body.get("stream") == Some(&JsJson::Bool(true)),
@@ -556,10 +567,12 @@ pub(crate) fn prepare(payload: &[u8], model: &str) -> Result<Turn, &'static str>
         key,
         follow_up,
         results,
+        blobs,
+        todo_history: tools::todo_history(body.get("messages")),
     })
 }
 
-fn uuid_v4() -> Option<String> {
+pub(crate) fn uuid_v4() -> Option<String> {
     let mut value = [0_u8; 16];
     getrandom::fill(&mut value).ok()?;
     value[6] = (value[6] & 0x0f) | 0x40;
@@ -898,6 +911,7 @@ struct Ctx {
     replies: Vec<Vec<u8>>,
     tools: Vec<Tool>,
     platform: Option<Platform>,
+    todo_history: Option<tools::TodoHistory>,
     /// MCP calls awaiting the client's result: tool call id, exec message id
     /// and exec id (legacy `pendingToolCalls`).
     pending_mcp: Vec<(String, u64, String)>,
@@ -940,6 +954,7 @@ impl Ctx {
             replies: Vec::new(),
             tools: Vec::new(),
             platform: None,
+            todo_history: None,
             pending_mcp: Vec::new(),
             held: Vec::new(),
             cold_resume: false,
@@ -1064,18 +1079,13 @@ impl Ctx {
                 self.end = Some(End::ToolCalls);
             }
             _ => {
-                // The git diff bridge is not ported: it is always rejected.
-                let bridge = if event.kind == "exec_git_diff" {
-                    None
-                } else {
-                    tools::bridge(event, &self.tools, self.platform)
-                };
+                let bridge = tools::bridge(event, &self.tools, self.platform);
                 let held = if bridge.is_some() {
                     Held::of(event)
                 } else {
                     None
                 };
-                if event.kind == "exec_git_diff"
+                if (event.kind == "exec_git_diff" && bridge.is_none())
                     || (event.kind == "exec_execute_hook" && event.hook_field()? == 0)
                 {
                     self.unknown_exec_field = Some(if event.kind == "exec_git_diff" {
@@ -1157,6 +1167,21 @@ impl Ctx {
                 }
             }
             Delta::Unknown(field) => self.last_unknown_update = Some(field),
+            // Legacy native todo-write bridge: a declared TodoWrite call the
+            // client answers with a cold resume.
+            Delta::TodoWrite(todo) => {
+                let key = format!("native_todo_write:{}", todo.id);
+                if !self.acked.contains(&key) {
+                    self.acked.push(key);
+                    if let Some(bridge) =
+                        tools::todo_write(&todo, &self.tools, self.todo_history.as_ref())
+                    {
+                        self.tool_call(&bridge.name, &bridge.arguments.stringify());
+                        self.cold_resume = true;
+                        self.end = Some(End::ToolCalls);
+                    }
+                }
+            }
             Delta::ToolCallCompleted if !self.tool_calls.is_empty() => {
                 self.end = Some(End::ToolCalls);
             }
@@ -1459,6 +1484,169 @@ fn tls_config() -> Option<Arc<rustls::ClientConfig>> {
         .clone()
 }
 
+/// TLS to an HTTPS proxy (no ALPN: the proxy speaks HTTP/1.1 CONNECT).
+fn proxy_tls_config() -> Option<Arc<rustls::ClientConfig>> {
+    static CONFIG: OnceLock<Option<Arc<rustls::ClientConfig>>> = OnceLock::new();
+    CONFIG
+        .get_or_init(|| {
+            let mut roots = rustls::RootCertStore::empty();
+            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+                rustls::crypto::ring::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .ok()?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+            Some(Arc::new(config))
+        })
+        .clone()
+}
+
+/// A byte stream the HTTP/2 connection runs over (TCP, a tunnel, TLS).
+trait Io: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
+
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> Io for T {}
+
+/// Legacy `DEFAULT_TUNNEL_TIMEOUT_MS`.
+const TUNNEL_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_CONNECT_RESPONSE: usize = 16 * 1024;
+
+fn server_name(host: &str) -> Result<rustls::pki_types::ServerName<'static>, String> {
+    rustls::pki_types::ServerName::try_from(host.trim_matches(['[', ']']).to_owned())
+        .map_err(|error| error.to_string())
+}
+
+/// Connects to the proxy host, keeping the entry's address family.
+async fn proxy_tcp(proxy: &ProxyEndpoint) -> Result<tokio::net::TcpStream, String> {
+    let host = proxy.host.trim_matches(['[', ']']);
+    let addresses: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host, proxy.port))
+        .await
+        .map_err(|error| format!("Proxy host could not be resolved: {error}"))?
+        .filter(|address| match proxy.family.as_str() {
+            "ipv4" => address.is_ipv4(),
+            "ipv6" => address.is_ipv6(),
+            _ => true,
+        })
+        .collect();
+    let mut last = "Proxy host has no usable address".to_owned();
+    for address in addresses {
+        match tokio::net::TcpStream::connect(address).await {
+            Ok(tcp) => {
+                let _ = tcp.set_nodelay(true);
+                return Ok(tcp);
+            }
+            Err(error) => last = error.to_string(),
+        }
+    }
+    Err(last)
+}
+
+/// Legacy `buildConnectRequest`: CONNECT with Basic proxy authorization when
+/// the entry has credentials.
+fn connect_request(authority: &str, proxy: &ProxyEndpoint) -> Vec<u8> {
+    use base64::Engine;
+    let mut lines = vec![
+        format!("CONNECT {authority} HTTP/1.1"),
+        format!("Host: {authority}"),
+    ];
+    if !proxy.username.is_empty() || !proxy.password.is_empty() {
+        let token = base64::engine::general_purpose::STANDARD.encode(format!(
+            "{}:{}",
+            proxy.username.as_str(),
+            proxy.password.as_str()
+        ));
+        lines.push(format!("Proxy-Authorization: Basic {token}"));
+    }
+    lines.push("Proxy-Connection: keep-alive".to_owned());
+    format!("{}\r\n\r\n", lines.join("\r\n")).into_bytes()
+}
+
+/// Legacy `parseConnectResponse`: the status of a complete header block.
+fn connect_status(head: &[u8]) -> u16 {
+    let text = String::from_utf8_lossy(head);
+    let line = text.split("\r\n").next().unwrap_or_default();
+    let mut words = line.split_whitespace();
+    match (words.next(), words.next()) {
+        (Some(version), Some(status)) if version.starts_with("HTTP/") && status.len() == 3 => {
+            status.parse().unwrap_or(0)
+        }
+        _ => 0,
+    }
+}
+
+/// Legacy `createProxyTunnelSocket` for an HTTP or HTTPS proxy: CONNECT to
+/// the agent host, a 200 required. The header block is read byte by byte so
+/// no tunneled byte is consumed.
+async fn tunnel(proxy: &ProxyEndpoint, authority: &str) -> Result<Box<dyn Io>, String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let tcp = proxy_tcp(proxy).await?;
+    let mut io: Box<dyn Io> = if proxy.kind == "https" {
+        // An HTTPS proxy speaks TLS before CONNECT.
+        let tls = tokio_rustls::TlsConnector::from(proxy_tls_config().ok_or("TLS is unavailable")?)
+            .connect(server_name(&proxy.host)?, tcp)
+            .await
+            .map_err(|error| error.to_string())?;
+        Box::new(tls)
+    } else {
+        Box::new(tcp)
+    };
+    io.write_all(&connect_request(authority, proxy))
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        if head.len() >= MAX_CONNECT_RESPONSE {
+            return Err("Proxy CONNECT response header is too large".to_owned());
+        }
+        let mut byte = [0_u8; 1];
+        match io.read(&mut byte).await {
+            Ok(0) => {
+                return Err(
+                    "Proxy closed the connection before the CONNECT tunnel was established"
+                        .to_owned(),
+                )
+            }
+            Ok(_) => head.push(byte[0]),
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    let status = connect_status(&head);
+    if status != 200 {
+        return Err(format!("Proxy refused CONNECT with HTTP {status}"));
+    }
+    Ok(io)
+}
+
+/// The byte stream to the agent host: direct, or through the account's proxy.
+async fn dial(host: &str, port: u16, proxy: Option<&ProxyEndpoint>) -> Result<Box<dyn Io>, String> {
+    match proxy {
+        None => {
+            let tcp = tokio::net::TcpStream::connect((host, port))
+                .await
+                .map_err(|error| error.to_string())?;
+            let _ = tcp.set_nodelay(true);
+            let io: Box<dyn Io> = Box::new(tcp);
+            Ok(io)
+        }
+        Some(proxy) if matches!(proxy.kind.as_str(), "http" | "https") => {
+            let authority = format!("{host}:{port}");
+            tokio::time::timeout(TUNNEL_TIMEOUT, tunnel(proxy, &authority))
+                .await
+                .map_err(|_| {
+                    format!(
+                        "Proxy CONNECT to {host} timed out after {}ms",
+                        TUNNEL_TIMEOUT.as_millis()
+                    )
+                })?
+        }
+        Some(proxy) => Err(format!(
+            "The Cursor HTTP/2 stream supports HTTP and HTTPS proxies only; the account's {} proxy is refused",
+            proxy.kind
+        )),
+    }
+}
+
 type Opened = (
     u16,
     h2::RecvStream,
@@ -1466,12 +1654,14 @@ type Opened = (
     tokio::task::JoinHandle<()>,
 );
 
-/// Legacy `openCursorH2`: connects (TLS with ALPN h2, or cleartext h2 for a
-/// local `http` agent), sends the run request and waits for the headers.
+/// Legacy `openCursorH2`: connects (directly or through the account's proxy
+/// tunnel; TLS with ALPN h2, or cleartext h2 for a local `http` agent),
+/// sends the run request and waits for the headers.
 async fn open(
     url: &url::Url,
-    headers: Vec<(&'static str, String)>,
+    headers: http::HeaderMap,
     body: Vec<u8>,
+    proxy: Option<&ProxyEndpoint>,
 ) -> Result<Opened, String> {
     let host = url
         .host_str()
@@ -1480,49 +1670,31 @@ async fn open(
     let port = url
         .port_or_known_default()
         .ok_or("Cursor agent URL has no port")?;
-    let tcp = tokio::net::TcpStream::connect((host.as_str(), port))
-        .await
-        .map_err(|error| error.to_string())?;
-    let _ = tcp.set_nodelay(true);
-    let (sender, connection) = if url.scheme() == "https" {
-        let name = rustls::pki_types::ServerName::try_from(host.clone())
-            .map_err(|error| error.to_string())?;
+    let mut io = dial(&host, port, proxy).await?;
+    if url.scheme() == "https" {
         let tls = tokio_rustls::TlsConnector::from(tls_config().ok_or("TLS is unavailable")?)
-            .connect(name, tcp)
+            .connect(server_name(&host)?, io)
             .await
             .map_err(|error| error.to_string())?;
         if tls.get_ref().1.alpn_protocol() != Some(&b"h2"[..]) {
             return Err("Cursor agent did not negotiate HTTP/2".to_owned());
         }
-        let (sender, connection) = h2::client::handshake(tls)
-            .await
-            .map_err(|error| error.to_string())?;
-        (
-            sender,
-            tokio::spawn(async move {
-                let _ = connection.await;
-            }),
-        )
-    } else {
-        let (sender, connection) = h2::client::handshake(tcp)
-            .await
-            .map_err(|error| error.to_string())?;
-        (
-            sender,
-            tokio::spawn(async move {
-                let _ = connection.await;
-            }),
-        )
-    };
+        io = Box::new(tls);
+    }
+    let (sender, connection) = h2::client::handshake(io)
+        .await
+        .map_err(|error| error.to_string())?;
+    let connection = tokio::spawn(async move {
+        let _ = connection.await;
+    });
     let result = async {
         let mut sender = sender.ready().await.map_err(|error| error.to_string())?;
         let mut request = http::Request::builder()
             .method(http::Method::POST)
-            .uri(url.as_str());
-        for (name, value) in headers {
-            request = request.header(name, value);
-        }
-        let request = request.body(()).map_err(|error| error.to_string())?;
+            .uri(url.as_str())
+            .body(())
+            .map_err(|error| error.to_string())?;
+        *request.headers_mut() = headers;
         let (response, mut send) = sender
             .send_request(request, false)
             .map_err(|error| error.to_string())?;
@@ -2018,6 +2190,14 @@ fn random_hex(bytes: usize) -> String {
     hex::encode(value)
 }
 
+/// How a turn reaches the agent host: the account's privacy mode, the
+/// provider's custom headers and the account's resolved proxy.
+pub(crate) struct Transport {
+    pub(crate) ghost: bool,
+    pub(crate) headers: http::HeaderMap,
+    pub(crate) proxy: Option<Arc<ProxyEndpoint>>,
+}
+
 /// Legacy `CursorExecutor.execute`: resolves the agent host (the privacy-mode
 /// host unless the account turned ghost mode off), answers held tool calls on
 /// their live stream or opens a new one, runs the turn and answers with
@@ -2030,8 +2210,13 @@ pub(crate) async fn execute(
     authorization: &str,
     turn: Turn,
     header_timeout: Duration,
-    ghost: bool,
+    transport: Transport,
 ) -> Result<reqwest::Response, bool> {
+    let Transport {
+        ghost,
+        headers: custom_headers,
+        proxy,
+    } = transport;
     use sha2::Digest;
     let token = strip_token_prefix(
         authorization
@@ -2077,7 +2262,7 @@ pub(crate) async fn execute(
     };
     let trace = format!("00-{}-{}-01", random_hex(16), random_hex(8));
     let request_id = uuid_v4().unwrap_or_default();
-    let headers = vec![
+    let base_headers = vec![
         ("authorization", format!("Bearer {token}")),
         ("backend-traceparent", trace.clone()),
         ("connect-accept-encoding", "gzip".to_owned()),
@@ -2091,6 +2276,18 @@ pub(crate) async fn execute(
         ("x-original-request-id", request_id.clone()),
         ("x-request-id", request_id),
     ];
+    let mut headers = http::HeaderMap::new();
+    for (name, value) in base_headers {
+        if let Ok(value) = http::HeaderValue::from_str(&value) {
+            headers.insert(name, value);
+        }
+    }
+    // Legacy mergeUpstreamExtraHeaders: the provider's custom headers replace
+    // the executor's (the stored set never carries authentication, framing
+    // or forwarding headers).
+    for (name, value) in &custom_headers {
+        headers.insert(name.clone(), value.clone());
+    }
     let mut resumed = None;
     if turn.follow_up {
         if let Some((key, mut session)) = acquire(provider_id, &turn) {
@@ -2121,22 +2318,28 @@ pub(crate) async fn execute(
         tools,
         platform,
         key,
+        blobs,
+        todo_history,
         ..
     } = turn;
     let (key, mut session) = match resumed {
         Some(resumed) => resumed,
         None => {
-            let (status, recv, send, connection) =
-                match tokio::time::timeout(header_timeout, open(&url, headers, frame)).await {
-                    Err(_) => return Err(true),
-                    Ok(Err(message)) => {
-                        return Ok(json_response(
-                            500,
-                            error_body(&sanitize(&message), "connection_error", true),
-                        ))
-                    }
-                    Ok(Ok(opened)) => opened,
-                };
+            let (status, recv, send, connection) = match tokio::time::timeout(
+                header_timeout,
+                open(&url, headers, frame, proxy.as_deref()),
+            )
+            .await
+            {
+                Err(_) => return Err(true),
+                Ok(Err(message)) => {
+                    return Ok(json_response(
+                        500,
+                        error_body(&sanitize(&message), "connection_error", true),
+                    ))
+                }
+                Ok(Ok(opened)) => opened,
+            };
             let mut stream = Stream {
                 send,
                 recv,
@@ -2147,12 +2350,15 @@ pub(crate) async fn execute(
             }
             let key = session_key(provider_id, &key);
             forget(&key);
-            (key, Session::new(stream))
+            let mut session = Session::new(stream);
+            session.blobs.extend(blobs);
+            (key, session)
         }
     };
     let mut ctx = Ctx::new(&model);
     ctx.tools = tools;
     ctx.platform = platform;
+    ctx.todo_history = todo_history;
     ctx.blobs = std::mem::take(&mut session.blobs);
     let initial = std::mem::take(&mut session.leftover);
     if !wants_stream {
@@ -2452,7 +2658,7 @@ mod tests {
     #[test]
     fn client_tools_are_declared_called_and_held_like_the_legacy() {
         let body = r#"{"messages":[{"role":"system","content":"platform: linux"},{"role":"user","content":"go"}],"tool_choice":"required","tools":[{"type":"function","function":{"name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}},{"type":"function","function":{"name":"bash","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}},{"type":"function","function":{"name":"pty_spawn","parameters":{"type":"object","properties":{"command":{"type":"string"},"args":{"type":"array","items":{"type":"string"}},"description":{"type":"string"}}}}}]}"#;
-        let turn = prepare(body.as_bytes(), "composer-2.5").unwrap();
+        let turn = prepare(body.as_bytes(), "composer-2.5", &[]).unwrap();
         assert_eq!(turn.platform, Some(Platform::Posix));
         assert_eq!(turn.tools.len(), 3);
         assert!(!turn.follow_up);
@@ -2524,7 +2730,7 @@ mod tests {
 
         // A tool result follow-up names the results Cursor may wait for.
         let follow = r#"{"messages":[{"role":"user","content":"go"},{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_1","content":[{"type":"text","text":"sunny"}]},{"role":"user","content":"and?"}]}"#;
-        let turn = prepare(follow.as_bytes(), "auto").unwrap();
+        let turn = prepare(follow.as_bytes(), "auto", &[]).unwrap();
         assert!(turn.follow_up);
         assert_eq!(
             turn.results,
@@ -2616,6 +2822,145 @@ mod tests {
             flatten_messages(Some(&history)),
             "User: q\n\nAssistant: Ok.\nDone\n\nUser: next"
         );
+    }
+
+    #[test]
+    fn images_ride_in_the_run_request_and_are_answered_on_the_kv_channel() {
+        let image = Image {
+            data: b"jpeg-bytes".to_vec(),
+            mime: "image/jpeg".to_owned(),
+            dims: Some((3, 2)),
+            uuid: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee".to_owned(),
+        };
+        let body = r#"{"messages":[{"role":"user","content":"look"}]}"#;
+        let turn = prepare(body.as_bytes(), "auto", std::slice::from_ref(&image)).unwrap();
+        assert!(cursor_contains(&turn.frame, &image.selected().0));
+        assert_eq!(turn.blobs, vec![(image.selected().1, image.data.clone())]);
+        let mut ctx = Ctx::new("auto");
+        ctx.blobs.extend(turn.blobs);
+        let get_blob = proto::message(
+            4,
+            &[
+                proto::uint_field(1, 7),
+                proto::message(2, &[proto::bytes_field(1, &image.selected().1)]),
+            ],
+        );
+        ctx.frame(&get_blob).unwrap();
+        let answer = ctx.replies.pop().unwrap();
+        assert!(cursor_contains(&answer, b"jpeg-bytes"));
+    }
+
+    #[test]
+    fn git_diff_and_native_todo_writes_bridge_to_client_tools() {
+        let body = r#"{"messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"todowrite","arguments":"{\"todos\":[{\"content\":\"Ship\",\"priority\":\"high\"}]}"}}]},{"role":"user","content":"go"}],"tools":[{"type":"function","function":{"name":"bash","parameters":{"type":"object","properties":{"command":{"type":"string"},"workdir":{"type":"string"}},"required":["command"]}}},{"type":"function","function":{"name":"todowrite","parameters":{"type":"object","properties":{"todos":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string"},"priority":{"type":"string"}},"required":["content","status"]}}},"required":["todos"]}}}]}"#;
+        let turn = prepare(body.as_bytes(), "auto", &[]).unwrap();
+        assert_eq!(
+            turn.todo_history,
+            Some(vec![("Ship".to_owned(), Some("high".to_owned()))])
+        );
+        let mut ctx = Ctx::new("auto");
+        ctx.tools = turn.tools.clone();
+        ctx.todo_history = turn.todo_history.clone();
+        // A plain working-tree git diff is held for the client's `git diff`.
+        let diff = proto::message(
+            2,
+            &[
+                proto::uint_field(1, 5),
+                proto::string_field(15, "d1"),
+                proto::message(
+                    44,
+                    &[proto::string_field(1, "/repo"), proto::uint_field(8, 3)],
+                ),
+            ],
+        );
+        ctx.frame(&diff).unwrap();
+        assert!(ctx.replies.is_empty());
+        assert_eq!(ctx.unknown_exec_field, None);
+        assert_eq!(ctx.tool_calls[0].1, "bash");
+        assert_eq!(
+            ctx.tool_calls[0].2,
+            r#"{"command":"git diff HEAD --","workdir":"/repo"}"#
+        );
+        let output = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-x\n+y\n";
+        assert_eq!(
+            ctx.held[0].1.answer(output),
+            proto::git_diff_result(5, "d1", output)
+        );
+        // Cursor's native TodoWrite becomes a `todowrite` call with the
+        // history's priority; its result resumes cold.
+        let todo = proto::message(
+            1,
+            &[proto::message(
+                3,
+                &[
+                    proto::string_field(1, "t1"),
+                    proto::message(
+                        2,
+                        &[proto::message(
+                            9,
+                            &[proto::message(
+                                1,
+                                &[proto::message(
+                                    1,
+                                    &[proto::string_field(2, "Ship"), proto::uint_field(3, 2)],
+                                )],
+                            )],
+                        )],
+                    ),
+                ],
+            )],
+        );
+        ctx.frame(&todo).unwrap();
+        ctx.frame(&todo).unwrap();
+        assert_eq!(ctx.tool_calls.len(), 2);
+        assert_eq!(ctx.tool_calls[1].1, "todowrite");
+        assert_eq!(
+            ctx.tool_calls[1].2,
+            r#"{"todos":[{"content":"Ship","status":"in_progress","priority":"high"}]}"#
+        );
+        assert!(ctx.cold_resume);
+        // Without a compatible shell tool the git diff is rejected and
+        // watched as an exec this client cannot answer.
+        let mut bare = Ctx::new("auto");
+        bare.frame(&diff).unwrap();
+        assert_eq!(bare.unknown_exec_field, Some(44));
+        assert_eq!(
+            bare.replies,
+            vec![proto::exec_throw(
+                5,
+                "This Cursor operation is unavailable in this client"
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_proxy_tunnel_speaks_connect_and_refuses_socks() {
+        let proxy = |kind: &str, username: &str| ProxyEndpoint {
+            kind: kind.to_owned(),
+            host: "127.0.0.1".to_owned(),
+            port: 9,
+            username: zeroize::Zeroizing::new(username.to_owned()),
+            password: zeroize::Zeroizing::new("secret".to_owned()),
+            family: "auto".to_owned(),
+        };
+        assert_eq!(
+            String::from_utf8(connect_request("agent.example:443", &proxy("http", "user"))).unwrap(),
+            "CONNECT agent.example:443 HTTP/1.1\r\nHost: agent.example:443\r\nProxy-Authorization: Basic dXNlcjpzZWNyZXQ=\r\nProxy-Connection: keep-alive\r\n\r\n"
+        );
+        assert_eq!(
+            connect_status(b"HTTP/1.1 200 Connection established\r\n\r\n"),
+            200
+        );
+        assert_eq!(
+            connect_status(b"HTTP/1.0 407 Proxy Authentication Required\r\n\r\n"),
+            407
+        );
+        assert_eq!(connect_status(b"garbage\r\n\r\n"), 0);
+        let refused = dial("agent.example", 443, Some(&proxy("socks5", "")))
+            .await
+            .err()
+            .unwrap();
+        assert!(refused.contains("HTTP and HTTPS proxies only"), "{refused}");
     }
 
     #[test]
