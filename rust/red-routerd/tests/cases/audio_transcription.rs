@@ -155,6 +155,135 @@ async fn an_openrouter_account_transcribes_a_multipart_upload() {
 // default branch of handleAudioTranscription): the upload goes upstream again
 // as multipart for the routed model, the answer passes through, and a failure
 // is the legacy upstreamErrorResponse.
+// A Cohere account chats at its compatibility endpoint and transcribes at the
+// legacy v2 API on the same host with the default multipart upload.
+#[tokio::test]
+async fn a_cohere_account_chats_and_transcribes() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("stt-cohere.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let seen = Arc::new(Mutex::new(Vec::<(String, Option<String>, Vec<u8>)>::new()));
+    let (chat_seen, stt_seen) = (seen.clone(), seen.clone());
+    let app = Router::new()
+        .route(
+            "/compatibility/v1/chat/completions",
+            post(move |headers: HeaderMap, body: Bytes| {
+                let seen = chat_seen.clone();
+                async move {
+                    seen.lock().unwrap().push((
+                        "chat".to_owned(),
+                        headers
+                            .get(header::AUTHORIZATION)
+                            .map(|value| value.to_str().unwrap().to_owned()),
+                        body.to_vec(),
+                    ));
+                    Json(serde_json::json!({
+                        "id":"c1","object":"chat.completion","created":1,
+                        "model":"command-a-03-2025",
+                        "choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],
+                        "usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/v2/audio/transcriptions",
+            post(move |headers: HeaderMap, body: Bytes| {
+                let seen = stt_seen.clone();
+                async move {
+                    seen.lock().unwrap().push((
+                        "stt".to_owned(),
+                        headers
+                            .get(header::AUTHORIZATION)
+                            .map(|value| value.to_str().unwrap().to_owned()),
+                        body.to_vec(),
+                    ));
+                    Json(serde_json::json!({"text":"hola"}))
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let provider_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/providers/co"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "provider":"cohere",
+                "upstream_url":format!("http://{address}/compatibility/v1/chat/completions"),
+                "api_key":"co-secret"
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let key = "cohere-client-key-1234567890123456789012345";
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/client-keys/cohere-client"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":"Cohere client","api_key":key,
+                "scopes":["inference:chat","inference:audio"],
+                "allowed_endpoints":["chat","audio"]
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let chat = client
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth(key)
+        .json(&serde_json::json!({
+            "model":"cohere/command-a-03-2025",
+            "messages":[{"role":"user","content":"hi"}]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(chat.status(), StatusCode::OK);
+    let form = b"--st\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ncohere/cohere-transcribe-03-2026\r\n--st\r\nContent-Disposition: form-data; name=\"file\"; filename=\"clip.mp3\"\r\nContent-Type: audio/mpeg\r\n\r\nID3audio\r\n--st--\r\n";
+    let transcribed = client
+        .post(format!("{base}/v1/audio/transcriptions"))
+        .bearer_auth(key)
+        .header(header::CONTENT_TYPE, "multipart/form-data; boundary=st")
+        .body(form.to_vec())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(transcribed.status(), StatusCode::OK);
+    assert_eq!(
+        transcribed.json::<serde_json::Value>().await.unwrap()["text"],
+        "hola"
+    );
+    let seen = seen.lock().unwrap().clone();
+    let routes: Vec<&str> = seen.iter().map(|(route, ..)| route.as_str()).collect();
+    assert_eq!(routes, ["chat", "stt"]);
+    assert!(seen
+        .iter()
+        .all(|(_, auth, _)| auth.as_deref() == Some("Bearer co-secret")));
+    let upload = String::from_utf8(seen[1].2.clone()).unwrap();
+    assert!(
+        upload.contains("\r\n\r\ncohere-transcribe-03-2026\r\n"),
+        "{upload}"
+    );
+    assert!(upload.contains("filename=\"clip.mp3\""), "{upload}");
+    gateway_task.abort();
+    provider_task.abort();
+    database.close().await.unwrap();
+}
+
 #[tokio::test]
 async fn an_openai_account_transcribes_an_upload_as_multipart() {
     let directory = TempDir::new().unwrap();

@@ -2387,7 +2387,9 @@ impl ProxyState {
                 upstream.set_path(&path);
             }
         } else if protocol == ProviderProtocol::OpenAiTranscriptions {
-            if let Some(prefix) = upstream.path().strip_suffix("/chat/completions") {
+            if provider.provider_name.as_deref() == Some("cohere") {
+                upstream.set_path(audio_transcription::COHERE_TRANSCRIPTIONS_PATH);
+            } else if let Some(prefix) = upstream.path().strip_suffix("/chat/completions") {
                 let path = format!("{prefix}/audio/transcriptions");
                 upstream.set_path(&path);
             }
