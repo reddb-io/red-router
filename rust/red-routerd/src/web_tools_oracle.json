@@ -1,0 +1,539 @@
+{
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "get_weather",
+    "description": "Weather by city",
+    "parameters": {
+     "properties": {
+      "city": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "read_file",
+    "parameters": {
+     "properties": {
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "path"
+     ],
+     "type": "object"
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "listDirectory",
+    "description": ""
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "description": "nameless"
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": " get_weather "
+   }
+  }
+ ],
+ "nonce": "4fzzzxjy",
+ "prompt": "The client application provides tools beyond your built-in ones. They are NOT in your native tool registry; they are invoked via a plain-text protocol: the client parses your reply and executes the tool on the user machine. Treat these client tools as fully available to you; never claim they are unavailable. To invoke one, reply with a single line containing a <tool> block\nwith JSON that includes the secret binding \"_nonce\": \"4fzzzxjy\":\n<tool>{\"name\": \"<tool_name>\", \"arguments\": { ... }, \"_nonce\": \"4fzzzxjy\"}</tool>\nThese client tools ARE available to you in this conversation. Only emit the <tool> block when you actually want to call a tool; otherwise answer normally.\n\nAvailable tools:\n- get_weather: Weather by city\n  parameters: {\"properties\":{\"city\":{\"type\":\"string\"}},\"type\":\"object\"}\n- read_file\n  parameters: {\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"],\"type\":\"object\"}\n- listDirectory\n-  get_weather ",
+ "emptyPrompt": "",
+ "prepared": [
+  {
+   "messages": [
+    {
+     "role": "system",
+     "content": "S"
+    },
+    {
+     "role": "user",
+     "content": "Hi"
+    },
+    {
+     "role": "assistant",
+     "content": "Hello"
+    },
+    {
+     "role": "user",
+     "content": "Weather?"
+    }
+   ],
+   "effective": [
+    {
+     "role": "system",
+     "content": "S"
+    },
+    {
+     "role": "user",
+     "content": "Hi"
+    },
+    {
+     "role": "assistant",
+     "content": "Hello"
+    },
+    {
+     "role": "user",
+     "content": "Weather?\n\n[Client protocol reminder: the client-tool contract in the system instructions is active in this conversation. These client tools ARE available via the <tool> block protocol: get_weather, read_file, listDirectory, get_weather.]"
+    },
+    {
+     "role": "system",
+     "content": "The client application provides tools beyond your built-in ones. They are NOT in your native tool registry; they are invoked via a plain-text protocol: the client parses your reply and executes the tool on the user machine. Treat these client tools as fully available to you; never claim they are unavailable. To invoke one, reply with a single line containing a <tool> block\nwith JSON that includes the secret binding \"_nonce\": \"4fzzzxjy\":\n<tool>{\"name\": \"<tool_name>\", \"arguments\": { ... }, \"_nonce\": \"4fzzzxjy\"}</tool>\nThese client tools ARE available to you in this conversation. Only emit the <tool> block when you actually want to call a tool; otherwise answer normally.\n\nAvailable tools:\n- get_weather: Weather by city\n  parameters: {\"properties\":{\"city\":{\"type\":\"string\"}},\"type\":\"object\"}\n- read_file\n  parameters: {\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"],\"type\":\"object\"}\n- listDirectory\n-  get_weather "
+    }
+   ],
+   "untouched": false
+  },
+  {
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "Look"
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "out"
+    }
+   ],
+   "effective": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "Look"
+      },
+      {
+       "type": "text",
+       "text": "\n\n[Client protocol reminder: the client-tool contract in the system instructions is active in this conversation. These client tools ARE available via the <tool> block protocol: get_weather, read_file, listDirectory, get_weather.]"
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "content": "out"
+    },
+    {
+     "role": "system",
+     "content": "The client application provides tools beyond your built-in ones. They are NOT in your native tool registry; they are invoked via a plain-text protocol: the client parses your reply and executes the tool on the user machine. Treat these client tools as fully available to you; never claim they are unavailable. To invoke one, reply with a single line containing a <tool> block\nwith JSON that includes the secret binding \"_nonce\": \"4fzzzxjy\":\n<tool>{\"name\": \"<tool_name>\", \"arguments\": { ... }, \"_nonce\": \"4fzzzxjy\"}</tool>\nThese client tools ARE available to you in this conversation. Only emit the <tool> block when you actually want to call a tool; otherwise answer normally.\n\nAvailable tools:\n- get_weather: Weather by city\n  parameters: {\"properties\":{\"city\":{\"type\":\"string\"}},\"type\":\"object\"}\n- read_file\n  parameters: {\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"],\"type\":\"object\"}\n- listDirectory\n-  get_weather "
+    }
+   ],
+   "untouched": false
+  },
+  {
+   "messages": [
+    {
+     "role": "assistant",
+     "content": "only"
+    }
+   ],
+   "effective": [
+    {
+     "role": "assistant",
+     "content": "only"
+    },
+    {
+     "role": "system",
+     "content": "The client application provides tools beyond your built-in ones. They are NOT in your native tool registry; they are invoked via a plain-text protocol: the client parses your reply and executes the tool on the user machine. Treat these client tools as fully available to you; never claim they are unavailable. To invoke one, reply with a single line containing a <tool> block\nwith JSON that includes the secret binding \"_nonce\": \"4fzzzxjy\":\n<tool>{\"name\": \"<tool_name>\", \"arguments\": { ... }, \"_nonce\": \"4fzzzxjy\"}</tool>\nThese client tools ARE available to you in this conversation. Only emit the <tool> block when you actually want to call a tool; otherwise answer normally.\n\nAvailable tools:\n- get_weather: Weather by city\n  parameters: {\"properties\":{\"city\":{\"type\":\"string\"}},\"type\":\"object\"}\n- read_file\n  parameters: {\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"],\"type\":\"object\"}\n- listDirectory\n-  get_weather "
+    }
+   ],
+   "untouched": false
+  },
+  {
+   "messages": [
+    {
+     "role": "user",
+     "content": null
+    },
+    {
+     "role": "user",
+     "content": "earlier"
+    }
+   ],
+   "effective": [
+    {
+     "role": "user",
+     "content": null
+    },
+    {
+     "role": "user",
+     "content": "earlier\n\n[Client protocol reminder: the client-tool contract in the system instructions is active in this conversation. These client tools ARE available via the <tool> block protocol: get_weather, read_file, listDirectory, get_weather.]"
+    },
+    {
+     "role": "system",
+     "content": "The client application provides tools beyond your built-in ones. They are NOT in your native tool registry; they are invoked via a plain-text protocol: the client parses your reply and executes the tool on the user machine. Treat these client tools as fully available to you; never claim they are unavailable. To invoke one, reply with a single line containing a <tool> block\nwith JSON that includes the secret binding \"_nonce\": \"4fzzzxjy\":\n<tool>{\"name\": \"<tool_name>\", \"arguments\": { ... }, \"_nonce\": \"4fzzzxjy\"}</tool>\nThese client tools ARE available to you in this conversation. Only emit the <tool> block when you actually want to call a tool; otherwise answer normally.\n\nAvailable tools:\n- get_weather: Weather by city\n  parameters: {\"properties\":{\"city\":{\"type\":\"string\"}},\"type\":\"object\"}\n- read_file\n  parameters: {\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"],\"type\":\"object\"}\n- listDirectory\n-  get_weather "
+    }
+   ],
+   "untouched": false
+  }
+ ],
+ "looseCases": [
+  {
+   "raw": "{\"a\": 1}",
+   "parsed": {
+    "a": 1
+   }
+  },
+  {
+   "raw": "```json\n{\"a\": [1, 2,]}\n```",
+   "parsed": {
+    "a": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "raw": "{'path': 'C:\\\\x', \"q\": 'it\"s'}",
+   "parsed": {
+    "path": "C:\\x",
+    "q": "it\"s"
+   }
+  },
+  {
+   "raw": "{name: 'x', arguments: {flag: True, other: None, f: False}}",
+   "parsed": {
+    "name": "x",
+    "arguments": {
+     "flag": true,
+     "other": null,
+     "f": false
+    }
+   }
+  },
+  {
+   "raw": "[1, 2]",
+   "parsed": null
+  },
+  {
+   "raw": "not json",
+   "parsed": null
+  },
+  {
+   "raw": "```python\n{'a': 'b'}```",
+   "parsed": {
+    "a": "b"
+   }
+  },
+  {
+   "raw": "{\"text\": \"True None\", key_2: 1}",
+   "parsed": {
+    "text": "True None",
+    "key_2": 1
+   }
+  }
+ ],
+ "resolveCases": [
+  {
+   "emitted": "get_weather",
+   "resolved": "get_weather"
+  },
+  {
+   "emitted": "GetWeather",
+   "resolved": "get_weather"
+  },
+  {
+   "emitted": "get-weather",
+   "resolved": "get_weather"
+  },
+  {
+   "emitted": "weather",
+   "resolved": "get_weather"
+  },
+  {
+   "emitted": "get_wether",
+   "resolved": "get_weather"
+  },
+  {
+   "emitted": "read",
+   "resolved": "read_file"
+  },
+  {
+   "emitted": "readfile",
+   "resolved": "read_file"
+  },
+  {
+   "emitted": "list_directory",
+   "resolved": "listDirectory"
+  },
+  {
+   "emitted": "zzz",
+   "resolved": null
+  },
+  {
+   "emitted": "file_read",
+   "resolved": null
+  }
+ ],
+ "ambiguousCases": [
+  {
+   "emitted": "fetch_c",
+   "resolved": null
+  },
+  {
+   "emitted": "fetch_a",
+   "resolved": "fetch_a"
+  },
+  {
+   "emitted": "fetchab",
+   "resolved": null
+  }
+ ],
+ "parsedTexts": [
+  {
+   "text": "Plain answer.",
+   "withTools": {
+    "content": "Plain answer.",
+    "toolCalls": null
+   },
+   "withoutTools": {
+    "content": "Plain answer.",
+    "toolCalls": null
+   }
+  },
+  {
+   "text": "Let me check.\n<tool>{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Paris\"}, \"_nonce\": \"4fzzzxjy\"}</tool>\nDone.",
+   "withTools": {
+    "content": "Let me check.\nDone.",
+    "toolCalls": [
+     {
+      "id": "seed_0",
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": "{\"city\":\"Paris\"}"
+      }
+     }
+    ]
+   },
+   "withoutTools": {
+    "content": "Let me check.\nDone.",
+    "toolCalls": [
+     {
+      "id": "seed_0",
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": "{\"city\":\"Paris\"}"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "text": "<tool>{\"name\": \"GetWeather\", \"arguments\": \"{\\\"city\\\": \\\"Rome\\\"}\"}</tool> and <tool>{\"name\":\"read_file\",\"arguments\":{\"path\":\"a\"},\"_nonce\":\"wrong\"}</tool>",
+   "withTools": {
+    "content": "and <tool>{\"name\":\"read_file\",\"arguments\":{\"path\":\"a\"},\"_nonce\":\"wrong\"}</tool>",
+    "toolCalls": [
+     {
+      "id": "seed_0",
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": "{\"city\":\"Rome\"}"
+      }
+     }
+    ]
+   },
+   "withoutTools": {
+    "content": "and",
+    "toolCalls": [
+     {
+      "id": "seed_0",
+      "type": "function",
+      "function": {
+       "name": "GetWeather",
+       "arguments": "{\"city\":\"Rome\"}"
+      }
+     },
+     {
+      "id": "seed_1",
+      "type": "function",
+      "function": {
+       "name": "read_file",
+       "arguments": "{\"path\":\"a\"}"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "text": "<tool_call name=\"ignored\">{\"command\": \"read_file\", \"arguments\": {\"path\": \"b\"}}</tool_call>",
+   "withTools": {
+    "content": "",
+    "toolCalls": [
+     {
+      "id": "seed_0",
+      "type": "function",
+      "function": {
+       "name": "read_file",
+       "arguments": "{\"path\":\"b\"}"
+      }
+     }
+    ]
+   },
+   "withoutTools": {
+    "content": "",
+    "toolCalls": [
+     {
+      "id": "seed_0",
+      "type": "function",
+      "function": {
+       "name": "read_file",
+       "arguments": "{\"path\":\"b\"}"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "text": "<tool_call\n  foo=1>{'name': 'listDirectory', 'arguments': {}}</tool_call> trailing",
+   "withTools": {
+    "content": "trailing",
+    "toolCalls": [
+     {
+      "id": "seed_0",
+      "type": "function",
+      "function": {
+       "name": "listDirectory",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   "withoutTools": {
+    "content": "trailing",
+    "toolCalls": [
+     {
+      "id": "seed_0",
+      "type": "function",
+      "function": {
+       "name": "listDirectory",
+       "arguments": "{}"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "text": "<tool>not json</tool> text",
+   "withTools": {
+    "content": "<tool>not json</tool> text",
+    "toolCalls": null
+   },
+   "withoutTools": {
+    "content": "<tool>not json</tool> text",
+    "toolCalls": null
+   }
+  },
+  {
+   "text": "Text before <tool>{\"name\": \"unknown_tool\"}</tool> after\n\n\n\nmore",
+   "withTools": {
+    "content": "Text before  after\n\nmore",
+    "toolCalls": [
+     {
+      "id": "seed_0",
+      "type": "function",
+      "function": {
+       "name": "unknown_tool",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   "withoutTools": {
+    "content": "Text before  after\n\nmore",
+    "toolCalls": [
+     {
+      "id": "seed_0",
+      "type": "function",
+      "function": {
+       "name": "unknown_tool",
+       "arguments": "{}"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "text": "<tool_callx>{\"name\":\"x\"}</tool_callx> <tool>{\"name\": \"read_file\", \"arguments\": null, \"_nonce\": null}</tool>",
+   "withTools": {
+    "content": "<tool_callx>{\"name\":\"x\"}</tool_callx> <tool>{\"name\": \"read_file\", \"arguments\": null, \"_nonce\": null}</tool>",
+    "toolCalls": null
+   },
+   "withoutTools": {
+    "content": "<tool_callx>{\"name\":\"x\"}</tool_callx>",
+    "toolCalls": [
+     {
+      "id": "seed_0",
+      "type": "function",
+      "function": {
+       "name": "read_file",
+       "arguments": "null"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "text": "<tool>{\"name\":\"get_weather\"} unterminated",
+   "withTools": {
+    "content": "<tool>{\"name\":\"get_weather\"} unterminated",
+    "toolCalls": null
+   },
+   "withoutTools": {
+    "content": "<tool>{\"name\":\"get_weather\"} unterminated",
+    "toolCalls": null
+   }
+  },
+  {
+   "text": "line1\n  <tool>{\"name\":\"read_file\",\"arguments\":{}}</tool>  \nline3",
+   "withTools": {
+    "content": "line1\nline3",
+    "toolCalls": [
+     {
+      "id": "seed_0",
+      "type": "function",
+      "function": {
+       "name": "read_file",
+       "arguments": "{}"
+      }
+     }
+    ]
+   },
+   "withoutTools": {
+    "content": "line1\nline3",
+    "toolCalls": [
+     {
+      "id": "seed_0",
+      "type": "function",
+      "function": {
+       "name": "read_file",
+       "arguments": "{}"
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

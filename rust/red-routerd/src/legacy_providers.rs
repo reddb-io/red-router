@@ -1191,6 +1191,7 @@ pub async fn import(
         // WebSocket token apart in the provider data; it joins the credential.
         let muse_spark = matches!(provider.as_str(), "muse-spark-web" | "ms-web");
         let mut muse_authorization = None;
+        let mut muse_extra = Vec::new();
         if muse_spark {
             let mut value: serde_json::Value = serde_json::from_str(specific_data.as_deref().filter(|value| !value.trim().is_empty()).unwrap_or("{}")).map_err(|_| "invalid legacy provider configuration")?;
             if let Some(object) = value.as_object_mut() {
@@ -1198,6 +1199,10 @@ pub async fn import(
                     None | Some(serde_json::Value::Null) => {}
                     Some(serde_json::Value::String(token)) => muse_authorization = Some(Zeroizing::new(token)),
                     Some(_) => return Err("invalid legacy Muse Spark authorization"),
+                }
+                // Legacy extraApiKeys: more cookies of the session, rotated.
+                if let Some(serde_json::Value::Array(extra)) = object.remove("extraApiKeys") {
+                    muse_extra = extra.into_iter().filter_map(|value| match value { serde_json::Value::String(value) if !value.trim().is_empty() => Some(value), _ => None }).collect();
                 }
             }
             specific_data = Some(value.to_string());
@@ -1294,7 +1299,7 @@ pub async fn import(
         }
         let stored = Zeroizing::new(text("api_key")?.ok_or("legacy provider credential is missing")?);
         let credential = crate::product::decrypt(&stored, Some(storage_key))?;
-        let credential = if muse_spark { Zeroizing::new(crate::muse_spark_web::adopted_credential(&credential, muse_authorization.as_deref().map(String::as_str))) } else { credential };
+        let credential = if muse_spark { Zeroizing::new(crate::muse_spark_web::adopted_credential(&credential, muse_authorization.as_deref().map(String::as_str), &muse_extra)) } else { credential };
         if credential.is_empty() || credential.len() > 8192 { return Err("invalid legacy provider credential"); }
         let encrypted = crate::control_plane::encrypt(&credential, id, storage_key)?;
         sqlx::query("CREATE TABLE IF NOT EXISTS redrouter_legacy_provider_migration (provider_id TEXT PRIMARY KEY,source_enabled BIGINT NOT NULL)").execute(&mut *target).await.map_err(|_| "cannot initialize provider migration state")?;

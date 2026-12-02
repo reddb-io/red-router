@@ -50,6 +50,7 @@ const ORACLES = {
   "cursor": { script: "cursor-oracle", arg: "source:open-sse", hooks: [], out: `${src}/cursor_oracle.json` },
   "cursor-tools": { script: "cursor-tools-oracle", arg: "source:open-sse", hooks: [], out: `${src}/cursor_tools_oracle.json` },
   "muse-spark-web": { script: "muse-spark-web-oracle", arg: "source:open-sse", hooks: [], out: `${src}/muse_spark_web_oracle.json` },
+  "web-tools": { script: "web-tools-oracle", arg: "source:open-sse", hooks: [], out: `${src}/web_tools_oracle.json` },
   "cursor-text": { script: "cursor-text-oracle", arg: "source:open-sse", hooks: [], out: `${src}/cursor_text_oracle.json` },
   "codex-instructions": { script: "codex-instructions", arg: "module-url:open-sse/config/codexInstructions.ts", hooks: [], out: `${src}/codex_instructions.json` },
   "reasoning-input-policy": { script: "reasoning-policy-oracle", arg: "source:open-sse/services/reasoningInputPolicy.ts", hooks: [], out: `${src}/reasoning_input_policy_oracle.json` },
