@@ -1984,6 +1984,7 @@ mod tests {
                     Delta::Heartbeat => serde_json::json!({"kind":"heartbeat"}),
                     Delta::ToolCallStarted => serde_json::json!({"kind":"tool_call_started"}),
                     Delta::ToolCallCompleted => serde_json::json!({"kind":"tool_call_completed"}),
+                    Delta::TodoWrite(todo) => serde_json::json!({"kind":"native_todo_write","toolCallId":todo.id,"merge":todo.merge,"todos":todo.todos.iter().map(|(content, status)| serde_json::json!({"content":content,"status":status})).collect::<Vec<_>>()}),
                     Delta::KvServerMessage => serde_json::json!({"kind":"kv_server_message"}),
                     Delta::Unknown(field) => serde_json::json!({"kind":"unknown","field":field}),
                 })
