@@ -259,25 +259,25 @@ async fn staged_vertex_service_account_mints_its_bearer_and_serves_gemini() {
             StatusCode::OK
         );
     }
-    let response = client
-        .post(format!("{base}/v1/chat/completions"))
-        .bearer_auth(CLIENT_KEY)
-        .json(&serde_json::json!({"model":"vertex-allowed","messages":[{"role":"user","content":"hi"}]}))
-        .send()
-        .await
-        .unwrap();
+    // A Gemini-protocol route is served on the native Gemini API.
+    let generate = |route: &str| {
+        client
+            .post(format!("{base}/v1beta/models/{route}:generateContent"))
+            .header("x-goog-api-key", CLIENT_KEY)
+            .json(&serde_json::json!({"contents":[{"role":"user","parts":[{"text":"hi"}]}]}))
+            .send()
+    };
+    let response = generate("vertex-allowed").await.unwrap();
     let status = response.status();
     let text = response.text().await.unwrap();
     assert_eq!(status, StatusCode::OK, "{text}");
     let answer: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
-        answer["choices"][0]["message"]["content"],
+        answer["candidates"][0]["content"]["parts"][0]["text"],
         "Hello from Vertex"
     );
     assert_ne!(
-        chat_model(&client, &base, CLIENT_KEY, "vertex-blocked")
-            .await
-            .status(),
+        generate("vertex-blocked").await.unwrap().status(),
         StatusCode::OK
     );
     let requests = requests.lock().unwrap();
