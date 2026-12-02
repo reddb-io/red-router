@@ -135,6 +135,8 @@ pub mod tenant_profiles;
 pub mod tenant_users;
 #[path = "translator_api.rs"]
 pub mod translator_api;
+#[path = "vertex_refresh.rs"]
+mod vertex_refresh;
 #[path = "video_jobs.rs"]
 pub mod video_jobs;
 
@@ -388,6 +390,8 @@ struct OAuthRefreshConfig {
     codebuddy_intl_endpoint: reqwest::Url,
     muse_code_endpoint: reqwest::Url,
     kimi_coding_endpoint: reqwest::Url,
+    /// The Google token endpoint a Vertex service-account assertion buys its bearer at.
+    vertex_endpoint: reqwest::Url,
     /// The test server standing in for every Kiro refresh endpoint.
     kiro_test_endpoint: Option<reqwest::Url>,
     xai_endpoint: reqwest::Url,
@@ -2258,6 +2262,8 @@ impl OAuthRefreshConfig {
                 .map_err(|_| "invalid Muse Code key mint URL")?,
             kimi_coding_endpoint: reqwest::Url::parse(crate::kimi_coding::REFRESH_URL)
                 .map_err(|_| "invalid Kimi Coding refresh URL")?,
+            vertex_endpoint: reqwest::Url::parse(crate::google_service_account::TOKEN_URI)
+                .map_err(|_| "invalid Google token URL")?,
             kiro_test_endpoint: None,
             xai_endpoint: reqwest::Url::parse(XAI_OAUTH_TOKEN_URL)
                 .map_err(|_| "invalid xAI OAuth token URL")?,
@@ -2383,6 +2389,10 @@ impl OAuthRefreshConfig {
         kimi_coding_endpoint.set_path("/kimi-coding-refresh");
         kimi_coding_endpoint.set_query(None);
         kimi_coding_endpoint.set_fragment(None);
+        let mut vertex_endpoint = codex_endpoint.clone();
+        vertex_endpoint.set_path("/vertex-token");
+        vertex_endpoint.set_query(None);
+        vertex_endpoint.set_fragment(None);
         let mut xai_endpoint = codex_endpoint.clone();
         xai_endpoint.set_path("/xai-token");
         xai_endpoint.set_query(None);
@@ -2425,6 +2435,7 @@ impl OAuthRefreshConfig {
             codebuddy_intl_endpoint,
             muse_code_endpoint,
             kimi_coding_endpoint,
+            vertex_endpoint,
             kiro_test_endpoint,
             xai_endpoint,
             xai_client_id: "test-xai-client".to_owned(),
@@ -4036,6 +4047,9 @@ impl ControlPlane {
         }
         if oauth_provider == "cursor" {
             return self.exchange_cursor_token(refresh_token).await;
+        }
+        if oauth_provider == crate::vertex::OAUTH_PROVIDER {
+            return self.exchange_vertex_token(refresh_token).await;
         }
         if let Some(edition) = crate::codebuddy::Edition::of(Some(oauth_provider)) {
             return self.exchange_codebuddy_token(edition, refresh_token).await;
@@ -6172,6 +6186,10 @@ impl ControlPlane {
                     (ProviderProtocol::OpenAi, ProviderProtocol::Antigravity) => {
                         ProviderProtocol::OpenAiToAntigravity
                     }
+                    // Legacy translator: every Gemini-format provider serves chat.
+                    (ProviderProtocol::OpenAi, ProviderProtocol::Gemini) => {
+                        ProviderProtocol::OpenAiToGemini
+                    }
                     // Legacy imageRegistry: these providers serve images beside chat.
                     (ProviderProtocol::OpenAiImages, ProviderProtocol::OpenAi)
                         if crate::image_generation::serves_images(&account.record.provider) =>
@@ -6202,7 +6220,9 @@ impl ControlPlane {
                     // and Hugging Face chat accounts also transcribe.
                     (
                         ProviderProtocol::OpenAiTranscriptions,
-                        ProviderProtocol::OpenAiSpeech | ProviderProtocol::OpenAi,
+                        ProviderProtocol::OpenAiSpeech
+                        | ProviderProtocol::OpenAi
+                        | ProviderProtocol::Gemini,
                     ) if crate::transcription_providers::account_transcribes(
                         &account.record.provider,
                     ) =>
@@ -6249,12 +6269,22 @@ impl ControlPlane {
                     (requested, actual) if requested == actual => requested,
                     _ => return None,
                 };
+                // A Vertex account also carries Claude, Mistral and MaaS models.
+                // An Express key without a project serves Gemini models only;
+                // its request answers the legacy refusal.
+                let valid_model =
+                    if crate::vertex::is_vertex(Some(account.record.provider.as_str())) {
+                        crate::vertex::valid_model(model, false)
+                    } else {
+                        crate::valid_gemini_model(model)
+                    };
                 if matches!(
                     protocol,
                     ProviderProtocol::Gemini
                         | ProviderProtocol::Antigravity
                         | ProviderProtocol::OpenAiToAntigravity
-                ) && !crate::valid_gemini_model(model)
+                        | ProviderProtocol::OpenAiToGemini
+                ) && !valid_model
                 {
                     return None;
                 }
@@ -8090,6 +8120,7 @@ impl ControlPlane {
                         | "muse-code"
                         | "kimi-coding"
                         | "gitlab-duo"
+                        | "vertex"
                 ) {
                     return Err("unsupported OAuth provider");
                 }
@@ -12727,6 +12758,7 @@ impl ControlPlane {
                         | "muse-code"
                         | "kimi-coding"
                         | "gitlab-duo"
+                        | "vertex"
                 ) || record.generation < 0
                     || record.refresh_token_ciphertext.is_empty()
                 {
@@ -14394,7 +14426,9 @@ async fn probe_provider(
         ProviderProtocol::Antigravity => {
             return Err("Antigravity diagnostics require persisted project metadata")
         }
-        ProviderProtocol::OpenAiToAnthropic | ProviderProtocol::OpenAiToAntigravity => {
+        ProviderProtocol::OpenAiToAnthropic
+        | ProviderProtocol::OpenAiToAntigravity
+        | ProviderProtocol::OpenAiToGemini => {
             return Err("translated providers cannot be diagnosed directly")
         }
     };
@@ -14410,6 +14444,10 @@ async fn probe_provider(
         ProviderAuthScheme::XApiKey => request.header("x-api-key", provider.provider_key.clone()),
         ProviderAuthScheme::XGoogApiKey => {
             request.header("x-goog-api-key", provider.provider_key.clone())
+        }
+        // Legacy Vertex Express: the key travels as the `key` query parameter.
+        ProviderAuthScheme::QueryKey => {
+            request.query(&[("key", provider.provider_key.to_str().unwrap_or_default())])
         }
         ProviderAuthScheme::None => request,
         ProviderAuthScheme::Auto => return Err("provider authentication is unresolved"),
@@ -16056,6 +16094,11 @@ fn validate_combo(input: &ComboInput) -> Result<(), &'static str> {
                     | ProviderProtocol::Antigravity
                     | ProviderProtocol::OpenAiToAntigravity
             ) && !crate::valid_gemini_model(&target.model))
+            // A Vertex account in a chat combo also names Claude, Mistral and
+            // MaaS models; the request checks the model it puts in the path.
+            || (protocol == ProviderProtocol::OpenAiToGemini
+                && !crate::valid_gemini_model(&target.model)
+                && !crate::vertex::valid_model(&target.model, false))
         {
             return Err("invalid combo target model");
         }
@@ -16329,6 +16372,9 @@ fn oauth_rotation_group(provider: &str, provider_id: &str) -> Result<String, &'s
         "muse-code" => "muse-code-dca",
         "kimi-coding" => "kimi-coding",
         "gitlab-duo" => "gitlab-duo",
+        // The legacy token cache is keyed by service account, not serialized: each
+        // account mints on its own lease.
+        "vertex" => return Ok(format!("vertex-service-account:{provider_id}")),
         _ => return Err("unsupported OAuth provider"),
     }
     .to_owned())

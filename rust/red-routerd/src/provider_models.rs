@@ -91,7 +91,8 @@ fn client_protocol(protocol: ProviderProtocol) -> Option<&'static str> {
     match protocol {
         ProviderProtocol::OpenAi
         | ProviderProtocol::OpenAiToAnthropic
-        | ProviderProtocol::OpenAiToAntigravity => Some("openai"),
+        | ProviderProtocol::OpenAiToAntigravity
+        | ProviderProtocol::OpenAiToGemini => Some("openai"),
         ProviderProtocol::OpenAiResponses => Some("openai-responses"),
         ProviderProtocol::Anthropic => Some("claude"),
         _ => None,

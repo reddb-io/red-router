@@ -57,6 +57,8 @@ fn registry_url(provider: &str) -> Option<&'static str> {
         "rev-ai" => "https://api.rev.ai/speechtotext/v1",
         "speechmatics" => "https://asr.api.speechmatics.com/v2/jobs",
         "kie" => "https://api.kie.ai",
+        // Legacy vertexTranscribe: the account's publisher model.
+        "vertex" => crate::vertex::EXPRESS_GEMINI_BASE_URL,
         _ => return None,
     })
 }
@@ -79,18 +81,8 @@ pub(crate) fn transcription_only_url(provider: &str) -> Option<&'static str> {
 pub(crate) fn account_transcribes(provider: &str) -> bool {
     matches!(
         provider,
-        "deepgram" | "soniox" | "nvidia" | "huggingface" | "kie"
+        "deepgram" | "soniox" | "nvidia" | "huggingface" | "kie" | "vertex"
     )
-}
-
-/// The refusal of a transcription model whose provider has no native
-/// credential: Vertex transcription needs a Google service-account
-/// credential, which a native account does not hold.
-pub(crate) fn unserved_provider(model: &str) -> Option<String> {
-    let (prefix, _) = js_trim(model).split_once('/')?;
-    (prefix == "vertex").then(|| {
-        "Transcription provider vertex is not served by the native router: it needs a Vertex service-account credential".to_owned()
-    })
 }
 
 /// Whether an attempt on the provider runs its legacy transcription handler.
@@ -103,7 +95,7 @@ pub(crate) fn serves(provider: &str) -> bool {
 /// registry's.
 pub(crate) fn base_url(provider: &str, upstream: &reqwest::Url) -> Option<String> {
     let registry = registry_url(provider)?;
-    if transcription_only_url(provider).is_some() || provider == "kie" {
+    if transcription_only_url(provider).is_some() || matches!(provider, "kie" | "vertex") {
         return Some(upstream.as_str().trim_end_matches('/').to_owned());
     }
     if provider == "deepgram" {
@@ -297,6 +289,8 @@ pub(crate) struct Request {
     pub(crate) key: String,
     pub(crate) model: String,
     pub(crate) payload: Vec<u8>,
+    /// The key is the `key` query parameter (a Vertex Express account).
+    pub(crate) query_key: bool,
 }
 
 /// Run the legacy handler of the attempt's provider; its outcome as the
@@ -313,6 +307,13 @@ pub(crate) async fn execute(
                 allow_private,
                 started: std::time::Instant::now(),
             };
+            if request.provider == "vertex" {
+                return Ok(response(
+                    vertex(&mut transport, &request, &upload)
+                        .await
+                        .map_err(|Thrown| false)?,
+                ));
+            }
             run(
                 &mut transport,
                 &request.provider,
@@ -389,6 +390,47 @@ async fn run<T: Transport>(
             format!("No transcription provider found for model \"{provider}/{model}\""),
         )),
     }
+}
+
+/// Legacy `vertexTranscribe` and its handler: the upload inline with the
+/// instruction, the joined text as `{text}`, and a failure as the handler's
+/// own error with the call's status (`Vertex transcription failed: ...`).
+async fn vertex<T: Transport>(transport: &mut T, request: &Request, upload: &Upload) -> Flow {
+    let failed = |status: u16, message: &str| {
+        Outcome::Local(status, format!("Vertex transcription failed: {message}"))
+    };
+    let Ok(base) = reqwest::Url::parse(&request.base_url) else {
+        return Ok(failed(500, crate::vertex::MEDIA_NO_CREDENTIAL));
+    };
+    let (url, headers) = match crate::vertex::media_request(
+        &base,
+        &request.key,
+        request.query_key,
+        &request.model,
+        "generateContent",
+    ) {
+        Ok(built) => built,
+        Err(message) => return Ok(failed(500, message)),
+    };
+    let option = |name: &str| upload.options.get(name).and_then(Value::as_str);
+    let audio = base64::engine::general_purpose::STANDARD.encode(&upload.bytes);
+    let body = crate::vertex::transcription_body(
+        &audio,
+        Some(upload.content_type.as_str()),
+        option("prompt"),
+        option("language"),
+    );
+    let answer = transport
+        .send(Exchange::post(url, headers, body.to_string().into_bytes()))
+        .await?;
+    if !answer.ok() {
+        let message = crate::vertex::media_error_message(answer.status, &answer.body);
+        return Ok(failed(answer.status, &message));
+    }
+    let data = answer.json()?;
+    Ok(Outcome::Transcript(
+        serde_json::json!({"text": crate::vertex::transcript_text(&data)}).to_string(),
+    ))
 }
 
 // ---------------------------------------------------------------- shaping
@@ -1483,8 +1525,6 @@ mod tests {
         assert!(account_transcribes("kie"));
         let own = crate::audio_transcription::SELF_HOSTED_STT;
         assert!(transcription_only_url(own).is_some() && !serves(own));
-        assert!(unserved_provider("vertex/gemini-2.5-flash").is_some());
-        assert_eq!(unserved_provider("openai/whisper-1"), None);
         assert_eq!(
             kie_text(&serde_json::json!({"text": "top", "data": {"response": {"text": 5}}})),
             "top"
@@ -1510,6 +1550,7 @@ mod tests {
                 key: "k".to_owned(),
                 model: "nova-3".to_owned(),
                 payload: b"{}".to_vec(),
+                query_key: false,
             },
             false,
         )

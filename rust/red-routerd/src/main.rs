@@ -125,12 +125,13 @@ async fn run(
                 | "adopt-legacy-gitlab-duo"
                 | "adopt-legacy-qoder"
                 | "adopt-legacy-qoder-cn"
+                | "adopt-legacy-vertex"
         )
     ) {
         let flag = args.next();
         let id = args.next();
         if flag.as_deref() != Some("--offline-confirmed") || id.is_none() || args.next().is_some() {
-            return Err("usage: red-routerd adopt-legacy-codex|adopt-legacy-claude|adopt-legacy-antigravity|adopt-legacy-xai|adopt-legacy-openference|adopt-legacy-github|adopt-legacy-cline|adopt-legacy-kiro|adopt-legacy-cursor|adopt-legacy-qoder|adopt-legacy-qoder-cn|adopt-legacy-gitlab-duo|adopt-legacy-kimi-coding|adopt-legacy-muse-code|adopt-legacy-codebuddy-cn|adopt-legacy-codebuddy-intl --offline-confirmed PROVIDER_ID (set RED_ROUTER_MIGRATION_DEST_PATH, STORAGE_ENCRYPTION_KEY and optionally RED_ROUTER_LEGACY_STORAGE_ENCRYPTION_KEY; stop all servers first)".into());
+            return Err("usage: red-routerd adopt-legacy-codex|adopt-legacy-claude|adopt-legacy-antigravity|adopt-legacy-xai|adopt-legacy-openference|adopt-legacy-github|adopt-legacy-cline|adopt-legacy-kiro|adopt-legacy-cursor|adopt-legacy-qoder|adopt-legacy-qoder-cn|adopt-legacy-gitlab-duo|adopt-legacy-kimi-coding|adopt-legacy-muse-code|adopt-legacy-codebuddy-cn|adopt-legacy-codebuddy-intl|adopt-legacy-vertex --offline-confirmed PROVIDER_ID (set RED_ROUTER_MIGRATION_DEST_PATH, STORAGE_ENCRYPTION_KEY and optionally RED_ROUTER_LEGACY_STORAGE_ENCRYPTION_KEY; stop all servers first)".into());
         }
         let destination = env::var_os("RED_ROUTER_MIGRATION_DEST_PATH")
             .ok_or("RED_ROUTER_MIGRATION_DEST_PATH is required")?;
@@ -259,6 +260,15 @@ async fn run(
             }
             Some("adopt-legacy-kimi-coding") => {
                 red_routerd::legacy_providers::adopt_kimi_coding(
+                    std::path::Path::new(&destination),
+                    id.as_deref().unwrap_or_default(),
+                    &secret,
+                    &legacy_secret,
+                )
+                .await?
+            }
+            Some("adopt-legacy-vertex") => {
+                red_routerd::legacy_providers::adopt_vertex(
                     std::path::Path::new(&destination),
                     id.as_deref().unwrap_or_default(),
                     &secret,
@@ -623,7 +633,7 @@ async fn run(
         return red_routerd::mcp_stdio::run().await;
     }
     if args.next().is_some() || !matches!(command.as_deref(), None | Some("set-upstream")) {
-        return Err("usage: red-routerd [set-upstream|mcp-stdio|fastllm-route-plan|inspect-legacy-sqlite|migrate-legacy|import-legacy-pricing|import-legacy-keys|import-legacy-models|import-legacy-aliases|import-legacy-provider|archive-legacy-usage|stage-legacy-provider-records|adopt-legacy-quota-state|adopt-legacy-codex|adopt-legacy-claude|adopt-legacy-antigravity|adopt-legacy-xai|adopt-legacy-openference|adopt-legacy-github|adopt-legacy-cline|adopt-legacy-kiro|adopt-legacy-cursor|adopt-legacy-qoder|adopt-legacy-qoder-cn|adopt-legacy-gitlab-duo|adopt-legacy-kimi-coding|adopt-legacy-muse-code|adopt-legacy-codebuddy-cn|adopt-legacy-codebuddy-intl|list-usage-reservations|reconcile-usage|cancel-undispatched]".into());
+        return Err("usage: red-routerd [set-upstream|mcp-stdio|fastllm-route-plan|inspect-legacy-sqlite|migrate-legacy|import-legacy-pricing|import-legacy-keys|import-legacy-models|import-legacy-aliases|import-legacy-provider|archive-legacy-usage|stage-legacy-provider-records|adopt-legacy-quota-state|adopt-legacy-codex|adopt-legacy-claude|adopt-legacy-antigravity|adopt-legacy-xai|adopt-legacy-openference|adopt-legacy-github|adopt-legacy-cline|adopt-legacy-kiro|adopt-legacy-cursor|adopt-legacy-qoder|adopt-legacy-qoder-cn|adopt-legacy-gitlab-duo|adopt-legacy-kimi-coding|adopt-legacy-muse-code|adopt-legacy-codebuddy-cn|adopt-legacy-codebuddy-intl|adopt-legacy-vertex|list-usage-reservations|reconcile-usage|cancel-undispatched]".into());
     }
     let address: SocketAddr = env::var("RED_ROUTER_LISTEN")
         .unwrap_or_else(|_| "127.0.0.1:19091".into())

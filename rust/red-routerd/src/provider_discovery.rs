@@ -1123,6 +1123,10 @@ impl ControlPlane {
             ProviderAuthScheme::XGoogApiKey => {
                 request.header("x-goog-api-key", live.provider_key.clone())
             }
+            // Legacy Vertex Express: the key travels as the `key` query parameter.
+            ProviderAuthScheme::QueryKey => {
+                request.query(&[("key", live.provider_key.to_str().unwrap_or_default())])
+            }
             ProviderAuthScheme::None => request,
             ProviderAuthScheme::Auto => return Err("unsupported_connection"),
         };
@@ -1554,6 +1558,10 @@ impl ControlPlane {
             ProviderAuthScheme::XApiKey => request.header("x-api-key", live.provider_key.clone()),
             ProviderAuthScheme::XGoogApiKey => {
                 request.header("x-goog-api-key", live.provider_key.clone())
+            }
+            // Legacy Vertex Express: the key travels as the `key` query parameter.
+            ProviderAuthScheme::QueryKey => {
+                request.query(&[("key", live.provider_key.to_str().unwrap_or_default())])
             }
             ProviderAuthScheme::None => request,
             ProviderAuthScheme::Auto => return Probe::Skipped,
