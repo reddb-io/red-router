@@ -1,5 +1,6 @@
 //! RedRouter's Rust proxy and production-backend migration target.
 mod a2a;
+mod a2a_skills;
 mod account_health;
 pub mod account_rotation;
 pub mod accounting;

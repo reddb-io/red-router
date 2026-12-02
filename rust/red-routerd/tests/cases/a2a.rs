@@ -110,6 +110,7 @@ async fn a2a_tasks_run_through_the_chat_path_and_stay_owner_scoped() {
         .unwrap();
     assert_eq!(card["url"], format!("{base}/a2a"));
     assert_eq!(card["skills"][0]["id"], "smart-routing");
+    assert_eq!(card["skills"].as_array().unwrap().len(), 6);
     let v1: serde_json::Value = client
         .get(format!("{base}/.well-known/agent-card.json"))
         .send()
@@ -431,6 +432,102 @@ async fn a2a_tasks_run_through_the_chat_path_and_stay_owner_scoped() {
     assert_eq!(
         last,
         serde_json::json!({"timestamp": last["timestamp"], "state":"cancelled","message":"Cancelled by client"})
+    );
+
+    // The report skills answer from the key's tenant.
+    let report = |skill: &str, content: &str, metadata: serde_json::Value| {
+        serde_json::json!({
+            "jsonrpc":"2.0","id":"r","method":"message/send",
+            "params":{"skill":skill,"message":{"content":content},"metadata":metadata}
+        })
+    };
+    let text = |body: &serde_json::Value| {
+        body["result"]["artifacts"][0]["content"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let (status, body) = json(
+        rpc(
+            Some(RUST_CLIENT_KEY),
+            report(
+                "list-capabilities",
+                "what can you do?",
+                serde_json::json!({}),
+            ),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(text(&body).starts_with("# RedRouter Agent Skills Catalog"));
+    assert_eq!(body["result"]["metadata"]["source"], "agent-skills-catalog");
+    let (_, body) = json(
+        rpc(
+            Some(RUST_CLIENT_KEY),
+            report(
+                "health-report",
+                "is everything healthy?",
+                serde_json::json!({}),
+            ),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert!(text(&body).starts_with("Health report: "), "{body}");
+    assert_eq!(body["result"]["metadata"]["providerSummary"]["total"], 1);
+    let (_, body) = json(
+        rpc(
+            Some(RUST_CLIENT_KEY),
+            report("cost-analysis", "spend this week", serde_json::json!({})),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert!(
+        text(&body).starts_with("Cost analysis for range: 7d"),
+        "{body}"
+    );
+    let (_, body) = json(
+        rpc(
+            Some(RUST_CLIENT_KEY),
+            report(
+                "quota-management",
+                "suggest a free combo",
+                serde_json::json!({}),
+            ),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        body["result"]["metadata"]["queryType"], "free_suggestion",
+        "{body}"
+    );
+    assert_eq!(body["result"]["metadata"]["freeCombos"], 0);
+    let (_, body) = json(
+        rpc(
+            Some(RUST_CLIENT_KEY),
+            report(
+                "provider-discovery",
+                "anything",
+                serde_json::json!({"capability":"chat"}),
+            ),
+        )
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(body["result"]["metadata"]["capability"], "chat", "{body}");
+    assert!(
+        body["result"]["metadata"]["totalCandidates"]
+            .as_u64()
+            .unwrap()
+            > 0
     );
     upstream_task.abort();
     gateway_task.abort();

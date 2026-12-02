@@ -1,0 +1,1645 @@
+{
+ "cost": [
+  [
+   "How much this week?",
+   null,
+   {
+    "summary": {
+     "totalCost": 12.3456,
+     "totalRequests": 1234,
+     "fallbackRatePct": 12.5
+    },
+    "byProvider": {
+     "openai": {
+      "requests": 1000,
+      "cost": 10.5,
+      "tokens": 5000,
+      "completionTokens": 7
+     },
+     "anthropic": {
+      "count": 200,
+      "totalCost": 1.8
+     },
+     "groq": {
+      "totalRequests": "34",
+      "cost": "0.0456"
+     }
+    },
+    "byModel": {
+     "gpt-x": {
+      "requests": 900,
+      "cost": 9
+     },
+     "claude-y": {
+      "requests": 300,
+      "cost": 3.3456,
+      "promptTokens": 10,
+      "completionTokens": 20
+     }
+    }
+   },
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Cost analysis for range: 7d\nTotal cost: $12.35\nTotal requests: 1,234\nFallback rate: 12.50%\n\nTop providers:\n1. openai - $10.50 (1,000 requests)\n2. anthropic - $1.80 (200 requests)\n3. groq - $0.0456 (34 requests)\n\nSavings opportunities:\n- Review openai: it is the largest provider cost at $10.50.\n- Check model gpt-x: it is the largest model cost at $9.00.\n- Fallback rate is 12.5%; tune combo priority or quota strategy to avoid expensive fallback paths."
+     }
+    ],
+    "metadata": {
+     "range": "7d",
+     "totalCost": 12.3456,
+     "totalRequests": 1234,
+     "providerCosts": [
+      {
+       "id": "openai",
+       "requests": 1000,
+       "cost": 10.5,
+       "tokens": 5007
+      },
+      {
+       "id": "anthropic",
+       "requests": 200,
+       "cost": 1.8,
+       "tokens": 0
+      },
+      {
+       "id": "groq",
+       "requests": 34,
+       "cost": 0.0456,
+       "tokens": 0
+      }
+     ],
+     "modelCosts": [
+      {
+       "id": "gpt-x",
+       "requests": 900,
+       "cost": 9,
+       "tokens": 0
+      },
+      {
+       "id": "claude-y",
+       "requests": 300,
+       "cost": 3.3456,
+       "tokens": 30
+      }
+     ],
+     "savings": [
+      "Review openai: it is the largest provider cost at $10.50.",
+      "Check model gpt-x: it is the largest model cost at $9.00.",
+      "Fallback rate is 12.5%; tune combo priority or quota strategy to avoid expensive fallback paths."
+     ]
+    }
+   }
+  ],
+  [
+   "today please",
+   null,
+   {
+    "summary": {},
+    "byProvider": {},
+    "byModel": {}
+   },
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Cost analysis for range: 1d\nTotal cost: $0.00\nTotal requests: 0\nFallback rate: 0.00%\n\nTop providers:\nNo provider cost data available.\n\nSavings opportunities:\n- No obvious cost-saving opportunity was detected in this range."
+     }
+    ],
+    "metadata": {
+     "range": "1d",
+     "totalCost": 0,
+     "totalRequests": 0,
+     "providerCosts": [],
+     "modelCosts": [],
+     "savings": [
+      "No obvious cost-saving opportunity was detected in this range."
+     ]
+    }
+   }
+  ],
+  [
+   "quarter view",
+   {
+    "range": "custom"
+   },
+   {
+    "summary": {
+     "totalCost": 0.004,
+     "requests": 3,
+     "fallbackRatePct": 0
+    },
+    "byProvider": {
+     "a": {
+      "requests": 3,
+      "cost": 0.004
+     }
+    },
+    "byModel": []
+   },
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Cost analysis for range: custom\nTotal cost: $0.004000\nTotal requests: 3\nFallback rate: 0.00%\n\nTop providers:\n1. a - $0.004000 (3 requests)\n\nSavings opportunities:\n- Review a: it is the largest provider cost at $0.004000."
+     }
+    ],
+    "metadata": {
+     "range": "custom",
+     "totalCost": 0.004,
+     "totalRequests": 3,
+     "providerCosts": [
+      {
+       "id": "a",
+       "requests": 3,
+       "cost": 0.004,
+       "tokens": 0
+      }
+     ],
+     "modelCosts": [],
+     "savings": [
+      "Review a: it is the largest provider cost at $0.004000."
+     ]
+    }
+   }
+  ],
+  [
+   "year to date",
+   null,
+   {
+    "summary": {
+     "totalCost": 0.5
+    }
+   },
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Cost analysis for range: ytd\nTotal cost: $0.5000\nTotal requests: 0\nFallback rate: 0.00%\n\nTop providers:\nNo provider cost data available.\n\nSavings opportunities:\n- No obvious cost-saving opportunity was detected in this range."
+     }
+    ],
+    "metadata": {
+     "range": "ytd",
+     "totalCost": 0.5,
+     "totalRequests": 0,
+     "providerCosts": [],
+     "modelCosts": [],
+     "savings": [
+      "No obvious cost-saving opportunity was detected in this range."
+     ]
+    }
+   }
+  ],
+  [
+   "last 90d",
+   null,
+   "fail",
+   {
+    "error": "API [503]: down"
+   }
+  ],
+  [
+   "",
+   {
+    "range": "  "
+   },
+   {
+    "summary": {
+     "totalCost": 1000000.126,
+     "totalRequests": 1234567
+    },
+    "byProvider": {
+     "big": {
+      "requests": 1234567,
+      "cost": 1000000.126
+     }
+    }
+   },
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Cost analysis for range: 30d\nTotal cost: $1000000.13\nTotal requests: 1,234,567\nFallback rate: 0.00%\n\nTop providers:\n1. big - $1000000.13 (1,234,567 requests)\n\nSavings opportunities:\n- Review big: it is the largest provider cost at $1000000.13."
+     }
+    ],
+    "metadata": {
+     "range": "30d",
+     "totalCost": 1000000.126,
+     "totalRequests": 1234567,
+     "providerCosts": [
+      {
+       "id": "big",
+       "requests": 1234567,
+       "cost": 1000000.126,
+       "tokens": 0
+      }
+     ],
+     "modelCosts": [],
+     "savings": [
+      "Review big: it is the largest provider cost at $1000000.13."
+     ]
+    }
+   }
+  ]
+ ],
+ "health": [
+  [
+   {
+    "status": "healthy",
+    "providerHealth": {
+     "openai": {
+      "state": "CLOSED",
+      "failures": 0
+     },
+     "groq": {
+      "state": "OPEN",
+      "failures": 5,
+      "retryAfterMs": 12400,
+      "lastFailure": "2026-03-04T05:00:00Z"
+     },
+     "kiro": {
+      "state": "HALF_OPEN"
+     }
+    },
+    "rateLimitStatus": {
+     "openai:k1": {
+      "queued": 2,
+      "running": 1,
+      "maxConcurrent": 4
+     },
+     "idle": {
+      "queued": 0,
+      "running": 0
+     },
+     "groq:k": {
+      "queued": 0,
+      "running": 7,
+      "maxConcurrent": 8
+     }
+    },
+    "lockouts": {
+     "m1": {}
+    }
+   },
+   {
+    "totalRequests": 123456,
+    "p95": 812.6
+   },
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Health report: degraded\nProviders healthy: 1/3\nActive rate limit queues: 2\nActive lockouts: 1\nRecent requests: 123,456\np95 latency: 813ms\n\nDegraded providers:\n- groq: OPEN (5 failures, retry in 12s)\n- kiro: HALF_OPEN (0 failures)"
+     }
+    ],
+    "metadata": {
+     "status": "degraded",
+     "providerSummary": {
+      "total": 3,
+      "healthy": 1,
+      "degradedCount": 2
+     },
+     "degradedProviders": [
+      {
+       "provider": "groq",
+       "state": "OPEN",
+       "failures": 5,
+       "retryAfterMs": 12400,
+       "lastFailure": "2026-03-04T05:00:00Z"
+      },
+      {
+       "provider": "kiro",
+       "state": "HALF_OPEN"
+      }
+     ],
+     "activeRateLimits": [
+      {
+       "key": "groq:k",
+       "queued": 0,
+       "running": 7,
+       "maxConcurrent": 8
+      },
+      {
+       "key": "openai:k1",
+       "queued": 2,
+       "running": 1,
+       "maxConcurrent": 4
+      }
+     ],
+     "lockoutCount": 1,
+     "telemetry": {
+      "totalRequests": 123456,
+      "p95": 812.6
+     }
+    }
+   }
+  ],
+  [
+   {
+    "status": "ok",
+    "providerHealth": {},
+    "rateLimitStatus": {},
+    "lockouts": {}
+   },
+   "fail",
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Health report: ok\nProviders healthy: 0/0\nActive rate limit queues: 0\nActive lockouts: 0\nRecent requests: 0\np95 latency: 0ms\n\nDegraded providers:\n- No degraded providers."
+     }
+    ],
+    "metadata": {
+     "status": "ok",
+     "providerSummary": {
+      "total": 0,
+      "healthy": 0,
+      "degradedCount": 0
+     },
+     "degradedProviders": [],
+     "activeRateLimits": [],
+     "lockoutCount": 0,
+     "telemetry": {}
+    }
+   }
+  ],
+  [
+   {
+    "providerHealth": {
+     "a": {
+      "state": "CLOSED"
+     }
+    }
+   },
+   {
+    "totalRequests": "9",
+    "p95": null
+   },
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Health report: healthy\nProviders healthy: 1/1\nActive rate limit queues: 0\nActive lockouts: 0\nRecent requests: 0\np95 latency: 0ms\n\nDegraded providers:\n- No degraded providers."
+     }
+    ],
+    "metadata": {
+     "status": "healthy",
+     "providerSummary": {
+      "total": 1,
+      "healthy": 1,
+      "degradedCount": 0
+     },
+     "degradedProviders": [],
+     "activeRateLimits": [],
+     "lockoutCount": 0,
+     "telemetry": {
+      "totalRequests": "9",
+      "p95": null
+     }
+    }
+   }
+  ],
+  [
+   "fail",
+   {
+    "totalRequests": 1
+   },
+   {
+    "error": "API [503]: down"
+   }
+  ]
+ ],
+ "quota": [
+  [
+   "Which provider has the most quota? ranking",
+   {
+    "providers": [
+     {
+      "provider": "openai",
+      "quotaTotal": 10000,
+      "quotaUsed": 2500,
+      "percentRemaining": 75,
+      "tokenStatus": "valid"
+     },
+     {
+      "provider": "groq",
+      "quotaTotal": 1000,
+      "quotaUsed": 950,
+      "percentRemaining": 5,
+      "tokenStatus": "valid"
+     },
+     {
+      "provider": "local",
+      "quotaTotal": null,
+      "quotaUsed": 12,
+      "percentRemaining": 100,
+      "tokenStatus": "unknown"
+     },
+     {
+      "provider": "gemini",
+      "quotaTotal": 1234567,
+      "quotaUsed": 0,
+      "percentRemaining": 100,
+      "tokenStatus": "expired"
+     }
+    ]
+   },
+   {
+    "combos": []
+   },
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "**Quota Ranking (most available first):**\n1. **local** — unlimited remaining (n/a)\n2. **gemini** — 1,234,567 remaining (100%)\n3. **openai** — 7,500 remaining (75%)\n4. **groq** — 50 remaining (5%)"
+     }
+    ],
+    "metadata": {
+     "queryType": "ranking",
+     "providers": [
+      "local",
+      "gemini",
+      "openai",
+      "groq"
+     ]
+    }
+   }
+  ],
+  [
+   "suggest something FREE",
+   {
+    "providers": [
+     {
+      "provider": "openai",
+      "quotaTotal": 10000,
+      "quotaUsed": 2500,
+      "percentRemaining": 75,
+      "tokenStatus": "valid"
+     },
+     {
+      "provider": "groq",
+      "quotaTotal": 1000,
+      "quotaUsed": 950,
+      "percentRemaining": 5,
+      "tokenStatus": "valid"
+     },
+     {
+      "provider": "local",
+      "quotaTotal": null,
+      "quotaUsed": 12,
+      "percentRemaining": 100,
+      "tokenStatus": "unknown"
+     },
+     {
+      "provider": "gemini",
+      "quotaTotal": 1234567,
+      "quotaUsed": 0,
+      "percentRemaining": 100,
+      "tokenStatus": "expired"
+     }
+    ]
+   },
+   {
+    "combos": [
+     {
+      "id": "c1",
+      "name": "Free Tier Mix"
+     },
+     {
+      "id": "c2",
+      "name": "paid"
+     },
+     {
+      "id": "c3",
+      "name": "gratis-pack"
+     },
+     {
+      "id": "c4"
+     }
+    ]
+   },
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "**Free combos available:**\n- **Free Tier Mix** (ID: c1)\n- **gratis-pack** (ID: c3)"
+     }
+    ],
+    "metadata": {
+     "queryType": "free_suggestion",
+     "freeCombos": 2
+    }
+   }
+  ],
+  [
+   "free please",
+   {
+    "providers": [
+     {
+      "provider": "openai",
+      "quotaTotal": 10000,
+      "quotaUsed": 2500,
+      "percentRemaining": 75,
+      "tokenStatus": "valid"
+     },
+     {
+      "provider": "groq",
+      "quotaTotal": 1000,
+      "quotaUsed": 950,
+      "percentRemaining": 5,
+      "tokenStatus": "valid"
+     },
+     {
+      "provider": "local",
+      "quotaTotal": null,
+      "quotaUsed": 12,
+      "percentRemaining": 100,
+      "tokenStatus": "unknown"
+     },
+     {
+      "provider": "gemini",
+      "quotaTotal": 1234567,
+      "quotaUsed": 0,
+      "percentRemaining": 100,
+      "tokenStatus": "expired"
+     }
+    ]
+   },
+   [],
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "No free combos configured. Consider adding providers with free tiers (Gemini, Groq, etc.)."
+     }
+    ],
+    "metadata": {
+     "queryType": "free_suggestion",
+     "freeCombos": 0
+    }
+   }
+  ],
+  [
+   "give me a summary",
+   {
+    "providers": [
+     {
+      "provider": "openai",
+      "quotaTotal": 10000,
+      "quotaUsed": 2500,
+      "percentRemaining": 75,
+      "tokenStatus": "valid"
+     },
+     {
+      "provider": "groq",
+      "quotaTotal": 1000,
+      "quotaUsed": 950,
+      "percentRemaining": 5,
+      "tokenStatus": "valid"
+     },
+     {
+      "provider": "local",
+      "quotaTotal": null,
+      "quotaUsed": 12,
+      "percentRemaining": 100,
+      "tokenStatus": "unknown"
+     },
+     {
+      "provider": "gemini",
+      "quotaTotal": 1234567,
+      "quotaUsed": 0,
+      "percentRemaining": 100,
+      "tokenStatus": "expired"
+     }
+    ]
+   },
+   "fail",
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "**Quota Summary (4 providers):**\n- Total used: 3,462 / 1,245,567\n- **openai:** 2,500 / 10,000 (valid)\n- **groq:** 950 / 1,000 (valid)\n- **local:** 12 / ∞ (valid)\n- **gemini:** 0 / 1,234,567 (expired)\n\n⚠️ **Warning:** groq at or below 10% remaining"
+     }
+    ],
+    "metadata": {
+     "queryType": "summary",
+     "providerCount": 4,
+     "warnings": 1
+    }
+   }
+  ],
+  [
+   "summary",
+   "fail",
+   "fail",
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "**Quota Summary (0 providers):**\n- Total used: 0 / 0\n"
+     }
+    ],
+    "metadata": {
+     "queryType": "summary",
+     "providerCount": 0,
+     "warnings": 0
+    }
+   }
+  ],
+  [
+   "best?",
+   {
+    "providers": []
+   },
+   {
+    "combos": []
+   },
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "**Quota Ranking (most available first):**\n"
+     }
+    ],
+    "metadata": {
+     "queryType": "ranking",
+     "providers": []
+    }
+   }
+  ]
+ ],
+ "connections": [
+  {
+   "provider": "openai",
+   "isActive": true
+  },
+  {
+   "provider": "groq",
+   "isActive": false
+  },
+  {
+   "provider": "ollama",
+   "isActive": null
+  },
+  {
+   "name": "no provider"
+  }
+ ],
+ "breakers": [
+  {
+   "name": "openai",
+   "state": "CLOSED"
+  },
+  {
+   "name": "groq",
+   "state": "OPEN"
+  },
+  {
+   "name": "anthropic",
+   "state": "HALF_OPEN"
+  }
+ ],
+ "discovery": [
+  [
+   "which can do image generation?",
+   null,
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Provider discovery for capability: images\nRecommended provider: DeepAI (deepai)\n\n1. DeepAI (deepai) - unknown, not configured, 1 catalog models\n2. Magnific (magnific) - unknown, not configured, 0 catalog models\n3. Fal.ai (fal-ai) - unknown, not configured, 0 catalog models\n4. Stability AI (stability-ai) - unknown, not configured, 0 catalog models\n5. Black Forest Labs (black-forest-labs) - unknown, not configured, 0 catalog models\n6. Recraft (recraft) - unknown, not configured, 0 catalog models\n7. Topaz (topaz) - unknown, not configured, 0 catalog models\n8. Segmind (segmind) - unknown, not configured, 0 catalog models"
+     }
+    ],
+    "metadata": {
+     "capability": "images",
+     "totalCandidates": 8,
+     "configuredCandidates": 0,
+     "recommendedProvider": "deepai",
+     "candidates": [
+      {
+       "id": "deepai",
+       "name": "DeepAI",
+       "capabilities": [
+        "chat",
+        "images"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 1
+      },
+      {
+       "id": "magnific",
+       "name": "Magnific",
+       "capabilities": [
+        "images"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "fal-ai",
+       "name": "Fal.ai",
+       "capabilities": [
+        "images"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "stability-ai",
+       "name": "Stability AI",
+       "capabilities": [
+        "images"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "black-forest-labs",
+       "name": "Black Forest Labs",
+       "capabilities": [
+        "images"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "recraft",
+       "name": "Recraft",
+       "capabilities": [
+        "images"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "topaz",
+       "name": "Topaz",
+       "capabilities": [
+        "images"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "segmind",
+       "name": "Segmind",
+       "capabilities": [
+        "images",
+        "video"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      }
+     ]
+    }
+   }
+  ],
+  [
+   "find healthy providers for embeddings",
+   null,
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Provider discovery for capability: embeddings\nRecommended provider: Voyage AI (voyage-ai)\n\n1. Voyage AI (voyage-ai) - unknown, not configured, 0 catalog models\n2. Jina AI (Foundation API) (jina-ai) - unknown, not configured, 0 catalog models"
+     }
+    ],
+    "metadata": {
+     "capability": "embeddings",
+     "totalCandidates": 2,
+     "configuredCandidates": 0,
+     "recommendedProvider": "voyage-ai",
+     "candidates": [
+      {
+       "id": "voyage-ai",
+       "name": "Voyage AI",
+       "capabilities": [
+        "embeddings",
+        "rerank"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "jina-ai",
+       "name": "Jina AI (Foundation API)",
+       "capabilities": [
+        "embeddings",
+        "rerank"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      }
+     ]
+    }
+   }
+  ],
+  [
+   "local self-hosted please",
+   null,
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Provider discovery for capability: local\nRecommended provider: MLX Gemma 26B (mlx-gemma)\n\n1. MLX Gemma 26B (mlx-gemma) - unknown, not configured, 1 catalog models\n2. MLX Qwen 3.8 27B (mlx-qwen) - unknown, not configured, 1 catalog models\n3. Ollama (ollama-local) - unknown, not configured, 0 catalog models\n4. LM Studio (lm-studio) - unknown, not configured, 0 catalog models\n5. vLLM (vllm) - unknown, not configured, 0 catalog models\n6. Lemonade Server (lemonade) - unknown, not configured, 0 catalog models\n7. Llamafile (llamafile) - unknown, not configured, 0 catalog models\n8. llama.cpp (llama-cpp) - unknown, not configured, 0 catalog models\n9. NVIDIA Triton (triton) - unknown, not configured, 0 catalog models\n10. Docker Model Runner (docker-model-runner) - unknown, not configured, 0 catalog models"
+     }
+    ],
+    "metadata": {
+     "capability": "local",
+     "totalCandidates": 15,
+     "configuredCandidates": 0,
+     "recommendedProvider": "mlx-gemma",
+     "candidates": [
+      {
+       "id": "mlx-gemma",
+       "name": "MLX Gemma 26B",
+       "capabilities": [
+        "chat",
+        "local"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 1
+      },
+      {
+       "id": "mlx-qwen",
+       "name": "MLX Qwen 3.8 27B",
+       "capabilities": [
+        "chat",
+        "local"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 1
+      },
+      {
+       "id": "ollama-local",
+       "name": "Ollama",
+       "capabilities": [
+        "chat",
+        "local"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "lm-studio",
+       "name": "LM Studio",
+       "capabilities": [
+        "chat",
+        "local"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "vllm",
+       "name": "vLLM",
+       "capabilities": [
+        "chat",
+        "local"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "lemonade",
+       "name": "Lemonade Server",
+       "capabilities": [
+        "chat",
+        "local"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "llamafile",
+       "name": "Llamafile",
+       "capabilities": [
+        "chat",
+        "local"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "llama-cpp",
+       "name": "llama.cpp",
+       "capabilities": [
+        "chat",
+        "local"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "triton",
+       "name": "NVIDIA Triton",
+       "capabilities": [
+        "chat",
+        "local"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "docker-model-runner",
+       "name": "Docker Model Runner",
+       "capabilities": [
+        "chat",
+        "local"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      }
+     ]
+    }
+   }
+  ],
+  [
+   "plain chat",
+   null,
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Provider discovery for capability: chat\nRecommended provider: OpenAI (openai)\n\n1. OpenAI (openai) - healthy, configured, 21 catalog models\n2. Devin CLI Agentic Bridge (devin-cli-agentic) - unknown, not configured, 110 catalog models\n3. Augment (Auggie CLI) (auggie) - unknown, not configured, 28 catalog models\n4. OpenAI Codex (App-Server) (codex-app-server) - unknown, not configured, 48 catalog models\n5. Windsurf (windsurf) - unknown, not configured, 75 catalog models\n6. GitHub Enterprise Copilot (ghe-copilot) - unknown, not configured, 26 catalog models\n7. OpenAI Codex (codex) - unknown, not configured, 48 catalog models\n8. GitHub Copilot (github) - unknown, not configured, 34 catalog models\n9. Cursor IDE (cursor) - unknown, not configured, 198 catalog models\n10. Devin Desktop (devin-desktop) - unknown, not configured, 110 catalog models"
+     }
+    ],
+    "metadata": {
+     "capability": "chat",
+     "totalCandidates": 306,
+     "configuredCandidates": 2,
+     "recommendedProvider": "openai",
+     "candidates": [
+      {
+       "id": "openai",
+       "name": "OpenAI",
+       "capabilities": [
+        "chat",
+        "vision"
+       ],
+       "configured": true,
+       "active": true,
+       "health": "healthy",
+       "modelCount": 21
+      },
+      {
+       "id": "devin-cli-agentic",
+       "name": "Devin CLI Agentic Bridge",
+       "capabilities": [
+        "chat"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 110
+      },
+      {
+       "id": "auggie",
+       "name": "Augment (Auggie CLI)",
+       "capabilities": [
+        "chat"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 28
+      },
+      {
+       "id": "codex-app-server",
+       "name": "OpenAI Codex (App-Server)",
+       "capabilities": [
+        "chat",
+        "vision"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 48
+      },
+      {
+       "id": "windsurf",
+       "name": "Windsurf",
+       "capabilities": [
+        "chat"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 75
+      },
+      {
+       "id": "ghe-copilot",
+       "name": "GitHub Enterprise Copilot",
+       "capabilities": [
+        "chat",
+        "vision"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 26
+      },
+      {
+       "id": "codex",
+       "name": "OpenAI Codex",
+       "capabilities": [
+        "chat",
+        "vision"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 48
+      },
+      {
+       "id": "github",
+       "name": "GitHub Copilot",
+       "capabilities": [
+        "chat",
+        "vision"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 34
+      },
+      {
+       "id": "cursor",
+       "name": "Cursor IDE",
+       "capabilities": [
+        "chat"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 198
+      },
+      {
+       "id": "devin-desktop",
+       "name": "Devin Desktop",
+       "capabilities": [
+        "chat"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 110
+      }
+     ]
+    }
+   }
+  ],
+  [
+   "anything",
+   {
+    "capability": "Video"
+   },
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Provider discovery for capability: video\nRecommended provider: Pollinations AI (pollinations)\n\n1. Pollinations AI (pollinations) - unknown, not configured, 31 catalog models\n2. Novita AI (novita) - unknown, not configured, 19 catalog models\n3. Together AI (together) - unknown, not configured, 7 catalog models\n4. Minimax Coding (minimax) - unknown, not configured, 5 catalog models\n5. Agnes AI (agnes) - unknown, not configured, 3 catalog models\n6. Veo AI Free (veoaifree-web) - unknown, not configured, 2 catalog models\n7. Haiper (haiper) - unknown, not configured, 2 catalog models\n8. Leonardo AI (leonardo) - unknown, not configured, 2 catalog models\n9. Runway (runwayml) - unknown, not configured, 0 catalog models\n10. Segmind (segmind) - unknown, not configured, 0 catalog models"
+     }
+    ],
+    "metadata": {
+     "capability": "video",
+     "totalCandidates": 10,
+     "configuredCandidates": 0,
+     "recommendedProvider": "pollinations",
+     "candidates": [
+      {
+       "id": "pollinations",
+       "name": "Pollinations AI",
+       "capabilities": [
+        "chat",
+        "video"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 31
+      },
+      {
+       "id": "novita",
+       "name": "Novita AI",
+       "capabilities": [
+        "chat",
+        "video",
+        "vision"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 19
+      },
+      {
+       "id": "together",
+       "name": "Together AI",
+       "capabilities": [
+        "chat",
+        "video"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 7
+      },
+      {
+       "id": "minimax",
+       "name": "Minimax Coding",
+       "capabilities": [
+        "chat",
+        "video",
+        "vision"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 5
+      },
+      {
+       "id": "agnes",
+       "name": "Agnes AI",
+       "capabilities": [
+        "chat",
+        "video",
+        "vision"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 3
+      },
+      {
+       "id": "veoaifree-web",
+       "name": "Veo AI Free",
+       "capabilities": [
+        "chat",
+        "video"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 2
+      },
+      {
+       "id": "haiper",
+       "name": "Haiper",
+       "capabilities": [
+        "chat",
+        "video"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 2
+      },
+      {
+       "id": "leonardo",
+       "name": "Leonardo AI",
+       "capabilities": [
+        "chat",
+        "video"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 2
+      },
+      {
+       "id": "runwayml",
+       "name": "Runway",
+       "capabilities": [
+        "video"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "segmind",
+       "name": "Segmind",
+       "capabilities": [
+        "images",
+        "video"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      }
+     ]
+    }
+   }
+  ],
+  [
+   "web search",
+   null,
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Provider discovery for capability: search\nRecommended provider: Perplexity Search (perplexity-search)\n\n1. Perplexity Search (perplexity-search) - unknown, not configured, 0 catalog models\n2. Serper Search (serper-search) - unknown, not configured, 0 catalog models\n3. Brave Search (brave-search) - unknown, not configured, 0 catalog models\n4. Exa Search (exa-search) - unknown, not configured, 0 catalog models\n5. Tavily Search (tavily-search) - unknown, not configured, 0 catalog models\n6. AnySearch (anysearch-search) - unknown, not configured, 0 catalog models\n7. Firecrawl (firecrawl) - unknown, not configured, 0 catalog models\n8. Google Programmable Search (google-pse-search) - unknown, not configured, 0 catalog models\n9. Nimble Search (nimble-search) - unknown, not configured, 0 catalog models\n10. Linkup Search (linkup-search) - unknown, not configured, 0 catalog models"
+     }
+    ],
+    "metadata": {
+     "capability": "search",
+     "totalCandidates": 17,
+     "configuredCandidates": 0,
+     "recommendedProvider": "perplexity-search",
+     "candidates": [
+      {
+       "id": "perplexity-search",
+       "name": "Perplexity Search",
+       "capabilities": [
+        "search"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "serper-search",
+       "name": "Serper Search",
+       "capabilities": [
+        "search"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "brave-search",
+       "name": "Brave Search",
+       "capabilities": [
+        "search"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "exa-search",
+       "name": "Exa Search",
+       "capabilities": [
+        "search"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "tavily-search",
+       "name": "Tavily Search",
+       "capabilities": [
+        "search"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "anysearch-search",
+       "name": "AnySearch",
+       "capabilities": [
+        "search"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "firecrawl",
+       "name": "Firecrawl",
+       "capabilities": [
+        "search"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "google-pse-search",
+       "name": "Google Programmable Search",
+       "capabilities": [
+        "search"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "nimble-search",
+       "name": "Nimble Search",
+       "capabilities": [
+        "search"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "linkup-search",
+       "name": "Linkup Search",
+       "capabilities": [
+        "search"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      }
+     ]
+    }
+   }
+  ],
+  [
+   "transcription",
+   null,
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Provider discovery for capability: audio\nRecommended provider: Deepgram (deepgram)\n\n1. Deepgram (deepgram) - unknown, not configured, 0 catalog models\n2. AssemblyAI (assemblyai) - unknown, not configured, 0 catalog models\n3. Soniox (soniox) - unknown, not configured, 0 catalog models\n4. ElevenLabs (elevenlabs) - unknown, not configured, 0 catalog models\n5. Cartesia (cartesia) - unknown, not configured, 0 catalog models\n6. Fish Audio (fishaudio) - unknown, not configured, 0 catalog models\n7. PlayHT (playht) - unknown, not configured, 0 catalog models\n8. Inworld (inworld) - unknown, not configured, 0 catalog models\n9. AWS Polly (aws-polly) - unknown, not configured, 0 catalog models\n10. Gladia (gladia) - unknown, not configured, 0 catalog models"
+     }
+    ],
+    "metadata": {
+     "capability": "audio",
+     "totalCandidates": 16,
+     "configuredCandidates": 0,
+     "recommendedProvider": "deepgram",
+     "candidates": [
+      {
+       "id": "deepgram",
+       "name": "Deepgram",
+       "capabilities": [
+        "audio"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "assemblyai",
+       "name": "AssemblyAI",
+       "capabilities": [
+        "audio"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "soniox",
+       "name": "Soniox",
+       "capabilities": [
+        "audio"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "elevenlabs",
+       "name": "ElevenLabs",
+       "capabilities": [
+        "audio"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "cartesia",
+       "name": "Cartesia",
+       "capabilities": [
+        "audio"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "fishaudio",
+       "name": "Fish Audio",
+       "capabilities": [
+        "audio"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "playht",
+       "name": "PlayHT",
+       "capabilities": [
+        "audio"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "inworld",
+       "name": "Inworld",
+       "capabilities": [
+        "audio"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "aws-polly",
+       "name": "AWS Polly",
+       "capabilities": [
+        "audio"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "gladia",
+       "name": "Gladia",
+       "capabilities": [
+        "audio"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      }
+     ]
+    }
+   }
+  ],
+  [
+   "rerank",
+   null,
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "Provider discovery for capability: rerank\nRecommended provider: Voyage AI (voyage-ai)\n\n1. Voyage AI (voyage-ai) - unknown, not configured, 0 catalog models\n2. Jina AI (Foundation API) (jina-ai) - unknown, not configured, 0 catalog models"
+     }
+    ],
+    "metadata": {
+     "capability": "rerank",
+     "totalCandidates": 2,
+     "configuredCandidates": 0,
+     "recommendedProvider": "voyage-ai",
+     "candidates": [
+      {
+       "id": "voyage-ai",
+       "name": "Voyage AI",
+       "capabilities": [
+        "embeddings",
+        "rerank"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      },
+      {
+       "id": "jina-ai",
+       "name": "Jina AI (Foundation API)",
+       "capabilities": [
+        "embeddings",
+        "rerank"
+       ],
+       "configured": false,
+       "active": false,
+       "health": "unknown",
+       "modelCount": 0
+      }
+     ]
+    }
+   }
+  ],
+  [
+   "nothing matches",
+   {
+    "capability": "teleport"
+   },
+   {
+    "artifacts": [
+     {
+      "type": "text",
+      "content": "No providers matched capability: teleport"
+     }
+    ],
+    "metadata": {
+     "capability": "teleport",
+     "totalCandidates": 0,
+     "configuredCandidates": 0,
+     "recommendedProvider": null,
+     "candidates": []
+    }
+   }
+  ]
+ ],
+ "coverage": {
+  "api": {
+   "have": 2,
+   "total": 23
+  },
+  "cli": {
+   "have": 1,
+   "total": 21
+  },
+  "config": {
+   "have": 0,
+   "total": 1
+  },
+  "totalSkills": 3,
+  "generatedAt": "2026-03-04T05:06:07.890Z"
+ },
+ "capabilities": {
+  "artifacts": [
+   {
+    "type": "text",
+    "content": "# RedRouter Agent Skills Catalog\n\nTotal: 55 skills (23 API + 21 CLI + 1 config)\n\n| ID | Name | Category | Area | Endpoints/Commands | Raw URL |\n| --- | --- | --- | --- | --- | --- |\n| red-router-auth | Authentication | api | auth | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-auth/SKILL.md |\n| red-router-providers | Providers | api | providers | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-providers/SKILL.md |\n| red-router-models | Models | api | models | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-models/SKILL.md |\n| red-router-combos-routing | Combos & Routing | api | combos-routing | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-combos-routing/SKILL.md |\n| red-router-api-keys | API Keys | api | api-keys | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-api-keys/SKILL.md |\n| red-router-usage-logs | Usage & Logs | api | usage-logs | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-usage-logs/SKILL.md |\n| red-router-budget | Budget & Rate Limits | api | budget | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-budget/SKILL.md |\n| red-router-settings | Settings | api | settings | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-settings/SKILL.md |\n| red-router-proxies | Proxy Configuration | api | proxies | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-proxies/SKILL.md |\n| red-router-cache | Cache | api | cache | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-cache/SKILL.md |\n| red-router-compression | Compression | api | compression | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-compression/SKILL.md |\n| red-router-context-rtk | Context & RTK | api | context-rtk | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-context-rtk/SKILL.md |\n| red-router-resilience | Resilience & Monitoring | api | resilience | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-resilience/SKILL.md |\n| red-router-cli-tools | CLI Tools | api | cli-tools | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-cli-tools/SKILL.md |\n| red-router-tunnels | Tunnels | api | tunnels | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-tunnels/SKILL.md |\n| red-router-sync-cloud | Cloud Sync | api | sync-cloud | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-sync-cloud/SKILL.md |\n| red-router-db-backups | Database & Backups | api | db-backups | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-db-backups/SKILL.md |\n| red-router-webhooks | Webhooks | api | webhooks | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-webhooks/SKILL.md |\n| red-router-mcp | MCP Server | api | mcp | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-mcp/SKILL.md |\n| red-router-agents-a2a | Agents & A2A Protocol | api | agents-a2a | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-agents-a2a/SKILL.md |\n| red-router-version-manager | Version Manager | api | version-manager | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-version-manager/SKILL.md |\n| red-router-inference | Inference (OpenAI-compatible) | api | inference | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-inference/SKILL.md |\n| cli-serve | CLI: Serve | cli | cli-serve | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-serve/SKILL.md |\n| cli-health | CLI: Health | cli | cli-health | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-health/SKILL.md |\n| cli-providers | CLI: Providers | cli | cli-providers | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-providers/SKILL.md |\n| cli-keys | CLI: API Keys | cli | cli-keys | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-keys/SKILL.md |\n| cli-models | CLI: Models | cli | cli-models | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-models/SKILL.md |\n| cli-chat | CLI: Chat | cli | cli-chat | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-chat/SKILL.md |\n| cli-routing | CLI: Routing & Combos | cli | cli-routing | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-routing/SKILL.md |\n| cli-resilience | CLI: Resilience & Quotas | cli | cli-resilience | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-resilience/SKILL.md |\n| cli-compression | CLI: Compression | cli | cli-compression | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-compression/SKILL.md |\n| cli-contexts | CLI: Contexts & Sessions | cli | cli-contexts | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-contexts/SKILL.md |\n| cli-cost-usage | CLI: Cost & Usage | cli | cli-cost-usage | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-cost-usage/SKILL.md |\n| cli-mcp | CLI: MCP | cli | cli-mcp | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-mcp/SKILL.md |\n| cli-a2a | CLI: A2A Protocol | cli | cli-a2a | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-a2a/SKILL.md |\n| cli-tunnel | CLI: Tunnels | cli | cli-tunnel | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-tunnel/SKILL.md |\n| cli-backup-sync | CLI: Backup & Sync | cli | cli-backup-sync | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-backup-sync/SKILL.md |\n| cli-policy-audit | CLI: Policy & Audit | cli | cli-policy-audit | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-policy-audit/SKILL.md |\n| cli-batches | CLI: Batches & Files | cli | cli-batches | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-batches/SKILL.md |\n| cli-eval | CLI: Evals | cli | cli-eval | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-eval/SKILL.md |\n| cli-plugins-skills | CLI: Plugins, Skills & Memory | cli | cli-plugins-skills | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-plugins-skills/SKILL.md |\n| cli-setup | CLI: Setup & Config | cli | cli-setup | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-setup/SKILL.md |\n| cli-skill-collector | CLI: Agent Skill Collector | cli | cli-setup | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/cli-skill-collector/SKILL.md |\n| config-codex-cli | Config: Codex CLI | config | config-codex-cli | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/config-codex-cli/SKILL.md |\n| red-router-github-skills | GitHub Skill Discovery | api | github-skills | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-github-skills/SKILL.md |\n| ponytail | Ponytail (Minimalism Ladder) | external | external | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/ponytail/SKILL.md |\n| red-router | RedRouter (Entry Point) | external | external | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router/SKILL.md |\n| red-router-chat | Chat | external | external | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-chat/SKILL.md |\n| red-router-image | Image Generation | external | external | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-image/SKILL.md |\n| red-router-tts | Text-to-Speech | external | external | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-tts/SKILL.md |\n| red-router-stt | Speech-to-Text | external | external | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-stt/SKILL.md |\n| red-router-embeddings | Embeddings | external | external | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-embeddings/SKILL.md |\n| red-router-video | Video Generation | external | external | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-video/SKILL.md |\n| red-router-web-search | Web Search | external | external | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-web-search/SKILL.md |\n| red-router-web-fetch | Web Fetch | external | external | — | https://raw.githubusercontent.com/reddb-io/red-router/main/skills/red-router-web-fetch/SKILL.md |"
+   }
+  ],
+  "metadata": {
+   "coverage": {
+    "api": {
+     "have": 2,
+     "total": 23
+    },
+    "cli": {
+     "have": 1,
+     "total": 21
+    },
+    "config": {
+     "have": 0,
+     "total": 1
+    }
+   },
+   "totalSkills": 55,
+   "generatedAt": "2026-03-04T05:06:07.890Z",
+   "source": "agent-skills-catalog"
+  }
+ }
+}

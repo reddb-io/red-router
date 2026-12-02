@@ -690,9 +690,9 @@ async fn collect_memory_hits(control: &ControlPlane, task: &Task) -> Vec<Value> 
         .collect()
 }
 
-/// The skills the native gateway runs.
+/// The skills the native gateway runs: every legacy built-in skill.
 pub(crate) fn served_skill(id: &str) -> bool {
-    id == "smart-routing"
+    a2a::SKILLS.iter().any(|skill| skill.id == id)
 }
 
 /// Legacy `executeSmartRouting`: one chat completion through the proxy as
@@ -751,11 +751,34 @@ async fn smart_routing(state: &ProxyState, task: &Task) -> Result<SkillResult, S
     ))
 }
 
-async fn run_skill(state: &ProxyState, task: &Task) -> Result<SkillResult, String> {
-    match task.skill.as_str() {
-        "smart-routing" => smart_routing(state, task).await,
-        other => Err(format!("Unknown skill: {other}")),
+async fn run_skill(
+    state: &ProxyState,
+    control: &ControlPlane,
+    task: &Task,
+) -> Result<SkillResult, String> {
+    if task.skill == "smart-routing" {
+        return smart_routing(state, task).await;
     }
+    let messages: Vec<Message> = task
+        .input
+        .get("messages")
+        .cloned()
+        .and_then(|messages| serde_json::from_value(messages).ok())
+        .unwrap_or_default();
+    let metadata = task
+        .input
+        .get("metadata")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    a2a_reports::run(
+        state,
+        control,
+        &task.skill,
+        task.owner.as_deref().unwrap_or(ENV_KEY_OWNER),
+        &messages,
+        &metadata,
+    )
+    .await
 }
 
 struct RunningGuard(String);
@@ -794,7 +817,7 @@ async fn execute(
             .await;
     }
     let outcome = tokio::select! {
-        result = run_skill(&state, &task) => result,
+        result = run_skill(&state, &control, &task) => result,
         () = cancel.notified() => Err("Task cancelled".to_owned()),
     };
     match outcome {
@@ -1014,15 +1037,8 @@ pub async fn json_rpc(
                     "Invalid params: provide `messages[]` or `message.content`",
                 );
             };
-            if !a2a::SKILLS.iter().any(|card| card.id == skill) {
-                return rpc_response(&id, -32601, &format!("Unknown skill: {skill}"));
-            }
             if !served_skill(&skill) {
-                return rpc_response(
-                    &id,
-                    -32601,
-                    &format!("Skill not available in the native gateway: {skill}"),
-                );
+                return rpc_response(&id, -32601, &format!("Unknown skill: {skill}"));
             }
             let task = match control
                 .create_a2a_task(
