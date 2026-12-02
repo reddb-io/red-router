@@ -1425,7 +1425,10 @@ impl Database {
             .providers()
             .await?
             .into_iter()
-            .find(|provider| provider.enabled))
+            // A web fetch or search account never serves chat.
+            .find(|provider| {
+                provider.enabled && !crate::search_providers::is_search_only(&provider.provider)
+            }))
     }
 
     pub async fn upsert_provider(&self, provider: &StoredProvider) -> Result<(), &'static str> {

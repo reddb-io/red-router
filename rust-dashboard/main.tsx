@@ -41,6 +41,8 @@ const ProviderResilience = lazy(() => import("./ProviderResilience"));
 const AccessTokens = lazy(() => import("./AccessTokens"));
 const Skills = lazy(() => import("./Skills"));
 const Proxies = lazy(() => import("./Proxies"));
+const Settings = lazy(() => import("./Settings"));
+const Setup = lazy(() => import("./Setup"));
 
 const pageComponents: Record<SpaPageId, ComponentType> = {
   overview: Overview,
@@ -67,6 +69,8 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   "access-tokens": AccessTokens,
   proxies: Proxies,
   skills: Skills,
+  settings: Settings,
+  setup: Setup,
 };
 
 interface NavigationArea {
@@ -83,7 +87,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Home",
     description: "Runtime overview",
     icon: "space_dashboard",
-    pages: ["overview"],
+    pages: ["overview", "setup"],
   },
   {
     id: "routing",
@@ -116,9 +120,9 @@ const navigationAreas: readonly NavigationArea[] = [
   {
     id: "system",
     label: "System",
-    description: "Authentication and security",
+    description: "Settings, authentication and security",
     icon: "settings",
-    pages: ["guardrails", "memory", "oidc", "access-tokens", "proxies"],
+    pages: ["settings", "guardrails", "memory", "oidc", "access-tokens", "proxies"],
   },
 ] as const;
 
@@ -146,6 +150,8 @@ const pageIcons: Record<SpaPageId, string> = {
   "access-tokens": "terminal",
   proxies: "lan",
   skills: "extension",
+  settings: "tune",
+  setup: "checklist",
 };
 
 function NavIcon({ name, className = "" }: { name: string; className?: string }) {
