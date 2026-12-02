@@ -299,6 +299,7 @@ impl ControlPlane {
                     self.ensure_provider_protocol_compatible(
                         &provider.id,
                         &provider.tenant_id,
+                        &provider.provider,
                         protocol,
                     )
                     .await?;
