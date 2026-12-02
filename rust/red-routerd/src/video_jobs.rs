@@ -1,4 +1,4 @@
-//! Video generation for xAI and Novita (legacy `/v1/videos/*` routes).
+//! Video generation for xAI, Novita and Runway (legacy `/v1/videos/*` routes).
 //!
 //! The asynchronous job flow follows `src/app/api/v1/_shared/xaiAsyncVideo.ts`
 //! with the durable `video_jobs` table of `src/lib/db/videoJobs.ts`: a job is
@@ -34,6 +34,13 @@ const XAI: &str = "xai";
 const XAI_MODEL: &str = "grok-imagine-video";
 const XAI_ROUTE: &str = "xai/grok-imagine-video";
 const NOVITA: &str = "novita";
+const RUNWAY: &str = "runwayml";
+const RUNWAY_VERSION: &str = "2024-11-06";
+/// Runway models that only animate a prompt image.
+const RUNWAY_IMAGE_REQUIRED: [&str; 1] = ["gen4_turbo"];
+const RUNWAY_FAILED: [&str; 5] = ["FAILED", "CANCELED", "CANCELLED", "ABORTED", "DELETED"];
+/// The most video bytes a Runway output download may hold.
+const MAX_VIDEO_DOWNLOAD: usize = 256 * 1024 * 1024;
 /// The local no-auth engines of the legacy registry (`authType: "none"`).
 const LOCAL_ENGINES: [&str; 3] = ["comfyui", "sdwebui", "veoaifree-web"];
 /// The legacy endpoint category of `/v1/videos` (`endpointCategories.ts`).
@@ -1677,6 +1684,432 @@ async fn novita_generate(
     ))
 }
 
+/// The credential a synchronous generation runs with.
+enum Credential {
+    /// A routed account of a provider that also serves chat.
+    Target(Box<crate::ModelTarget>),
+    /// A media-only account.
+    Media(MediaAccount),
+}
+
+/// A media-only account: its API base, key and whether private hosts are
+/// allowed for it.
+struct MediaAccount {
+    base_url: String,
+    api_key: Zeroizing<String>,
+    allow_private: bool,
+}
+
+impl ControlPlane {
+    /// The first usable account of a media-only provider in the caller's
+    /// tenant, in pool order (a terminal status or a cooldown skips it).
+    async fn media_account(
+        &self,
+        tenant_id: &str,
+        provider: &str,
+    ) -> Result<Option<MediaAccount>, &'static str> {
+        let accounts = {
+            let snapshot = self.0.routes.read().await;
+            let pools = match &*snapshot {
+                RouteSnapshot::Legacy(pools) | RouteSnapshot::Current(_, pools) => pools,
+                RouteSnapshot::Unavailable => return Err("provider route snapshot unavailable"),
+            };
+            pools
+                .get(&(tenant_id.to_owned(), provider.to_owned()))
+                .cloned()
+                .unwrap_or_default()
+        };
+        let now = u64::try_from(unix_time_ms()?).unwrap_or_default();
+        for account in accounts.iter().filter(|account| account.record.enabled) {
+            let status = self
+                .availability_for(&account.record.id)
+                .await
+                .status()
+                .await
+                .ok();
+            if status.is_some_and(|status| {
+                status.terminal_status.is_some() || status.connection_cooldown_until_unix_ms > now
+            }) {
+                continue;
+            }
+            let api_key = decrypt_async(
+                &account.record.credential_ciphertext,
+                &account.record.id,
+                self.0.encryption_key.as_str(),
+            )
+            .await?;
+            return Ok(Some(MediaAccount {
+                base_url: account.record.upstream_url.clone(),
+                api_key,
+                allow_private: self.0.allow_private,
+            }));
+        }
+        Ok(None)
+    }
+}
+
+/// Legacy `resolveRunwayPromptImage`.
+fn runway_prompt_image(body: &Map<String, Value>) -> Option<Value> {
+    let options = body.get("provider_options");
+    let option = |key: &str| options.and_then(|options| options.get(key));
+    let direct = [
+        body.get("promptImage"),
+        body.get("prompt_image"),
+        body.get("image"),
+        body.get("image_url"),
+        body.get("imageUrl"),
+        option("promptImage"),
+        option("prompt_image"),
+    ];
+    for candidate in direct.into_iter().flatten() {
+        match candidate {
+            Value::String(text) => {
+                let text = crate::audio_speech::js_trim(text);
+                if !text.is_empty() {
+                    return Some(Value::from(text));
+                }
+            }
+            Value::Object(_) | Value::Array(_) => return Some(candidate.clone()),
+            _ => {}
+        }
+    }
+    [
+        body.get("imageUrls"),
+        body.get("image_urls"),
+        option("imageUrls"),
+        option("image_urls"),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|candidate| candidate.as_array().is_some_and(|items| !items.is_empty()))
+    .cloned()
+}
+
+/// Legacy `resolveRunwayRatio`.
+fn runway_ratio(body: &Map<String, Value>) -> &'static str {
+    let aspect = match body.get("aspect_ratio") {
+        Some(Value::String(aspect)) => Some(aspect.as_str()),
+        _ => body.get("aspectRatio").and_then(Value::as_str),
+    };
+    match aspect {
+        Some("1280:720" | "16:9") => return "1280:720",
+        Some("720:1280" | "9:16") => return "720:1280",
+        _ => {}
+    }
+    let size = body.get("size").and_then(Value::as_str).unwrap_or_default();
+    let mut parts = size.split('x');
+    let width = parts.next().map_or(f64::NAN, js_text_number);
+    let height = parts.next().map_or(f64::NAN, js_text_number);
+    if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
+        if width >= height {
+            "1280:720"
+        } else {
+            "720:1280"
+        }
+    } else {
+        "1280:720"
+    }
+}
+
+/// A finite JSON number (`Number.isFinite` without coercion).
+fn finite_number(value: Option<&Value>) -> Option<f64> {
+    value
+        .and_then(Value::as_f64)
+        .filter(|number| number.is_finite())
+}
+
+/// Legacy `resolveRunwayDuration`: whole seconds from 2 to 10, 5 by default.
+fn runway_duration(body: &Map<String, Value>) -> f64 {
+    let clamp = |seconds: f64| (seconds + 0.5).floor().clamp(2.0, 10.0);
+    if let Some(duration) = finite_number(body.get("duration")) {
+        return clamp(duration);
+    }
+    match (
+        finite_number(body.get("frames")),
+        finite_number(body.get("fps")),
+    ) {
+        (Some(frames), Some(fps)) if fps > 0.0 => {
+            let seconds = frames / fps;
+            if seconds.is_finite() {
+                clamp(seconds)
+            } else {
+                5.0
+            }
+        }
+        _ => 5.0,
+    }
+}
+
+/// Legacy `resolvePositiveInteger`.
+fn positive_integer(value: Option<&Value>, fallback: f64) -> f64 {
+    let number = js_number(value);
+    if number.is_finite() && number > 0.0 {
+        number.floor()
+    } else {
+        fallback
+    }
+}
+
+/// The Runway task body of `handleRunwayVideoGeneration`.
+fn runway_payload(
+    model: &str,
+    prompt: Option<&str>,
+    body: &Map<String, Value>,
+    image: Option<&Value>,
+) -> String {
+    let mut fields = vec![format!("\"model\":{}", Value::from(model))];
+    if let Some(prompt) = prompt {
+        fields.push(format!("\"promptText\":{}", Value::from(prompt)));
+    }
+    fields.push(format!("\"ratio\":\"{}\"", runway_ratio(body)));
+    fields.push(format!(
+        "\"duration\":{}",
+        js_number_json(runway_duration(body))
+    ));
+    if let Some(image) = image {
+        fields.push(format!("\"promptImage\":{image}"));
+    }
+    if let Some(seed) = finite_number(body.get("seed")) {
+        fields.push(format!(
+            "\"seed\":{}",
+            js_number_json(seed.floor().max(0.0))
+        ));
+    }
+    format!("{{{}}}", fields.join(","))
+}
+
+/// Legacy `extractRunwayOutputUrls`.
+fn runway_output_urls(task: &Value) -> Vec<String> {
+    let output = task
+        .get("output")
+        .and_then(Value::as_array)
+        .or_else(|| task.get("result").and_then(Value::as_array));
+    output
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| match entry {
+            Value::String(url) => Some(url.as_str()),
+            Value::Object(entry) => ["url", "uri", "videoUrl", "video_url"]
+                .iter()
+                .filter_map(|key| entry.get(*key))
+                .find(|value| truthy(value))
+                .and_then(Value::as_str),
+            _ => None,
+        })
+        .filter(|url| !url.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Legacy `extractRunwayFailureMessage`.
+fn runway_failure(task: &Value) -> Option<String> {
+    let trimmed = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .map(crate::audio_speech::js_trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    [
+        "failure",
+        "failureReason",
+        "error",
+        "errorMessage",
+        "message",
+    ]
+    .iter()
+    .find_map(|key| trimmed(task.get(*key)))
+    .or_else(|| {
+        let failure = task.get("failure").filter(|failure| failure.is_object())?;
+        ["message", "reason", "error", "code"]
+            .iter()
+            .find_map(|key| trimmed(failure.get(*key)))
+    })
+}
+
+/// The first 400 UTF-16 units of a text (`slice(0, 400)`).
+fn utf16_prefix(text: &str, units: usize) -> String {
+    let mut taken = 0;
+    text.chars()
+        .take_while(|character| {
+            taken += character.len_utf16();
+            taken <= units
+        })
+        .collect()
+}
+
+/// A Runway API URL under the account's base.
+fn runway_url(account: &MediaAccount, path: &str) -> Option<reqwest::Url> {
+    reqwest::Url::parse(&format!("{}{path}", account.base_url.trim_end_matches('/'))).ok()
+}
+
+/// Download a finished Runway video as base64 (the default answer).
+async fn runway_download(url: &str) -> Result<Value, (u16, String)> {
+    use base64::Engine as _;
+    let fetch_failed = || (502, FETCH_FAILED.to_owned());
+    let url = reqwest::Url::parse(url).map_err(|_| fetch_failed())?;
+    let client = super::search::direct_client(&url, false)
+        .await
+        .ok_or_else(fetch_failed)?;
+    let mut response = client
+        .get(url)
+        .timeout(CREATE_TIMEOUT)
+        .send()
+        .await
+        .map_err(|_| fetch_failed())?;
+    if !response.status().is_success() {
+        return Err((
+            502,
+            format!(
+                "Runway output fetch failed ({})",
+                response.status().as_u16()
+            ),
+        ));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| fetch_failed())? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_VIDEO_DOWNLOAD {
+            return Err((502, "Runway output is too large".to_owned()));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(json!({
+        "b64_json": base64::engine::general_purpose::STANDARD.encode(&bytes),
+        "format": "mp4",
+    }))
+}
+
+/// Legacy `handleRunwayVideoGeneration`: submit a text- or image-to-video
+/// task, poll it until it succeeds, fails or the deadline passes, and answer
+/// the output URLs (`response_format: "url"`) or the downloaded videos.
+async fn runway_generate(
+    account: &MediaAccount,
+    model: &str,
+    input: &SyncInput,
+) -> Result<Vec<Value>, (u16, String)> {
+    let body = &input.body;
+    let image = runway_prompt_image(body);
+    if image.is_none() && RUNWAY_IMAGE_REQUIRED.contains(&model) {
+        return Err((
+            400,
+            format!("Runway model {model} requires promptImage for image-to-video generation"),
+        ));
+    }
+    let timeout_ms = positive_integer(body.get("timeout_ms"), SYNC_TIMEOUT_MS);
+    let interval = duration_ms(positive_integer(body.get("poll_interval_ms"), 5_000.0));
+    let fallback = || (502, SYNC_FALLBACK.to_owned());
+    let path = if image.is_some() {
+        "/image_to_video"
+    } else {
+        "/text_to_video"
+    };
+    let submit_url = runway_url(account, path).ok_or_else(fallback)?;
+    let Some(client) = super::search::direct_client(&submit_url, account.allow_private).await
+    else {
+        return Err((502, FETCH_FAILED.to_owned()));
+    };
+    let authorization = format!("Bearer {}", account.api_key.as_str());
+    let payload = runway_payload(model, input.prompt.as_deref(), body, image.as_ref());
+    let submitted = client
+        .post(submit_url)
+        .header(header::AUTHORIZATION, &authorization)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-runway-version", RUNWAY_VERSION)
+        .timeout(CREATE_TIMEOUT)
+        .body(payload)
+        .send()
+        .await
+        .map_err(|_| (502, FETCH_FAILED.to_owned()))?;
+    let status = submitted.status();
+    let text = read_bounded(submitted).await.unwrap_or_default();
+    let text = String::from_utf8_lossy(&text).into_owned();
+    if !status.is_success() {
+        return Err((status.as_u16(), text));
+    }
+    let submitted: Value = serde_json::from_str(&text).map_err(|_| fallback())?;
+    let Some(task_id) = submitted
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+    else {
+        return Err((
+            502,
+            format!(
+                "Runway submit did not return task id: {}",
+                utf16_prefix(&submitted.to_string(), 400)
+            ),
+        ));
+    };
+    let deadline = Instant::now().checked_add(duration_ms(timeout_ms));
+    let task_url =
+        runway_url(account, &format!("/tasks/{}", encoded(&task_id))).ok_or_else(fallback)?;
+    let mut last_status = "unknown".to_owned();
+    while deadline.is_none_or(|deadline| Instant::now() < deadline) {
+        let polled = client
+            .get(task_url.clone())
+            .header(header::AUTHORIZATION, &authorization)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-runway-version", RUNWAY_VERSION)
+            .timeout(POLL_TIMEOUT)
+            .send()
+            .await
+            .map_err(|_| (502, FETCH_FAILED.to_owned()))?;
+        let polled_status = polled.status();
+        let text = read_bounded(polled).await.unwrap_or_default();
+        if !polled_status.is_success() {
+            return Err((
+                polled_status.as_u16(),
+                String::from_utf8_lossy(&text).into_owned(),
+            ));
+        }
+        let task: Value = serde_json::from_slice(&text).map_err(|_| fallback())?;
+        let raw_status = task.get("status").filter(|status| truthy(status));
+        last_status = raw_status.map_or_else(|| "unknown".to_owned(), js_string);
+        let status = raw_status
+            .map_or_else(String::new, js_string)
+            .to_uppercase();
+        if status == "SUCCEEDED" {
+            let urls = runway_output_urls(&task);
+            if urls.is_empty() {
+                return Err((
+                    502,
+                    crate::error_sanitization::sanitize_error_message(&format!(
+                        "Runway task completed without output URLs: {}",
+                        utf16_prefix(&task.to_string(), 400)
+                    )),
+                ));
+            }
+            if body.get("response_format").and_then(Value::as_str) == Some("url") {
+                return Ok(urls
+                    .into_iter()
+                    .map(|url| json!({ "url": url, "format": "mp4" }))
+                    .collect());
+            }
+            let mut videos = Vec::with_capacity(urls.len());
+            for url in &urls {
+                videos.push(runway_download(url).await?);
+            }
+            return Ok(videos);
+        }
+        if RUNWAY_FAILED.contains(&status.as_str()) {
+            return Err((
+                502,
+                runway_failure(&task)
+                    .unwrap_or_else(|| format!("Runway task failed with status {status}")),
+            ));
+        }
+        tokio::time::sleep(interval).await;
+    }
+    Err((
+        504,
+        format!(
+            "Runway task timeout after {}ms (taskId={task_id}, status={last_status})",
+            js_number_json(timeout_ms)
+        ),
+    ))
+}
+
 /// A reserved video attempt under native usage accounting.
 struct UnitAttempt {
     identity: crate::policy::ClientIdentity,
@@ -1821,8 +2254,22 @@ async fn generate(state: ProxyState, request: Request) -> Response {
             &format!("Video provider {provider} is not served by the native router"),
         );
     }
-    let targets = video_targets(&control, policy, credential_provider(provider), &routed).await;
-    let Some(target) = targets.first() else {
+    let credential = if crate::media_providers::is_media_only(provider) {
+        let tenant = policy
+            .identity()
+            .map_or("red", |identity| identity.tenant_id.as_ref());
+        match control.media_account(tenant, provider).await {
+            Ok(account) => account.map(Credential::Media),
+            Err(reason) => return crate::error(StatusCode::SERVICE_UNAVAILABLE, reason),
+        }
+    } else {
+        video_targets(&control, policy, credential_provider(provider), &routed)
+            .await
+            .into_iter()
+            .next()
+            .map(|target| Credential::Target(Box::new(target)))
+    };
+    let Some(credential) = credential else {
         return fail(
             400,
             &format!("No credentials for video provider: {provider}"),
@@ -1831,7 +2278,7 @@ async fn generate(state: ProxyState, request: Request) -> Response {
     if let Some(format) = unsupported_format(provider) {
         return fail(400, &format!("Unsupported video format: {format}"));
     }
-    if !matches!(provider, XAI | NOVITA) {
+    if !matches!(provider, XAI | NOVITA | RUNWAY) {
         return fail(
             400,
             &format!("Video provider {provider} is not served by the native router"),
@@ -1850,13 +2297,16 @@ async fn generate(state: ProxyState, request: Request) -> Response {
         Ok(usage) => usage,
         Err(refusal) => return *refusal,
     };
-    let generated = if provider == NOVITA {
-        novita_generate(target, &routed, &input).await
-    } else {
-        xai_generate(target, &routed, &input).await
+    let mp4 = |url: Value| vec![json!({ "url": url, "format": "mp4" })];
+    let generated = match &credential {
+        Credential::Media(account) => runway_generate(account, &routed, &input).await,
+        Credential::Target(target) if provider == NOVITA => {
+            novita_generate(target, &routed, &input).await.map(mp4)
+        }
+        Credential::Target(target) => xai_generate(target, &routed, &input).await.map(mp4),
     };
-    let video_url = match generated {
-        Ok(url) => url,
+    let videos = match generated {
+        Ok(videos) => videos,
         Err((status, message)) => {
             return (
                 StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY),
@@ -1893,11 +2343,7 @@ async fn generate(state: ProxyState, request: Request) -> Response {
     let created = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
-    Json(json!({
-        "created": created,
-        "data": [{ "url": video_url, "format": "mp4" }],
-    }))
-    .into_response()
+    Json(json!({ "created": created, "data": videos })).into_response()
 }
 
 #[cfg(test)]
@@ -1906,6 +2352,57 @@ mod tests {
 
     fn oracle() -> Value {
         serde_json::from_str(include_str!("video_generation_oracle.json")).unwrap()
+    }
+
+    #[test]
+    fn runway_requests_and_answers_follow_the_legacy_helpers() {
+        let oracle: Value = serde_json::from_str(include_str!("video_runway_oracle.json")).unwrap();
+        for case in oracle["submit"].as_array().unwrap() {
+            let model = case["model"].as_str().unwrap();
+            let body = case["body"].as_object().unwrap();
+            let image = runway_prompt_image(body);
+            if let Some(error) = case["error"].as_str() {
+                assert!(
+                    image.is_none() && RUNWAY_IMAGE_REQUIRED.contains(&model),
+                    "{error}"
+                );
+                continue;
+            }
+            let path = if image.is_some() {
+                "/image_to_video"
+            } else {
+                "/text_to_video"
+            };
+            assert_eq!(path, case["path"].as_str().unwrap(), "{body:?}");
+            // Nested image objects are written with sorted keys; the values match.
+            let payload: Value = serde_json::from_str(&runway_payload(
+                model,
+                body.get("prompt").and_then(Value::as_str),
+                body,
+                image.as_ref(),
+            ))
+            .unwrap();
+            let expected: Value = serde_json::from_str(case["payload"].as_str().unwrap()).unwrap();
+            assert_eq!(payload, expected, "{body:?}");
+        }
+        for case in oracle["answers"].as_array().unwrap() {
+            let task = &case["task"];
+            assert_eq!(
+                runway_failure(task)
+                    .map(Value::String)
+                    .unwrap_or(Value::Null),
+                case["failure"],
+                "{task}"
+            );
+            assert_eq!(
+                Value::from(runway_output_urls(task)),
+                case["urls"],
+                "{task}"
+            );
+        }
+        assert_eq!(utf16_prefix("abc", 2), "ab");
+        assert_eq!(utf16_prefix("a\u{1F600}b", 2), "a");
+        assert!(crate::media_providers::is_media_only(RUNWAY));
     }
 
     #[test]

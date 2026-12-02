@@ -1947,7 +1947,10 @@ async fn send_to_provider(
 
 /// A direct client pinned to the provider host's checked addresses (a
 /// literal loopback base is allowed like a literal loopback chat upstream).
-async fn direct_client(url: &reqwest::Url, allow_private: bool) -> Option<reqwest::Client> {
+pub(super) async fn direct_client(
+    url: &reqwest::Url,
+    allow_private: bool,
+) -> Option<reqwest::Client> {
     let allow_local = allow_private
         || match url.host() {
             Some(::url::Host::Ipv4(ip)) => ip.is_loopback(),

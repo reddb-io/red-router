@@ -1445,7 +1445,9 @@ impl Database {
             .into_iter()
             // A web fetch or search account never serves chat.
             .find(|provider| {
-                provider.enabled && !crate::search_providers::is_search_only(&provider.provider)
+                provider.enabled
+                    && !crate::search_providers::is_search_only(&provider.provider)
+                    && !crate::media_providers::is_media_only(&provider.provider)
             }))
     }
 

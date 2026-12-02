@@ -1465,6 +1465,10 @@ pub async fn import(
             fixed_url = Some(base);
             specific_data = Some(value.to_string());
         }
+        // A media-only account keeps its provider's media API base.
+        if let Some(base) = crate::media_providers::default_base_url(&provider) {
+            fixed_url = Some(base.to_owned());
+        }
         // Legacy MuseSparkWebExecutor: a Meta AI web session may keep its
         // WebSocket token apart in the provider data; it joins the credential.
         let muse_spark = matches!(provider.as_str(), "muse-spark-web" | "ms-web");

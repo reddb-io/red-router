@@ -722,3 +722,201 @@ async fn a_novita_account_generates_videos_synchronously() {
     provider_task.abort();
     database.close().await.unwrap();
 }
+
+// A Runway account is a media-only account (a static key and the Runway API
+// base, never a chat client). The synchronous video route submits the legacy
+// task body with the Runway version header, polls the task and answers the
+// downloaded video as base64, or its URL with `response_format: "url"`,
+// priced per video second; the image-only model refuses a text prompt.
+#[tokio::test]
+async fn a_runway_media_account_generates_videos_synchronously() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("runway.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let pricing = sqlx::SqlitePool::connect(&url).await.unwrap();
+    sqlx::query("INSERT INTO key_value(namespace,key,value) VALUES ('pricing','runwayml',?)")
+        .bind(r#"{"gen4.5":{"output_cost_per_video_per_second":0.2}}"#)
+        .execute(&pricing)
+        .await
+        .unwrap();
+    pricing.close().await;
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    // (path, authorization, version, body)
+    type Seen = Arc<Mutex<Vec<(String, Option<String>, Option<String>, String)>>>;
+    let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+    let polls = Arc::new(AtomicUsize::new(0));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let record = |seen: &Seen, path: String, headers: &HeaderMap, body: String| {
+        let text = |name: &str| {
+            headers
+                .get(name)
+                .map(|value| value.to_str().unwrap().to_owned())
+        };
+        seen.lock()
+            .unwrap()
+            .push((path, text("authorization"), text("x-runway-version"), body));
+    };
+    let submit_seen = seen.clone();
+    let submit = move |headers: HeaderMap, body: Bytes| {
+        let seen = submit_seen.clone();
+        async move {
+            let body = String::from_utf8(body.to_vec()).unwrap();
+            record(&seen, "/v1/text_to_video".to_owned(), &headers, body);
+            Json(serde_json::json!({"id":"task-r"}))
+        }
+    };
+    let poll_seen = seen.clone();
+    let poll_count = polls.clone();
+    let task = move |Path(id): Path<String>, headers: HeaderMap| {
+        let seen = poll_seen.clone();
+        let polls = poll_count.clone();
+        async move {
+            record(&seen, format!("/v1/tasks/{id}"), &headers, String::new());
+            if polls.fetch_add(1, Ordering::SeqCst) % 2 == 0 {
+                Json(serde_json::json!({"id":id,"status":"RUNNING"}))
+            } else {
+                Json(serde_json::json!({
+                    "id":id,"status":"SUCCEEDED",
+                    "output":[format!("http://{address}/out/fox.mp4")]
+                }))
+            }
+        }
+    };
+    let app = Router::new()
+        .route("/v1/text_to_video", post(submit))
+        .route("/v1/tasks/{id}", get(task))
+        .route("/out/fox.mp4", get(|| async { "MP4DATA" }));
+    let provider_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    // A media provider owns its protocol.
+    let refused = client
+        .put(format!("{base}/api/admin/providers/rw"))
+        .bearer_auth(ADMIN_KEY)
+        .json(&serde_json::json!({
+            "provider":"runwayml","protocol":"openai",
+            "upstream_url":format!("http://{address}/v1"),"api_key":"runway-secret"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_ne!(refused.status(), StatusCode::OK);
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/providers/rw"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "provider":"runwayml",
+                "upstream_url":format!("http://{address}/v1/"),
+                "api_key":"runway-secret"
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let video_key = "runway-video-key-1234567890123456789012";
+    assert_eq!(
+        client
+            .put(format!("{base}/api/admin/client-keys/runway-video"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({
+                "label":"runway-video","api_key":video_key,
+                "allowed_endpoints":["video","chat"],
+                "max_tokens_per_minute":80,
+                "max_tokens_per_day":100,
+                "reservation_tokens":10
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let generate = |body: serde_json::Value| {
+        client
+            .post(format!("{base}/v1/videos/generations"))
+            .bearer_auth(video_key)
+            .json(&body)
+            .send()
+    };
+
+    let downloaded = generate(serde_json::json!({
+        "model":"runwayml/gen4.5","prompt":"a fox","aspect_ratio":"9:16",
+        "duration":6,"poll_interval_ms":1
+    }))
+    .await
+    .unwrap();
+    assert_eq!(downloaded.status(), StatusCode::OK);
+    let downloaded: serde_json::Value = downloaded.json().await.unwrap();
+    assert_eq!(
+        downloaded["data"],
+        serde_json::json!([{"b64_json":"TVA0REFUQQ==","format":"mp4"}])
+    );
+    let linked = generate(serde_json::json!({
+        "model":"runwayml/gen4.5","prompt":"a fox","response_format":"url",
+        "poll_interval_ms":1
+    }))
+    .await
+    .unwrap();
+    assert_eq!(linked.status(), StatusCode::OK);
+    let linked: serde_json::Value = linked.json().await.unwrap();
+    assert_eq!(
+        linked["data"],
+        serde_json::json!([{"url":format!("http://{address}/out/fox.mp4"),"format":"mp4"}])
+    );
+    let image_only = generate(serde_json::json!({"model":"runwayml/gen4_turbo","prompt":"a fox"}))
+        .await
+        .unwrap();
+    assert_eq!(image_only.status(), StatusCode::BAD_REQUEST);
+    assert!(image_only
+        .text()
+        .await
+        .unwrap()
+        .contains("Runway model gen4_turbo requires promptImage"));
+
+    // A media account is never a chat target.
+    let chat = client
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth(video_key)
+        .json(&serde_json::json!({"model":"runwayml/gen4.5","messages":[{"role":"user","content":"hi"}]}))
+        .send()
+        .await
+        .unwrap();
+    assert_ne!(chat.status(), StatusCode::OK);
+
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen.iter().all(|(_, auth, version, _)| {
+        auth.as_deref() == Some("Bearer runway-secret") && version.as_deref() == Some("2024-11-06")
+    }));
+    assert_eq!(seen[0].0, "/v1/text_to_video");
+    assert_eq!(
+        seen[0].3,
+        r#"{"model":"gen4.5","promptText":"a fox","ratio":"720:1280","duration":6}"#
+    );
+    assert_eq!(seen[1].0, "/v1/tasks/task-r");
+    assert_eq!(seen.len(), 6);
+
+    // Each finished video is charged its seconds at $0.20 (the first asked for 6).
+    let audit = sqlx::SqlitePool::connect(&url).await.unwrap();
+    let ledger: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT model, search_units, amount_microusd FROM redrouter_usage_ledger WHERE key_id='runway-video' AND usage_kind='video' ORDER BY search_units DESC",
+    )
+    .fetch_all(&audit)
+    .await
+    .unwrap();
+    assert!(
+        ledger.contains(&("gen4.5".to_owned(), 6, 1_200_000)),
+        "{ledger:?}"
+    );
+    audit.close().await;
+
+    gateway_task.abort();
+    provider_task.abort();
+    database.close().await.unwrap();
+}
