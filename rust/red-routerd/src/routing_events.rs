@@ -61,8 +61,10 @@ pub(crate) struct RoutingEvent {
     pub ts: i64,
 }
 
-/// Legacy `outcomeFromStatus`.
-pub(crate) fn outcome_from_status(status: Option<u16>) -> &'static str {
+/// Legacy `outcomeFromStatus` (the native emission points know their
+/// outcome; this pins the legacy mapping the outcomes follow).
+#[cfg(test)]
+fn outcome_from_status(status: Option<u16>) -> &'static str {
     match status {
         Some(200 | 201) => "success",
         Some(429) => "rate_limited",
