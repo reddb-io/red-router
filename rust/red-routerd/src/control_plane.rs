@@ -159,6 +159,9 @@ const PROVIDER_QUOTA_POLL_GAP: Duration = Duration::from_millis(500);
 const PROVIDER_QUOTA_LEASE_MS: i64 = 15_000;
 const PROVIDER_QUOTA_TTL_SECONDS: u64 = 180;
 const PROVIDER_QUOTA_MAX_BODY_BYTES: usize = 512 * 1024;
+/// The quota fetch deadline; a registry proxy client carries no overall
+/// timeout of its own, so the direct client's is set per request.
+const PROVIDER_QUOTA_TIMEOUT: Duration = Duration::from_secs(30);
 const USAGE_MAINTENANCE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const USAGE_MAINTENANCE_BATCH_SIZE: i64 = 10_000;
 const CONTEXT_RELAY_GENERATION_LEASE_MS: i64 = 60_000;
@@ -3291,8 +3294,23 @@ impl ControlPlane {
         )
         .await
         .map_err(|_| "credential_unavailable")?;
+        // Legacy quotaCache runs the usage fetch inside the connection's
+        // proxy context (`runWithProxyContext(resolveProxyForConnection)`):
+        // the quota call leaves through the registry proxy the account
+        // resolves to, and an account whose assigned pools are all dead is
+        // not fetched, as for model discovery.
+        let client = match self
+            .account_proxy(&provider.id, Some(provider.provider.as_str()))
+            .await
+        {
+            proxy_registry::AccountProxy::Direct => self.0.oauth_refresh_client.clone(),
+            proxy_registry::AccountProxy::Via(client, _) => client,
+            proxy_registry::AccountProxy::Blocked => return Err("unavailable"),
+        };
         if oauth.oauth_provider == "agy" {
-            return self.fetch_agy_quota(provider, access_token.as_str()).await;
+            return self
+                .fetch_agy_quota(provider, access_token.as_str(), &client)
+                .await;
         }
         let request = match oauth.oauth_provider.as_str() {
             "codex" => {
@@ -3300,9 +3318,9 @@ impl ControlPlane {
                     .codex_quota_account_id(provider)
                     .await
                     .map_err(|_| "session_unavailable")?;
-                self.0
-                    .oauth_refresh_client
+                client
                     .get(self.0.oauth_refresh.codex_quota_endpoint.clone())
+                    .timeout(PROVIDER_QUOTA_TIMEOUT)
                     .bearer_auth(access_token.as_str())
                     .header(header::ACCEPT, "application/json")
                     .header(header::USER_AGENT, CODEX_USAGE_USER_AGENT)
@@ -3310,10 +3328,9 @@ impl ControlPlane {
                     .header("version", CODEX_USAGE_VERSION)
                     .header("chatgpt-account-id", account_id)
             }
-            "claude" => self
-                .0
-                .oauth_refresh_client
+            "claude" => client
                 .get(self.0.oauth_refresh.claude_quota_endpoint.clone())
+                .timeout(PROVIDER_QUOTA_TIMEOUT)
                 .bearer_auth(access_token.as_str())
                 .header(header::ACCEPT, "application/json, text/plain, */*")
                 .header(header::USER_AGENT, CLAUDE_USAGE_USER_AGENT)
@@ -3363,6 +3380,7 @@ impl ControlPlane {
         &self,
         provider: &StoredProvider,
         access_token: &str,
+        client: &reqwest::Client,
     ) -> Result<crate::provider_quota::Observation, &'static str> {
         let project = self
             .agy_quota_project_id(provider)
@@ -3370,6 +3388,7 @@ impl ControlPlane {
             .map_err(|_| "session_unavailable")?;
         let user_quota = self
             .fetch_agy_quota_value(
+                client,
                 &self.0.oauth_refresh.agy_quota_endpoints,
                 access_token,
                 &project,
@@ -3380,6 +3399,7 @@ impl ControlPlane {
         // unavailable, so do not discard a valid model-bucket observation.
         let summary = self
             .fetch_agy_quota_value(
+                client,
                 &self.0.oauth_refresh.agy_quota_summary_endpoints,
                 access_token,
                 &project,
@@ -3392,6 +3412,7 @@ impl ControlPlane {
 
     async fn fetch_agy_quota_value(
         &self,
+        client: &reqwest::Client,
         endpoints: &[reqwest::Url],
         access_token: &str,
         project: &str,
@@ -3399,10 +3420,9 @@ impl ControlPlane {
         let body = serde_json::json!({"project":project}).to_string();
         let mut last_error = "unavailable";
         for endpoint in endpoints {
-            let response = self
-                .0
-                .oauth_refresh_client
+            let response = client
                 .post(endpoint.clone())
+                .timeout(PROVIDER_QUOTA_TIMEOUT)
                 .bearer_auth(access_token)
                 .header(header::ACCEPT, "application/json")
                 .header(header::CONTENT_TYPE, "application/json")
