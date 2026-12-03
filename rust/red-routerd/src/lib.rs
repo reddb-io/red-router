@@ -10537,6 +10537,66 @@ async fn proxy_attempts(
         _ => None,
     };
     let configured_route = media_combo_route.as_ref().or(configured_route);
+    // A model alias names its accounts whatever the client asks in (the
+    // legacy aliases have no protocol). Its route is compiled for the
+    // protocol the alias was saved with, the chat one by default; a
+    // conversational client of another protocol takes the same accounts and
+    // models, each resolved like a `provider/model` request of that client,
+    // so every attempt carries the client's own translation
+    // (`client_translation`). The key policy still judges the alias name.
+    let client_alias_route = match (&state.control_plane, configured_route) {
+        (Some(control), Some(alias))
+            if alias.public_model_alias.is_some()
+                && control_plane::combo_protocols::retargets(protocol, alias.protocol) =>
+        {
+            // One resolution per provider and model: an alias pool holds
+            // many accounts of one model.
+            let mut resolved: Vec<(String, Vec<ModelTarget>)> = Vec::new();
+            let mut targets = Vec::new();
+            for target in &alias.targets {
+                let Some(provider) = target.provider_name.as_deref() else {
+                    continue;
+                };
+                let named = format!("{provider}/{}", target.model);
+                let position = match resolved.iter().position(|(name, _)| *name == named) {
+                    Some(position) => position,
+                    None => {
+                        let found = control
+                            .alias_provider_targets(
+                                &alias.tenant_id,
+                                &requested_model,
+                                &named,
+                                protocol,
+                                policy,
+                            )
+                            .await
+                            .ok()
+                            .flatten()
+                            .unwrap_or_default();
+                        resolved.push((named, found));
+                        resolved.len() - 1
+                    }
+                };
+                // The alias keeps its own account order and models.
+                targets.extend(
+                    resolved[position]
+                        .1
+                        .iter()
+                        .filter(|account| account.provider_id == target.provider_id)
+                        .cloned(),
+                );
+            }
+            (!targets.is_empty()).then(|| {
+                let mut route =
+                    control_plane::direct_model_route(&alias.tenant_id, &model, targets, protocol);
+                route.provider_direct = false;
+                route.public_model_alias = alias.public_model_alias.clone();
+                Arc::new(route)
+            })
+        }
+        _ => None,
+    };
+    let configured_route = client_alias_route.as_ref().or(configured_route);
     // Non-transparent model visibility (legacy `priorityRouting.ts`): only
     // when no combo or alias claimed the request and the policy hides
     // providers.
@@ -11206,6 +11266,15 @@ async fn proxy_attempts(
         return error(StatusCode::BAD_REQUEST, message);
     }
     let antigravity_history_ids = antigravity_history.and_then(Result::ok).unwrap_or_default();
+    // Legacy geminiThoughtSignatureStore: the tool calls of the history whose
+    // stored signatures a Gemini target replays, read off the chat form a
+    // client-translated attempt sends.
+    let gemini_history_ids = eligible
+        .iter()
+        .any(|target| target.protocol == ProviderProtocol::OpenAiToGemini)
+        .then(|| antigravity_translation::historical_tool_call_ids(translator_parsed))
+        .and_then(Result::ok)
+        .unwrap_or_default();
     let request_allowed = if let (Some(identity), Some(control)) =
         (policy.identity(), state.control_plane.as_ref())
     {
@@ -12258,11 +12327,6 @@ async fn proxy_attempts(
         };
         // Legacy geminiThoughtSignatureStore: the signatures an earlier answer
         // of this account stored for the tool calls in the history.
-        let gemini_history_ids = if translate_gemini {
-            antigravity_translation::historical_tool_call_ids(&parsed).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
         let attempt_signatures = if let Some(context) = attempt_signature_context.as_ref() {
             let history_ids = if translate_gemini {
                 &gemini_history_ids

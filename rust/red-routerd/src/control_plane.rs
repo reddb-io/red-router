@@ -6032,7 +6032,14 @@ impl ControlPlane {
         stripped: bool,
     ) -> Result<Option<Arc<ModelRoute>>, &'static str> {
         Ok(self
-            .direct_provider_targets_for(tenant, requested, request_protocol, policy, stripped)
+            .direct_provider_targets_for(
+                tenant,
+                requested,
+                request_protocol,
+                policy,
+                stripped,
+                None,
+            )
             .await?
             .map(|targets| {
                 Arc::new(direct_model_route(
@@ -6053,10 +6060,35 @@ impl ControlPlane {
         request_protocol: ProviderProtocol,
         policy: &ClientPolicy,
     ) -> Result<Option<Vec<crate::ModelTarget>>, &'static str> {
-        self.direct_provider_targets_for(tenant, requested, request_protocol, policy, false)
+        self.direct_provider_targets_for(tenant, requested, request_protocol, policy, false, None)
             .await
     }
 
+    /// The targets of the `provider/model` a model alias names, for a client
+    /// of `request_protocol`: the accounts of the direct route, each with the
+    /// attempt protocol of that client. The key policy judges the `alias`
+    /// name, as it does on the alias's compiled route.
+    pub(crate) async fn alias_provider_targets(
+        &self,
+        tenant: &str,
+        alias: &str,
+        requested: &str,
+        request_protocol: ProviderProtocol,
+        policy: &ClientPolicy,
+    ) -> Result<Option<Vec<crate::ModelTarget>>, &'static str> {
+        self.direct_provider_targets_for(
+            tenant,
+            requested,
+            request_protocol,
+            policy,
+            false,
+            Some(alias),
+        )
+        .await
+    }
+
+    /// `public` is the alias name the key policy judges in place of the
+    /// `provider/model` spelling, when an alias names the route.
     async fn direct_provider_targets_for(
         &self,
         tenant: &str,
@@ -6064,6 +6096,7 @@ impl ControlPlane {
         request_protocol: ProviderProtocol,
         policy: &ClientPolicy,
         stripped: bool,
+        public: Option<&str>,
     ) -> Result<Option<Vec<crate::ModelTarget>>, &'static str> {
         let inferred;
         let (prefix, model) = match requested.split_once('/') {
@@ -6128,7 +6161,7 @@ impl ControlPlane {
         if accounts.is_empty() {
             return Err("provider route has no available accounts");
         }
-        if !policy.model_alias_target_allowed(requested, model, Some(provider)) {
+        if !policy.model_alias_target_allowed(public.unwrap_or(requested), model, Some(provider)) {
             return Err("provider route forbidden");
         }
         if self
