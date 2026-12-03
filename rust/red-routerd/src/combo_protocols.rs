@@ -9,9 +9,14 @@
 //! OpenAI Chat Completions request can be translated for, and each compiled
 //! target carries the translation of its own account.
 //!
-//! Only the Chat Completions client has translators today (`translation`
-//! lists them by client protocol, so another client gains its accounts by
-//! adding rows there). A combo of any other protocol (the explicit
+//! The Chat Completions client has a translator for every conversational
+//! account. An Anthropic Messages client reaches the same accounts through the
+//! OpenAI chat form: its attempt takes the protocol the chat client would use
+//! for the account, and the client translator turns the request into that
+//! form and the answer back (`client_translation`); an Anthropic account
+//! keeps the untranslated passthrough. `translation` lists the attempt
+//! protocols by client protocol, so another client gains its accounts by
+//! adding rows there. A combo of any other protocol (the explicit
 //! `openai-to-*` families included) keeps to accounts of its one provider
 //! protocol.
 //!
@@ -48,6 +53,13 @@ pub(crate) fn translation(
         }
         (ProviderProtocol::OpenAi, ProviderProtocol::Gemini) => {
             Some(ProviderProtocol::OpenAiToGemini)
+        }
+        // A Messages client reaches an account in the OpenAI chat form: the
+        // attempt protocol is the chat client's for that account, wrapped by
+        // the Messages client translator.
+        (ProviderProtocol::Anthropic, ProviderProtocol::OpenAi) => Some(ProviderProtocol::OpenAi),
+        (ProviderProtocol::Anthropic, provider) if provider != ProviderProtocol::Anthropic => {
+            translation(ProviderProtocol::OpenAi, provider)
         }
         _ => None,
     }
@@ -212,7 +224,10 @@ mod tests {
     #[test]
     fn every_other_combo_keeps_to_its_one_provider_protocol() {
         for combo in ALL {
-            if combo == ProviderProtocol::OpenAi {
+            if matches!(
+                combo,
+                ProviderProtocol::OpenAi | ProviderProtocol::Anthropic
+            ) {
                 continue;
             }
             for provider in ALL {
@@ -226,13 +241,47 @@ mod tests {
         }
         // No translator serves another client protocol from a chat account.
         for combo in [
-            ProviderProtocol::Anthropic,
             ProviderProtocol::OpenAiResponses,
             ProviderProtocol::Gemini,
             ProviderProtocol::Antigravity,
         ] {
             assert!(attempt_protocol(combo, ProviderProtocol::OpenAi).is_none());
         }
+    }
+
+    #[test]
+    fn a_messages_combo_reaches_every_account_in_the_chat_form() {
+        let messages = ProviderProtocol::Anthropic;
+        for (provider, attempt) in [
+            // Its own accounts keep the untranslated passthrough.
+            (ProviderProtocol::Anthropic, ProviderProtocol::Anthropic),
+            (ProviderProtocol::OpenAi, ProviderProtocol::OpenAi),
+            (
+                ProviderProtocol::OpenAiResponses,
+                ProviderProtocol::OpenAiToResponses,
+            ),
+            (
+                ProviderProtocol::Antigravity,
+                ProviderProtocol::OpenAiToAntigravity,
+            ),
+            (ProviderProtocol::Gemini, ProviderProtocol::OpenAiToGemini),
+        ] {
+            assert!(attempt_protocol(messages, provider) == Some(attempt));
+        }
+        for provider in ALL {
+            if !CONVERSATIONAL.contains(&provider) {
+                assert!(attempt_protocol(messages, provider).is_none());
+            }
+        }
+        // It flattens a chat combo, and a chat combo flattens it.
+        assert!(accepts_nested(messages, ProviderProtocol::OpenAi));
+        assert!(accepts_nested(ProviderProtocol::OpenAi, messages));
+        assert!(accepts_nested(messages, ProviderProtocol::OpenAiToGemini));
+        assert!(!accepts_nested(
+            messages,
+            ProviderProtocol::OpenAiEmbeddings
+        ));
+        assert!(accepts_nested_named("anthropic", "openai"));
     }
 
     #[test]
@@ -255,7 +304,6 @@ mod tests {
         assert!(!accepts_nested(chat, ProviderProtocol::OpenAiSpeech));
         // A single-family parent cannot take a combo that may hold others.
         assert!(!accepts_nested(ProviderProtocol::OpenAiToAnthropic, chat));
-        assert!(!accepts_nested(ProviderProtocol::Anthropic, chat));
         assert!(accepts_nested(
             ProviderProtocol::OpenAiToAnthropic,
             ProviderProtocol::Anthropic

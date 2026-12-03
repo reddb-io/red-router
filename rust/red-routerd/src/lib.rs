@@ -138,8 +138,10 @@ mod login_guard;
 pub mod mcp_stdio;
 mod memory;
 mod memory_tools;
-// The Anthropic Messages client translators through the OpenAI chat hub; the
-// routing that calls them is not wired yet.
+// The client translator of an attempt, and the Anthropic Messages client
+// translators it runs through the OpenAI chat hub (some of their accessors
+// have no caller yet).
+mod client_translation;
 #[allow(dead_code)]
 mod messages_client_translation;
 mod mistral_ambiguous_auth;
@@ -9251,6 +9253,9 @@ async fn proxy_request(
         extra_headers.clone(),
     )
     .await;
+    // A client-translated attempt answers in the OpenAI chat form: the client
+    // translator turns it back before the loop, the cache and the hooks.
+    let response = client_translation::translate_answer(response, &hooks.client).await;
     // Legacy applyServerOwnedToolLoopIfNeeded: an armed request whose
     // answering connection is known runs the loop instead of the
     // single-shot calls.
@@ -9301,6 +9306,8 @@ struct AnswerHooks {
     answered_by: std::sync::Mutex<Option<(Arc<str>, String)>>,
     /// The plugin onResponse context of the answering attempt.
     plugin_response: std::sync::Mutex<Option<PluginResponse>>,
+    /// The client translator seams of the answering attempt.
+    client: std::sync::Mutex<Option<client_translation::ClientAnswer>>,
 }
 
 /// The control plane and context the plugin onResponse hooks hear.
@@ -11137,10 +11144,18 @@ async fn proxy_attempts(
     // sent with fields silently discarded, and routing falls through to the
     // targets that can, as a legacy combo moves on to its next step. The
     // refusal answers only when no target is left.
+    // A client-translated attempt translates from the OpenAI chat form of the
+    // request (`client_translation`), so the translators are asked about it.
+    let hub_parsed = client_translation::ClientTranslator::for_attempts(
+        protocol,
+        eligible.iter().map(|target| target.protocol),
+    )
+    .request(&parsed, "", client_translation::HubTarget::default());
+    let translator_parsed = hub_parsed.as_ref().unwrap_or(&parsed);
     let antigravity_history = eligible
         .iter()
         .any(|target| target.protocol == ProviderProtocol::OpenAiToAntigravity)
-        .then(|| antigravity_translation::historical_tool_call_ids(&parsed));
+        .then(|| antigravity_translation::historical_tool_call_ids(translator_parsed));
     let antigravity_history_refused = matches!(antigravity_history, Some(Err(())));
     let mut translation_refusal = None;
     // One translator run per protocol, provider and model: an alias pool
@@ -11164,7 +11179,7 @@ async fn proxy_attempts(
             None => {
                 let refusal = control_plane::combo_protocols::translation_refusal(
                     target,
-                    &parsed,
+                    translator_parsed,
                     antigravity_history_refused,
                 );
                 translation_checks.push((*target, refusal));
@@ -11438,6 +11453,8 @@ async fn proxy_attempts(
     let mut final_translated = false;
     let mut final_antigravity_translated = false;
     let mut final_gemini_translated = false;
+    // The client translator of the answering attempt and its chat request.
+    let mut final_client: Option<(client_translation::ClientTranslator, serde_json::Value)> = None;
     let mut final_responses_translated = false;
     // A Codex answer streamed for a client that asked for one object.
     let mut final_codex_folded = false;
@@ -12243,6 +12260,10 @@ async fn proxy_attempts(
             translate_antigravity.then(HashMap::new)
         };
         let attempt_protocol = target.map_or(protocol, |target| target.protocol);
+        let client_translator =
+            client_translation::ClientTranslator::for_attempt(protocol, attempt_protocol);
+        // The OpenAI chat form of this attempt's request, when it has one.
+        let mut attempt_hub = None;
         let attempt_antigravity = matches!(
             attempt_protocol,
             ProviderProtocol::Antigravity | ProviderProtocol::OpenAiToAntigravity
@@ -12355,6 +12376,21 @@ async fn proxy_attempts(
                     {
                         attempt_parsed["project"] = serde_json::Value::String(project.to_owned());
                     }
+                }
+                // Seam 1 of the client translator: the attempt translates
+                // from the OpenAI chat form of the client's request.
+                if let Some(hub) = client_translator.request(
+                    &attempt_parsed,
+                    &target.model,
+                    client_translation::HubTarget {
+                        preserve_cache_control: attempt_protocol == ProviderProtocol::OpenAi
+                            && cache_policy
+                                .preserves(target.provider_name.as_deref().unwrap_or_default()),
+                        responses_target: translate_responses,
+                    },
+                ) {
+                    attempt_parsed = hub;
+                    attempt_hub = Some(attempt_parsed.clone());
                 }
                 let encoded = if translate_antigravity {
                     antigravity_translation::request(
@@ -12811,7 +12847,7 @@ async fn proxy_attempts(
                 kiro_model,
                 kiro_account.profile_arn.as_deref(),
                 now_ms,
-                Some(&parsed),
+                Some(attempt_hub.as_ref().unwrap_or(&parsed)),
                 ordered.as_ref(),
             ) {
                 Ok(translated) => translated,
@@ -14692,6 +14728,7 @@ async fn proxy_attempts(
         final_translated = translate_anthropic;
         final_antigravity_translated = translate_antigravity;
         final_gemini_translated = translate_gemini;
+        final_client = attempt_hub.map(|hub| (client_translator, hub));
         final_responses_translated = translate_responses;
         final_antigravity_image = attempt_protocol == ProviderProtocol::AntigravityImages;
         final_codex_folded = codex_folded;
@@ -14733,6 +14770,19 @@ async fn proxy_attempts(
         final_signature_context = attempt_signature_context;
         break;
     }
+    // A client-translated attempt answered in the OpenAI chat form: the rest
+    // of the answer path reads that form, and the client translator turns the
+    // answer back (`proxy_request`).
+    let client_protocol = protocol;
+    let (protocol, parsed) = match final_client {
+        Some((translator, hub)) => {
+            if let Ok(mut slot) = answer_hooks.client.lock() {
+                *slot = translator.answer(&parsed);
+            }
+            (ProviderProtocol::OpenAi, hub)
+        }
+        None => (protocol, parsed),
+    };
     let (response, provider_load_guard) = if let Some(response) = final_response {
         (response, final_load_guard)
     } else if let Some(response) = last_retry_response {
@@ -15849,7 +15899,7 @@ async fn proxy_attempts(
     {
         return public_upstream_failure(
             response,
-            protocol == ProviderProtocol::Anthropic,
+            client_protocol == ProviderProtocol::Anthropic,
             final_provider_name.as_deref().unwrap_or_default(),
         )
         .await;

@@ -6274,6 +6274,12 @@ impl ControlPlane {
                         ProviderProtocol::CohereRerank
                     }
                     (requested, actual) if requested == actual => requested,
+                    // Legacy translator hub: a Messages client reaches every
+                    // conversational account in the OpenAI chat form
+                    // (`client_translation`).
+                    (ProviderProtocol::Anthropic, account) => {
+                        combo_protocols::translation(ProviderProtocol::Anthropic, account)?
+                    }
                     _ => return None,
                 };
                 // A Vertex account also carries Claude, Mistral and MaaS models.

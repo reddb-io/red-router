@@ -302,9 +302,9 @@ async fn a_chat_combo_mixes_accounts_of_every_translated_protocol() {
             }),
         ),
         (
-            "no translator serves an Anthropic client from a chat account",
+            "no translator serves a Responses client from a chat account",
             serde_json::json!({
-                "protocol":"anthropic","strategy":"priority",
+                "protocol":"openai-responses","strategy":"priority",
                 "targets":[{"provider_id":"mix-openai","model":"gpt-mixed"}]
             }),
         ),
