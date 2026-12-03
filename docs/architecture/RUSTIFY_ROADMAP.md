@@ -1,6 +1,6 @@
 # Rustify roadmap: legacy TypeScript backend → `rust/red-routerd`
 
-This is the plan for porting every server feature of the legacy TypeScript red-router to Rust with Rustify. The React UI is not ported: it stays the SPA and talks to Rust through JSON endpoints. Product priority and acceptance stay in [RUSTIFY_MIGRATION_QUEUE.md](RUSTIFY_MIGRATION_QUEUE.md); this roadmap adds the Rustify graph's size and ordering facts to it. Sizes come from `rustify graph` on commit `6649f4f22`; they are measurements, not completion percentages.
+This is the original plan (2026-11-18) for porting every server feature of the legacy TypeScript red-router to Rust with Rustify. For what is left today, in priority order, read [RUSTIFY_OPEN_WORK.md](RUSTIFY_OPEN_WORK.md). The React UI is not ported: it stays the SPA and talks to Rust through JSON endpoints. Product priority and acceptance stay in [RUSTIFY_MIGRATION_QUEUE.md](RUSTIFY_MIGRATION_QUEUE.md); this roadmap adds the Rustify graph's size and ordering facts to it. Sizes come from `rustify graph` on commit `6649f4f22`; they are measurements, not completion percentages.
 
 ## Starting point
 

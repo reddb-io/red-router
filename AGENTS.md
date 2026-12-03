@@ -42,6 +42,8 @@ features exclusively to the TypeScript server.
 Taking over the TypeScript to Rust migration: start from
 `docs/architecture/RUSTIFY_HANDOFF.md` (state, open work, decisions, how to verify and
 which runners CI uses), then the ledger `docs/architecture/RUSTIFY_MIGRATION_QUEUE.md`.
+The prioritized list of open items, each written to be started on its own, is
+`docs/architecture/RUSTIFY_OPEN_WORK.md`.
 Port a legacy module against `scripts/legacy-oracle` so the Rust side is pinned to what the
 TypeScript actually returns.
 
