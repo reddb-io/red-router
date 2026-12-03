@@ -1,5 +1,10 @@
 # RedRouter backend and dashboard parity backlog
 
+> Historical working backlog from 2026-11-12. Its counts and many "missing"
+> labels predate later Rust/SPA ports. Use the [2026-12-03 assessment](TS_RUST_HEADLESS_PARITY_2026-12-03.md)
+> and [regenerated source inventory](LEGACY_RUST_PARITY_INVENTORY.md) for the
+> current snapshot; verify each remaining behavior against code before assigning it.
+
 Audit date: 2026-11-12. Legacy baseline: `525a71de4ac25968d0a25e52eeb1b09cc21c6e92`
 (v0.60.5, last first-parent main commit as of 2026-10-29). The newer main commits
 through 2026-11-08 concern CI. This is our product baseline, including its inherited

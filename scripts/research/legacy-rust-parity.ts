@@ -134,13 +134,23 @@ const api = apiFiles.map((file) => {
     ),
   ];
   const candidate = rustRoutes.find((route) => normalize(route.path) === normalize(path));
+  // The standalone Rust gateway serves the legacy inference namespace under
+  // /v1. Keep this syntactic remap separate from exact matches: neither proves
+  // that methods, payloads, authorization, or responses are compatible.
+  const remappedPath = path.startsWith("/api/v1/") ? path.slice(4) : null;
+  const remapCandidate = remappedPath
+    ? rustRoutes.find((route) => normalize(route.path) === normalize(remappedPath))
+    : null;
   return {
     path,
     oldSource: file,
     methods,
     rustCandidate: candidate || null,
+    rustRemapCandidate: remapCandidate || null,
     status: candidate
       ? "same-path-requires-contract-review"
+      : remapCandidate
+        ? "v1-remap-requires-contract-review"
       : "no-same-path-check-remapping-or-implement",
   };
 });
@@ -150,6 +160,30 @@ const modules = {
   dbModules: tree.filter((path) => /^src\/lib\/db\/[^/]+\.[jt]s$/.test(path)),
   migrations: tree.filter((path) => /^src\/lib\/db\/migrations\//.test(path)),
   services: tree.filter((path) => /^open-sse\/services\/[^/]+\.[jt]s$/.test(path)),
+};
+const mcpManagementFiles = [
+  "rust/red-routerd/src/mcp_server.rs",
+  "rust/red-routerd/src/mcp_catalog.rs",
+  "rust/red-routerd/src/mcp_catalog_ops.rs",
+  "rust/red-routerd/src/mcp_catalog_skills.rs",
+];
+const mcpServer = readFileSync(mcpManagementFiles[0], "utf8");
+const refusedStart = mcpServer.indexOf("const UNPORTED_TOOLS:");
+const refusedEnd = mcpServer.indexOf("];", refusedStart);
+const mcp = {
+  managementTools: mcpManagementFiles.flatMap((file) =>
+    [...readFileSync(file, "utf8").matchAll(/\bTool \{\s*name: "([^"]+)"/g)].map(
+      (match) => match[1]
+    )
+  ),
+  keyScopedTools: [
+    ...readFileSync("rust/red-routerd/src/mcp_key_server.rs", "utf8").matchAll(
+      /\bTool \{\s*name: "([^"]+)"/g
+    ),
+  ].map((match) => match[1]),
+  explicitlyRefusedLegacyTools: [
+    ...mcpServer.slice(refusedStart, refusedEnd).matchAll(/\("([^"]+)",/g),
+  ].map((match) => match[1]),
 };
 const counts = {
   areas: sections.length,
@@ -163,17 +197,23 @@ const counts = {
   oldApiRouteFiles: api.length,
   rustRegisteredPaths: rustRoutes.length,
   samePathCandidates: api.filter((route) => route.rustCandidate).length,
+  v1RemapCandidates: api.filter((route) => !route.rustCandidate && route.rustRemapCandidate)
+    .length,
+  mcpManagementTools: mcp.managementTools.length,
+  mcpKeyScopedTools: mcp.keyScopedTools.length,
+  mcpExplicitlyRefusedLegacyTools: mcp.explicitlyRefusedLegacyTools.length,
 };
 const report = {
   baseline,
   baselineDate: git("show", "-s", "--format=%cs", baseline),
   comparedTree: "working tree; use the commit containing this report to reproduce",
-  note: "Static inventory only. No completed-parity percentage. API method extraction is a search aid and may require manual review of wrappers/re-exports. Remapped routes are not necessarily absent features.",
+  note: "Static inventory only. No completed-parity percentage. API method extraction is a search aid and may require manual review of wrappers/re-exports. Same-path and /api/v1 to /v1 remap candidates are not proof of behavioral parity. Routes without either match may have other replacements.",
   counts,
   pages,
   api,
   rustRoutes,
   modules,
+  mcp,
 };
 writeFileSync("config/upstream/legacy-rust-parity.json", JSON.stringify(report, null, 2) + "\n");
 const rows = pages
@@ -186,11 +226,11 @@ const domains = [...new Set(api.map((route) => route.path.split("/")[2]))]
   .sort()
   .map((domain) => {
     const routes = api.filter((route) => route.path.split("/")[2] === domain);
-    return `| ${domain} | ${routes.length} | ${routes.filter((route) => route.rustCandidate).length} |`;
+    return `| ${domain} | ${routes.length} | ${routes.filter((route) => route.rustCandidate).length} | ${routes.filter((route) => !route.rustCandidate && route.rustRemapCandidate).length} |`;
   })
   .join("\n");
 writeFileSync(
   "docs/architecture/LEGACY_RUST_PARITY_INVENTORY.md",
-  `# Legacy → Rust/SPA source inventory\n\nGenerated with \`node --import tsx scripts/research/legacy-rust-parity.ts\`.\n\nBaseline: \`${baseline}\` (${report.baselineDate}), the last first-parent main commit available on 2026-10-29. All comparisons use that immutable tree, not a contemporary upstream release.\n\n${report.note}\n\nThe prioritized behavioral backlog is [LEGACY_RUST_PARITY_BACKLOG.md](LEGACY_RUST_PARITY_BACKLOG.md). The complete API, executor, database and migration lists are in [legacy-rust-parity.json](../../config/upstream/legacy-rust-parity.json). This file is a route inventory, **not a release sign-off**.\n\n## Source counts\n\n\`\`\`json\n${JSON.stringify(counts, null, 2)}\n\`\`\`\n\n## Every historical navigation surface\n\nPartial means an existing page resolves the URL, not that the named functionality works. Prefix matches (providers, combos, audit) require particular care. External links have not been accepted as feature implementations.\n\n| Area | Group / page | Historical URL | Current SPA target | Audit status |\n| --- | --- | --- | --- | --- |\n${rows}\n\n## Every API domain\n\nExact normalized path matches do not prove method, authorization or payload compatibility. No match may mean a renamed Rust API. Inspect the full per-route JSON and the backlog's explicit replacements.\n\n| Historical API domain | Route files | Same-path Rust candidates |\n| --- | ---: | ---: |\n${domains}\n`
+  `# Legacy → Rust/SPA source inventory\n\nGenerated with \`node --import tsx scripts/research/legacy-rust-parity.ts\`.\n\nBaseline: \`${baseline}\` (${report.baselineDate}), the last first-parent main commit available on 2026-10-29. All comparisons use that immutable tree, not a contemporary upstream release.\n\n${report.note}\n\nThe prioritized behavioral backlog is [LEGACY_RUST_PARITY_BACKLOG.md](LEGACY_RUST_PARITY_BACKLOG.md). The complete API, executor, database and migration lists are in [legacy-rust-parity.json](../../config/upstream/legacy-rust-parity.json). This file is a route inventory, **not a release sign-off**.\n\n## Source counts\n\n\`\`\`json\n${JSON.stringify(counts, null, 2)}\n\`\`\`\n\n## Every historical navigation surface\n\nPartial means an existing page resolves the URL, not that the named functionality works. Prefix matches (providers, combos, audit) require particular care. External links have not been accepted as feature implementations.\n\n| Area | Group / page | Historical URL | Current SPA target | Audit status |\n| --- | --- | --- | --- | --- |\n${rows}\n\n## Every API domain\n\nExact normalized path matches and mechanical \`/api/v1\` → \`/v1\` candidates do not prove method, authorization or payload compatibility. No match may mean another renamed Rust API. Inspect the full per-route JSON and the backlog's explicit replacements.\n\n| Historical API domain | Route files | Same-path Rust candidates | /v1 remap candidates |\n| --- | ---: | ---: | ---: |\n${domains}\n`
 );
 console.log(JSON.stringify(counts, null, 2));

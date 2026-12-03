@@ -1,0 +1,62 @@
+# RedRouter: TypeScript → Rust, telas, API headless e MCP
+
+Levantamento em 2026-12-03 sobre o legado imutável `525a71de4ac25968d0a25e52eeb1b09cc21c6e92` e o checkout Rust `6eb03dd7` (branch `codex/remote-backend-parity`, baseado em `origin/main` `4c9a2ea8`). Este documento é um **diagnóstico de paridade**, não uma homologação. Nenhum build foi iniciado nesta rodada.
+
+## Escopo e método
+
+O inventário reproduzível [LEGACY_RUST_PARITY_INVENTORY.md](LEGACY_RUST_PARITY_INVENTORY.md) contém **todas as 106 entradas de navegação histórica** e **todos os 803 arquivos de rota API** do commit legado. O [JSON completo](../../config/upstream/legacy-rust-parity.json) inclui caminho antigo, métodos detectados, rota Rust com mesmo caminho ou remapeamento mecânico `/api/v1` → `/v1`, além de 149 arquivos de executores, 16 de catálogo de provedores, 169 módulos DB, 222 migrações e 271 serviços de primeira camada. O [inventário de executores](LEGACY_EXECUTOR_PARITY.md) detalha 142 aliases explícitos em 81 grupos de módulos. Essas listas cobrem o universo de origem; um arquivo, alias ou caminho não equivale a uma feature concluída.
+
+O destino tem **35 páginas SPA** registradas em `rust-dashboard/routes.ts`, todas associadas a componentes em `rust-dashboard/main.tsx`, e **318 caminhos literais** no router principal de `rust/red-routerd/src/lib.rs`. Entre as telas antigas, **46 URLs não resolvem para uma página SPA, 58 resolvem para uma página que ainda exige comparação de comportamento e 2 são links externos**. Entre as rotas antigas, 153 têm candidato com o mesmo caminho, 42 têm candidato por remapeamento `/api/v1` → `/v1` e 608 não têm esses dois tipos de correspondência sintática. Os 608 incluem APIs redesenhadas, consolidadas, internas e potenciais lacunas; **não são 608 funcionalidades perdidas**. O extrator de métodos é uma pista de busca, não uma prova de contrato. Rotas montadas dinamicamente também não entram nos 318 caminhos literais.
+
+## Matriz de capacidades
+
+“Parcial” significa implementação Rust concreta com lacuna conhecida ou equivalência ainda não demonstrada. As 15 frentes seguem [RUSTIFY_MIGRATION_QUEUE.md](RUSTIFY_MIGRATION_QUEUE.md), cujas frases antigas devem ser verificadas contra o código antes de virarem tarefas. O [checkpoint anterior](RUSTIFY_OPEN_WORK.md) ainda descreve Track AC como em andamento, mas `rust/red-routerd/tests/cases/mixed_protocol_combos.rs` já contém os casos de Chat, Messages e Responses, streaming, fallback, rotação e combo importado; não executei esses testes nesta rodada.
+
+| Frente histórica | Rust / HTTP hoje | Tela atual e lacuna principal |
+| --- | --- | --- |
+| 1. Provedores compatíveis, caminhos e descoberta | CRUD, nós, headers, testes e descoberta têm APIs Rust; provedores sem conexão e detalhes de presets/transporte seguem abertos. | `providers`, `models`; equivalência de todos os campos e provedores não certificada. |
+| 2. Modelos, aliases, parâmetros e capacidades | Catálogo, modelos customizados, aliases, regras e metadados têm implementação; limites e dialetos legados ainda têm pendências no checkpoint. | `models`; comparar edição, visibilidade, atualização e configurações por modelo. |
+| 3. Prioridades, grupos, filas e limites de conta | Roteamento, pools, cotas e resiliência existem; equivalência das políticas e persistência remota dependem de testes por operação. | `providers`, `resilience`, `combos`; não há visão separada de rankings/free tiers. |
+| 4. OAuth, sessões e executores | Implementações por provedor e importadores existem; 142 aliases legados não podem ser aceitos por simples presença no catálogo. OAuth refresh/rotation ainda exige SQLite em caminhos do Rust. | Modal de OAuth/importação em `providers`; testar cada tipo com credenciais reais e concorrência. |
+| 5. Cutover de credenciais, políticas, configuração e contadores | Importadores Rust recusam ou arquivam variantes não representadas; adoção de combos legados existe. Gastos anteriores ao cutover e decisões de rejeição exigem reconciliação. | Gestão distribuída entre `providers`, `keys`, `combos`, `legacy-usage`; falta ensaio integral em cópia de dados reais. |
+| 6. Organizações, acesso, OIDC e provisionamento | API de tenants, bindings, usuários, tokens e OIDC existe; portal tenant e MFA legado têm decisões/gaps documentados. | `organizations`, `oidc`, `access-tokens`; aliases de usuários e papéis não provam fluxo equivalente. |
+| 7. Cotas, reservas, combos, fallback e resiliência | Gateway e testes de combo entre protocolos existem; cotas de tokens/gastos passaram em PostgreSQL e RedDB em cenários locais. Pools de cotas legados e algumas políticas continuam SQLite ou pendentes. | `budgets`, `quota-share`, `combos`, `resilience`; validar restrições e concorrência em três bancos. |
+| 8. Navegação, onboarding e settings | Existem 35 páginas, com `setup` e `settings`; 46 URLs históricas não possuem destino SPA. | Restaurar tarefas reais por trás das URLs; alias para tela genérica não encerra a feature. |
+| 9. Analytics, preços, logs, timeline e diagnóstico | Uso, pricing, breakdown e explicação têm APIs. Request log é explicitamente SQLite-only em PostgreSQL/RedDB. | `usage`, `pricing`, `request-log`, `legacy-usage`; faltam telas próprias para timeline, conversas, console, proxy, utilização, cache/combo health e route trace. |
+| 10. Webhooks, exports e relatórios | APIs e telas de webhooks e destinos de uso existem. Exportação gerenciada tem gate SQLite e leitura de eventos RedDB incompleta. | `webhooks`, `usage-sinks`; validar entrega, retry, idempotência e formato em cada backend. |
+| 11. Imagem, áudio, vídeo, busca, arquivos e batches | Rotas `/v1` Rust para as famílias principais estão registradas; detalhes de Veo/Lyria, imagem Codex e alguns métodos/header/custo permanecem abertos. | `playground` tem mídia; as URLs históricas de batch e arquivos não têm páginas SPA. |
+| 12. Playground, descoberta e tradução | Playground, catálogo e tradução têm interface; inferência é chamada por API. Histórico do playground usa `localStorage`, logo não existe o mesmo histórico compartilhável por API. | `playground`, `models`, `translator`; comparar controles, anexos, ferramentas, streaming e histórico. |
+| 13. Cache, compressão e economia | Existem motores, API e página de compressão, mas modos/combos/auto-trigger e diferenças de semântica ainda constam no checkpoint. | `compression`; 17 URLs antigas de otimização/cache não têm página própria, inclusive cache e cache de mídia. |
+| 14. MCP, A2A, memória, skills e guardrails | Serviços e APIs Rust concretos existem. O MCP de gestão anuncia 61 ferramentas; 35 ferramentas legadas são recusadas por nome. Auditoria MCP usa esquema SQLite-only. | `a2a`, `memory`, `skills`, `guardrails`; `/dashboard/mcp` não resolve para página específica. |
+| 15. Agentes, bridges, Conductor, orquestração e plugins | Rotas e módulos Rust existem para essas famílias; o painel de orquestração é uma adaptação com diferenças documentadas. | `acp-agents`, `cloud-agents`, `conductor`, `orchestration`, `plugins`; CLI code/agents e agent bridge não têm tela correspondente. |
+
+A lista completa de URLs ausentes, com área, grupo e origem, fica no inventário gerado. Algumas funções do legado foram excluídas por decisão anterior de mantenedor (MITM/agent bridge associado, evals, chaos, traffic inspector e partes do CLI); essas decisões devem ser confirmadas como escopo do produto antes de fechar a migração. Mesmo quando uma URL excluída aparece entre as 46, ela continua visível no inventário para que a exclusão seja explícita.
+
+## Verificação do modo headless
+
+O daemon **pode subir sem SPA**: `rust/red-routerd/src/main.rs` só chama `router_with_spa` quando `RED_ROUTER_SPA_DIR` está definido. A API de gestão aceita Bearer de administrador, token CLI autorizado, chave com escopo de gestão ou sessão OIDC conforme a rota (`control_plane.rs::management_scope` e `authorized_actor`). O dashboard Rust é um cliente HTTP de `/api/...` e `/v1/...`; a maioria das ações de negócio já está organizada em `rust-dashboard/api/`. Portanto existe uma arquitetura headless real, inclusive sem login no navegador.
+
+**Ainda não há prova de 100% das funcionalidades por API.** As 803 rotas históricas não foram aceitas contrato a contrato, 46 URLs de UI não têm substituto, e algumas experiências da SPA não têm estado de servidor (histórico do playground em `playgroundSessions.ts`). O fato de uma tela chamar um endpoint não demonstra que ele persiste ou executa o mesmo trabalho. A documentação OpenAPI do legado não deve ser apresentada como contrato do daemon Rust sem cotejo com as 318 rotas atuais. A regra de aceite é: para cada operação histórica, identificar o endpoint e método Rust, autenticação/escopo, payload e erro, resultado persistido, funcionamento sem SPA e teste de restart/concorrência quando houver estado.
+
+Para o requisito de bancos, o [audit de backend remoto](REMOTE_BACKEND_PARITY_AUDIT.md) já confirmou bloqueios em PostgreSQL e RedDB para request logs, exportação gerenciada de uso, OAuth refresh/rotation, sync de catálogo, pools de cotas legados e proxies de saída. SQLite fica restrito ao uso standalone só depois de essas operações terem repositório e testes equivalentes nos dois backends remotos. RedDB 1.48.1 não é o motivo documentado desses gates; vários são restrições do próprio RedRouter.
+
+## Verificação do MCP
+
+Há **dois contratos MCP distintos** em Rust:
+
+1. MCP de gestão: `/api/mcp/stream`, `/api/mcp/sse`, `/api/mcp/stdio`, `/api/mcp/tools`, status e auditoria. `mcp_server.rs` implementa `initialize`, `tools/list` e `tools/call`; `mcp_stdio.rs` faz a ponte de stdio. Os catálogos estáticos somam **61 ferramentas** (15 + 18 + 10 + 18). Há testes HTTP de sessão, transporte, autenticação e chamadas em `rust/red-routerd/tests/cases/mcp_server.rs`.
+2. MCP por chave: `/v1/mcp` (também `/api/v1/mcp`), com **10 ferramentas** de descoberta, cotas, uso e gestão restrita de chaves. `mcp_key_server.rs` exige chave Bearer e restringe o peer a loopback, seguindo o contrato legado local; seus testes estão em `tests/cases/mcp_key_server.rs`.
+
+`mcp_server.rs` recusa explicitamente **35 nomes legados** (pricing sync, RTK mining, Radar, Notion, Obsidian e corpus local) e não oferece prompts/resources no MCP de gestão. Isso é uma lacuna de ferramentas, não ausência de servidor MCP. Em banco remoto, `mcp_server.rs::record_call` tenta gravar `redrouter_mcp_tool_audit`, mas as quatro instruções de criação dessa tabela/índices aparecem só no bloco SQLite de `storage.rs`; o erro é registrado no stderr e a ferramenta continua. Consultas de auditoria retornam vazio em caso de falha. O MCP remoto precisa de conformance para o estado e auditoria de cada ferramenta antes de ser considerado pronto.
+
+Os nomes individuais das 61 ferramentas de gestão, 10 ferramentas por chave e 35 recusas estão no objeto `mcp` do [inventário JSON](../../config/upstream/legacy-rust-parity.json).
+
+## Ordem de fechamento
+
+1. Transformar o JSON de 803 rotas e as 106 telas em um ledger por **operação**: antiga rota/ação → nova rota/ação, métodos, escopos, payloads, persistência e teste. Registrar explicitamente substituição ou retirada decidida; não usar igualdade de caminhos como aceite.
+2. Fechar primeiro as funções usadas no tráfego real e sem SPA: traduções pendentes, provedores/contas, combos/cutover, quotas e observabilidade. O teste de `mixed_protocol_combos.rs` deve ser executado localmente na build sequencial já autorizada, mais uma rodada com clientes/contas reais em ambiente descartável.
+3. Dar a cada tela necessária uma operação HTTP equivalente, começando pelas 46 URLs sem destino: separar tarefas que merecem página, consolidar conscientemente as demais e remover links para funções retiradas. Testar o fluxo por HTTP puro e depois pela SPA.
+4. Levar as operações duráveis a SQLite, PostgreSQL e RedDB com o mesmo contrato observável. Prioridade para request log e exports, depois OAuth/catalog lease, proxies, quotas legadas e auditoria MCP.
+5. Fechar MCP por nome de ferramenta e por backend: cada ferramenta antiga servida, retirada por decisão explícita ou recusada com razão; testar HTTP/stdio, autenticação, escopo, reinício e trilha de auditoria.
+
+**Limite da evidência nesta rodada:** inventário estático regenerado, leitura dos pontos de entrada e dos testes existentes. Não rodei `cargo`, testes, SPA build nem provedores reais; portanto nenhum item novo foi promovido a “paridade comprovada”.
