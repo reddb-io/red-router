@@ -627,10 +627,20 @@ async fn one_combo_rotates_and_falls_back_across_all_three_clients() {
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     mixed_accounts(&client, &base, upstream.address).await;
 
+    // The fixture reuses the same prompt. Isolate round-robin from affinity,
+    // which deliberately returns a conversation to its last connection.
     for (path, body) in [
         (
             "global-settings/combo_sticky_round_robin_limit",
             serde_json::json!(2),
+        ),
+        (
+            "global-settings/session_stickiness",
+            serde_json::json!(false),
+        ),
+        (
+            "global-settings/prompt_cache_affinity",
+            serde_json::json!(false),
         ),
         (
             "combos/nested-gemini",
