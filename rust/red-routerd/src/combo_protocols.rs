@@ -36,6 +36,16 @@ const CONVERSATIONAL: [ProviderProtocol; 5] = [
     ProviderProtocol::Gemini,
 ];
 
+/// The protocols a conversational request arrives in. A combo is compiled
+/// for each of them that is not its own (`retargets`).
+pub(crate) const CLIENTS: [ProviderProtocol; 5] = [
+    ProviderProtocol::OpenAi,
+    ProviderProtocol::Anthropic,
+    ProviderProtocol::OpenAiResponses,
+    ProviderProtocol::Antigravity,
+    ProviderProtocol::Gemini,
+];
+
 /// The attempt protocol that serves a client of `client` protocol from an
 /// account of another `provider` protocol, when the request path has that
 /// translation (request, answer and stream).

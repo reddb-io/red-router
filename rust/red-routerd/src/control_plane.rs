@@ -12132,6 +12132,24 @@ impl ControlPlane {
             let fusion = view.fusion.clone().unwrap_or_default();
             let pipeline = view.pipeline.clone().unwrap_or_default();
             let protocol = ProviderProtocol::parse(&record.protocol)?;
+            // A legacy combo has no protocol: a client of any format reaches
+            // it and each step is translated. A native combo keeps the
+            // protocol it was saved with and is compiled once more for every
+            // other conversational client (`combo_protocols::retargets`):
+            // the same targets in the same order, each with the attempt
+            // protocol of that client. An alias is resolved per request.
+            let client_protocols: Vec<ProviderProtocol> =
+                if aliases.public_name(&record.id).is_some() {
+                    Vec::new()
+                } else {
+                    combo_protocols::CLIENTS
+                        .into_iter()
+                        .filter(|client| combo_protocols::retargets(*client, protocol))
+                        .collect()
+                };
+            let mut client_targets: Vec<Vec<(usize, crate::ModelTarget)>> =
+                client_protocols.iter().map(|_| Vec::new()).collect();
+            let model_overrides = self.provider_model_overrides().await?;
             let mut targets = Vec::new();
             for (target, pool_group) in concrete_targets {
                 let Some(provider) = provider_index
@@ -12233,35 +12251,61 @@ impl ControlPlane {
                     .as_ref()
                     .and_then(|model| model.limit.as_ref())
                     .and_then(|limit| limit.context);
-                let mut compiled_target = ProxyState::control_target(
-                    live.get(&provider.id).ok_or("combo provider unavailable")?,
-                    crate::ControlTargetConfig {
-                        protocol: target_protocol,
-                        model: target.model,
-                        weight: target.weight.unwrap_or(1),
-                        input_cost_per_million: target
-                            .input_cost_per_million
-                            .or_else(|| catalog_cost.and_then(|cost| cost.input)),
-                        output_cost_per_million: target
-                            .output_cost_per_million
-                            .or_else(|| catalog_cost.and_then(|cost| cost.output)),
-                        context_window_tokens: target.context_window_tokens.or(catalog_context),
-                        prompt: target.prompt,
-                    },
-                    quota,
-                    Some(model_quota),
-                );
-                compiled_target.model_rules = model_rules.get(&provider.id).cloned();
-                compiled_target.priority = provider.priority;
-                compiled_target.pool_group = pool_group;
-                self.provider_model_overrides()
-                    .await?
-                    .apply_request_headers(
-                        &mut compiled_target,
+                let account = live.get(&provider.id).ok_or("combo provider unavailable")?;
+                // One target per attempt protocol, built from the account
+                // (`control_target` derives the endpoint and the credential
+                // scheme from the attempt protocol) and sharing its quota,
+                // breaker and availability state.
+                let compile = |attempt: ProviderProtocol| {
+                    let mut compiled = ProxyState::control_target(
+                        account,
+                        crate::ControlTargetConfig {
+                            protocol: attempt,
+                            model: target.model.clone(),
+                            weight: target.weight.unwrap_or(1),
+                            input_cost_per_million: target
+                                .input_cost_per_million
+                                .or_else(|| catalog_cost.and_then(|cost| cost.input)),
+                            output_cost_per_million: target
+                                .output_cost_per_million
+                                .or_else(|| catalog_cost.and_then(|cost| cost.output)),
+                            context_window_tokens: target.context_window_tokens.or(catalog_context),
+                            prompt: target.prompt.clone(),
+                        },
+                        quota.clone(),
+                        Some(model_quota.clone()),
+                    );
+                    compiled.model_rules = model_rules.get(&provider.id).cloned();
+                    compiled.priority = provider.priority;
+                    compiled.pool_group = pool_group;
+                    model_overrides.apply_request_headers(
+                        &mut compiled,
                         &record.tenant_id,
                         &provider.provider,
                     );
-                targets.push(compiled_target);
+                    compiled
+                };
+                // The clients of another protocol: a target their request has
+                // no translation for, or whose model the attempt cannot
+                // name, is left out of that client's route only.
+                for (client, route_targets) in client_protocols.iter().zip(&mut client_targets) {
+                    let Some(attempt) =
+                        combo_protocols::attempt_protocol(*client, account.protocol)
+                    else {
+                        continue;
+                    };
+                    if attempt != *client
+                        && !combo_protocols::valid_target_model(
+                            attempt,
+                            &provider.provider,
+                            &target.model,
+                        )
+                    {
+                        continue;
+                    }
+                    route_targets.push((targets.len(), compile(attempt)));
+                }
+                targets.push(compile(target_protocol));
             }
             if targets.is_empty() {
                 if aliases.public_name(&record.id).is_some() {
@@ -12305,33 +12349,41 @@ impl ControlPlane {
             if last_good.is_some() {
                 retained_pins.push(record.id.clone());
             }
-            routes.insert(
-                record.id.clone(),
-                Arc::new(ModelRoute {
-                    public_model_alias: aliases.public_name(&record.id).map(Arc::from),
-                    provider_direct: false,
-                    tenant_id: Arc::from(record.tenant_id.clone()),
-                    targets,
-                    protocol,
-                    strategy,
-                    auto_weights,
-                    context_relay,
-                    fusion,
-                    pipeline,
-                    retry: view.retry.unwrap_or_default(),
-                    fallback: record.fallback,
-                    cursor: std::sync::atomic::AtomicUsize::new(0),
-                    seed: if strategy == RouteStrategy::StrictRandom {
-                        crate::secure_route_seed(&record.id)?
-                    } else {
-                        crate::route_seed(&record.id)
-                    },
-                    last_good: std::sync::atomic::AtomicUsize::new(
-                        last_good.unwrap_or(crate::NO_ROUTE_TARGET),
-                    ),
-                    sticky: std::sync::atomic::AtomicU64::new(0),
-                }),
-            );
+            let mut route = ModelRoute {
+                public_model_alias: aliases.public_name(&record.id).map(Arc::from),
+                provider_direct: false,
+                tenant_id: Arc::from(record.tenant_id.clone()),
+                targets,
+                protocol,
+                strategy,
+                auto_weights,
+                context_relay,
+                fusion,
+                pipeline,
+                retry: view.retry.unwrap_or_default(),
+                fallback: record.fallback,
+                cursor: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                seed: if strategy == RouteStrategy::StrictRandom {
+                    crate::secure_route_seed(&record.id)?
+                } else {
+                    crate::route_seed(&record.id)
+                },
+                last_good: Arc::new(std::sync::atomic::AtomicUsize::new(
+                    last_good.unwrap_or(crate::NO_ROUTE_TARGET),
+                )),
+                sticky: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                client_routes: Vec::new(),
+                shared_targets: Vec::new(),
+            };
+            // A client whose every target is left out has no route: its
+            // request answers that the combo has no executable target.
+            route.client_routes = client_protocols
+                .into_iter()
+                .zip(client_targets)
+                .filter(|(_, targets)| !targets.is_empty())
+                .map(|(client, targets)| Arc::new(route.for_client(client, targets)))
+                .collect();
+            routes.insert(record.id.clone(), Arc::new(route));
         }
         if !legacy_routes {
             for combo_id in pins.keys() {
@@ -14799,10 +14851,12 @@ pub(crate) fn direct_model_route(
         pipeline: ComboPipelineConfig::default(),
         retry: ComboRetryConfig::default(),
         fallback: true,
-        cursor: std::sync::atomic::AtomicUsize::new(0),
+        cursor: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         seed: crate::route_seed(requested),
-        last_good: std::sync::atomic::AtomicUsize::new(crate::NO_ROUTE_TARGET),
-        sticky: std::sync::atomic::AtomicU64::new(0),
+        last_good: Arc::new(std::sync::atomic::AtomicUsize::new(crate::NO_ROUTE_TARGET)),
+        sticky: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        client_routes: Vec::new(),
+        shared_targets: Vec::new(),
     }
 }
 

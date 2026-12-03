@@ -1003,12 +1003,24 @@ pub(crate) struct ModelRoute {
     /// Legacy per-combo same-step retry (`maxRetries`, `retryDelayMs`).
     retry: control_plane::ComboRetryConfig,
     fallback: bool,
-    cursor: AtomicUsize,
+    /// The rotation state (`cursor`, `last_good`, `sticky`) is shared with
+    /// the combo's client routes, so one combo rotates as one whatever
+    /// protocol its clients ask in.
+    cursor: Arc<AtomicUsize>,
     seed: usize,
-    last_good: AtomicUsize,
+    last_good: Arc<AtomicUsize>,
     /// The round-robin sticky batch (legacy `rrStickyTargets`): the target
     /// index plus one in the high half, its successes in the low half.
-    sticky: std::sync::atomic::AtomicU64,
+    sticky: Arc<std::sync::atomic::AtomicU64>,
+    /// A combo's targets compiled again for the conversational clients of
+    /// another protocol (`combo_protocols::retargets`), one route per client
+    /// protocol. A legacy combo has no protocol: any client format reaches
+    /// it and each step is translated.
+    client_routes: Vec<Arc<ModelRoute>>,
+    /// On a client route, the combo's index of each target: `last_good` and
+    /// `sticky` count in the combo's own targets, and a client route leaves
+    /// out the targets its client has no translation for. Empty on the combo.
+    shared_targets: Vec<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -1312,6 +1324,63 @@ struct ListedModel {
 }
 
 impl ModelRoute {
+    /// The route of this combo for a client of `protocol`, when the combo
+    /// was compiled with one.
+    pub(crate) fn client_route(&self, protocol: ProviderProtocol) -> Option<&Arc<ModelRoute>> {
+        self.client_routes
+            .iter()
+            .find(|route| route.protocol == protocol)
+    }
+
+    /// This combo for a client of `protocol`: `targets` are the combo's own
+    /// index and the target compiled for that client, in the combo's order.
+    /// The route keeps the combo's strategy and configuration and shares its
+    /// rotation state.
+    pub(crate) fn for_client(
+        &self,
+        protocol: ProviderProtocol,
+        targets: Vec<(usize, ModelTarget)>,
+    ) -> ModelRoute {
+        let (shared_targets, targets): (Vec<usize>, Vec<ModelTarget>) = targets.into_iter().unzip();
+        ModelRoute {
+            public_model_alias: None,
+            provider_direct: false,
+            tenant_id: self.tenant_id.clone(),
+            targets,
+            protocol,
+            strategy: self.strategy,
+            auto_weights: self.auto_weights,
+            context_relay: self.context_relay.clone(),
+            fusion: self.fusion.clone(),
+            pipeline: self.pipeline.clone(),
+            retry: self.retry,
+            fallback: self.fallback,
+            cursor: self.cursor.clone(),
+            seed: self.seed,
+            last_good: self.last_good.clone(),
+            sticky: self.sticky.clone(),
+            client_routes: Vec::new(),
+            shared_targets,
+        }
+    }
+
+    /// The combo's index of this route's target `index`.
+    fn shared_index(&self, index: usize) -> usize {
+        self.shared_targets.get(index).copied().unwrap_or(index)
+    }
+
+    /// This route's target at the combo's `index`.
+    fn shared_target(&self, index: usize) -> Option<&ModelTarget> {
+        if self.shared_targets.is_empty() {
+            return self.targets.get(index);
+        }
+        let local = self
+            .shared_targets
+            .iter()
+            .position(|shared| *shared == index)?;
+        self.targets.get(local)
+    }
+
     fn target_allowed(
         &self,
         policy: &policy::ClientPolicy,
@@ -1337,7 +1406,7 @@ impl ModelRoute {
         let sticky = self.sticky.load(Ordering::Acquire);
         let (target, successes) = ((sticky >> 32) as usize, sticky as u32);
         if target > 0 && successes < sticky_limit {
-            if let Some(position) = self.targets.get(target - 1).and_then(|target| {
+            if let Some(position) = self.shared_target(target - 1).and_then(|target| {
                 eligible
                     .iter()
                     .position(|candidate| std::ptr::eq(*candidate, target))
@@ -1366,6 +1435,7 @@ impl ModelRoute {
         else {
             return;
         };
+        let index = self.shared_index(index);
         let sticky = self.sticky.load(Ordering::Acquire);
         let successes = if (sticky >> 32) as usize == index + 1 {
             (sticky as u32).saturating_add(1)
@@ -1535,8 +1605,7 @@ impl ModelRoute {
         }
         if self.strategy == RouteStrategy::Lkgp {
             let pinned = self
-                .targets
-                .get(self.last_good.load(Ordering::Acquire))
+                .shared_target(self.last_good.load(Ordering::Acquire))
                 .and_then(|target| {
                     eligible
                         .iter()
@@ -1729,6 +1798,7 @@ impl ModelRoute {
         else {
             return false;
         };
+        let index = self.shared_index(index);
         self.last_good.swap(index, Ordering::AcqRel) != index
     }
 
@@ -1743,6 +1813,7 @@ impl ModelRoute {
         else {
             return false;
         };
+        let index = self.shared_index(index);
         self.last_good
             .compare_exchange(index, NO_ROUTE_TARGET, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
@@ -3116,14 +3187,16 @@ impl ProxyState {
                         pipeline: control_plane::ComboPipelineConfig::default(),
                         retry: control_plane::ComboRetryConfig::default(),
                         fallback,
-                        cursor: AtomicUsize::new(0),
+                        cursor: Arc::new(AtomicUsize::new(0)),
                         seed: if strategy == RouteStrategy::StrictRandom {
                             secure_route_seed(alias)?
                         } else {
                             route_seed(alias)
                         },
-                        last_good: AtomicUsize::new(NO_ROUTE_TARGET),
-                        sticky: std::sync::atomic::AtomicU64::new(0),
+                        last_good: Arc::new(AtomicUsize::new(NO_ROUTE_TARGET)),
+                        sticky: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                        client_routes: Vec::new(),
+                        shared_targets: Vec::new(),
                     }),
                 )
                 .is_some()
@@ -7850,6 +7923,28 @@ fn internal_target_from_model(
     })
 }
 
+/// The body an internal step (a fusion panel member, a pipeline step) sends
+/// its target: the OpenAI chat form of the client's request when the attempt
+/// is client-translated, like the main attempt (`client_translation`), else
+/// the client's own body.
+fn internal_step_body(
+    client: ProviderProtocol,
+    target: &ContextRelaySummaryTarget,
+    body: &serde_json::Value,
+) -> serde_json::Value {
+    client_translation::ClientTranslator::for_attempt(client, target.protocol)
+        .request(
+            body,
+            &target.model,
+            client_translation::HubTarget {
+                responses_target: target.protocol == ProviderProtocol::OpenAiToResponses,
+                provider: Some(target.provider_name.as_str()).filter(|name| !name.is_empty()),
+                ..Default::default()
+            },
+        )
+        .unwrap_or_else(|| body.clone())
+}
+
 fn fusion_request_has_tools(body: &serde_json::Value) -> bool {
     body.get("tools")
         .and_then(serde_json::Value::as_array)
@@ -8518,7 +8613,7 @@ async fn prepare_fusion(
         let Some(target) = internal_target_from_model(route, target) else {
             continue;
         };
-        let body = body.clone();
+        let body = internal_step_body(route.protocol, &target, body);
         let control = state.control_plane.clone();
         let identity = native_usage_identity.cloned();
         let attribution = attribution.clone();
@@ -8647,7 +8742,7 @@ async fn prepare_pipeline(
             match execute_fusion_panel_target(
                 index,
                 target.clone(),
-                step_body.clone(),
+                internal_step_body(route.protocol, &target, &step_body),
                 state.control_plane.clone(),
                 native_usage_identity.cloned(),
                 attribution.clone(),
@@ -10528,7 +10623,9 @@ async fn proxy_attempts(
                 route.retry = combo.retry;
                 route.fallback = combo.fallback;
                 route.seed = combo.seed;
-                route.cursor = AtomicUsize::new(combo.cursor.fetch_add(1, Ordering::Relaxed));
+                route.cursor = Arc::new(AtomicUsize::new(
+                    combo.cursor.fetch_add(1, Ordering::Relaxed),
+                ));
             }
             Some(Arc::new(route))
         }
@@ -10595,6 +10692,33 @@ async fn proxy_attempts(
         _ => None,
     };
     let configured_route = client_alias_route.as_ref().or(configured_route);
+    // A combo serves every conversational client, as a legacy combo does: it
+    // has no protocol, and each step is translated for the client's format
+    // (`handleComboChat`). A native combo keeps the protocol it was saved
+    // with and carries one more route per other client protocol, compiled
+    // with it (`ModelRoute::client_route`): the same targets in the same
+    // order, each with the attempt protocol of that client, on the combo's
+    // own rotation state. The key policy still judges the combo name. A
+    // client whose every target was left out gets the legacy answer of a
+    // combo with no executable target, once the key policy has allowed the
+    // combo. A combo of the static route file keeps to its own protocol.
+    let mut combo_without_client_targets = false;
+    let configured_route = match configured_route {
+        Some(combo)
+            if combo.public_model_alias.is_none()
+                && !combo.provider_direct
+                && control_plane::combo_protocols::retargets(protocol, combo.protocol)
+                && control_routes
+                    .as_ref()
+                    .and_then(|routes| routes.get(&model))
+                    .is_some_and(|stored| Arc::ptr_eq(stored, combo)) =>
+        {
+            let route = combo.client_route(protocol);
+            combo_without_client_targets = route.is_none();
+            route.or(Some(combo))
+        }
+        route => route,
+    };
     // Non-transparent model visibility (legacy `priorityRouting.ts`): only
     // when no combo or alias claimed the request and the policy hides
     // providers.
@@ -10681,6 +10805,9 @@ async fn proxy_attempts(
         }
     {
         return error(StatusCode::FORBIDDEN, "Model or combo is not allowed");
+    }
+    if combo_without_client_targets && quota_route.is_none() {
+        return legacy_error_response(StatusCode::NOT_FOUND, "Combo has no executable targets");
     }
     let context_relay_config = route
         .filter(|route| route.strategy == RouteStrategy::ContextRelay)
@@ -17295,5 +17422,119 @@ mod opencode_go_target_tests {
             "/zen/go/v1/chat/completions"
         );
         assert!(other_provider.protocol == ProviderProtocol::OpenAi);
+    }
+}
+
+#[cfg(test)]
+mod client_route_tests {
+    use super::*;
+
+    /// A combo of three targets on one account.
+    async fn combo(strategy: RouteStrategy) -> ModelRoute {
+        let live = ProxyState::live_provider(
+            "http://127.0.0.1:9/v1/chat/completions",
+            "combo-key",
+            true,
+            ProviderAuthScheme::Bearer,
+            0,
+            "auto",
+            false,
+        )
+        .await
+        .unwrap();
+        let targets = ["first", "second", "third"]
+            .into_iter()
+            .map(|model| {
+                ProxyState::control_target(
+                    &live,
+                    ControlTargetConfig {
+                        protocol: ProviderProtocol::OpenAi,
+                        model: model.to_owned(),
+                        weight: 1,
+                        input_cost_per_million: None,
+                        output_cost_per_million: None,
+                        context_window_tokens: None,
+                        prompt: None,
+                    },
+                    Arc::new(TargetQuota::default()),
+                    None,
+                )
+            })
+            .collect();
+        let mut route =
+            control_plane::direct_model_route("red", "combo", targets, ProviderProtocol::OpenAi);
+        route.provider_direct = false;
+        route.strategy = strategy;
+        route
+    }
+
+    /// The combo for a client with no translation for its first target.
+    fn client_route(combo: &ModelRoute) -> ModelRoute {
+        combo.for_client(
+            ProviderProtocol::Anthropic,
+            vec![(1, combo.targets[1].clone()), (2, combo.targets[2].clone())],
+        )
+    }
+
+    #[tokio::test]
+    async fn a_client_route_shares_the_round_robin_batch_of_its_combo() {
+        let combo = combo(RouteStrategy::RoundRobin).await;
+        let client = client_route(&combo);
+        assert!(client.protocol == ProviderProtocol::Anthropic);
+        assert!(client.strategy == RouteStrategy::RoundRobin);
+        assert!(Arc::ptr_eq(&client.cursor, &combo.cursor));
+        let combo_eligible: Vec<&ModelTarget> = combo.targets.iter().collect();
+        let client_eligible: Vec<&ModelTarget> = client.targets.iter().collect();
+        // The client's first target is the combo's second: the batch opens
+        // there for both.
+        client.record_round_robin_success(&client.targets[0], &client_eligible, 3);
+        assert_eq!(combo.sticky.load(Ordering::Acquire), (2 << 32) | 1);
+        assert_eq!(combo.sticky_round_robin_start(&combo_eligible, 3), 1);
+        assert_eq!(client.sticky_round_robin_start(&client_eligible, 3), 0);
+        // The combo serves the same target: one batch, counted together.
+        combo.record_round_robin_success(&combo.targets[1], &combo_eligible, 3);
+        assert_eq!(combo.sticky.load(Ordering::Acquire), (2 << 32) | 2);
+        // The batch is full: the rotation moves past the served target.
+        client.record_round_robin_success(&client.targets[0], &client_eligible, 3);
+        assert_eq!(combo.sticky.load(Ordering::Acquire), 0);
+        assert_eq!(combo.cursor.load(Ordering::Relaxed), 1);
+        assert_eq!(combo.sticky_round_robin_start(&combo_eligible, 3), 1);
+        assert_eq!(client.sticky_round_robin_start(&client_eligible, 3), 1);
+        // A batch open on a target the client leaves out: the client follows
+        // the shared counter.
+        combo.record_round_robin_success(&combo.targets[0], &combo_eligible, 3);
+        assert_eq!(combo.sticky_round_robin_start(&combo_eligible, 3), 0);
+        assert_eq!(client.sticky_round_robin_start(&client_eligible, 3), 1);
+    }
+
+    #[tokio::test]
+    async fn a_client_route_follows_the_last_good_target_of_its_combo() {
+        let combo = combo(RouteStrategy::Lkgp).await;
+        let client = client_route(&combo);
+        let client_eligible: Vec<&ModelTarget> = client.targets.iter().collect();
+        // The combo's third target answered: it is the client's second.
+        assert!(combo.set_last_good(&combo.targets[2]));
+        assert_eq!(
+            client.strategy_order(&client_eligible, None, 1)[..2],
+            [1, 0]
+        );
+        // The client's first target answers: it is the combo's second.
+        assert!(client.set_last_good(&client.targets[0]));
+        assert_eq!(combo.last_good.load(Ordering::Acquire), 1);
+        assert_eq!(
+            client.strategy_order(&client_eligible, None, 1)[..2],
+            [0, 1]
+        );
+        // A last good target the client leaves out keeps the client's order,
+        // and a failure of another target does not clear it.
+        assert!(combo.set_last_good(&combo.targets[0]));
+        assert_eq!(
+            client.strategy_order(&client_eligible, None, 1)[..2],
+            [0, 1]
+        );
+        assert!(!client.clear_last_good(&client.targets[0]));
+        assert_eq!(combo.last_good.load(Ordering::Acquire), 0);
+        assert!(combo.clear_last_good(&combo.targets[0]));
+        assert_eq!(combo.last_good.load(Ordering::Acquire), NO_ROUTE_TARGET);
     }
 }
