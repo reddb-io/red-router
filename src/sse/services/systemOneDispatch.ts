@@ -29,6 +29,7 @@ import { saveRequestUsage } from "@/lib/usage/usageHistory";
 import { calculateCostDetailed } from "@/lib/usage/costCalculator";
 import { rejectIfMeteredBudgetExceeded, meteredBudgetCost } from "@/lib/usage/meteredBudgetPolicy";
 import { recordCost } from "@/domain/costRules";
+import { responseCharge } from "@/lib/usage/supplierCharge";
 import { beginFinancialRequest, finishFinancialRequest } from "@/lib/usage/financialAdmission";
 import { recordBudgetTokensFor } from "@/domain/budgetEngine";
 import type { RequestAttribution } from "@/lib/usage/attribution";
@@ -236,6 +237,7 @@ export async function dispatchSystemOne(
           } catch {
             options.warn?.("System One connection recovery state could not be cleared");
           }
+          const supplierCharge = responseCharge(target.provider, {usage:result.usage,id:result.generationId});
           const tokens = normalizeUsage(result.usage);
           if (tokens) {
             try {
@@ -251,6 +253,7 @@ export async function dispatchSystemOne(
                     model: target.model,
                     tokens,
                     requestId: randomUUID(),
+                    supplierCharge,
                     attribution: options.attribution,
                   }
                 );
@@ -290,6 +293,10 @@ export async function dispatchSystemOne(
             }
           }
           if (!tokens && options.apiKeyId) {
+            if (process.env.REDROUTER_USAGE_REPORT_ALL_REQUESTS === "true") {
+              deps.recordCost(options.apiKeyId, 0, {provider: target.provider, model: target.model,
+                tokens: {}, supplierCharge, requestId: randomUUID(), attribution: options.attribution});
+            }
             try {
               deps.recordKeyQuota(options.apiKeyId, 0);
             } catch {

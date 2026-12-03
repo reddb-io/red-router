@@ -307,6 +307,7 @@ import {
   updatePendingScope,
 } from "@/lib/usage/pendingRequestScope";
 import { recordChatCallCost, buildCostCtx } from "@/domain/costRules";
+import { responseCharge } from "@/lib/usage/supplierCharge";
 import { meteredBudgetCost } from "@/lib/usage/meteredBudgetPolicy";
 import { calculateCost } from "@/lib/usage/costCalculator";
 import {
@@ -5627,7 +5628,8 @@ async function handleChatCoreInner({
       const estimatedCost = costUsage
         ? await calculateCost(provider, model, costUsage, { serviceTier: effectiveServiceTier })
         : 0;
-      const chatCostCtx = buildCostCtx(provider, model, usage, effectiveServiceTier, traceId);
+      const chatCostCtx = {...buildCostCtx(provider, model, usage, effectiveServiceTier, traceId),
+        supplierCharge:toolLoopUsage ? undefined : responseCharge(provider,responseBody)};
 
       if (postCallGuardrails.blocked) {
         const guardrailMessage = postCallGuardrails.message || "Response blocked by guardrail";
@@ -6310,7 +6312,7 @@ async function handleChatCoreInner({
         recordChatCallCost(
           { id: apiKeyId, attribution: apiKeyInfo?.attribution },
           meteredBudgetCost(provider, cost),
-          details ?? {},
+          {...details, supplierCharge:responseCharge(provider,{usage:streamUsage})},
           details?.success ?? true
         );
       },

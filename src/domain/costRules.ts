@@ -377,6 +377,7 @@ export function recordCost(apiKeyId: string, cost: number, details?: RecordCostD
       provider: details.provider,
       model: details.model,
       tokens: details.tokens,
+      supplierCharge: details.supplierCharge,
       amountUsd: cost,
       serviceTier: details.serviceTier,
       success: details.success,
@@ -407,6 +408,7 @@ export function recordCost(apiKeyId: string, cost: number, details?: RecordCostD
  * same shape `saveRequestUsage` accepts.
  */
 export interface RecordCostDetails {
+  supplierCharge?: import("@/lib/usage/supplierCharge").SupplierCharge;
   provider?: string | null;
   model?: string | null;
   tokens?: unknown;

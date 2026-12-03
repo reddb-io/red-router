@@ -17,6 +17,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { logger } from "@/shared/utils/logger";
 import { tenantIdForUsageKey } from "./tenantUsageAttribution";
 import { usageAttributesForKey } from "./apiKeys/usageAttributes";
+import { packPricing, unpackPricing, type SupplierCharge } from "../usage/supplierCharge";
 import type { UsageAttributes } from "@/lib/usage/reportingAttributes";
 import { getDbInstance } from "./core";
 import { toNumber } from "@/shared/utils/numeric";
@@ -26,6 +27,7 @@ import { toNumber } from "@/shared/utils/numeric";
 // ---------------------------------------------------------------------------
 
 export interface CostLedgerEntry {
+  supplierCharge?: SupplierCharge;
   pricingSnapshot?: import("@/lib/usage/pricingSnapshot").UsagePricingSnapshot | null;
   apiKeyId: string;
   provider: string;
@@ -140,7 +142,7 @@ export function recordLedgerEntry(entry: CostLedgerEntry, eventId: string | null
     eventId,
     JSON.stringify(entry.usageAttributes ?? usageAttributesForKey(entry.apiKeyId)),
     entry.pricingKnown === false ? 0 : 1,
-    entry.pricingSnapshot ? JSON.stringify(entry.pricingSnapshot) : null
+    packPricing(entry.pricingSnapshot, entry.supplierCharge)
   );
 }
 
@@ -326,7 +328,7 @@ export function recordLedgerEntries(entries: CostLedgerEntry[]): void {
         entry.tenantId === undefined ? tenantIdForUsageKey(entry.apiKeyId) : entry.tenantId,
         JSON.stringify(entry.usageAttributes ?? usageAttributesForKey(entry.apiKeyId)),
         entry.pricingKnown === false ? 0 : 1,
-        entry.pricingSnapshot ? JSON.stringify(entry.pricingSnapshot) : null
+        packPricing(entry.pricingSnapshot, entry.supplierCharge)
       );
     }
   });
@@ -477,7 +479,7 @@ export function listLedgerEntries(
       tokensReasoning: toNumber(row.tokens_reasoning),
       unitPriceInput: toNumber(row.unit_price_input),
       unitPriceOutput: toNumber(row.unit_price_output),
-      pricingSnapshot: typeof row.pricing_snapshot === "string" ? JSON.parse(row.pricing_snapshot) : null,
+      ...unpackPricing(row.pricing_snapshot),
       amountUsd: toNumber(row.amount_usd),
       serviceTier: typeof row.service_tier === "string" ? row.service_tier : "standard",
       success: toNumber(row.success) !== 0,
