@@ -1,0 +1,435 @@
+{
+  "environment": {
+    "reddb_server": "1.46.4",
+    "reddb_server_sha256": "4FFD31085E97768A6C95179BF17EE153719EF2E5D3B844D3FD61471B53602FB0",
+    "bun": "1.4.5",
+    "client_bun": "1.46.4",
+    "os": "Windows 11 10.0.22621"
+  },
+  "summary": [
+    {
+      "begin": "BEGIN",
+      "schedule": "serial",
+      "attempts": 12,
+      "both_commits_report_success": 12,
+      "one_commit_reports_conflict": 0,
+      "indexed_revisions": {
+        "[2]": 12
+      },
+      "scan_row_counts": {
+        "1": 12
+      },
+      "after_restart_revisions": {
+        "[2]": 12
+      }
+    },
+    {
+      "begin": "BEGIN",
+      "schedule": "commit-before-second-update",
+      "attempts": 12,
+      "both_commits_report_success": 0,
+      "one_commit_reports_conflict": 12,
+      "indexed_revisions": {
+        "[1]": 12
+      },
+      "scan_row_counts": {
+        "1": 12
+      },
+      "after_restart_revisions": {
+        "[1]": 12
+      }
+    },
+    {
+      "begin": "BEGIN",
+      "schedule": "stage-both-commit-in-order",
+      "attempts": 12,
+      "both_commits_report_success": 0,
+      "one_commit_reports_conflict": 12,
+      "indexed_revisions": {
+        "[1]": 12
+      },
+      "scan_row_counts": {
+        "1": 12
+      },
+      "after_restart_revisions": {
+        "[1]": 12
+      }
+    },
+    {
+      "begin": "BEGIN",
+      "schedule": "stage-both-commit-together",
+      "attempts": 12,
+      "both_commits_report_success": 12,
+      "one_commit_reports_conflict": 0,
+      "indexed_revisions": {
+        "[1]": 12
+      },
+      "scan_row_counts": {
+        "2": 12
+      },
+      "after_restart_revisions": {
+        "[1, 1]": 12
+      }
+    },
+    {
+      "begin": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+      "schedule": "serial",
+      "attempts": 12,
+      "both_commits_report_success": 12,
+      "one_commit_reports_conflict": 0,
+      "indexed_revisions": {
+        "[2]": 12
+      },
+      "scan_row_counts": {
+        "1": 12
+      },
+      "after_restart_revisions": {
+        "[2]": 12
+      }
+    },
+    {
+      "begin": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+      "schedule": "commit-before-second-update",
+      "attempts": 12,
+      "both_commits_report_success": 0,
+      "one_commit_reports_conflict": 12,
+      "indexed_revisions": {
+        "[1]": 12
+      },
+      "scan_row_counts": {
+        "1": 12
+      },
+      "after_restart_revisions": {
+        "[1]": 12
+      }
+    },
+    {
+      "begin": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+      "schedule": "stage-both-commit-in-order",
+      "attempts": 12,
+      "both_commits_report_success": 0,
+      "one_commit_reports_conflict": 12,
+      "indexed_revisions": {
+        "[1]": 12
+      },
+      "scan_row_counts": {
+        "1": 12
+      },
+      "after_restart_revisions": {
+        "[1]": 12
+      }
+    },
+    {
+      "begin": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+      "schedule": "stage-both-commit-together",
+      "attempts": 12,
+      "both_commits_report_success": 12,
+      "one_commit_reports_conflict": 0,
+      "indexed_revisions": {
+        "[1]": 12
+      },
+      "scan_row_counts": {
+        "2": 12
+      },
+      "after_restart_revisions": {
+        "[1, 1]": 12
+      }
+    }
+  ],
+  "samples": {
+    "serial": {
+      "id": "default_serial_0",
+      "initial": [
+        {
+          "id": "default_serial_0",
+          "revision": 0,
+          "rid": 1029
+        }
+      ],
+      "readA": [
+        {
+          "id": "default_serial_0",
+          "revision": 0,
+          "rid": 1029
+        }
+      ],
+      "readB": [
+        {
+          "id": "default_serial_0",
+          "revision": 1,
+          "rid": 1029
+        }
+      ],
+      "updA": {
+        "affected": 1,
+        "rows": [],
+        "ok": true
+      },
+      "updB": {
+        "affected": 1,
+        "rows": [],
+        "ok": true
+      },
+      "commitA": {
+        "affected": null,
+        "rows": [
+          {
+            "message": "COMMIT — xid=17 committed"
+          }
+        ],
+        "ok": true
+      },
+      "commitB": {
+        "affected": null,
+        "rows": [
+          {
+            "message": "COMMIT — xid=18 committed"
+          }
+        ],
+        "ok": true
+      },
+      "indexed": [
+        {
+          "id": "default_serial_0",
+          "revision": 2,
+          "rid": 1029
+        }
+      ],
+      "enumerated": [
+        {
+          "id": "default_serial_0",
+          "revision": 2,
+          "rid": 1029
+        }
+      ],
+      "count": 1,
+      "after_restart": [
+        {
+          "id": "default_serial_0",
+          "revision": 2,
+          "rid": 1029
+        }
+      ]
+    },
+    "commit-before-second-update": {
+      "id": "default_commit-before-second-update_0",
+      "initial": [
+        {
+          "id": "default_commit-before-second-update_0",
+          "revision": 0,
+          "rid": 1065
+        }
+      ],
+      "readA": [
+        {
+          "id": "default_commit-before-second-update_0",
+          "revision": 0,
+          "rid": 1065
+        }
+      ],
+      "readB": [
+        {
+          "id": "default_commit-before-second-update_0",
+          "revision": 0,
+          "rid": 1065
+        }
+      ],
+      "updA": {
+        "affected": 1,
+        "rows": [],
+        "ok": true
+      },
+      "updB": {
+        "affected": 1,
+        "rows": [],
+        "ok": true
+      },
+      "commitA": {
+        "affected": null,
+        "rows": [
+          {
+            "message": "COMMIT — xid=233 committed"
+          }
+        ],
+        "ok": true
+      },
+      "commitB": {
+        "error": "query error: serialization conflict: table row tx_counter/1065 was modified by concurrent transaction 233"
+      },
+      "indexed": [
+        {
+          "id": "default_commit-before-second-update_0",
+          "revision": 1,
+          "rid": 1065
+        }
+      ],
+      "enumerated": [
+        {
+          "id": "default_commit-before-second-update_0",
+          "revision": 1,
+          "rid": 1065
+        }
+      ],
+      "count": 1,
+      "after_restart": [
+        {
+          "id": "default_commit-before-second-update_0",
+          "revision": 1,
+          "rid": 1065
+        }
+      ]
+    },
+    "stage-both-commit-in-order": {
+      "id": "default_stage-both-commit-in-order_0",
+      "initial": [
+        {
+          "id": "default_stage-both-commit-in-order_0",
+          "revision": 0,
+          "rid": 1101
+        }
+      ],
+      "readA": [
+        {
+          "id": "default_stage-both-commit-in-order_0",
+          "revision": 0,
+          "rid": 1101
+        }
+      ],
+      "readB": [
+        {
+          "id": "default_stage-both-commit-in-order_0",
+          "revision": 0,
+          "rid": 1101
+        }
+      ],
+      "updA": {
+        "affected": 1,
+        "rows": [],
+        "ok": true
+      },
+      "updB": {
+        "affected": 1,
+        "rows": [],
+        "ok": true
+      },
+      "commitA": {
+        "affected": null,
+        "rows": [
+          {
+            "message": "COMMIT — xid=449 committed"
+          }
+        ],
+        "ok": true
+      },
+      "commitB": {
+        "error": "query error: serialization conflict: table row tx_counter/1101 was modified by concurrent transaction 449"
+      },
+      "indexed": [
+        {
+          "id": "default_stage-both-commit-in-order_0",
+          "revision": 1,
+          "rid": 1101
+        }
+      ],
+      "enumerated": [
+        {
+          "id": "default_stage-both-commit-in-order_0",
+          "revision": 1,
+          "rid": 1101
+        }
+      ],
+      "count": 1,
+      "after_restart": [
+        {
+          "id": "default_stage-both-commit-in-order_0",
+          "revision": 1,
+          "rid": 1101
+        }
+      ]
+    },
+    "stage-both-commit-together": {
+      "id": "default_stage-both-commit-together_0",
+      "initial": [
+        {
+          "id": "default_stage-both-commit-together_0",
+          "revision": 0,
+          "rid": 1137
+        }
+      ],
+      "readA": [
+        {
+          "id": "default_stage-both-commit-together_0",
+          "revision": 0,
+          "rid": 1137
+        }
+      ],
+      "readB": [
+        {
+          "id": "default_stage-both-commit-together_0",
+          "revision": 0,
+          "rid": 1137
+        }
+      ],
+      "updA": {
+        "affected": 1,
+        "rows": [],
+        "ok": true
+      },
+      "updB": {
+        "affected": 1,
+        "rows": [],
+        "ok": true
+      },
+      "commitA": {
+        "affected": null,
+        "rows": [
+          {
+            "message": "COMMIT — xid=665 committed"
+          }
+        ],
+        "ok": true
+      },
+      "commitB": {
+        "affected": null,
+        "rows": [
+          {
+            "message": "COMMIT — xid=666 committed"
+          }
+        ],
+        "ok": true
+      },
+      "indexed": [
+        {
+          "id": "default_stage-both-commit-together_0",
+          "revision": 1,
+          "rid": 1137
+        }
+      ],
+      "enumerated": [
+        {
+          "id": "default_stage-both-commit-together_0",
+          "revision": 1,
+          "rid": 1137
+        },
+        {
+          "id": "default_stage-both-commit-together_0",
+          "revision": 1,
+          "rid": 1137
+        }
+      ],
+      "count": 1,
+      "after_restart": [
+        {
+          "id": "default_stage-both-commit-together_0",
+          "revision": 1,
+          "rid": 1137
+        },
+        {
+          "id": "default_stage-both-commit-together_0",
+          "revision": 1,
+          "rid": 1137
+        }
+      ]
+    }
+  }
+}
