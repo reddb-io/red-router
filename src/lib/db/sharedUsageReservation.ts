@@ -1,5 +1,5 @@
 /** Shared, durable pre-dispatch reservations used by Rust and TypeScript request paths. */
-import { packPricing, type SupplierCharge } from "../usage/supplierCharge";
+import { packPricing, type SupplierCharge } from "../usage/supplierCharge.ts";
 type Statement = { get(...params: unknown[]): unknown; run(...params: unknown[]): unknown };
 export type ReservationDatabase = {
   driver: string;
