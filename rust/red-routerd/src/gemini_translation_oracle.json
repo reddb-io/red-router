@@ -12221,6 +12221,254 @@
      }
     }
    }
+  },
+  {
+   "name": "textual tool call",
+   "names": [],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "content": {
+       "role": "model",
+       "parts": [
+        {
+         "text": "[Tool call: lookup]\nArguments: {\"q\":\"x\"}"
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "id": "call_lookup_0_0",
+         "type": "function",
+         "function": {
+          "name": "lookup",
+          "arguments": "{\"q\":\"x\"}"
+         }
+        }
+       ]
+      },
+      "finish_reason": "tool_calls"
+     }
+    ]
+   }
+  },
+  {
+   "name": "textual tool call with arguments in a string",
+   "names": [],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "content": {
+       "role": "model",
+       "parts": [
+        {
+         "text": "Let me look.\n[Tool call: lookup]\nArguments: \"{\\\"q\\\":1}\"\n"
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "tool_calls": [
+        {
+         "id": "call_lookup_0_0",
+         "type": "function",
+         "function": {
+          "name": "lookup",
+          "arguments": "{\"q\":1}"
+         }
+        }
+       ]
+      },
+      "finish_reason": "tool_calls"
+     }
+    ]
+   }
+  },
+  {
+   "name": "textual tool call beside text",
+   "names": [],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "text": "Checking."
+        },
+        {
+         "text": "(empty)[Tool call: lookup]\nArguments: {\"q\":2}"
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "Checking.",
+       "tool_calls": [
+        {
+         "id": "call_lookup_0_0",
+         "type": "function",
+         "function": {
+          "name": "lookup",
+          "arguments": "{\"q\":2}"
+         }
+        }
+       ]
+      },
+      "finish_reason": "tool_calls"
+     }
+    ]
+   }
+  },
+  {
+   "name": "textual tool call whose arguments are no object is dropped",
+   "names": [],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "content": {
+       "role": "model",
+       "parts": [
+        {
+         "text": "[Tool call: lookup]\nArguments: [1]"
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": ""
+      },
+      "finish_reason": "stop"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a tool call marker in prose is dropped",
+   "names": [],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "content": {
+       "parts": [
+        {
+         "text": "kept"
+        },
+        {
+         "text": "so [Tool call: x] Arguments: none"
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "kept"
+      },
+      "finish_reason": "stop"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a bracket in prose stays",
+   "names": [],
+   "body": {
+    "responseId": "r",
+    "candidates": [
+     {
+      "content": {
+       "role": "model",
+       "parts": [
+        {
+         "text": "see [Tool call: x] here"
+        }
+       ]
+      },
+      "finishReason": "STOP"
+     }
+    ]
+   },
+   "output": {
+    "id": "chatcmpl-r",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gemini",
+    "choices": [
+     {
+      "index": 0,
+      "message": {
+       "role": "assistant",
+       "content": "see [Tool call: x] here"
+      },
+      "finish_reason": "stop"
+     }
+    ]
+   }
   }
  ]
 }

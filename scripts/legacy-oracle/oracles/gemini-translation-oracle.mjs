@@ -366,6 +366,12 @@ const answers = [
   ["prompt feedback block", [], { promptFeedback: { blockReason: "SAFETY" }, usageMetadata: { promptTokenCount: 2, totalTokenCount: 2 } }],
   ["malformed function call", [], { responseId: "r", candidates: [{ finishReason: "MALFORMED_FUNCTION_CALL", finishMessage: "bad" }] }],
   ["cached usage", [], { responseId: "r", ...text("x", { finishReason: "STOP" }), usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 1, totalTokenCount: 11, cachedContentTokenCount: 6 } }],
+  ["textual tool call", [], { responseId: "r", ...text("[Tool call: lookup]\nArguments: {\"q\":\"x\"}", { finishReason: "STOP" }) }],
+  ["textual tool call with arguments in a string", [], { responseId: "r", ...text("Let me look.\n[Tool call: lookup]\nArguments: \"{\\\"q\\\":1}\"\n", { finishReason: "STOP" }) }],
+  ["textual tool call beside text", [], { responseId: "r", candidates: [{ content: { parts: [{ text: "Checking." }, { text: "(empty)[Tool call: lookup]\nArguments: {\"q\":2}" }] }, finishReason: "STOP" }] }],
+  ["textual tool call whose arguments are no object is dropped", [], { responseId: "r", ...text("[Tool call: lookup]\nArguments: [1]", { finishReason: "STOP" }) }],
+  ["a tool call marker in prose is dropped", [], { responseId: "r", candidates: [{ content: { parts: [{ text: "kept" }, { text: "so [Tool call: x] Arguments: none" }] }, finishReason: "STOP" }] }],
+  ["a bracket in prose stays", [], { responseId: "r", ...text("see [Tool call: x] here", { finishReason: "STOP" }) }],
 ];
 
 const answerCases = answers.map(([name, names, body]) => ({

@@ -21,9 +21,10 @@
 //!   the legacy expands without a bound.
 //! - A non-string tool result written as context text has its object keys in
 //!   sorted order (`serde_json`), not in the client's order.
-//! - A whole answer stores its signatures under the account like a streamed
-//!   one; the legacy stores them without the connection namespace, where the
-//!   next request does not look.
+//! - A whole answer stores its signatures the way a streamed one does: under
+//!   the account, each with the call it came with or the first one after it.
+//!   The legacy stores them without the connection namespace, where the next
+//!   request does not look, and would give every later call the same one.
 //! - The model limits come from the bundled model specs; the legacy also
 //!   reads synced and learned limits from its database and process memory.
 
@@ -2106,6 +2107,23 @@ pub(crate) fn whole_textual_tool_call(text: &str) -> Option<(String, Value)> {
     Some((name.to_owned(), strip_zero_width_value(args)))
 }
 
+/// The arguments of a textual tool call in a whole answer: an object, or a
+/// string holding one.
+fn object_arguments(args: Value) -> Option<Value> {
+    let args = match args {
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.starts_with(['{', '[']) {
+                serde_json::from_str(trimmed).ok()?
+            } else {
+                Value::String(text)
+            }
+        }
+        other => other,
+    };
+    args.is_object().then_some(args)
+}
+
 /// Legacy `containsTextualToolCallMarker`.
 fn contains_tool_call_marker(text: &str) -> bool {
     let normalized = strip_zero_width(text);
@@ -2856,8 +2874,21 @@ fn choice(
             continue;
         }
         if let Some(part_text) = part_text {
-            text.push_str(part_text);
-            content.push(json!({"type": "text", "text": part_text}));
+            // Legacy parseTextualToolCall: a tool call the model wrote as
+            // text is a tool call, and a marker that is none is not content.
+            let textual = whole_textual_tool_call(part_text)
+                .and_then(|(name, args)| Some((name, object_arguments(args)?)));
+            if let Some((name, args)) = textual {
+                let name = names.restore(&name);
+                calls.push(json!({
+                    "id": format!("call_{name}_{now}_{}", calls.len()),
+                    "type": "function",
+                    "function": {"name": name, "arguments": args.to_string()},
+                }));
+            } else if !contains_tool_call_marker(part_text) {
+                text.push_str(part_text);
+                content.push(json!({"type": "text", "text": part_text}));
+            }
         }
         let inline = nullish(part.get("inlineData"), part.get("inline_data"));
         if let Some(data) = id_str(field(inline, "data")) {
@@ -2876,7 +2907,9 @@ fn choice(
                 || format!("call_{name}_{now}_{}", calls.len()),
                 str::to_owned,
             );
-            if let Some(signature) = pending_signature {
+            // As in a streamed answer, a signature belongs to the call it
+            // came with or the first one after it.
+            if let Some(signature) = pending_signature.take() {
                 signatures.push((id.clone(), signature.to_owned()));
             }
             calls.push(json!({
@@ -3095,6 +3128,7 @@ mod tests {
             {"thought": true, "text": "plan", "thoughtSignature": "first"},
             {"functionCall": {"id": "call-1", "name": "one", "args": {}}},
             {"thoughtSignature": "second", "functionCall": {"id": "call-2", "name": "two", "args": {}}},
+            {"functionCall": {"id": "call-3", "name": "three", "args": {}}},
             {"text": "done"}
         ]}, "finishReason": "STOP"}]});
         let answer = response(body.to_string().as_bytes(), &ToolNames::default()).unwrap();
