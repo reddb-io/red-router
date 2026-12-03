@@ -307,6 +307,7 @@ import {
   updatePendingScope,
 } from "@/lib/usage/pendingRequestScope";
 import { recordChatCallCost, buildCostCtx } from "@/domain/costRules";
+import { responseCharge, type SupplierCharge } from "@/lib/usage/supplierCharge";
 import { meteredBudgetCost } from "@/lib/usage/meteredBudgetPolicy";
 import { calculateCost } from "@/lib/usage/costCalculator";
 import {
@@ -570,7 +571,7 @@ async function handleChatCoreInner({
     sharedUsageAttempt = attempt;
     sharedUsageSettled = false;
   };
-  const settleCompletedSharedUsage = (usage: unknown) => {
+  const settleCompletedSharedUsage = (usage: unknown, supplierCharge?: SupplierCharge) => {
     if (!sharedUsageAttempt || sharedUsageSettled) return;
     sharedUsageSettled = trySettleChatSharedUsageAttempt(
       sharedUsageAttempt,
@@ -582,7 +583,8 @@ async function handleChatCoreInner({
             sessionId?: string | null;
           }
         | null
-        | undefined
+        | undefined,
+      {supplierCharge}
     );
     if (!sharedUsageSettled) {
       log?.warn?.(
@@ -5595,7 +5597,8 @@ async function handleChatCoreInner({
           if (promptTokens > 0) incrementTokenUsage(model, promptTokens);
         }
       }
-      settleCompletedSharedUsage(usage);
+      const supplierCharge = toolLoopUsage ? undefined : responseCharge(provider, responseBody);
+      settleCompletedSharedUsage(usage, supplierCharge);
       recordContextEditingTelemetryHook({
         contextEditingEnabled,
         provider,
@@ -5698,6 +5701,7 @@ async function handleChatCoreInner({
         : 0;
       const chatCostCtx = {
         ...buildCostCtx(provider, model, usage, effectiveServiceTier, traceId),
+        supplierCharge,
         skipRequestLedger: sharedUsageAttempt !== null,
       };
 
@@ -6291,7 +6295,8 @@ async function handleChatCoreInner({
         if (promptTokens > 0) incrementTokenUsage(model, promptTokens);
       }
     }
-    if (normalizedStreamStatus === 200) settleCompletedSharedUsage(streamUsage);
+    const supplierCharge = responseCharge(provider, {usage:streamUsage});
+    if (normalizedStreamStatus === 200) settleCompletedSharedUsage(streamUsage, supplierCharge);
     recordStreamingUsageStats(streamUsage, {
       provider,
       model,

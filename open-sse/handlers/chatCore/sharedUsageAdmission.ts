@@ -32,6 +32,7 @@ type AdmissionDeps = {
 };
 
 type SettlementDeps = {
+  supplierCharge?: import("@/lib/usage/supplierCharge").SupplierCharge;
   settle?: typeof settleSharedUsageAttempt;
 };
 
@@ -100,7 +101,8 @@ export function trySettleChatSharedUsageAttempt(
     (deps.settle ?? settleSharedUsageAttempt)(
       attempt,
       usage as Record<string, number>,
-      attribution
+        attribution,
+        ...(deps.supplierCharge ? [deps.supplierCharge] : [])
     );
     return true;
   } catch {

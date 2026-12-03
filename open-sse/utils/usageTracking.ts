@@ -41,6 +41,7 @@ export interface UsageLike {
   no_cache_tokens?: number;
   reasoning_tokens?: number;
   cost_in_usd_ticks?: number;
+  cost?: number;
   cache_read_input_tokens?: number;
   cache_creation_input_tokens?: number;
   /** OpenRouter / Devin Desktop / codex-chatgpt-web alias for cache creation. */
@@ -640,6 +641,7 @@ export function normalizeUsage(usage: UsageLike | null | undefined) {
   // xAI's exact provider-reported cost (port of decolua/9router#2453, capability A —
   // @ryanngit). Ticks → USD conversion happens in costCalculator.ts, not here.
   const exactCostTicks = usage?.cost_in_usd_ticks;
+  if (typeof usage.cost === "number" && Number.isFinite(usage.cost) && usage.cost >= 0) normalized.cost = usage.cost;
   if (
     typeof exactCostTicks === "number" &&
     Number.isFinite(exactCostTicks) &&
@@ -840,6 +842,7 @@ export function extractUsage(chunk: UsagePayloadLike | null | undefined) {
         chunk.usage.reasoning_tokens,
       // xAI's exact provider-reported cost (port of decolua/9router#2453, capability A).
       cost_in_usd_ticks: chunk.usage.cost_in_usd_ticks,
+      cost: chunk.usage.cost,
     });
     return carryEstimatedUsageMarker(chunk.usage, normalized);
   }

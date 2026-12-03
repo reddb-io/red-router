@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type { UsageSinkType } from "@/lib/usageSinks/transports/types";
 import { getDbInstance } from "./core";
+import { unpackPricing, type SupplierCharge } from "../usage/supplierCharge";
 
 export type UsageSinkMode = "instant" | "window";
 export type DeliveryStatus = "pending" | "sending" | "delivered" | "dead";
@@ -26,6 +27,7 @@ export interface UsageSink {
 }
 
 export interface CostedUsageRow {
+  supplierCharge?: SupplierCharge;
   id: number;
   apiKeyId: string;
   apiKeyName: string | null;
@@ -304,7 +306,7 @@ export function listCostedUsageAfter(
     tenantId: row.tenant_id == null ? null : asString(row.tenant_id),
     usageAttributes: JSON.parse(asString(row.usage_attributes) || "{}"),
     pricingKnown: asNumber(row.pricing_known) === 1,
-    pricingSnapshot: row.pricing_snapshot == null ? null : JSON.parse(asString(row.pricing_snapshot)),
+    ...unpackPricing(row.pricing_snapshot),
     eventId: row.event_id == null ? null : asString(row.event_id),
     amountUsd: asNumber(row.amount_usd),
     success: asNumber(row.success) === 1,
