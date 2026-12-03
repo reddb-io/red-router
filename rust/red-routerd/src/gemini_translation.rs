@@ -1,32 +1,44 @@
 //! OpenAI Chat Completions served by a Gemini `generateContent` upstream: the
-//! Gemini API-key accounts and the Vertex accounts' Gemini models.
+//! Gemini API-key accounts and the Vertex accounts' Gemini models. The body
+//! builder and the stream state also serve the Antigravity translation, whose
+//! Cloud Code envelope wraps the same body and the same frames.
 //!
-//! Ports of the legacy `openaiToGeminiRequest` (request body),
-//! `geminiToOpenAIResponse` (one call per streamed chunk) and the Gemini
-//! branch of `translateNonStreamingResponse`, pinned by
-//! `gemini_translation_oracle.json`. The SSE frame reader is shared with the
-//! Antigravity translation, whose envelope wraps the same frames.
+//! Ports of the legacy `openaiToGeminiRequest` (request body, with the
+//! options the legacy registers for the format), `geminiToOpenAIResponse`
+//! (one call per streamed chunk) and the Gemini branch of
+//! `translateNonStreamingResponse`, pinned by
+//! `gemini_translation_oracle.json`.
+//!
+//! Thought signatures: a tool call the upstream signed is replayed natively
+//! with its signature on the next turn; the answer side hands the signatures
+//! to the account's signature store, and the request side is given the stored
+//! ones. A historical tool call without a signature is left out and its result
+//! is sent as context text, as Gemini 3 refuses an unsigned call.
 //!
 //! Deliberate differences from the legacy, each an explicit refusal or a
 //! narrower behavior rather than a silent divergence:
 //! - A schema whose local references expand past a node budget is refused;
 //!   the legacy expands without a bound.
-//! - Thought signatures are not replayed: the legacy keeps them in process
-//!   memory per connection, and a tool call is always sent without one.
-//! - Text shaped like a tool call (`[Tool call: ...]`) or wrapped in
-//!   reasoning tags stays text, and terminal escape codes are not stripped.
+//! - A non-string tool result written as context text has its object keys in
+//!   sorted order (`serde_json`), not in the client's order.
+//! - A whole answer stores its signatures the way a streamed one does: under
+//!   the account, each with the call it came with or the first one after it.
+//!   The legacy stores them without the connection namespace, where the next
+//!   request does not look, and would give every later call the same one.
 //! - The model limits come from the bundled model specs; the legacy also
 //!   reads synced and learned limits from its database and process memory.
-//! - A mid-stream `error` object ends the client stream with an error.
 
+use crate::antigravity_translation::{resolve_signature, SignatureContext, Signatures};
 use axum::body::Bytes;
 use futures_util::{stream, Stream, StreamExt};
+use regex::Regex;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     io,
     pin::Pin,
+    sync::LazyLock,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -35,6 +47,8 @@ pub(crate) const MAX_BUFFER: usize = 2 * 1024 * 1024;
 /// model specs do not list.
 const FALLBACK_THINKING_CAP: f64 = 32_768.0;
 const MAX_TOOL_NAME_LENGTH: usize = 64;
+/// The signature Cloud Code accepts in place of a missing one.
+const SIGNATURE_BYPASS: &str = "skip_thought_signature_validator";
 const SCHEMA_MAP_KEYS: [&str; 5] = [
     "properties",
     "$defs",
@@ -179,7 +193,7 @@ fn now_ms() -> u64 {
 }
 
 /// JavaScript truthiness of a JSON value.
-fn truthy(value: Option<&Value>) -> bool {
+pub(crate) fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => false,
         Some(Value::Bool(flag)) => *flag,
@@ -198,7 +212,10 @@ fn first_truthy<const N: usize>(values: [Option<&Value>; N]) -> Option<&Value> {
 }
 
 /// `a ?? b`.
-fn nullish<'a>(first: Option<&'a Value>, second: Option<&'a Value>) -> Option<&'a Value> {
+pub(crate) fn nullish<'a>(
+    first: Option<&'a Value>,
+    second: Option<&'a Value>,
+) -> Option<&'a Value> {
     first.filter(|value| !value.is_null()).or(second)
 }
 
@@ -222,7 +239,7 @@ fn js_string(value: &Value) -> String {
 }
 
 /// A whole number as a JSON integer, anything else as a float.
-fn number(value: f64) -> Value {
+pub(crate) fn number(value: f64) -> Value {
     if value.is_finite() && value.fract() == 0.0 && value.abs() < 9.0e15 {
         json!(value as i64)
     } else {
@@ -237,7 +254,7 @@ fn role(message: &Value) -> &str {
         .unwrap_or_default()
 }
 
-fn id_str(value: Option<&Value>) -> Option<&str> {
+pub(crate) fn id_str(value: Option<&Value>) -> Option<&str> {
     value.and_then(Value::as_str).filter(|id| !id.is_empty())
 }
 
@@ -256,26 +273,37 @@ fn block_type(block: &Value) -> Option<&str> {
 /// The tool names sent upstream and the names the client gave them (legacy
 /// `toolNameMap`: sanitized name to original, in the order they were made).
 #[derive(Default)]
-pub(crate) struct ToolNames(Vec<(String, String)>);
+pub(crate) struct ToolNames {
+    pairs: Vec<(String, String)>,
+    /// Legacy `stripNamespace` (Cloud Code): `server:tool` is sent as `tool`.
+    strip_namespace: bool,
+}
 
 impl ToolNames {
     #[cfg(test)]
-    fn from_pairs(pairs: Vec<(String, String)>) -> Self {
-        Self(pairs)
+    pub(crate) fn from_pairs(pairs: Vec<(String, String)>) -> Self {
+        Self {
+            pairs,
+            strip_namespace: false,
+        }
     }
 
     fn taken(&self, sanitized: &str, original: &str) -> bool {
-        self.0
+        self.pairs
             .iter()
             .any(|(name, owner)| name == sanitized && owner != original)
     }
 
     /// Legacy `sanitizeGeminiToolName`.
     fn sanitize(&mut self, name: &str) -> Result<String, ()> {
-        if let Some((sanitized, _)) = self.0.iter().find(|(_, original)| original == name) {
+        if let Some((sanitized, _)) = self.pairs.iter().find(|(_, original)| original == name) {
             return Ok(sanitized.clone());
         }
-        let normalized = normalize_tool_name(name);
+        let trimmed = name.trim();
+        let normalized = normalize_tool_name(match trimmed.split_once(':') {
+            Some((_, rest)) if self.strip_namespace => rest,
+            _ => trimmed,
+        });
         let mut sanitized = if normalized.len() <= MAX_TOOL_NAME_LENGTH {
             normalized.clone()
         } else {
@@ -292,8 +320,12 @@ impl ToolNames {
                 return Err(());
             }
         }
-        if !self.0.iter().any(|(existing, _)| existing == &sanitized) {
-            self.0.push((sanitized.clone(), name.to_owned()));
+        if !self
+            .pairs
+            .iter()
+            .any(|(existing, _)| existing == &sanitized)
+        {
+            self.pairs.push((sanitized.clone(), name.to_owned()));
         }
         Ok(sanitized)
     }
@@ -304,11 +336,11 @@ impl ToolNames {
         if name.is_empty() {
             return name;
         }
-        if let Some((_, original)) = self.0.iter().find(|(sanitized, _)| sanitized == name) {
+        if let Some((_, original)) = self.pairs.iter().find(|(sanitized, _)| sanitized == name) {
             return original;
         }
         let lower = name.to_lowercase();
-        self.0
+        self.pairs
             .iter()
             .find(|(sanitized, _)| sanitized.to_lowercase() == lower)
             .map_or(name, |(_, original)| original.as_str())
@@ -1401,10 +1433,65 @@ fn derived_tool_name(id: &str) -> String {
     }
 }
 
+/// Legacy `signaturelessToolCallMode`: how a historical tool call without a
+/// thought signature is sent. The legacy `text` mode has no caller.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Signatureless {
+    /// A native `functionCall` part.
+    #[default]
+    Native,
+    /// The call is left out and its result is sent as context text.
+    Context,
+}
+
 #[derive(Clone, Copy, Default)]
-pub(crate) struct RequestOptions {
+pub(crate) struct RequestOptions<'a> {
     /// Vertex's function call and response messages have no `id` field.
     pub(crate) strip_function_call_id: bool,
+    /// Legacy `openaiToCloudCodeGeminiRequest` (Antigravity): tool names
+    /// lose their `server:` namespace, a tool call without a signature takes
+    /// the validator bypass sentinel, and no safety settings are sent unless
+    /// the client gave some.
+    pub(crate) cloud_code: bool,
+    pub(crate) signatureless: Signatureless,
+    /// The stored thought signatures of the conversation's tool calls.
+    pub(crate) signatures: Option<Signatures<'a>>,
+}
+
+impl<'a> RequestOptions<'a> {
+    /// The options the legacy registers for a Gemini-format target: a tool
+    /// call is replayed natively only with its thought signature.
+    pub(crate) fn gemini(vertex: bool, signatures: Option<Signatures<'a>>) -> Self {
+        Self {
+            strip_function_call_id: vertex,
+            cloud_code: false,
+            signatureless: Signatureless::Context,
+            signatures,
+        }
+    }
+}
+
+/// Legacy `buildHistoricalToolResultContext`: the result of a tool call that
+/// cannot be replayed natively, as text the model reads as context.
+fn tool_result_context(name: &str, response: &Value) -> String {
+    let name = if name.is_empty() { "unknown" } else { name };
+    let source = name
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let raw = match response {
+        Value::String(text) => text.clone(),
+        Value::Null => "{}".to_owned(),
+        other => other.to_string(),
+    };
+    let result = raw
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    format!(
+        "<previous_tool_result_context source=\"{source}\">\n{result}\n</previous_tool_result_context>"
+    )
 }
 
 /// A translated request and the tool names it renamed.
@@ -1418,10 +1505,15 @@ pub(crate) struct Translated {
 pub(crate) fn request(
     input: &Value,
     model: &str,
-    options: RequestOptions,
+    options: RequestOptions<'_>,
 ) -> Result<Translated, ()> {
     let body = input.as_object().ok_or(())?;
-    let mut names = ToolNames::default();
+    let mut names = ToolNames {
+        pairs: Vec::new(),
+        strip_namespace: options.cloud_code,
+    };
+    let bypass = options.cloud_code;
+    let context = options.signatureless == Signatureless::Context;
     let mut config = Map::new();
     for (source, target) in [
         ("temperature", "temperature"),
@@ -1505,6 +1597,17 @@ pub(crate) fn request(
                     }
                     continue;
                 };
+                // Legacy resolveGeminiThoughtSignature: the stored signature
+                // of each call, or under a bypass mode the client's own.
+                let mut signed: HashMap<&str, &str> = HashMap::new();
+                for call in calls {
+                    let id = call.get("id").and_then(Value::as_str);
+                    if let (Some(id), Some(signature)) =
+                        (id, resolve_signature(options.signatures, id, call))
+                    {
+                        signed.insert(id, signature);
+                    }
+                }
                 let mut ids: Vec<&str> = Vec::new();
                 for call in calls {
                     if block_type(call) != Some("function") {
@@ -1514,6 +1617,11 @@ pub(crate) fn request(
                         continue;
                     };
                     let id = call.get("id").and_then(Value::as_str).ok_or(())?;
+                    let signature = signed.get(id).copied();
+                    if !bypass && context && signature.is_none() {
+                        // Sent as context text with its result, below.
+                        continue;
+                    }
                     let name = function.get("name").and_then(Value::as_str).ok_or(())?;
                     let arguments = match function.get("arguments") {
                         None | Some(Value::Null) => "{}",
@@ -1527,7 +1635,15 @@ pub(crate) fn request(
                     if !options.strip_function_call_id {
                         part["id"] = json!(id);
                     }
-                    parts.push(json!({"functionCall": part}));
+                    let mut part = json!({"functionCall": part});
+                    // Cloud Code refuses a call without a signature; the
+                    // sentinel fills in when none is stored.
+                    let signature = signature
+                        .or_else(|| (bypass && bypass_allowed()).then_some(SIGNATURE_BYPASS));
+                    if let Some(signature) = signature {
+                        part["thoughtSignature"] = json!(signature);
+                    }
+                    parts.push(part);
                     ids.push(id);
                 }
                 if !parts.is_empty() {
@@ -1548,14 +1664,15 @@ pub(crate) fn request(
                     }
                 }
                 let turn_names: HashMap<&str, &str> = calls.iter().filter_map(named_call).collect();
-                let mut tool_parts = Vec::new();
-                for id in ids {
-                    let response = turn
-                        .get(id)
+                let response_of = |id: &str| {
+                    turn.get(id)
                         .copied()
                         .flatten()
-                        .or_else(|| responses.get(id).copied().flatten());
-                    let Some(response) = response else {
+                        .or_else(|| responses.get(id).copied().flatten())
+                };
+                let mut tool_parts = Vec::new();
+                for id in ids {
+                    let Some(response) = response_of(id) else {
                         continue;
                     };
                     let name = turn_names
@@ -1571,6 +1688,25 @@ pub(crate) fn request(
                         part["id"] = json!(id);
                     }
                     tool_parts.push(json!({"functionResponse": part}));
+                }
+                if !bypass && context {
+                    for call in calls {
+                        let Some(id) = id_str(call.get("id")).filter(|id| {
+                            block_type(call) == Some("function") && !signed.contains_key(id)
+                        }) else {
+                            continue;
+                        };
+                        let Some(response) = response_of(id) else {
+                            continue;
+                        };
+                        let name = turn_names
+                            .get(id)
+                            .or_else(|| call_names.get(id))
+                            .copied()
+                            .or_else(|| id_str(field(call.get("function"), "name")))
+                            .unwrap_or("unknown");
+                        tool_parts.push(json!({"text": tool_result_context(name, response)}));
+                    }
                 }
                 if !tool_parts.is_empty() {
                     contents.push(("user", tool_parts));
@@ -1611,20 +1747,23 @@ pub(crate) fn request(
                 .collect(),
         ),
     );
-    result.insert(
-        "safetySettings".to_owned(),
-        first_truthy([body.get("safetySettings")]).map_or_else(
-            || {
-                json!([
-                    {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "OFF"},
-                    {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "OFF"},
-                    {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "OFF"},
-                    {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "OFF"},
-                ])
-            },
-            Value::clone,
-        ),
-    );
+    // Cloud Code takes a safety policy only when the client supplied one.
+    if !options.cloud_code || body.contains_key("safetySettings") {
+        result.insert(
+            "safetySettings".to_owned(),
+            first_truthy([body.get("safetySettings")]).map_or_else(
+                || {
+                    json!([
+                        {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "OFF"},
+                        {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "OFF"},
+                        {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "OFF"},
+                        {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "OFF"},
+                    ])
+                },
+                Value::clone,
+            ),
+        );
+    }
     if let Some(cached) = first_truthy([body.get("cachedContent")]) {
         result.insert("cachedContent".to_owned(), cached.clone());
     }
@@ -1697,15 +1836,24 @@ pub(crate) fn request(
     })
 }
 
+/// Legacy `ANTIGRAVITY_ALLOW_SIGNATURE_BYPASS`: `0` keeps the sentinel out.
+fn bypass_allowed() -> bool {
+    std::env::var("ANTIGRAVITY_ALLOW_SIGNATURE_BYPASS").as_deref() != Ok("0")
+}
+
 /// The tool names `request` renames for this body, for the answer.
-pub(crate) fn tool_names(input: &Value, model: &str) -> ToolNames {
-    request(input, model, RequestOptions::default())
+pub(crate) fn tool_names(input: &Value, model: &str, cloud_code: bool) -> ToolNames {
+    let options = RequestOptions {
+        cloud_code,
+        ..RequestOptions::default()
+    };
+    request(input, model, options)
         .map(|translated| translated.tool_names)
         .unwrap_or_default()
 }
 
 /// Legacy `normalizeOpenAICompatibleFinishReasonString`.
-fn finish_reason(value: Option<&Value>) -> String {
+pub(crate) fn finish_reason(value: Option<&Value>) -> String {
     let Some(value) = value.and_then(Value::as_str) else {
         return "stop".to_owned();
     };
@@ -1739,7 +1887,7 @@ fn call_arguments(args: Option<&Value>) -> Value {
     }
 }
 
-fn count(usage: &Map<String, Value>, key: &str) -> f64 {
+pub(crate) fn count(usage: &Map<String, Value>, key: &str) -> f64 {
     usage.get(key).and_then(Value::as_f64).unwrap_or(0.0)
 }
 
@@ -1762,7 +1910,13 @@ fn stream_usage(usage: &Map<String, Value>) -> Value {
     )
 }
 
-fn usage_value(prompt: f64, completion: f64, total: f64, cached: f64, thoughts: f64) -> Value {
+pub(crate) fn usage_value(
+    prompt: f64,
+    completion: f64,
+    total: f64,
+    cached: f64,
+    thoughts: f64,
+) -> Value {
     let mut value = json!({
         "prompt_tokens": number(prompt),
         "completion_tokens": number(completion),
@@ -1777,9 +1931,253 @@ fn usage_value(prompt: f64, completion: f64, total: f64, cached: f64, thoughts: 
     value
 }
 
+/// How a tool call the upstream gave no id is named.
+#[derive(Clone)]
+pub(crate) enum CallIds {
+    /// Legacy `<name>-<ms>-<index>`.
+    Legacy,
+    /// `call_agy_<prefix>_<index>`: unique in the signature store.
+    Prefixed(String),
+}
+
+/// Legacy `ANSI_ESCAPE_RE`: terminal escape sequences and control bytes.
+static ANSI_ESCAPE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"\x1b(?:\[[0-9;?]*[A-Za-z]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[A-Z\[\]\\^_`])|[\x00-\x08\x0b\x0c\x0e-\x1f]",
+    )
+    .expect("ANSI escape pattern")
+});
+/// Legacy `REASONING_TAG_OPEN_REGEX`; its lookahead only repeats what the
+/// rest of the pattern requires.
+static REASONING_TAG_OPEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)<(think|thinking|thought|internal_thought)(?:\s[^>]*)?(?:>|\r?\n)")
+        .expect("reasoning tag pattern")
+});
+/// The header of a textual tool call (legacy `parseTextualToolCallCandidate`).
+static TOOL_CALL_HEADER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\[Tool call:\s*([^\]\n]+)\]\s*\nArguments:\s*").expect("tool call header")
+});
+/// Legacy `TEXTUAL_TOOL_CALL_RE` of the Antigravity SSE collector.
+static WHOLE_TOOL_CALL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?s)^.*?\[Tool call:\s*([^\]\n]+)\]\s*\nArguments:\s*(.+?)\s*$")
+        .expect("textual tool call pattern")
+});
+const TOOL_CALL_MARKER: &str = "[Tool call:";
+const EMPTY_TOOL_CALL_MARKER: &str = "(empty)[Tool call:";
+
+/// Legacy `stripAnsiCodes`.
+fn strip_ansi(text: &str) -> std::borrow::Cow<'_, str> {
+    ANSI_ESCAPE.replace_all(text, "")
+}
+
+/// Legacy `stripObfuscationZeroWidth`: zero-width spaces and byte order marks
+/// go, and a joiner goes only between ASCII word characters.
+pub(crate) fn strip_zero_width(text: &str) -> String {
+    let joiner = |character: char| matches!(character, '\u{200C}' | '\u{200D}');
+    if !text.contains(['\u{200B}', '\u{200C}', '\u{200D}', '\u{FEFF}']) {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text
+        .chars()
+        .filter(|character| !matches!(character, '\u{200B}' | '\u{FEFF}'))
+        .collect();
+    let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    while at < chars.len() {
+        if !joiner(chars[at]) {
+            out.push(chars[at]);
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < chars.len() && joiner(chars[at]) {
+            at += 1;
+        }
+        let after = chars.get(at).copied();
+        let obfuscation = match start.checked_sub(1).map(|before| chars[before]) {
+            Some(before) => word(before) && after.is_none_or(word),
+            None => after.is_some_and(word),
+        };
+        if !obfuscation {
+            out.extend(&chars[start..at]);
+        }
+    }
+    out
+}
+
+/// Legacy `stripZeroWidth` over a JSON value.
+pub(crate) fn strip_zero_width_value(value: Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(strip_zero_width(&text)),
+        Value::Array(items) => {
+            Value::Array(items.into_iter().map(strip_zero_width_value).collect())
+        }
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(key, item)| (key, strip_zero_width_value(item)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+/// JavaScript `\s`.
+fn js_space(character: char) -> bool {
+    (character.is_whitespace() && character != '\u{85}') || character == '\u{FEFF}'
+}
+
+/// A tool call the model wrote as text.
+enum Textual {
+    Complete { name: String, args: Value },
+    Partial,
+}
+
+/// Legacy `isValidToolCallHeaderPrefix`.
+fn valid_tool_call_header(candidate: &str) -> bool {
+    let Some(rest) = candidate.strip_prefix(TOOL_CALL_MARKER) else {
+        return false;
+    };
+    let Some(bracket) = rest.find(']') else {
+        return !rest.contains(['\n', '[']);
+    };
+    let name = &rest[..bracket];
+    if name.contains('\n') || name.trim_matches(js_space).is_empty() {
+        return false;
+    }
+    let after = &rest[bracket + 1..];
+    let text = after.trim_start_matches(js_space);
+    if text.is_empty() {
+        return true;
+    }
+    if !after[..after.len() - text.len()].contains('\n') {
+        return false;
+    }
+    "Arguments:".starts_with(text) || text.starts_with("Arguments:")
+}
+
+/// Whether `text` ends with the beginning of a tool call marker.
+fn partial_marker(text: &str) -> Option<usize> {
+    text.rfind('(')
+        .filter(|at| EMPTY_TOOL_CALL_MARKER.starts_with(&text[*at..]))
+        .or_else(|| {
+            text.rfind('[')
+                .filter(|at| TOOL_CALL_MARKER.starts_with(&text[*at..]))
+        })
+}
+
+/// Legacy `parseTextualToolCallCandidate`.
+fn textual_tool_call(text: &str) -> Option<Textual> {
+    let normalized = strip_zero_width(text);
+    let Some(at) = normalized.rfind(TOOL_CALL_MARKER) else {
+        return partial_marker(&normalized).map(|_| Textual::Partial);
+    };
+    let candidate = &normalized[at..];
+    if !valid_tool_call_header(candidate) {
+        return None;
+    }
+    let Some(header) = TOOL_CALL_HEADER.captures(candidate) else {
+        return Some(Textual::Partial);
+    };
+    let name = header[1].trim_matches(js_space);
+    let raw = candidate[header[0].len()..].trim_matches(js_space);
+    if name.is_empty() || raw.is_empty() {
+        return Some(Textual::Partial);
+    }
+    Some(match serde_json::from_str::<Value>(raw) {
+        Ok(args) => Textual::Complete {
+            name: name.to_owned(),
+            args: strip_zero_width_value(args),
+        },
+        Err(_) => Textual::Partial,
+    })
+}
+
+/// Legacy `parseAntigravityTextualToolCall`: a whole text part that is one
+/// tool call, as its name and arguments.
+pub(crate) fn whole_textual_tool_call(text: &str) -> Option<(String, Value)> {
+    let normalized = strip_zero_width(text);
+    let found = WHOLE_TOOL_CALL.captures(&normalized)?;
+    let name = found[1].trim_matches(js_space);
+    let raw = found[2].trim_matches(js_space);
+    if name.is_empty() || raw.is_empty() {
+        return None;
+    }
+    let args = serde_json::from_str::<Value>(raw).ok()?;
+    Some((name.to_owned(), strip_zero_width_value(args)))
+}
+
+/// The arguments of a textual tool call in a whole answer: an object, or a
+/// string holding one.
+fn object_arguments(args: Value) -> Option<Value> {
+    let args = match args {
+        Value::String(text) => {
+            let trimmed = text.trim();
+            if trimmed.starts_with(['{', '[']) {
+                serde_json::from_str(trimmed).ok()?
+            } else {
+                Value::String(text)
+            }
+        }
+        other => other,
+    };
+    args.is_object().then_some(args)
+}
+
+/// Legacy `containsTextualToolCallMarker`.
+fn contains_tool_call_marker(text: &str) -> bool {
+    let normalized = strip_zero_width(text);
+    if !normalized.contains(TOOL_CALL_MARKER) {
+        return false;
+    }
+    if normalized.contains("Arguments:") {
+        return true;
+    }
+    let trimmed = normalized.trim_matches(js_space);
+    trimmed.starts_with(TOOL_CALL_MARKER) || trimmed.starts_with(EMPTY_TOOL_CALL_MARKER)
+}
+
+/// Legacy `isIgnorableReasoningTagPrefix`: whitespace and `§n§` markers.
+fn ignorable_tag_prefix(text: &str) -> bool {
+    let mut rest = text;
+    loop {
+        rest = rest.trim_start_matches(js_space);
+        let Some(marker) = rest.strip_prefix('§') else {
+            return rest.is_empty();
+        };
+        let digits = marker.trim_start_matches(|digit: char| digit.is_ascii_digit());
+        if digits.len() == marker.len() {
+            return false;
+        }
+        let Some(after) = digits.strip_prefix('§') else {
+            return false;
+        };
+        rest = after;
+    }
+}
+
+/// The start of a trailing fragment that may grow into `target`.
+fn trailing_tag_prefix(text: &str, opener: &str, targets: &[&str]) -> Option<usize> {
+    let last = text.rfind(opener)?;
+    let suffix = text[last..].to_lowercase();
+    if suffix.contains(['>', '\n', '\r']) {
+        return None;
+    }
+    targets
+        .iter()
+        .any(|target| target.starts_with(&suffix))
+        .then_some(last)
+}
+
+/// The first case-insensitive occurrence of an ASCII tag.
+fn find_tag(text: &str, tag: &str) -> Option<usize> {
+    text.to_ascii_lowercase().find(&tag.to_ascii_lowercase())
+}
+
 /// Legacy `geminiToOpenAIResponse` state: one streamed answer.
 pub(crate) struct StreamState {
     names: ToolNames,
+    call_ids: CallIds,
     message_id: Option<String>,
     model: String,
     function_index: usize,
@@ -1787,17 +2185,29 @@ pub(crate) struct StreamState {
     usage: Option<Value>,
     grounding_done: bool,
     finished: bool,
+    emitted_content: bool,
+    /// The last thought signature seen, owed to the next tool call.
+    pending_signature: Option<String>,
+    /// Tool call ids and the signatures to replay them with.
+    signatures: Vec<(String, String)>,
+    /// Text that may still become a textual tool call.
+    tool_text: String,
+    /// A fragment that may still become a reasoning tag.
+    tag_buffer: String,
+    active_tag: Option<String>,
+    reasoning_buffer: String,
     clock: fn() -> u64,
 }
 
 impl StreamState {
-    pub(crate) fn new(names: ToolNames) -> Self {
-        Self::with_clock(names, now_ms)
+    pub(crate) fn new(names: ToolNames, call_ids: CallIds) -> Self {
+        Self::with_clock(names, call_ids, now_ms)
     }
 
-    fn with_clock(names: ToolNames, clock: fn() -> u64) -> Self {
+    fn with_clock(names: ToolNames, call_ids: CallIds, clock: fn() -> u64) -> Self {
         Self {
             names,
+            call_ids,
             message_id: None,
             model: String::new(),
             function_index: 0,
@@ -1805,8 +2215,20 @@ impl StreamState {
             usage: None,
             grounding_done: false,
             finished: false,
+            emitted_content: false,
+            pending_signature: None,
+            signatures: Vec::new(),
+            tool_text: String::new(),
+            tag_buffer: String::new(),
+            active_tag: None,
+            reasoning_buffer: String::new(),
             clock,
         }
+    }
+
+    /// The signatures captured since the last call, by tool call id.
+    pub(crate) fn take_signatures(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.signatures)
     }
 
     fn chunk(&self, delta: Value, finish: Option<&str>) -> Value {
@@ -1829,6 +2251,20 @@ impl StreamState {
             .to_owned();
     }
 
+    /// Legacy `emitTextDelta`.
+    fn text_delta(&mut self, text: &str, field: &str, out: &mut Vec<Value>) {
+        if text.is_empty() {
+            return;
+        }
+        if field == "content" {
+            self.emitted_content = true;
+        }
+        let mut delta = Map::new();
+        delta.insert(field.to_owned(), json!(text));
+        out.push(self.chunk(Value::Object(delta), None));
+    }
+
+    /// Legacy `emitFunctionCallPart`.
     fn function_call(&mut self, call: &Value) -> Value {
         let raw = call.get("name").and_then(Value::as_str).unwrap_or_default();
         let name = self.names.restore(raw).to_owned();
@@ -1836,9 +2272,15 @@ impl StreamState {
         self.function_index += 1;
         self.tool_calls += 1;
         let id = id_str(call.get("id")).map_or_else(
-            || format!("{name}-{}-{index}", (self.clock)()),
+            || match &self.call_ids {
+                CallIds::Legacy => format!("{name}-{}-{index}", (self.clock)()),
+                CallIds::Prefixed(prefix) => format!("call_agy_{prefix}_{index}"),
+            },
             str::to_owned,
         );
+        if let Some(signature) = self.pending_signature.take() {
+            self.signatures.push((id.clone(), signature));
+        }
         let arguments = call_arguments(call.get("args")).to_string();
         self.chunk(
             json!({"tool_calls": [{
@@ -1851,10 +2293,208 @@ impl StreamState {
         )
     }
 
+    /// Legacy `flushOpenTextualReasoning`.
+    fn flush_reasoning(&mut self, out: &mut Vec<Value>) {
+        if self.active_tag.is_none() && self.reasoning_buffer.is_empty() {
+            return;
+        }
+        let reasoning = std::mem::take(&mut self.reasoning_buffer);
+        self.text_delta(&reasoning, "reasoning_content", out);
+        self.active_tag = None;
+        self.tag_buffer.clear();
+    }
+
+    /// Legacy `consumeTextualReasoningTags`: reasoning wrapped in `<think>`
+    /// style tags leaves as `reasoning_content`; what is left is content.
+    fn consume_reasoning_tags(&mut self, text: &str, out: &mut Vec<Value>) -> String {
+        const OPENERS: [&str; 4] = ["<think", "<thinking", "<thought", "<internal_thought"];
+        if let Some(tag) = self
+            .active_tag
+            .clone()
+            .filter(|_| self.tag_buffer.starts_with("</"))
+        {
+            let combined = format!("{}{text}", self.tag_buffer);
+            let close = format!("</{tag}>").to_lowercase();
+            let lower = combined.to_ascii_lowercase();
+            if lower.starts_with(&close) {
+                self.flush_reasoning(out);
+                return combined[close.len()..].to_owned();
+            }
+            if close.starts_with(&lower) {
+                self.tag_buffer = combined;
+                return String::new();
+            }
+        }
+        let mut remaining = format!("{}{text}", std::mem::take(&mut self.tag_buffer));
+        while !remaining.is_empty() {
+            if let Some(tag) = self.active_tag.clone() {
+                let close = format!("</{tag}>");
+                let buffered = format!("{}{remaining}", self.reasoning_buffer);
+                let Some(at) = find_tag(&buffered, &close) else {
+                    let lower = close.to_lowercase();
+                    match trailing_tag_prefix(&buffered, "</", &[lower.as_str()]) {
+                        Some(start) => {
+                            self.tag_buffer = buffered[start..].to_owned();
+                            self.reasoning_buffer = buffered[..start].to_owned();
+                        }
+                        None => self.reasoning_buffer = buffered,
+                    }
+                    return String::new();
+                };
+                self.text_delta(&buffered[..at], "reasoning_content", out);
+                self.active_tag = None;
+                self.reasoning_buffer.clear();
+                remaining = buffered[at + close.len()..].to_owned();
+                continue;
+            }
+            let Some(open) = REASONING_TAG_OPEN.captures(&remaining) else {
+                return match trailing_tag_prefix(&remaining, "<", &OPENERS) {
+                    Some(start) => {
+                        self.tag_buffer = remaining[start..].to_owned();
+                        let prefix = &remaining[..start];
+                        if ignorable_tag_prefix(prefix) {
+                            String::new()
+                        } else {
+                            prefix.to_owned()
+                        }
+                    }
+                    None => remaining,
+                };
+            };
+            let whole = open.get(0).expect("whole match");
+            let tag = open[1].to_owned();
+            let before = remaining[..whole.start()].to_owned();
+            let after = remaining[whole.end()..].to_owned();
+            if !ignorable_tag_prefix(&before) {
+                self.text_delta(&before, "content", out);
+            }
+            let close = format!("</{tag}>");
+            let Some(at) = find_tag(&after, &close) else {
+                self.active_tag = Some(tag);
+                self.reasoning_buffer = after;
+                return String::new();
+            };
+            self.text_delta(&after[..at], "reasoning_content", out);
+            remaining = after[at + close.len()..].to_owned();
+        }
+        String::new()
+    }
+
+    /// The plain text of a part; true when the rest of the part is skipped.
+    fn plain_text(&mut self, text: &str, parse_tags: bool, out: &mut Vec<Value>) -> bool {
+        let after = if parse_tags {
+            self.consume_reasoning_tags(text, out)
+        } else {
+            text.to_owned()
+        };
+        if after.is_empty() {
+            return true;
+        }
+        // The model may write a tool call as text, as the request side once
+        // wrote its history; it reaches the client as a real tool call.
+        let mut accumulated = format!("{}{after}", self.tool_text);
+        let mut candidate = textual_tool_call(&accumulated);
+        if candidate.is_some() {
+            accumulated = strip_zero_width(&accumulated);
+            let marker = accumulated
+                .rfind(EMPTY_TOOL_CALL_MARKER)
+                .or_else(|| accumulated.rfind(TOOL_CALL_MARKER))
+                .or_else(|| partial_marker(&accumulated));
+            if let Some(at) = marker.filter(|at| *at > 0) {
+                let left = accumulated[..at].to_owned();
+                self.text_delta(&left, "content", out);
+                accumulated = accumulated[at..].to_owned();
+                candidate = textual_tool_call(&accumulated);
+            }
+            match candidate {
+                Some(Textual::Complete { name, args }) => {
+                    let chunk = self.function_call(&json!({"name": name, "args": args}));
+                    out.push(chunk);
+                    self.tool_text.clear();
+                    return true;
+                }
+                Some(Textual::Partial) => {
+                    self.tool_text = accumulated;
+                    return true;
+                }
+                None => {}
+            }
+        }
+        if !self.tool_text.is_empty() {
+            let flushed = format!("{}{after}", std::mem::take(&mut self.tool_text));
+            self.text_delta(&flushed, "content", out);
+            return true;
+        }
+        self.text_delta(&after, "content", out);
+        false
+    }
+
+    fn part(&mut self, part: &Value, parse_tags: bool, out: &mut Vec<Value>) {
+        let text = part
+            .get("text")
+            .and_then(Value::as_str)
+            .map(strip_ansi)
+            .filter(|text| !text.is_empty());
+        let signature = first_truthy([part.get("thoughtSignature"), part.get("thought_signature")]);
+        let thought = part.get("thought") == Some(&Value::Bool(true));
+        if let Some(signature) = signature.and_then(Value::as_str) {
+            self.pending_signature = Some(signature.to_owned());
+        }
+        let call = first_truthy([part.get("functionCall")]);
+        if signature.is_some() || thought {
+            if let Some(text) = &text {
+                let field = if thought {
+                    "reasoning_content"
+                } else {
+                    "content"
+                };
+                self.text_delta(text, field, out);
+            }
+            if let Some(call) = call {
+                if parse_tags {
+                    self.flush_reasoning(out);
+                    self.tag_buffer.clear();
+                }
+                let chunk = self.function_call(call);
+                out.push(chunk);
+            }
+            return;
+        }
+        if let Some(text) = &text {
+            if self.plain_text(text, parse_tags, out) {
+                return;
+            }
+        }
+        if let Some(call) = call {
+            let chunk = self.function_call(call);
+            out.push(chunk);
+        }
+        let inline = first_truthy([part.get("inlineData"), part.get("inline_data")]);
+        if let Some(data) = first_truthy([field(inline, "data")]) {
+            let mime = first_truthy([field(inline, "mimeType"), field(inline, "mime_type")])
+                .map_or_else(|| "image/png".to_owned(), js_string);
+            let url = format!("data:{mime};base64,{}", js_string(data));
+            out.push(self.chunk(
+                json!({"images": [{"type": "image_url", "image_url": {"url": url}}]}),
+                None,
+            ));
+        }
+    }
+
     /// The chat completion chunks of one upstream chunk; the error is the
-    /// message of an upstream `error` object.
-    pub(crate) fn event(&mut self, chunk: &Value) -> Result<Vec<Value>, String> {
-        let response = first_truthy([chunk.get("response")]).unwrap_or(chunk);
+    /// failure payload of an upstream `error` object.
+    pub(crate) fn event(&mut self, chunk: &Value) -> Result<Vec<Value>, Value> {
+        if crate::stream_error_format::project_stream_failure_event(chunk).is_some() {
+            return Err(chunk.clone());
+        }
+        let wrapped = first_truthy([chunk.get("response")]);
+        let response = wrapped.unwrap_or(chunk);
+        // Reasoning tags are read only in a plain Gemini answer.
+        let parse_tags = wrapped.is_none()
+            && !response
+                .get("modelVersion")
+                .and_then(Value::as_str)
+                .is_some_and(|version| version.to_lowercase().starts_with("antigravity/"));
         let mut out = Vec::new();
         let candidate = response
             .get("candidates")
@@ -1864,11 +2504,7 @@ impl StreamState {
             let error = first_truthy([response.get("error"), chunk.get("error")])
                 .filter(|error| error.is_object());
             if let Some(error) = error {
-                return Err(error
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Gemini upstream failure")
-                    .to_owned());
+                return Err(json!({"error": error}));
             }
             if first_truthy([response.get("promptFeedback"), chunk.get("promptFeedback")]).is_none()
             {
@@ -1892,36 +2528,7 @@ impl StreamState {
             .into_iter()
             .flatten();
         for part in parts {
-            let text = id_str(part.get("text"));
-            let signed =
-                first_truthy([part.get("thoughtSignature"), part.get("thought_signature")])
-                    .is_some();
-            let thought = part.get("thought") == Some(&Value::Bool(true));
-            if let Some(text) = text {
-                let delta = if thought {
-                    json!({"reasoning_content": text})
-                } else {
-                    json!({"content": text})
-                };
-                out.push(self.chunk(delta, None));
-            }
-            if let Some(call) = first_truthy([part.get("functionCall")]) {
-                let chunk = self.function_call(call);
-                out.push(chunk);
-            }
-            if signed || thought {
-                continue;
-            }
-            let inline = first_truthy([part.get("inlineData"), part.get("inline_data")]);
-            if let Some(data) = first_truthy([field(inline, "data")]) {
-                let mime = first_truthy([field(inline, "mimeType"), field(inline, "mime_type")])
-                    .map_or_else(|| "image/png".to_owned(), js_string);
-                let url = format!("data:{mime};base64,{}", js_string(data));
-                out.push(self.chunk(
-                    json!({"images": [{"type": "image_url", "image_url": {"url": url}}]}),
-                    None,
-                ));
-            }
+            self.part(part, parse_tags, &mut out);
         }
         let grounding = first_truthy([
             candidate.get("groundingMetadata"),
@@ -1959,6 +2566,23 @@ impl StreamState {
             self.usage = Some(stream_usage(usage));
         }
         if let Some(reason) = first_truthy([candidate.get("finishReason")]) {
+            if parse_tags {
+                self.flush_reasoning(&mut out);
+            }
+            if !self.tool_text.is_empty() {
+                let remaining = std::mem::take(&mut self.tool_text);
+                match textual_tool_call(&remaining) {
+                    Some(Textual::Complete { name, args }) => {
+                        let chunk = self.function_call(&json!({"name": name, "args": args}));
+                        out.push(chunk);
+                    }
+                    _ => {
+                        if self.emitted_content || !contains_tool_call_marker(&remaining) {
+                            self.text_delta(&remaining, "content", &mut out);
+                        }
+                    }
+                }
+            }
             // Gemini's own parser refused a tool call: the failure reaches
             // the client as one more tool call, so an agent loop sees it.
             let malformed = reason.as_str().is_some_and(|reason| {
@@ -2021,6 +2645,7 @@ struct Translation {
     buffer: Vec<u8>,
     pending: VecDeque<Bytes>,
     state: StreamState,
+    signatures: Option<SignatureContext>,
     ended: bool,
     done: bool,
 }
@@ -2028,19 +2653,39 @@ struct Translation {
 impl Translation {
     /// One upstream frame; comments, keep-alives and frames that are not
     /// JSON are skipped as the legacy line reader skips them.
-    fn frame(&mut self, frame: &[u8]) -> io::Result<()> {
+    fn frame(&mut self, frame: &[u8]) {
         let Ok(event) = decode_frame(frame) else {
-            return Ok(());
+            return;
         };
-        let chunks = self.state.event(&event).map_err(io::Error::other)?;
-        self.publish(chunks);
-        Ok(())
+        match self.state.event(&event) {
+            Ok(chunks) => self.publish(chunks),
+            // Legacy `formatTranslatedStreamError`: the public `{error}`
+            // chunk and `[DONE]`, and the stream ends.
+            Err(failure) => {
+                let text = crate::stream_error_format::format_translated_stream_error(
+                    &failure,
+                    Some("openai"),
+                    u128::from(now_ms()),
+                );
+                self.pending.push_back(Bytes::from(text));
+                self.done = true;
+            }
+        }
     }
 
     fn publish(&mut self, chunks: Vec<Value>) {
         for chunk in chunks {
             self.pending
                 .push_back(Bytes::from(format!("data: {chunk}\n\n")));
+        }
+    }
+
+    /// Keep the thought signatures of the tool calls just sent; a store
+    /// failure costs the replay, not the answer (the legacy only warns).
+    async fn persist(&mut self) {
+        let signatures = self.state.take_signatures();
+        if let Some(context) = self.signatures.as_ref() {
+            let _ = context.store(&signatures).await;
         }
     }
 }
@@ -2050,12 +2695,14 @@ impl Translation {
 pub(crate) fn translate(
     response: reqwest::Response,
     names: ToolNames,
+    signatures: Option<SignatureContext>,
 ) -> impl Stream<Item = io::Result<Bytes>> {
     let translation = Translation {
         source: response.bytes_stream().boxed(),
         buffer: Vec::new(),
         pending: VecDeque::new(),
-        state: StreamState::new(names),
+        state: StreamState::new(names, CallIds::Legacy),
+        signatures,
         ended: false,
         done: false,
     };
@@ -2085,13 +2732,17 @@ pub(crate) fn translate(
                     translation.buffer.extend_from_slice(&bytes);
                     while let Some(end) = frame_end(&translation.buffer) {
                         let frame: Vec<u8> = translation.buffer.drain(..end).collect();
-                        translation.frame(&frame)?;
+                        if !translation.done {
+                            translation.frame(&frame);
+                        }
                     }
+                    translation.persist().await;
                 }
                 Some(Err(_)) => return Err(io::Error::other("Gemini stream failed")),
                 None => {
                     let rest = std::mem::take(&mut translation.buffer);
-                    translation.frame(&rest)?;
+                    translation.frame(&rest);
+                    translation.persist().await;
                     translation.ended = true;
                 }
             }
@@ -2100,16 +2751,30 @@ pub(crate) fn translate(
 }
 
 /// The Gemini branch of legacy `translateNonStreamingResponse`: one
-/// `generateContent` answer as a chat completion.
-pub(crate) fn response(bytes: &[u8], names: &ToolNames) -> Result<Value, ()> {
+/// `generateContent` answer as a chat completion, with the thought
+/// signatures of its tool calls by call id.
+pub(crate) fn response(bytes: &[u8], names: &ToolNames) -> Result<Answer, ()> {
     if bytes.is_empty() {
         return Err(());
     }
     let root: Value = serde_json::from_slice(bytes).map_err(|_| ())?;
-    answer(&root, names, now_ms()).ok_or(())
+    let mut signatures = Vec::new();
+    let value = answer(&root, names, now_ms(), &mut signatures).ok_or(())?;
+    Ok(Answer { value, signatures })
 }
 
-fn answer(root: &Value, names: &ToolNames, now: u64) -> Option<Value> {
+/// A whole translated answer.
+pub(crate) struct Answer {
+    pub(crate) value: Value,
+    pub(crate) signatures: Vec<(String, String)>,
+}
+
+fn answer(
+    root: &Value,
+    names: &ToolNames,
+    now: u64,
+    signatures: &mut Vec<(String, String)>,
+) -> Option<Value> {
     let response = nullish(root.get("response"), Some(root))?;
     let candidates = response
         .get("candidates")
@@ -2142,7 +2807,7 @@ fn answer(root: &Value, names: &ToolNames, now: u64) -> Option<Value> {
         candidates
             .iter()
             .enumerate()
-            .map(|(index, candidate)| choice(index, candidate, names, now))
+            .map(|(index, candidate)| choice(index, candidate, names, now, signatures))
             .collect()
     };
     let mut result = json!({
@@ -2174,7 +2839,14 @@ fn answer(root: &Value, names: &ToolNames, now: u64) -> Option<Value> {
     Some(result)
 }
 
-fn choice(index: usize, candidate: &Value, names: &ToolNames, now: u64) -> Value {
+fn choice(
+    index: usize,
+    candidate: &Value,
+    names: &ToolNames,
+    now: u64,
+    signatures: &mut Vec<(String, String)>,
+) -> Value {
+    let mut pending_signature: Option<&str> = None;
     let mut text = String::new();
     let mut content = Vec::new();
     let mut calls = Vec::new();
@@ -2185,6 +2857,12 @@ fn choice(index: usize, candidate: &Value, names: &ToolNames, now: u64) -> Value
         .into_iter()
         .flatten();
     for part in parts {
+        if let Some(signature) = id_str(nullish(
+            part.get("thoughtSignature"),
+            part.get("thought_signature"),
+        )) {
+            pending_signature = Some(signature);
+        }
         let part_text = part.get("text").and_then(Value::as_str);
         let thought = part_text.filter(|_| part.get("thought") == Some(&Value::Bool(true)));
         if let Some(thought) = thought {
@@ -2196,8 +2874,21 @@ fn choice(index: usize, candidate: &Value, names: &ToolNames, now: u64) -> Value
             continue;
         }
         if let Some(part_text) = part_text {
-            text.push_str(part_text);
-            content.push(json!({"type": "text", "text": part_text}));
+            // Legacy parseTextualToolCall: a tool call the model wrote as
+            // text is a tool call, and a marker that is none is not content.
+            let textual = whole_textual_tool_call(part_text)
+                .and_then(|(name, args)| Some((name, object_arguments(args)?)));
+            if let Some((name, args)) = textual {
+                let name = names.restore(&name);
+                calls.push(json!({
+                    "id": format!("call_{name}_{now}_{}", calls.len()),
+                    "type": "function",
+                    "function": {"name": name, "arguments": args.to_string()},
+                }));
+            } else if !contains_tool_call_marker(part_text) {
+                text.push_str(part_text);
+                content.push(json!({"type": "text", "text": part_text}));
+            }
         }
         let inline = nullish(part.get("inlineData"), part.get("inline_data"));
         if let Some(data) = id_str(field(inline, "data")) {
@@ -2216,6 +2907,11 @@ fn choice(index: usize, candidate: &Value, names: &ToolNames, now: u64) -> Value
                 || format!("call_{name}_{now}_{}", calls.len()),
                 str::to_owned,
             );
+            // As in a streamed answer, a signature belongs to the call it
+            // came with or the first one after it.
+            if let Some(signature) = pending_signature.take() {
+                signatures.push((id.clone(), signature.to_owned()));
+            }
             calls.push(json!({
                 "id": id,
                 "type": "function",
@@ -2305,9 +3001,17 @@ mod tests {
         let oracle = oracle();
         let mut failures = Vec::new();
         for case in oracle["requests"].as_array().unwrap() {
-            let options = RequestOptions {
-                strip_function_call_id: case["vertex"] == true,
+            let stored: HashMap<String, String> = case["signatures"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(id, signature)| (id.clone(), signature.as_str().unwrap().to_owned()))
+                .collect();
+            let signatures = Signatures {
+                stored: &stored,
+                mode: crate::antigravity_translation::SignatureCacheMode::normalize(&case["mode"]),
             };
+            let options = RequestOptions::gemini(case["vertex"] == true, Some(signatures));
             let model = case["model"].as_str().unwrap();
             match request(&case["body"], model, options) {
                 Ok(translated) if translated.body == case["output"] => {}
@@ -2326,8 +3030,9 @@ mod tests {
         let oracle = oracle();
         let mut failures = Vec::new();
         for case in oracle["streams"].as_array().unwrap() {
-            let mut state = StreamState::with_clock(names(case), || 0);
+            let mut state = StreamState::with_clock(names(case), CallIds::Legacy, || 0);
             let expected = case["output"].as_array().unwrap();
+            let mut signatures = Vec::new();
             for (chunk, expected) in case["chunks"].as_array().unwrap().iter().zip(expected) {
                 let expected = if expected.is_null() {
                     json!([])
@@ -2338,17 +3043,29 @@ mod tests {
                 if actual.clone().map(parsed_arguments) != Ok(parsed_arguments(expected.clone())) {
                     failures.push(format!("{}: {actual:?} != {expected}", case["name"]));
                 }
+                signatures.extend(state.take_signatures());
+            }
+            // The signatures the legacy stored, by the id of the tool call.
+            let signatures: Vec<Value> = signatures
+                .into_iter()
+                .map(|(id, signature)| json!([id, signature]))
+                .collect();
+            if Value::Array(signatures.clone()) != case["signatures"] {
+                failures.push(format!("{}: signatures {signatures:?}", case["name"]));
             }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
-        let mut state = StreamState::with_clock(ToolNames::default(), || 0);
+        let mut state = StreamState::with_clock(ToolNames::default(), CallIds::Legacy, || 0);
+        let failure = state.event(&oracle["error"]["chunk"]).unwrap_err();
         assert_eq!(
-            state.event(&oracle["error"]["chunk"]),
-            Err(oracle["error"]["upstreamError"]["message"]
-                .as_str()
-                .unwrap()
-                .to_owned())
+            failure["error"]["message"],
+            oracle["error"]["upstreamError"]["message"]
         );
+        // The client gets the public error chunk and the end of the stream.
+        let text =
+            crate::stream_error_format::format_translated_stream_error(&failure, Some("openai"), 0);
+        assert!(text.contains("\"error\""), "{text}");
+        assert!(text.ends_with("data: [DONE]\n\n"), "{text}");
     }
 
     #[test]
@@ -2356,7 +3073,8 @@ mod tests {
         let oracle = oracle();
         let mut failures = Vec::new();
         for case in oracle["answers"].as_array().unwrap() {
-            let actual = answer(&case["body"], &names(case), 0).map(parsed_arguments);
+            let actual =
+                answer(&case["body"], &names(case), 0, &mut Vec::new()).map(parsed_arguments);
             if actual != Some(parsed_arguments(case["output"].clone())) {
                 failures.push(format!(
                     "{}: {actual:?} != {}",
@@ -2393,7 +3111,7 @@ mod tests {
 
     #[test]
     fn a_stream_without_a_finish_reason_stops() {
-        let mut state = StreamState::with_clock(ToolNames::default(), || 0);
+        let mut state = StreamState::with_clock(ToolNames::default(), CallIds::Legacy, || 0);
         let chunks = state
             .event(&json!({"responseId": "r", "candidates": [{"content": {"parts": [{"text": "x"}]}}]}))
             .unwrap();
@@ -2402,6 +3120,40 @@ mod tests {
         assert_eq!(end.len(), 1);
         assert_eq!(end[0]["choices"][0]["finish_reason"], "stop");
         assert!(state.end().is_empty());
+    }
+
+    #[test]
+    fn a_whole_answer_hands_over_the_signatures_of_its_tool_calls() {
+        let body = json!({"candidates": [{"content": {"parts": [
+            {"thought": true, "text": "plan", "thoughtSignature": "first"},
+            {"functionCall": {"id": "call-1", "name": "one", "args": {}}},
+            {"thoughtSignature": "second", "functionCall": {"id": "call-2", "name": "two", "args": {}}},
+            {"functionCall": {"id": "call-3", "name": "three", "args": {}}},
+            {"text": "done"}
+        ]}, "finishReason": "STOP"}]});
+        let answer = response(body.to_string().as_bytes(), &ToolNames::default()).unwrap();
+        assert_eq!(
+            answer.signatures,
+            vec![
+                ("call-1".to_owned(), "first".to_owned()),
+                ("call-2".to_owned(), "second".to_owned())
+            ]
+        );
+        assert!(!answer.value.to_string().contains("second"));
+        assert_eq!(answer.value["choices"][0]["finish_reason"], "tool_calls");
+    }
+
+    #[test]
+    fn zero_width_obfuscation_is_removed_and_shaping_is_kept() {
+        assert_eq!(strip_zero_width("o\u{200D}pencode"), "opencode");
+        assert_eq!(strip_zero_width("\u{200D}pencode o\u{200D}"), "pencode o");
+        assert_eq!(strip_zero_width("a\u{200B}b\u{FEFF}"), "ab");
+        // A Persian half-space and an emoji sequence are part of the text.
+        let persian = "\u{0645}\u{06CC}\u{200C}\u{0631}\u{0648}\u{0645}";
+        assert_eq!(strip_zero_width(persian), persian);
+        let family = "\u{1F468}\u{200D}\u{1F469}";
+        assert_eq!(strip_zero_width(family), family);
+        assert_eq!(strip_zero_width("a\u{200D} b"), "a\u{200D} b");
     }
 
     #[test]

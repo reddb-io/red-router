@@ -289,9 +289,26 @@ async fn openai_to_antigravity_streams_text_tools_and_usage() {
                 body["request"]["contents"][0]["parts"][0]["text"],
                 "Use tools."
             );
+            // The client's system text leads the first turn; only the
+            // default prompt is a system instruction.
+            assert_eq!(
+                body["request"]["contents"][0]["parts"][1]["text"],
+                "weather in SP"
+            );
+            assert!(body["request"]["systemInstruction"]["parts"][0]["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("You are Antigravity"));
             assert_eq!(
                 body["request"]["tools"][0]["functionDeclarations"][0]["name"],
-                "weather"
+                "Weather"
+            );
+            // What the legacy drops is not sent, and the sampling defaults are.
+            assert!(body["request"].get("user").is_none());
+            assert_eq!(body["request"]["generationConfig"]["topK"], 40);
+            assert_eq!(
+                body["request"]["toolConfig"]["functionCallingConfig"]["mode"],
+                "ANY"
             );
             let event = "data: {\"response\":{\"responseId\":\"agy-stream-1\",\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"thought\":true,\"text\":\"checking\"},{\"text\":\"Calling weather\"},{\"thoughtSignature\":\"opaque-stream-signature\",\"functionCall\":{\"name\":\"weather\",\"args\":{\"city\":\"SP\"}}}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":5,\"candidatesTokenCount\":4,\"totalTokenCount\":9,\"thoughtsTokenCount\":1}}}\n\n";
             let pieces: Vec<_> = event
@@ -345,7 +362,11 @@ async fn openai_to_antigravity_streams_text_tools_and_usage() {
                 {"role":"system","content":"Use tools."},
                 {"role":"user","content":"weather in SP"}
             ],
-            "tools":[{"type":"function","function":{"name":"weather","parameters":{"type":"object"}}}],
+            "tools":[{"type":"function","function":{"name":"Weather","parameters":{"type":"object"}}}],
+            "tool_choice":"required",
+            "user":"client-user",
+            "seed":7,
+            "metadata":{"trace":"1"},
             "stream":true,
             "stream_options":{"include_usage":true}
         }))
@@ -355,6 +376,8 @@ async fn openai_to_antigravity_streams_text_tools_and_usage() {
     assert_eq!(response.status(), StatusCode::OK);
     let output = response.text().await.unwrap();
     assert!(output.contains("Calling weather"));
+    // Cloud Code answered `weather`; the client hears the name it sent.
+    assert!(output.contains("\"name\":\"Weather\""));
     assert!(output.contains("reasoning_content"));
     assert!(output.contains("call_agy_"));
     assert!(!output.contains("opaque-stream-signature"));

@@ -1,7 +1,9 @@
 // Legacy OpenAI chat to Gemini translation (the `gemini` format every
 // Gemini-protocol provider is served through): the request body
-// (openaiToGeminiRequest), the streamed answer (geminiToOpenAIResponse, one
-// call per upstream chunk) and the non-streaming answer
+// (openaiToGeminiRequest with the options the legacy registers for the format:
+// a tool call without a stored thought signature is sent as context text),
+// the streamed answer (geminiToOpenAIResponse, one call per upstream chunk,
+// with the thought signatures it stores) and the non-streaming answer
 // (translateNonStreamingResponse). The clock is fixed, so generated ids and
 // `created` are stable. argv[2] is the legacy checkout URL, argv[3] the
 // output file.
@@ -18,12 +20,24 @@ registerHooks({
   },
 });
 
+// The legacy persists signatures; a fresh prefix keeps earlier runs out.
+const run = `${process.pid}-${Date.now()}`;
 Date.now = () => 0;
 const root = process.argv[2];
 const request = await import(`${root}/open-sse/translator/request/openai-to-gemini.ts`);
 const stream = await import(`${root}/open-sse/translator/response/gemini-to-openai.ts`);
 const whole = await import(`${root}/open-sse/handlers/responseTranslator.ts`);
 const { FORMATS } = await import(`${root}/open-sse/translator/formats.ts`);
+const store = await import(`${root}/open-sse/services/geminiThoughtSignatureStore.ts`);
+const signed = (bytes) => `R${Buffer.from(bytes).toString("base64")}`;
+const basicSignature = signed([0x12, 0x00]);
+const strictSignature = signed([0x12, 0x02, 0x0a, 0x00]);
+const toolTurn = (calls, results) => [
+  user("go"),
+  { role: "assistant", content: null, tool_calls: calls.map(([id, name, extra]) => ({ id, type: "function", function: { name, arguments: "{\"a\":1}" }, ...extra })) },
+  ...results.map(([id, content]) => ({ role: "tool", tool_call_id: id, content })),
+  user("next"),
+];
 
 const plain = (value) => JSON.parse(JSON.stringify(value ?? null));
 const png = "data:image/png;base64,AAAA";
@@ -104,7 +118,7 @@ const requests = [
       { id: "call_3", type: "function", function: { name: "get_weather", arguments: "not json" } },
       { id: "call_4", type: "custom", function: { name: "ignored", arguments: "{}" } },
     ] },
-    { role: "tool", tool_call_id: "call_2", content: [{ type: "text", text: "rain" }] },
+    { role: "tool", tool_call_id: "call_2", content: [{ text: "rain", type: "text" }] },
     { role: "tool", tool_call_id: "call_1", content: "sunny" },
     { role: "tool", tool_call_id: "call_3", content: null },
     user("thanks"),
@@ -206,15 +220,31 @@ const requests = [
   ["response format bare schema", "gemini-2.5-flash", { messages: [user("hi")], response_format: { type: "json_schema", json_schema: { type: "object", properties: { n: { type: "number" } } } } }],
   ["ignored fields", "gemini-2.5-flash", { messages: [user("hi")], user: "u", seed: 1, n: 1, frequency_penalty: 0.5, stream: true, stream_options: { include_usage: true }, metadata: { a: "b" } }],
   ["no messages", "gemini-2.5-flash", {}],
+  ["stored signature replays the call", "gemini-3-pro-preview", { tools: [weather], messages: toolTurn([["call_1", "get_weather"]], [["call_1", "sunny"]]) }, false, { signatures: { call_1: "stored-signature" } }],
+  ["one call signed and one not", "gemini-2.5-pro", { tools: [weather], messages: toolTurn([["call_1", "get_weather"], ["call_2", "get_weather"]], [["call_1", "sunny"], ["call_2", "rain"]]) }, false, { signatures: { call_2: "second-signature" } }],
+  ["context text is escaped", "gemini-2.5-flash", { messages: toolTurn([["call_1", "a<b>&\"c\""], ["call_2", "list"], ["call_3", "nothing"], ["call_4", "object"]], [["call_1", "1 < 2 && 3 > 2 \"quoted\""], ["call_2", [{ text: "x", type: "text" }]], ["call_3", null], ["call_4", { only: "<key>" }]]) }],
+  ["a call without a result is left out", "gemini-2.5-flash", { messages: [user("go"), { role: "assistant", content: "calling", tool_calls: [{ id: "last", type: "function", function: { name: "get_weather", arguments: "{}" } }] }] }],
+  ["signed call on vertex", "gemini-2.5-flash", { tools: [weather], messages: toolTurn([["call_1", "get_weather"]], [["call_1", "sunny"]]) }, true, { signatures: { call_1: "stored-signature" } }],
+  ["client signature is ignored when enabled", "gemini-2.5-pro", { messages: toolTurn([["call_1", "get_weather", { thought_signature: basicSignature }]], [["call_1", "sunny"]]) }],
+  ["client signature under bypass", "gemini-2.5-pro", { messages: toolTurn([["call_1", "get_weather", { thought_signature: basicSignature }], ["call_2", "get_weather", { thoughtSignature: "not-a-signature" }]], [["call_1", "sunny"], ["call_2", "rain"]]) }, false, { mode: "bypass", signatures: { call_2: "stored-signature" } }],
+  ["client signature under strict bypass", "gemini-2.5-pro", { messages: toolTurn([["call_1", "get_weather", { thought_signature: strictSignature }], ["call_2", "get_weather", { thought_signature: basicSignature }]], [["call_1", "sunny"], ["call_2", "rain"]]) }, false, { mode: "bypass-strict" }],
 ];
 
-const requestCases = requests.map(([name, model, body, vertex]) => {
-  const output = request.openaiToGeminiRequest(model, structuredClone(body), false, vertex ? { _provider: "vertex" } : null);
+const requestCases = requests.map(([name, model, body, vertex, replay], index) => {
+  // Each case has its own signature namespace, as each connection has.
+  const namespace = `${run}-request${index}`;
+  const signatures = replay?.signatures ?? {};
+  const mode = replay?.mode ?? "enabled";
+  for (const [id, signature] of Object.entries(signatures)) store.storeGeminiThoughtSignature(`${namespace}:${id}`, signature);
+  store.setGeminiThoughtSignatureMode(mode);
+  const credentials = { _signatureNamespace: namespace, ...(vertex ? { _provider: "vertex" } : {}) };
+  const output = request.openaiToGeminiRequest(model, structuredClone(body), false, credentials, { signaturelessToolCallMode: "context" });
   const names = output._toolNameMap instanceof Map ? [...output._toolNameMap.entries()] : [];
   const sent = plain(output);
   delete sent._toolNameMap;
-  return { name, model, body: plain(body), vertex: vertex === true, output: sent, names };
+  return { name, model, body: plain(body), vertex: vertex === true, signatures, mode, output: sent, names };
 });
+store.setGeminiThoughtSignatureMode("enabled");
 
 const text = (value, extra = {}) => ({ candidates: [{ content: { role: "model", parts: [{ text: value }] }, ...extra }] });
 const usage = { promptTokenCount: 10, candidatesTokenCount: 5, totalTokenCount: 22, thoughtsTokenCount: 7, cachedContentTokenCount: 4 };
@@ -253,12 +283,66 @@ const streams = [
   ["usage without candidates count", [], [{ responseId: "r", ...text("x", { finishReason: "STOP" }), usageMetadata: { promptTokenCount: 4, totalTokenCount: 10, thoughtsTokenCount: 1 } }]],
   ["usage with nothing", [], [{ responseId: "r", ...text("x", { finishReason: "STOP" }), usageMetadata: {} }]],
   ["wrapped response", [], [{ response: { responseId: "wrapped", modelVersion: "gemini-2.5-pro", ...text("in an envelope", { finishReason: "STOP" }) } }]],
+  ["reasoning tags in one chunk", [], [{ responseId: "r", ...text("<think>pondering</think>answer", { finishReason: "STOP" }) }]],
+  ["reasoning tags across chunks", [], [
+    { responseId: "r", ...text("before <thi") },
+    text("nking>deep"),
+    text(" thought</thin"),
+    text("king> after"),
+    text(" done", { finishReason: "STOP" }),
+  ]],
+  ["reasoning tag with attributes and case", [], [{ responseId: "r", ...text("<THOUGHT kind=\"x\">loud</thought>ok", { finishReason: "STOP" }) }]],
+  ["reasoning tag opened by a newline", [], [{ responseId: "r", ...text("<internal_thought\nquiet</internal_thought>ok", { finishReason: "STOP" }) }]],
+  ["two reasoning blocks", [], [{ responseId: "r", ...text("<think>a</think>b<thinking>c</thinking>d", { finishReason: "STOP" }) }]],
+  ["unclosed reasoning is flushed at the finish", [], [{ responseId: "r", ...text("<think>never closed") }, text(" more", { finishReason: "STOP" })]],
+  ["a fragment that is no tag is text", [], [{ responseId: "r", ...text("a <th") }, text("ree b", { finishReason: "STOP" })]],
+  ["ignorable prefix before a tag", [], [{ responseId: "r", ...text(" \u00a71\u00a7 <think>x</think>y", { finishReason: "STOP" }) }]],
+  ["a tool call ends open reasoning", [], [
+    { responseId: "r", ...text("<think>still open") },
+    { candidates: [{ content: { parts: [{ thoughtSignature: "sig", functionCall: { name: "get_weather", args: { city: "Rome" } } }] }, finishReason: "STOP" }] },
+  ]],
+  ["wrapped chunks keep reasoning tags as text", [], [{ response: { responseId: "r", ...text("<think>kept</think>answer", { finishReason: "STOP" }) } }]],
+  ["antigravity model version keeps reasoning tags", [], [{ responseId: "r", modelVersion: "Antigravity/gemini", ...text("<think>kept</think>", { finishReason: "STOP" }) }]],
+  ["textual tool call", [["get_weather", "get_weather"]], [{ responseId: "r", ...text("[Tool call: get_weather]\nArguments: {\"city\":\"Paris\"}", { finishReason: "STOP" }) }]],
+  ["textual tool call across chunks", [], [
+    { responseId: "r", ...text("Let me check. [Tool") },
+    text(" call: lookup]\nArgu"),
+    text("ments: {\"q\":"),
+    text("\"x\"}"),
+    text("", { finishReason: "STOP" }),
+  ]],
+  ["textual tool call after the empty marker", [], [{ response: { responseId: "r", ...text("(empty)[Tool call: lookup]\nArguments: {\"q\":1}", { finishReason: "STOP" }) } }]],
+  ["textual tool call that never completes", [], [{ responseId: "r", ...text("[Tool call: lookup]\nArguments: {\"q\":") }, text("", { finishReason: "STOP" })]],
+  ["textual tool call that never completes after text", [], [{ responseId: "r", ...text("so: [Tool call: lookup]\nArguments: {") }, text("", { finishReason: "STOP" })]],
+  ["a bracket that is no tool call", [], [{ responseId: "r", ...text("see [T") }, text("he docs]", { finishReason: "STOP" })]],
+  ["a tool call header without arguments is text", [], [{ responseId: "r", ...text("[Tool call: lookup] and more", { finishReason: "STOP" }) }]],
+  ["textual tool call with zero width joiners", [], [{ responseId: "r", ...text("[Tool call: l\u200dookup]\nArguments: {\"q\":\"o\u200dpencode \u0645\u06cc\u200c\u0631\u0648\u0645\"}", { finishReason: "STOP" }) }]],
+  ["terminal escape codes are stripped", [], [{ responseId: "r", ...text("\u001b[31mred\u001b[0m and \u0007bell", { finishReason: "STOP" }) }]],
+  ["signatures follow their tool calls", [], [
+    { responseId: "r", candidates: [{ content: { parts: [
+      { thought: true, text: "plan", thoughtSignature: "first-signature" },
+      { functionCall: { name: "one", args: {} } },
+      { functionCall: { name: "two", args: {} } },
+      { thought_signature: "third-signature" },
+      { functionCall: { id: "native-3", name: "three", args: {} } },
+    ] } }] },
+    { candidates: [{ content: { parts: [{ thoughtSignature: "fourth-signature", functionCall: { name: "four", args: {} } }] }, finishReason: "STOP" }] },
+  ]],
 ];
 
-const streamCases = streams.map(([name, names, chunks]) => {
-  const state = { toolCalls: new Map(), toolNameMap: names.length > 0 ? new Map(names) : null };
+const streamCases = streams.map(([name, names, chunks], index) => {
+  const namespace = `${run}-stream${index}`;
+  const state = { toolCalls: new Map(), toolNameMap: names.length > 0 ? new Map(names) : null, signatureNamespace: namespace };
   const output = chunks.map((chunk) => plain(stream.geminiToOpenAIResponse(structuredClone(chunk), state)));
-  return { name, names, chunks: plain(chunks), output, finish: state.finishReason ?? null };
+  // The signatures the translator stored, by the id of the tool call it sent.
+  const signatures = [];
+  for (const chunk of output.flat()) {
+    for (const call of chunk?.choices?.[0]?.delta?.tool_calls ?? []) {
+      const signature = store.getGeminiThoughtSignature(`${namespace}:${call.id}`);
+      if (signature) signatures.push([call.id, signature]);
+    }
+  }
+  return { name, names, chunks: plain(chunks), output, signatures, finish: state.finishReason ?? null };
 });
 
 const errorState = { toolCalls: new Map() };
@@ -282,6 +366,12 @@ const answers = [
   ["prompt feedback block", [], { promptFeedback: { blockReason: "SAFETY" }, usageMetadata: { promptTokenCount: 2, totalTokenCount: 2 } }],
   ["malformed function call", [], { responseId: "r", candidates: [{ finishReason: "MALFORMED_FUNCTION_CALL", finishMessage: "bad" }] }],
   ["cached usage", [], { responseId: "r", ...text("x", { finishReason: "STOP" }), usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 1, totalTokenCount: 11, cachedContentTokenCount: 6 } }],
+  ["textual tool call", [], { responseId: "r", ...text("[Tool call: lookup]\nArguments: {\"q\":\"x\"}", { finishReason: "STOP" }) }],
+  ["textual tool call with arguments in a string", [], { responseId: "r", ...text("Let me look.\n[Tool call: lookup]\nArguments: \"{\\\"q\\\":1}\"\n", { finishReason: "STOP" }) }],
+  ["textual tool call beside text", [], { responseId: "r", candidates: [{ content: { parts: [{ text: "Checking." }, { text: "(empty)[Tool call: lookup]\nArguments: {\"q\":2}" }] }, finishReason: "STOP" }] }],
+  ["textual tool call whose arguments are no object is dropped", [], { responseId: "r", ...text("[Tool call: lookup]\nArguments: [1]", { finishReason: "STOP" }) }],
+  ["a tool call marker in prose is dropped", [], { responseId: "r", candidates: [{ content: { parts: [{ text: "kept" }, { text: "so [Tool call: x] Arguments: none" }] }, finishReason: "STOP" }] }],
+  ["a bracket in prose stays", [], { responseId: "r", ...text("see [Tool call: x] here", { finishReason: "STOP" }) }],
 ];
 
 const answerCases = answers.map(([name, names, body]) => ({

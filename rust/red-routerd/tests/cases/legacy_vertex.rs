@@ -467,8 +467,10 @@ async fn staged_vertex_service_account_mints_its_bearer_and_serves_gemini() {
         serde_json::from_str::<serde_json::Value>(&text).unwrap(),
         serde_json::json!({"text":"Hello there"})
     );
-    // A Gemini model of the service account answers chat translated, its
-    // tool history without the function call ids Vertex refuses.
+    // A Gemini model of the service account answers chat translated. A tool
+    // call with no stored thought signature is not replayed: its result goes
+    // as context text (the legacy's registered mode; the oracle pins a signed
+    // call without the function call id Vertex refuses).
     let response = client
         .post(format!("{base}/v1/chat/completions"))
         .bearer_auth(CLIENT_KEY)
@@ -498,13 +500,13 @@ async fn staged_vertex_service_account_mints_its_bearer_and_serves_gemini() {
     );
     assert_eq!(headers[header::AUTHORIZATION], "Bearer ya29.minted");
     assert_eq!(
-        body["contents"][1]["parts"][0]["functionCall"],
-        serde_json::json!({"name":"get_weather","args":{"city":"Paris"}}),
-        "{body}"
-    );
-    assert_eq!(
-        body["contents"][2]["parts"][0]["functionResponse"],
-        serde_json::json!({"name":"get_weather","response":{"result":"sunny"}}),
+        body["contents"],
+        serde_json::json!([{"role":"user","parts":[
+            {"text":"weather?"},
+            {"text":"<previous_tool_result_context source=\"get_weather\">
+sunny
+</previous_tool_result_context>"}
+        ]}]),
         "{body}"
     );
     let (uri, headers, body) = &requests[4];

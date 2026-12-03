@@ -77,6 +77,27 @@ pub(crate) fn translation(
     }
 }
 
+/// Whether a route of `protocol` holds conversational accounts, or a client
+/// of `protocol` asks for one.
+fn conversational(protocol: ProviderProtocol) -> bool {
+    CONVERSATIONAL
+        .iter()
+        .any(|provider| attempt_protocol(protocol, *provider).is_some())
+}
+
+/// Whether the accounts of a route compiled for `route` protocol are resolved
+/// again for a client of `client` protocol: both are conversational and the
+/// route's attempts are not the client's own. A model alias is such a route:
+/// it names accounts, whatever protocol it was saved with.
+pub(crate) fn retargets(client: ProviderProtocol, route: ProviderProtocol) -> bool {
+    // A chat client's attempts on a single-family chat route are its own.
+    let chat_family = client == ProviderProtocol::OpenAi
+        && CONVERSATIONAL
+            .iter()
+            .any(|provider| translation(client, *provider) == Some(route));
+    client != route && !chat_family && conversational(client) && conversational(route)
+}
+
 /// The protocol an attempt on an account of `provider` protocol speaks inside
 /// a combo whose client-facing protocol is `combo`; `None` when the combo
 /// cannot reach the account. An account the combo protocol serves as it is
@@ -166,10 +187,12 @@ pub(crate) fn translation_refusal(
                 .is_err()
                 .then_some("Unsupported OpenAI request for Antigravity translation")
         }
+        // The mode the attempt translates in: a historical tool call with
+        // no stored signature is sent as context text, never parsed.
         ProviderProtocol::OpenAiToGemini => crate::gemini_translation::request(
             body,
             &target.model,
-            crate::gemini_translation::RequestOptions::default(),
+            crate::gemini_translation::RequestOptions::gemini(false, None),
         )
         .is_err()
         .then_some("Unsupported OpenAI request for Gemini translation"),
@@ -297,6 +320,9 @@ mod tests {
             ProviderProtocol::OpenAiEmbeddings
         ));
         assert!(accepts_nested_named("openai-responses", "openai"));
+        // A model alias saved for the chat client serves it too.
+        assert!(retargets(responses, ProviderProtocol::OpenAi));
+        assert!(retargets(ProviderProtocol::Anthropic, responses));
     }
 
     #[test]
@@ -332,6 +358,42 @@ mod tests {
             ProviderProtocol::OpenAiEmbeddings
         ));
         assert!(accepts_nested_named("anthropic", "openai"));
+    }
+
+    #[test]
+    fn a_route_is_resolved_again_for_a_client_of_another_protocol() {
+        // An alias saved for the chat client, asked by a Messages client, and
+        // the other way round.
+        assert!(retargets(
+            ProviderProtocol::Anthropic,
+            ProviderProtocol::OpenAi
+        ));
+        assert!(retargets(
+            ProviderProtocol::OpenAi,
+            ProviderProtocol::Anthropic
+        ));
+        assert!(retargets(
+            ProviderProtocol::Anthropic,
+            ProviderProtocol::OpenAiToGemini
+        ));
+        // The route's own client, and a chat client on a single-family route.
+        assert!(!retargets(
+            ProviderProtocol::OpenAi,
+            ProviderProtocol::OpenAi
+        ));
+        assert!(!retargets(
+            ProviderProtocol::OpenAi,
+            ProviderProtocol::OpenAiToAnthropic
+        ));
+        // A media route or client keeps its own resolution.
+        assert!(!retargets(
+            ProviderProtocol::OpenAiEmbeddings,
+            ProviderProtocol::OpenAi
+        ));
+        assert!(!retargets(
+            ProviderProtocol::Anthropic,
+            ProviderProtocol::OpenAiSpeech
+        ));
     }
 
     #[test]

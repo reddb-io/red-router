@@ -1,15 +1,35 @@
-//! Bounded OpenAI Chat Completions to Antigravity Cloud Code translation.
+//! OpenAI Chat Completions served by an Antigravity (Cloud Code) account.
 //!
-//! The translator intentionally rejects fields and event shapes it cannot
-//! preserve. Antigravity uploads are finite JSON, while responses are always
-//! Cloud Code SSE even for a non-streaming OpenAI caller. The SSE frame
-//! reader is the one the plain Gemini translation uses
-//! (`gemini_translation`); the envelope, the default system prompt and the
-//! thought signature replay are Antigravity's own.
+//! Ports of the legacy `openaiToAntigravityRequest` (the Cloud Code envelope
+//! around the Gemini body `gemini_translation` builds), the Antigravity side
+//! of `geminiToOpenAIResponse` (streams, through the shared stream state) and
+//! the SSE collector of the Antigravity executor (`sseCollect.ts`, whole
+//! answers), pinned by `antigravity_translation_oracle.json`. Antigravity
+//! answers are always Cloud Code SSE, also for a non-streaming caller.
+//!
+//! A request is refused only where the legacy translator throws; an OpenAI
+//! field the legacy drops is dropped.
+//!
+//! Deliberate differences from the legacy:
+//! - A tool call the upstream gave no id is named `call_agy_<random>_<n>`;
+//!   the legacy `<name>-<ms>-<n>` can collide in the signature store.
+//! - A streamed answer reports the routed model, and its usage is a separate
+//!   chunk sent on `stream_options.include_usage`; the legacy puts the
+//!   upstream `modelVersion` and the usage on the finish chunk.
+//! - A stream that ends before a finish reason is an error: the accounted
+//!   path settles on the terminal usage frame.
+//! - A whole answer keeps `reasoning_content`, the cached token count and the
+//!   thought signatures of its tool calls; the legacy collector drops them.
+//! - The session id is random; the legacy derives it from the account key,
+//!   which the translator is not given.
 use crate::{
     accounting::ChatUsage,
     control_plane::ControlPlane,
-    gemini_translation::{decode_frame, frame_end, MAX_BUFFER},
+    gemini_translation::{
+        self, count, decode_frame, finish_reason, frame_end, id_str, nullish, number,
+        strip_zero_width_value, truthy, usage_value, whole_textual_tool_call, CallIds,
+        RequestOptions, Signatureless, StreamState, ToolNames, Translated, MAX_BUFFER,
+    },
     usage_stream::UsageContext,
     ProviderLoadGuard, HEADER_TIMEOUT,
 };
@@ -26,10 +46,23 @@ use std::{
 use tokio::sync::{mpsc, OwnedSemaphorePermit};
 
 pub(crate) const MAX_TOOL_CALLS: usize = 128;
-const SIGNATURE_BYPASS: &str = "skip_thought_signature_validator";
-const DEFAULT_SYSTEM: &str = "You are Antigravity, a powerful agentic AI coding assistant designed by the Google Deepmind team working on Advanced Agentic Coding.\nYou are pair programming with a USER to solve their coding task.\n**Absolute paths only**\n**Proactiveness**";
+const MAX_SIGNATURE_BYTES: usize = 65_536;
+/// Legacy `ANTIGRAVITY_DEFAULT_SYSTEM`.
+const DEFAULT_SYSTEM: &str = "You are Antigravity, a powerful agentic AI coding assistant designed by the Google Deepmind team working on Advanced Agentic Coding.\nYou are pair programming with a USER to solve their coding task. The task may require creating a new codebase, modifying or debugging an existing codebase, or simply answering a question.\n**Absolute paths only**\n**Proactiveness**";
+/// Legacy `ANTIGRAVITY_CLAUDE_MAX_OUTPUT_TOKENS`: the output cap observed on
+/// the Antigravity wrapper around Claude models.
+const CLAUDE_MAX_OUTPUT_TOKENS: f64 = 16_384.0;
+/// Legacy `GEMINI_BUILTIN_TOOL_NAMES`: Cloud Code refuses a built-in tool
+/// name among the function declarations.
+const BUILTIN_TOOL_NAMES: [&str; 4] = ["google_search", "web_search", "search_web", "googleSearch"];
 type Source = Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>;
 
+/// A tool call id the signature store accepts as a key.
+fn storable_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control)
+}
+
+/// The account whose stored thought signatures a conversation replays.
 #[derive(Clone)]
 pub(crate) struct SignatureContext {
     control: ControlPlane,
@@ -52,12 +85,22 @@ impl SignatureContext {
         &self.provider_id
     }
 
-    async fn store(&self, signatures: &[(String, String)]) -> Result<(), ()> {
-        if signatures.is_empty() {
+    /// Keep the signatures of the tool calls an answer made; what the store
+    /// would refuse as a key or a value is left out.
+    pub(crate) async fn store(&self, signatures: &[(String, String)]) -> Result<(), ()> {
+        let storable: Vec<(String, String)> = signatures
+            .iter()
+            .filter(|(id, signature)| {
+                storable_id(id) && !signature.is_empty() && signature.len() <= MAX_SIGNATURE_BYTES
+            })
+            .take(MAX_TOOL_CALLS)
+            .cloned()
+            .collect();
+        if storable.is_empty() {
             return Ok(());
         }
         self.control
-            .store_antigravity_thought_signatures(&self.provider_id, signatures)
+            .store_antigravity_thought_signatures(&self.provider_id, &storable)
             .await
             .map_err(|_| ())
     }
@@ -70,211 +113,40 @@ fn invalid() -> io::Error {
     )
 }
 
-fn object<'a>(value: &'a Value, allowed: &[&str]) -> Result<&'a Map<String, Value>, ()> {
-    let object = value.as_object().ok_or(())?;
-    if object.keys().any(|key| !allowed.contains(&key.as_str())) {
-        return Err(());
-    }
-    Ok(object)
-}
-
-fn required_string<'a>(object: &'a Map<String, Value>, key: &str) -> Result<&'a str, ()> {
-    object
-        .get(key)
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .ok_or(())
-}
-
 fn random_hex(bytes: usize) -> Result<String, ()> {
     let mut value = vec![0u8; bytes];
     getrandom::fill(&mut value).map_err(|_| ())?;
     Ok(hex::encode(value))
 }
 
-fn append_content(contents: &mut Vec<Value>, role: &str, mut parts: Vec<Value>) {
-    if let Some(last) = contents.last_mut().filter(|last| last["role"] == role) {
-        last["parts"]
-            .as_array_mut()
-            .expect("constructed Antigravity parts")
-            .append(&mut parts);
-    } else {
-        contents.push(json!({"role":role,"parts":parts}));
-    }
+fn now_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis())
 }
 
-fn text_parts(value: &Value) -> Result<Vec<Value>, ()> {
-    match value {
-        Value::String(text) if !text.is_empty() => Ok(vec![json!({"text":text})]),
-        Value::Array(items) if !items.is_empty() => items
-            .iter()
-            .map(|item| {
-                let item = object(item, &["type", "text"])?;
-                match required_string(item, "type")? {
-                    "text" | "input_text" => Ok(json!({"text":required_string(item, "text")?})),
-                    _ => Err(()),
-                }
-            })
-            .collect(),
-        _ => Err(()),
-    }
-}
-
-fn generation_config(source: &Map<String, Value>) -> Result<Value, ()> {
-    let mut config = Map::new();
-    for (source_name, target_name) in [("temperature", "temperature"), ("top_p", "topP")] {
-        if let Some(value) = source.get(source_name) {
-            let value = value.as_f64().filter(|value| value.is_finite()).ok_or(())?;
-            config.insert(target_name.to_owned(), json!(value));
-        }
-    }
-    let maximum = match (
-        source.get("max_tokens"),
-        source.get("max_completion_tokens"),
-    ) {
-        (Some(_), Some(_)) => return Err(()),
-        (Some(value), None) | (None, Some(value)) => Some(
-            value
-                .as_u64()
-                .filter(|value| (1..=1_000_000).contains(value))
-                .ok_or(())?,
-        ),
-        (None, None) => None,
-    };
-    if let Some(maximum) = maximum {
-        config.insert("maxOutputTokens".to_owned(), json!(maximum));
-    }
-    if let Some(stop) = source.get("stop") {
-        let stops = match stop {
-            Value::String(value) if !value.is_empty() => vec![value.clone()],
-            Value::Array(values) if !values.is_empty() => values
-                .iter()
-                .map(|value| {
-                    value
-                        .as_str()
-                        .filter(|value| !value.is_empty())
-                        .map(str::to_owned)
-                        .ok_or(())
-                })
-                .collect::<Result<Vec<_>, _>>()?,
-            _ => return Err(()),
-        };
-        config.insert("stopSequences".to_owned(), json!(stops));
-    }
-    Ok(Value::Object(config))
-}
-
-fn tools(source: &Map<String, Value>) -> Result<Option<Value>, ()> {
-    let Some(tools) = source.get("tools") else {
-        if source.contains_key("tool_choice") || source.contains_key("parallel_tool_calls") {
-            return Err(());
-        }
-        return Ok(None);
-    };
-    let tools = tools
-        .as_array()
-        .filter(|tools| !tools.is_empty())
-        .ok_or(())?;
-    let mut declarations = Vec::with_capacity(tools.len());
-    for tool in tools {
-        let tool = object(tool, &["type", "function"])?;
-        if required_string(tool, "type")? != "function" {
-            return Err(());
-        }
-        let function = object(
-            tool.get("function").ok_or(())?,
-            &["name", "description", "parameters", "strict"],
-        )?;
-        let parameters = function
-            .get("parameters")
-            .filter(|value| value.is_object())
-            .ok_or(())?;
-        let mut declaration =
-            json!({"name":required_string(function, "name")?,"parameters":parameters});
-        if let Some(description) = function.get("description") {
-            if !description.is_string() {
-                return Err(());
-            }
-            declaration["description"] = description.clone();
-        }
-        if function
-            .get("strict")
-            .is_some_and(|strict| !strict.is_boolean())
-        {
-            return Err(());
-        }
-        declarations.push(declaration);
-    }
-    Ok(Some(json!([{"functionDeclarations":declarations}])))
-}
-
-fn tool_config(source: &Map<String, Value>) -> Result<Option<Value>, ()> {
-    let Some(choice) = source.get("tool_choice") else {
-        if source
-            .get("parallel_tool_calls")
-            .is_some_and(|value| !value.is_boolean())
-        {
-            return Err(());
-        }
-        return Ok(None);
-    };
-    let config = match choice {
-        Value::String(value) if value == "auto" => json!({"mode":"AUTO"}),
-        Value::String(value) if value == "none" => json!({"mode":"NONE"}),
-        Value::String(value) if value == "required" => json!({"mode":"ANY"}),
-        Value::Object(_) => {
-            let choice = object(choice, &["type", "function"])?;
-            if required_string(choice, "type")? != "function" {
-                return Err(());
-            }
-            let function = object(choice.get("function").ok_or(())?, &["name"])?;
-            json!({"mode":"ANY","allowedFunctionNames":[required_string(function, "name")?]})
-        }
-        _ => return Err(()),
-    };
-    if source
-        .get("parallel_tool_calls")
-        .is_some_and(|value| !value.is_boolean())
-    {
-        return Err(());
-    }
-    Ok(Some(json!({"functionCallingConfig":config})))
-}
-
+/// The ids of the tool calls in the history whose stored thought signatures
+/// the request may replay: every id the store accepts as a key, once.
 pub(crate) fn historical_tool_call_ids(input: &Value) -> Result<Vec<String>, ()> {
-    let source = object(
-        input,
-        &[
-            "model",
-            "messages",
-            "max_tokens",
-            "max_completion_tokens",
-            "temperature",
-            "top_p",
-            "stream",
-            "stream_options",
-            "tools",
-            "tool_choice",
-            "parallel_tool_calls",
-            "stop",
-        ],
-    )?;
-    let messages = source.get("messages").and_then(Value::as_array).ok_or(())?;
-    let mut ids = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    let messages = input
+        .get("messages")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
     for message in messages {
-        let Some(calls) = message.get("tool_calls") else {
-            continue;
-        };
-        for call in calls.as_array().ok_or(())? {
-            let id = call
-                .get("id")
-                .and_then(Value::as_str)
-                .filter(|id| !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control))
-                .ok_or(())?;
-            if ids.len() >= MAX_TOOL_CALLS || ids.iter().any(|existing| existing == id) {
-                return Err(());
+        let calls = message
+            .get("tool_calls")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten();
+        for call in calls {
+            let Some(id) = call.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            if ids.len() < MAX_TOOL_CALLS && storable_id(id) && !ids.iter().any(|seen| seen == id) {
+                ids.push(id.to_owned());
             }
-            ids.push(id.to_owned());
         }
     }
     Ok(ids)
@@ -377,284 +249,242 @@ pub(crate) fn is_valid_full_thought_signature(signature: &str) -> bool {
 
 /// Legacy `extractClientThoughtSignature`: the signature a client resent
 /// on a tool call or its function.
-fn client_thought_signature<'a>(
-    call: &'a serde_json::Map<String, Value>,
-    function: &'a serde_json::Map<String, Value>,
-) -> Option<&'a str> {
-    let truthy = |value: &&Value| match value {
-        Value::Null | Value::Bool(false) => false,
-        Value::String(text) => !text.is_empty(),
-        Value::Number(number) => number.as_f64().is_some_and(|n| n != 0.0),
-        _ => true,
-    };
+fn client_thought_signature(call: &Value) -> Option<&str> {
+    let function = call.get("function");
     [
         call.get("thoughtSignature"),
         call.get("thought_signature"),
-        function.get("thoughtSignature"),
-        function.get("thought_signature"),
+        function.and_then(|function| function.get("thoughtSignature")),
+        function.and_then(|function| function.get("thought_signature")),
     ]
     .into_iter()
-    .flatten()
-    .find(truthy)?
-    .as_str()
+    .find(|value| truthy(*value))?
+    .and_then(Value::as_str)
 }
 
+/// Legacy `resolveGeminiThoughtSignature`: the signature a historical tool
+/// call is replayed with. Without a store nothing is replayed.
+pub(crate) fn resolve_signature<'a>(
+    signatures: Option<Signatures<'a>>,
+    id: Option<&str>,
+    call: &'a Value,
+) -> Option<&'a str> {
+    let signatures = signatures?;
+    let stored = id
+        .and_then(|id| signatures.stored.get(id))
+        .map(String::as_str)
+        .filter(|signature| !signature.is_empty() && signature.len() <= MAX_SIGNATURE_BYTES);
+    let client =
+        client_thought_signature(call).filter(|signature| signature.len() <= MAX_SIGNATURE_BYTES);
+    match (client, signatures.mode) {
+        (Some(client), SignatureCacheMode::Bypass) if is_valid_basic_thought_signature(client) => {
+            Some(client)
+        }
+        (Some(client), SignatureCacheMode::BypassStrict)
+            if is_valid_full_thought_signature(client) =>
+        {
+            Some(client)
+        }
+        _ => stored,
+    }
+}
+
+/// Legacy `ensureHistoryEndsWithUser`: Cloud Code refuses a history that
+/// ends on a model turn. A trailing tool call gets a result per call, any
+/// other model turn a user turn, each saying `Continue.`.
+fn end_with_user(contents: &mut Vec<Value>) {
+    let Some(last) = contents.last().filter(|last| last["role"] == "model") else {
+        return;
+    };
+    let responses: Vec<Value> = last["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part.get("functionCall"))
+        .map(|call| {
+            let mut response = json!({
+                "name": id_str(call.get("name")).unwrap_or("tool"),
+                "response": {"result": "Continue."},
+            });
+            if let Some(id) = call.get("id").filter(|id| truthy(Some(*id))) {
+                response["id"] = id.clone();
+            }
+            json!({"functionResponse": response})
+        })
+        .collect();
+    let parts = if responses.is_empty() {
+        vec![json!({"text": "Continue."})]
+    } else {
+        responses
+    };
+    contents.push(json!({"role": "user", "parts": parts}));
+}
+
+/// Legacy `openaiToAntigravityRequest`: the Cloud Code envelope of an
+/// OpenAI chat body, and the tool names it renamed.
+fn envelope(
+    input: &Value,
+    model: &str,
+    project: Option<&str>,
+    signatures: Option<Signatures<'_>>,
+) -> Result<Translated, ()> {
+    let translated = gemini_translation::request(
+        input,
+        model,
+        RequestOptions {
+            strip_function_call_id: false,
+            cloud_code: true,
+            // With the bypass sentinel every call is sent natively.
+            signatureless: Signatureless::Native,
+            signatures,
+        },
+    )?;
+    let body = input.as_object().ok_or(())?;
+    let Value::Object(mut inner) = translated.body else {
+        return Err(());
+    };
+    let claude = model.to_lowercase().contains("claude");
+    let requested = nullish(body.get("max_tokens"), body.get("max_completion_tokens"));
+    let mut config = match inner.remove("generationConfig") {
+        Some(Value::Object(config)) => config,
+        _ => Map::new(),
+    };
+    if claude {
+        let tokens = requested
+            .and_then(Value::as_f64)
+            .filter(|tokens| tokens.is_finite() && *tokens >= 1.0)
+            .map_or(CLAUDE_MAX_OUTPUT_TOKENS, |tokens| {
+                tokens.floor().min(CLAUDE_MAX_OUTPUT_TOKENS)
+            });
+        config.insert("maxOutputTokens".to_owned(), number(tokens));
+    }
+    // Legacy applyAntigravityGenerationDefaults: the sampling defaults, and
+    // room for the answer past the thinking budget.
+    config.entry("topK").or_insert_with(|| json!(40));
+    config.entry("topP").or_insert_with(|| json!(1));
+    let budget = config
+        .get("thinkingConfig")
+        .and_then(|thinking| thinking.get("thinkingBudget"))
+        .and_then(Value::as_f64)
+        .filter(|budget| budget.is_finite() && *budget > 0.0);
+    if let Some(budget) = budget {
+        let room = config
+            .get("maxOutputTokens")
+            .and_then(Value::as_f64)
+            .is_some_and(|maximum| maximum.is_finite() && maximum > budget);
+        if !room {
+            config.insert("maxOutputTokens".to_owned(), number(budget.floor() + 1.0));
+        }
+    }
+    // The server picks the output limit unless the client named one; Claude
+    // keeps the room made for its budget, and takes no Gemini thinking config.
+    if requested.is_none() && !(claude && budget.is_some()) {
+        config.remove("maxOutputTokens");
+    }
+    if claude {
+        config.remove("thinkingConfig");
+    }
+
+    let mut contents = match inner.remove("contents") {
+        Some(Value::Array(contents)) => contents,
+        _ => Vec::new(),
+    };
+    end_with_user(&mut contents);
+    // Only the default prompt stays a system instruction: Cloud Code answers
+    // an oversized one with 429. The client's leads the first turn instead.
+    let client_parts = match inner.remove("systemInstruction") {
+        Some(Value::Object(mut instruction)) => match instruction.remove("parts") {
+            Some(Value::Array(parts)) => parts,
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    if !client_parts.is_empty() {
+        let mut leading = client_parts;
+        let first = contents
+            .first_mut()
+            .and_then(|first| first.get_mut("parts"))
+            .and_then(Value::as_array_mut);
+        match first {
+            Some(parts) => {
+                leading.append(parts);
+                *parts = leading;
+            }
+            None => contents.insert(0, json!({"role": "user", "parts": leading})),
+        }
+    }
+
+    let mut tools = match inner.remove("tools") {
+        Some(Value::Array(tools)) => tools,
+        _ => Vec::new(),
+    };
+    for tool in &mut tools {
+        if let Some(declarations) = tool
+            .get_mut("functionDeclarations")
+            .and_then(Value::as_array_mut)
+        {
+            declarations.retain(|declaration| {
+                !declaration
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| BUILTIN_TOOL_NAMES.contains(&name))
+            });
+        }
+    }
+    let declared = |tool: &Value| {
+        tool.get("functionDeclarations")
+            .and_then(Value::as_array)
+            .map(Vec::len)
+    };
+    tools.retain(|tool| declared(tool) != Some(0));
+    let custom = tools.iter().any(|tool| declared(tool).is_some());
+
+    let mut session_bytes = [0u8; 8];
+    getrandom::fill(&mut session_bytes).map_err(|_| ())?;
+    let session = u64::from_be_bytes(session_bytes) % 9_000_000_000_000_000_000u64;
+    let mut request = json!({
+        "sessionId": format!("-{session}"),
+        "contents": contents,
+        "systemInstruction": {"role": "system", "parts": [{"text": DEFAULT_SYSTEM}]},
+        "generationConfig": config,
+    });
+    if custom {
+        request["toolConfig"] = inner
+            .remove("toolConfig")
+            .unwrap_or_else(|| json!({"functionCallingConfig": {"mode": "VALIDATED"}}));
+    }
+    if !tools.is_empty() {
+        request["tools"] = Value::Array(tools);
+    }
+    if let Some(safety) = inner.remove("safetySettings") {
+        request["safetySettings"] = safety;
+    }
+    Ok(Translated {
+        body: json!({
+            "project": project.unwrap_or(""),
+            "requestId": format!("agent/{}/{}", now_ms(), random_hex(4)?),
+            "requestType": "agent",
+            "userAgent": "antigravity",
+            "model": model.rsplit('/').next().unwrap_or(model),
+            "request": request,
+        }),
+        tool_names: translated.tool_names,
+    })
+}
+
+/// The Cloud Code request of an OpenAI chat body for `model`.
 pub(crate) fn request(
     input: &Value,
     model: &str,
     project: Option<&str>,
     signatures: Option<Signatures<'_>>,
 ) -> Result<Value, ()> {
-    let source = object(
-        input,
-        &[
-            "model",
-            "messages",
-            "max_tokens",
-            "max_completion_tokens",
-            "temperature",
-            "top_p",
-            "stream",
-            "stream_options",
-            "tools",
-            "tool_choice",
-            "parallel_tool_calls",
-            "stop",
-        ],
-    )?;
-    let stream = match source.get("stream") {
-        None => false,
-        Some(value) => value.as_bool().ok_or(())?,
-    };
-    if let Some(options) = source.get("stream_options") {
-        let options = object(options, &["include_usage"])?;
-        if !stream
-            || options
-                .get("include_usage")
-                .is_some_and(|value| !value.is_boolean())
-        {
-            return Err(());
-        }
-    }
-    let messages = source.get("messages").and_then(Value::as_array).ok_or(())?;
-    if messages.is_empty() {
-        return Err(());
-    }
-    let mut contents = Vec::new();
-    let mut system_parts = Vec::new();
-    let mut call_names = HashMap::<String, String>::new();
-    for message in messages {
-        let message = object(message, &["role", "content", "tool_calls", "tool_call_id"])?;
-        match required_string(message, "role")? {
-            "system" | "developer" => {
-                if !contents.is_empty()
-                    || message.contains_key("tool_calls")
-                    || message.contains_key("tool_call_id")
-                {
-                    return Err(());
-                }
-                system_parts.extend(text_parts(message.get("content").ok_or(())?)?);
-            }
-            "user" => {
-                if message.contains_key("tool_calls") || message.contains_key("tool_call_id") {
-                    return Err(());
-                }
-                append_content(
-                    &mut contents,
-                    "user",
-                    text_parts(message.get("content").ok_or(())?)?,
-                );
-            }
-            "assistant" => {
-                if message.contains_key("tool_call_id") {
-                    return Err(());
-                }
-                let mut parts = match message.get("content") {
-                    Some(Value::Null) | None => Vec::new(),
-                    Some(Value::String(value)) if value.is_empty() => Vec::new(),
-                    Some(value) => text_parts(value)?,
-                };
-                if let Some(calls) = message.get("tool_calls") {
-                    let calls = calls.as_array().ok_or(())?;
-                    if calls.is_empty() || calls.len() > MAX_TOOL_CALLS {
-                        return Err(());
-                    }
-                    for call in calls {
-                        let call = object(
-                            call,
-                            &[
-                                "id",
-                                "type",
-                                "function",
-                                "thoughtSignature",
-                                "thought_signature",
-                            ],
-                        )?;
-                        if required_string(call, "type")? != "function" {
-                            return Err(());
-                        }
-                        let id = required_string(call, "id")?;
-                        if id.len() > 512 || id.chars().any(char::is_control) {
-                            return Err(());
-                        }
-                        let function = object(
-                            call.get("function").ok_or(())?,
-                            &["name", "arguments", "thoughtSignature", "thought_signature"],
-                        )?;
-                        let name = required_string(function, "name")?;
-                        let arguments: Value =
-                            serde_json::from_str(required_string(function, "arguments")?)
-                                .map_err(|_| ())?;
-                        if !arguments.is_object()
-                            || call_names.insert(id.to_owned(), name.to_owned()).is_some()
-                        {
-                            return Err(());
-                        }
-                        let mut part = json!({"functionCall":{"name":name,"args":arguments}});
-                        if let Some(signatures) = signatures {
-                            let stored = signatures
-                                .stored
-                                .get(id)
-                                .filter(|signature| {
-                                    !signature.is_empty() && signature.len() <= 65_536
-                                })
-                                .map(String::as_str);
-                            // Legacy resolveGeminiThoughtSignature.
-                            let client = client_thought_signature(call, function)
-                                .filter(|signature| signature.len() <= 65_536);
-                            let signature = match (client, signatures.mode) {
-                                (Some(client), SignatureCacheMode::Bypass)
-                                    if is_valid_basic_thought_signature(client) =>
-                                {
-                                    Some(client)
-                                }
-                                (Some(client), SignatureCacheMode::BypassStrict)
-                                    if is_valid_full_thought_signature(client) =>
-                                {
-                                    Some(client)
-                                }
-                                _ => stored,
-                            }
-                            .unwrap_or(SIGNATURE_BYPASS);
-                            part["thoughtSignature"] = Value::String(signature.to_owned());
-                        }
-                        parts.push(part);
-                    }
-                }
-                if parts.is_empty() {
-                    return Err(());
-                }
-                append_content(&mut contents, "model", parts);
-            }
-            "tool" => {
-                if message.contains_key("tool_calls") {
-                    return Err(());
-                }
-                let call_id = required_string(message, "tool_call_id")?;
-                let name = call_names.get(call_id).ok_or(())?;
-                let content = message.get("content").and_then(Value::as_str).ok_or(())?;
-                append_content(
-                    &mut contents,
-                    "user",
-                    vec![json!({"functionResponse":{"name":name,"response":{"result":content}}})],
-                );
-            }
-            _ => return Err(()),
-        }
-    }
-    if contents.is_empty() {
-        return Err(());
-    }
-    if !system_parts.is_empty() {
-        let first = contents.first_mut().ok_or(())?;
-        if first["role"] != "user" {
-            return Err(());
-        }
-        let first_parts = first["parts"].as_array_mut().ok_or(())?;
-        system_parts.append(first_parts);
-        *first_parts = system_parts;
-    }
-    if contents
-        .last()
-        .is_some_and(|content| content["role"] != "user")
-    {
-        contents.push(json!({"role":"user","parts":[{"text":"Continue."}]}));
-    }
-    let mut inner = json!({
-        "contents":contents,
-        "systemInstruction":{"role":"system","parts":[{"text":DEFAULT_SYSTEM}]},
-        "generationConfig":generation_config(source)?,
-    });
-    if let Some(tools) = tools(source)? {
-        inner["tools"] = tools;
-        if let Some(config) = tool_config(source)? {
-            inner["toolConfig"] = config;
-        }
-    }
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| ())?
-        .as_millis();
-    let request_id = format!("agent/{now}/{}", random_hex(4)?);
-    let mut session_bytes = [0u8; 8];
-    getrandom::fill(&mut session_bytes).map_err(|_| ())?;
-    let session = u64::from_be_bytes(session_bytes) % 9_000_000_000_000_000_000u64;
-    let mut request = json!({
-        "sessionId":format!("-{session}"),
-        "contents":inner["contents"].take(),
-        "systemInstruction":inner["systemInstruction"].take(),
-        "generationConfig":inner["generationConfig"].take(),
-    });
-    for field in ["tools", "toolConfig"] {
-        if let Some(value) = inner.get_mut(field) {
-            request[field] = value.take();
-        }
-    }
-    Ok(json!({
-        "project":project.unwrap_or(""),
-        "requestId":request_id,
-        "requestType":"agent",
-        "userAgent":"antigravity",
-        "model":model.rsplit('/').next().unwrap_or(model),
-        "request":request
-    }))
+    envelope(input, model, project, signatures).map(|translated| translated.body)
 }
 
-fn usage(metadata: &Value) -> Result<Value, ()> {
-    let prompt = metadata
-        .get("promptTokenCount")
-        .and_then(Value::as_u64)
-        .ok_or(())?;
-    let completion = metadata
-        .get("candidatesTokenCount")
-        .and_then(Value::as_u64)
-        .ok_or(())?;
-    let total = metadata
-        .get("totalTokenCount")
-        .and_then(Value::as_u64)
-        .or_else(|| prompt.checked_add(completion))
-        .ok_or(())?;
-    let mut result =
-        json!({"prompt_tokens":prompt,"completion_tokens":completion,"total_tokens":total});
-    if let Some(cached) = metadata.get("cachedContentTokenCount") {
-        let cached = cached.as_u64().ok_or(())?;
-        result["prompt_tokens_details"] = json!({"cached_tokens":cached});
-    }
-    if let Some(thoughts) = metadata.get("thoughtsTokenCount") {
-        let thoughts = thoughts.as_u64().ok_or(())?;
-        result["completion_tokens_details"] = json!({"reasoning_tokens":thoughts});
-    }
-    Ok(result)
-}
-
-fn finish_reason(value: &str, has_tools: bool) -> Result<&'static str, ()> {
-    match value {
-        "STOP" if has_tools => Ok("tool_calls"),
-        "STOP" | "FINISH_REASON_UNSPECIFIED" => Ok("stop"),
-        "MAX_TOKENS" => Ok("length"),
-        "SAFETY" | "RECITATION" | "BLOCKLIST" | "PROHIBITED_CONTENT" => Ok("content_filter"),
-        _ => Err(()),
-    }
+/// The tool names `request` renames for this body, for the answer.
+pub(crate) fn tool_names(input: &Value, model: &str) -> ToolNames {
+    gemini_translation::tool_names(input, model, true)
 }
 
 pub(crate) struct CollectedResponse {
@@ -671,274 +501,278 @@ impl CollectedResponse {
     }
 }
 
-fn part_signature(part: &Map<String, Value>) -> Result<Option<String>, ()> {
-    part.get("thoughtSignature")
-        .map(|value| {
-            value
-                .as_str()
-                .filter(|value| !value.is_empty() && value.len() <= 65_536)
-                .map(str::to_owned)
-                .ok_or(())
-        })
-        .transpose()
+/// Legacy `AntigravityCollectedStream`: a whole answer gathered from the
+/// Cloud Code SSE.
+struct Collected<'a> {
+    names: &'a ToolNames,
+    call_prefix: &'a str,
+    text: String,
+    reasoning: String,
+    calls: Vec<Value>,
+    finish: String,
+    usage: Option<Value>,
+    pending_signature: Option<String>,
+    signatures: Vec<(String, String)>,
+    seen: bool,
 }
 
-pub(crate) fn response(bytes: &[u8], model: &str) -> Result<CollectedResponse, ()> {
+impl<'a> Collected<'a> {
+    fn new(names: &'a ToolNames, call_prefix: &'a str) -> Self {
+        Self {
+            names,
+            call_prefix,
+            text: String::new(),
+            reasoning: String::new(),
+            calls: Vec::new(),
+            finish: "stop".to_owned(),
+            usage: None,
+            pending_signature: None,
+            signatures: Vec::new(),
+            seen: false,
+        }
+    }
+
+    fn call(&mut self, name: &str, id: Option<&str>, args: Value) {
+        if self.calls.len() >= MAX_TOOL_CALLS {
+            return;
+        }
+        let index = self.calls.len();
+        let id = id.filter(|id| storable_id(id)).map_or_else(
+            || format!("call_agy_{}_{index}", self.call_prefix),
+            str::to_owned,
+        );
+        if let Some(signature) = self.pending_signature.take() {
+            self.signatures.push((id.clone(), signature));
+        }
+        let args = if truthy(Some(&args)) { args } else { json!({}) };
+        self.calls.push(json!({
+            "id": id,
+            "index": index,
+            "type": "function",
+            "function": {"name": self.names.restore(name), "arguments": args.to_string()},
+        }));
+    }
+
+    /// Legacy `processAntigravitySSEPayload`: one `data:` line.
+    fn payload(&mut self, payload: &str) {
+        if payload.is_empty() || payload == "[DONE]" {
+            return;
+        }
+        let Ok(parsed) = serde_json::from_str::<Value>(payload) else {
+            return;
+        };
+        self.seen = true;
+        let response = parsed.get("response");
+        let markdown = match parsed.get("markdown") {
+            Some(Value::String(markdown)) => Some(markdown.as_str()),
+            _ => response
+                .and_then(|response| response.get("markdown"))
+                .and_then(Value::as_str),
+        };
+        self.text.push_str(markdown.unwrap_or_default());
+        let candidate = response.and_then(|response| response.pointer("/candidates/0"));
+        let parts = candidate
+            .and_then(|candidate| candidate.pointer("/content/parts"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten();
+        for part in parts {
+            if let Some(signature) = id_str(nullish(
+                part.get("thoughtSignature"),
+                part.get("thought_signature"),
+            )) {
+                self.pending_signature = Some(signature.to_owned());
+            }
+            let call = part.get("functionCall").and_then(|call| {
+                let name = call.get("name")?.as_str()?;
+                Some((call, name))
+            });
+            if let Some((call, name)) = call {
+                let args = call.get("args").filter(|args| !args.is_null());
+                let args = strip_zero_width_value(args.cloned().unwrap_or_else(|| json!({})));
+                self.call(name, id_str(call.get("id")), args);
+                continue;
+            }
+            let Some(text) = part.get("text").and_then(Value::as_str) else {
+                continue;
+            };
+            if truthy(part.get("thought")) {
+                self.reasoning.push_str(text);
+            } else if let Some((name, args)) = whole_textual_tool_call(text) {
+                self.call(&name, None, args);
+            } else {
+                self.text.push_str(text);
+            }
+        }
+        let reason = candidate
+            .and_then(|candidate| candidate.get("finishReason"))
+            .filter(|reason| truthy(Some(*reason)));
+        if let Some(reason) = reason.filter(|_| self.calls.is_empty()) {
+            self.finish = finish_reason(Some(reason));
+        }
+        let usage = response
+            .and_then(|response| response.get("usageMetadata"))
+            .and_then(Value::as_object);
+        if let Some(usage) = usage {
+            let thoughts = count(usage, "thoughtsTokenCount");
+            self.usage = Some(usage_value(
+                count(usage, "promptTokenCount"),
+                count(usage, "candidatesTokenCount") + thoughts,
+                count(usage, "totalTokenCount"),
+                count(usage, "cachedContentTokenCount"),
+                thoughts,
+            ));
+        }
+    }
+
+    /// The chat completion the legacy executor assembles.
+    fn completion(self, id: String, created: u64, model: &str) -> CollectedResponse {
+        let has_calls = !self.calls.is_empty();
+        let content = if has_calls && self.text.is_empty() {
+            Value::Null
+        } else {
+            Value::String(self.text)
+        };
+        let mut message = json!({"role": "assistant", "content": content});
+        if !self.reasoning.is_empty() {
+            message["reasoning_content"] = Value::String(self.reasoning);
+        }
+        let finish = if has_calls {
+            message["tool_calls"] = Value::Array(self.calls);
+            "tool_calls".to_owned()
+        } else {
+            self.finish
+        };
+        let mut value = json!({
+            "id": id,
+            "object": "chat.completion",
+            "created": created,
+            "model": model,
+            "choices": [{"index": 0, "message": message, "finish_reason": finish}],
+        });
+        if let Some(usage) = self.usage {
+            value["usage"] = usage;
+        }
+        CollectedResponse {
+            value,
+            signatures: self.signatures,
+        }
+    }
+}
+
+/// Legacy `processAntigravitySSEText`: every `data:` line is one payload.
+fn collect<'a>(text: &str, names: &'a ToolNames, call_prefix: &'a str) -> Option<Collected<'a>> {
+    let mut collected = Collected::new(names, call_prefix);
+    for line in text.split('\n') {
+        if let Some(payload) = line.trim().strip_prefix("data:") {
+            collected.payload(payload.trim());
+        }
+    }
+    collected.seen.then_some(collected)
+}
+
+/// A whole Cloud Code SSE answer as one chat completion.
+pub(crate) fn response(
+    bytes: &[u8],
+    model: &str,
+    names: &ToolNames,
+) -> Result<CollectedResponse, ()> {
     if bytes.is_empty() || bytes.len() > MAX_BUFFER {
         return Err(());
     }
     let text = std::str::from_utf8(bytes).map_err(|_| ())?;
-    let mut data = String::new();
-    let mut events = Vec::new();
-    for line in text.lines().chain(std::iter::once("")) {
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        if line.is_empty() {
-            if !data.is_empty() {
-                events.push(serde_json::from_str::<Value>(&data).map_err(|_| ())?);
-                data.clear();
-            }
-        } else if let Some(value) = line.strip_prefix("data:") {
-            let value = value.strip_prefix(' ').unwrap_or(value);
-            if !data.is_empty() {
-                data.push('\n');
-            }
-            data.push_str(value);
-            if data.len() > MAX_BUFFER {
-                return Err(());
-            }
-        }
-    }
-    if events.is_empty() {
-        return Err(());
-    }
-    let mut id = format!("chatcmpl-agy-{}", random_hex(8)?);
-    let mut content = String::new();
-    let mut reasoning = String::new();
-    let mut calls = Vec::new();
-    let mut signatures = Vec::new();
-    let mut pending_signature = None;
     let call_prefix = random_hex(8)?;
-    let mut finish = None;
-    let mut final_usage = None;
-    for event in events {
-        let response = event.get("response").and_then(Value::as_object).ok_or(())?;
-        if let Some(response_id) = response.get("responseId").and_then(Value::as_str) {
-            if response_id.is_empty()
-                || response_id.len() > 512
-                || response_id.chars().any(char::is_control)
-            {
-                return Err(());
-            }
-            id = response_id.to_owned();
-        }
-        if let Some(candidates) = response.get("candidates") {
-            let candidates = candidates.as_array().ok_or(())?;
-            if candidates.len() > 1 {
-                return Err(());
-            }
-            if let Some(candidate) = candidates.first() {
-                let parts = candidate
-                    .pointer("/content/parts")
-                    .and_then(Value::as_array)
-                    .ok_or(())?;
-                for part in parts {
-                    let part = part.as_object().ok_or(())?;
-                    if let Some(signature) = part_signature(part)? {
-                        pending_signature = Some(signature);
-                    }
-                    if let Some(text) = part.get("text").and_then(Value::as_str) {
-                        if part.get("thought").and_then(Value::as_bool) == Some(true) {
-                            reasoning.push_str(text);
-                        } else {
-                            content.push_str(text);
-                        }
-                    } else if let Some(call) = part.get("functionCall") {
-                        if calls.len() >= MAX_TOOL_CALLS {
-                            return Err(());
-                        }
-                        let call = call.as_object().ok_or(())?;
-                        let name = call
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .filter(|name| !name.is_empty())
-                            .ok_or(())?;
-                        let args = call.get("args").filter(|args| args.is_object()).ok_or(())?;
-                        let index = calls.len();
-                        let call_id = format!("call_agy_{call_prefix}_{index}");
-                        if let Some(signature) =
-                            part_signature(part)?.or_else(|| pending_signature.clone())
-                        {
-                            signatures.push((call_id.clone(), signature));
-                        }
-                        calls.push(json!({
-                            "id":call_id,
-                            "type":"function",
-                            "function":{"name":name,"arguments":serde_json::to_string(args).map_err(|_| ())?}
-                        }));
-                    } else {
-                        return Err(());
-                    }
-                }
-                if let Some(reason) = candidate.get("finishReason").and_then(Value::as_str) {
-                    if finish.is_some() {
-                        return Err(());
-                    }
-                    finish = Some(finish_reason(reason, !calls.is_empty())?);
-                }
-            }
-        }
-        if let Some(metadata) = response.get("usageMetadata") {
-            final_usage = Some(usage(metadata)?);
-        }
-    }
-    let finish = finish.ok_or(())?;
-    let usage = final_usage.ok_or(())?;
-    let mut message = json!({
-        "role":"assistant",
-        "content":if content.is_empty() { Value::Null } else { Value::String(content) }
-    });
-    if !reasoning.is_empty() {
-        message["reasoning_content"] = Value::String(reasoning);
-    }
-    if !calls.is_empty() {
-        message["tool_calls"] = Value::Array(calls);
-    }
-    let created = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| ())?
-        .as_secs();
-    Ok(CollectedResponse {
-        value: json!({
-            "id":id,
-            "object":"chat.completion",
-            "created":created,
-            "model":model,
-            "choices":[{"index":0,"message":message,"finish_reason":finish}],
-            "usage":usage
-        }),
-        signatures,
-    })
+    let collected = collect(text, names, &call_prefix).ok_or(())?;
+    let now = now_ms();
+    let id = format!("chatcmpl-{now}-{}", random_hex(4)?);
+    let created = u64::try_from(now / 1000).map_err(|_| ())?;
+    Ok(collected.completion(id, created, model))
+}
+
+/// What a streamed answer is translated with.
+pub(crate) struct StreamOptions {
+    pub(crate) model: String,
+    pub(crate) include_usage: bool,
+    pub(crate) signature_context: Option<SignatureContext>,
+    pub(crate) tool_names: ToolNames,
 }
 
 struct State {
-    source: Source,
-    buffer: Vec<u8>,
-    data: String,
     pending: VecDeque<Bytes>,
-    id: String,
+    inner: StreamState,
     model: String,
-    created: u64,
-    next_tool: usize,
-    call_prefix: String,
-    pending_signature: Option<String>,
+    include_usage: bool,
     signatures: Vec<(String, String)>,
     signature_context: Option<SignatureContext>,
-    include_usage: bool,
-    started: bool,
-    finished: bool,
+    /// The finish chunk and `[DONE]` are out.
     done: bool,
+    /// The stream ended on an upstream error frame.
+    failed: bool,
 }
 
 impl State {
-    fn chunk(&mut self, delta: Value, finish: Option<&str>) {
-        let value = json!({"id":self.id,"object":"chat.completion.chunk","created":self.created,"model":self.model,"choices":[{"index":0,"delta":delta,"finish_reason":finish}]});
-        self.pending
-            .push_back(Bytes::from(format!("data: {value}\n\n")));
+    fn new(options: StreamOptions) -> Self {
+        let call_prefix = random_hex(8).unwrap_or_else(|_| "unavailable".to_owned());
+        Self {
+            pending: VecDeque::new(),
+            inner: StreamState::new(options.tool_names, CallIds::Prefixed(call_prefix)),
+            model: options.model,
+            include_usage: options.include_usage,
+            signatures: Vec::new(),
+            signature_context: options.signature_context,
+            done: false,
+            failed: false,
+        }
     }
 
+    fn publish(&mut self, chunk: &Value) {
+        self.pending
+            .push_back(Bytes::from(format!("data: {chunk}\n\n")));
+    }
+
+    /// One Cloud Code frame through the shared Gemini stream state.
     fn event(&mut self, event: &Value) -> io::Result<()> {
-        if self.done || self.finished {
+        if self.done {
             return Err(invalid());
         }
-        let response = event
-            .get("response")
-            .and_then(Value::as_object)
-            .ok_or_else(invalid)?;
-        if !self.started {
-            if let Some(id) = response.get("responseId").and_then(Value::as_str) {
-                if id.is_empty() || id.len() > 512 || id.chars().any(char::is_control) {
-                    return Err(invalid());
-                }
-                self.id = id.to_owned();
+        let chunks = match self.inner.event(event) {
+            Ok(chunks) => chunks,
+            // Legacy `formatTranslatedStreamError`: the public `{error}`
+            // chunk and `[DONE]`, and the stream ends.
+            Err(failure) => {
+                let text = crate::stream_error_format::format_translated_stream_error(
+                    &failure,
+                    Some("openai"),
+                    now_ms(),
+                );
+                self.pending.push_back(Bytes::from(text));
+                self.done = true;
+                self.failed = true;
+                return Ok(());
             }
-            self.started = true;
-            self.chunk(json!({"role":"assistant","content":""}), None);
-        }
-        let mut has_tools = false;
-        if let Some(candidates) = response.get("candidates") {
-            let candidates = candidates.as_array().ok_or_else(invalid)?;
-            if candidates.len() > 1 {
-                return Err(invalid());
+        };
+        for mut chunk in chunks {
+            chunk["model"] = json!(self.model);
+            let usage = chunk
+                .as_object_mut()
+                .and_then(|chunk| chunk.remove("usage"));
+            let finished = chunk
+                .pointer("/choices/0/finish_reason")
+                .is_some_and(Value::is_string);
+            self.publish(&chunk);
+            if !finished {
+                continue;
             }
-            if let Some(candidate) = candidates.first() {
-                let parts = candidate
-                    .pointer("/content/parts")
-                    .and_then(Value::as_array)
-                    .ok_or_else(invalid)?;
-                for part in parts {
-                    let part = part.as_object().ok_or_else(invalid)?;
-                    if let Some(signature) = part_signature(part).map_err(|_| invalid())? {
-                        self.pending_signature = Some(signature);
-                    }
-                    if let Some(text) = part.get("text").and_then(Value::as_str) {
-                        if !text.is_empty() {
-                            if part.get("thought").and_then(Value::as_bool) == Some(true) {
-                                self.chunk(json!({"reasoning_content":text}), None);
-                            } else {
-                                self.chunk(json!({"content":text}), None);
-                            }
-                        }
-                    } else if let Some(call) = part.get("functionCall") {
-                        let call = call.as_object().ok_or_else(invalid)?;
-                        let name = call
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .filter(|name| !name.is_empty())
-                            .ok_or_else(invalid)?;
-                        let args = call
-                            .get("args")
-                            .filter(|args| args.is_object())
-                            .ok_or_else(invalid)?;
-                        if self.next_tool >= MAX_TOOL_CALLS {
-                            return Err(invalid());
-                        }
-                        let index = self.next_tool;
-                        self.next_tool += 1;
-                        let id = format!("call_agy_{}_{index}", self.call_prefix);
-                        if let Some(signature) = part_signature(part)
-                            .map_err(|_| invalid())?
-                            .or_else(|| self.pending_signature.clone())
-                        {
-                            self.signatures.push((id.clone(), signature));
-                        }
-                        let arguments = serde_json::to_string(args).map_err(|_| invalid())?;
-                        self.chunk(json!({"tool_calls":[{"index":index,"id":id,"type":"function","function":{"name":name,"arguments":arguments}}]}), None);
-                        has_tools = true;
-                    } else {
-                        return Err(invalid());
-                    }
-                }
-                if let Some(reason) = candidate.get("finishReason").and_then(Value::as_str) {
-                    let reason = finish_reason(reason, has_tools || self.next_tool > 0)
-                        .map_err(|_| invalid())?;
-                    self.finished = true;
-                    self.chunk(json!({}), Some(reason));
-                }
+            if let Some(usage) = usage.filter(|_| self.include_usage) {
+                chunk["choices"] = json!([]);
+                chunk["usage"] = usage;
+                self.publish(&chunk);
             }
-        }
-        if let Some(metadata) = response.get("usageMetadata") {
-            if self.include_usage {
-                let usage = usage(metadata).map_err(|_| invalid())?;
-                let value = json!({"id":self.id,"object":"chat.completion.chunk","created":self.created,"model":self.model,"choices":[],"usage":usage});
-                self.pending
-                    .push_back(Bytes::from(format!("data: {value}\n\n")));
-            }
-        }
-        if self.finished {
             self.pending
                 .push_back(Bytes::from_static(b"data: [DONE]\n\n"));
             self.done = true;
         }
+        self.signatures.extend(self.inner.take_signatures());
         Ok(())
     }
 
@@ -957,82 +791,53 @@ impl State {
     }
 }
 
+/// Translate a Cloud Code SSE answer into Chat Completions SSE.
 pub(crate) fn translate(
     response: reqwest::Response,
-    model: String,
-    include_usage: bool,
-    signature_context: Option<SignatureContext>,
+    options: StreamOptions,
 ) -> impl Stream<Item = io::Result<Bytes>> {
-    let id = format!(
-        "chatcmpl-agy-{}",
-        random_hex(8).unwrap_or_else(|_| "unavailable".to_owned())
-    );
-    let state = State {
-        source: response.bytes_stream().boxed(),
-        buffer: Vec::new(),
-        data: String::new(),
-        pending: VecDeque::new(),
-        id,
-        model,
-        created: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |time| time.as_secs()),
-        next_tool: 0,
-        call_prefix: random_hex(8).unwrap_or_else(|_| "unavailable".to_owned()),
-        pending_signature: None,
-        signatures: Vec::new(),
-        signature_context,
-        include_usage,
-        started: false,
-        finished: false,
-        done: false,
-    };
-    stream::try_unfold(state, |mut state| async move {
+    let source: Source = response.bytes_stream().boxed();
+    let start = (State::new(options), source, Vec::<u8>::new());
+    stream::try_unfold(start, |(mut state, mut source, mut buffer)| async move {
         loop {
             if let Some(bytes) = state.pending.pop_front() {
-                return Ok(Some((bytes, state)));
+                return Ok(Some((bytes, (state, source, buffer))));
             }
             if state.done {
                 return Ok(None);
             }
-            if let Some(end) = state.buffer.iter().position(|byte| *byte == b'\n') {
-                let line: Vec<u8> = state.buffer.drain(..=end).collect();
-                let line = &line[..line.len() - 1];
-                let line = line.strip_suffix(b"\r").unwrap_or(line);
-                let line = std::str::from_utf8(line).map_err(|_| invalid())?;
-                if line.is_empty() {
-                    if !state.data.is_empty() {
-                        let event: Value =
-                            serde_json::from_str(&state.data).map_err(|_| invalid())?;
-                        state.data.clear();
-                        state.event(&event)?;
-                        state.persist_signatures().await?;
-                    }
-                } else if let Some(data) = line.strip_prefix("data:") {
-                    let data = data.strip_prefix(' ').unwrap_or(data);
-                    if !state.data.is_empty() {
-                        state.data.push('\n');
-                    }
-                    state.data.push_str(data);
-                    if state.data.len() > MAX_BUFFER {
-                        return Err(invalid());
-                    }
+            if let Some(end) = frame_end(&buffer) {
+                let frame: Vec<u8> = buffer.drain(..end).collect();
+                // Comments, keep-alives and frames that are not JSON are
+                // skipped as the legacy line reader skips them.
+                if let Ok(event) = decode_frame(&frame) {
+                    state.event(&event)?;
+                    state.persist_signatures().await?;
                 }
                 continue;
             }
-            match state.source.next().await {
+            match source.next().await {
                 Some(Ok(bytes)) => {
-                    if state.buffer.len().saturating_add(bytes.len()) > MAX_BUFFER {
+                    if buffer.len().saturating_add(bytes.len()) > MAX_BUFFER {
                         return Err(invalid());
                     }
-                    state.buffer.extend_from_slice(&bytes);
+                    buffer.extend_from_slice(&bytes);
                 }
                 Some(Err(_)) => return Err(io::Error::other("Antigravity stream failed")),
                 None => {
+                    // A last frame may lack its blank line.
+                    let rest = std::mem::take(&mut buffer);
+                    if let Ok(event) = decode_frame(&rest) {
+                        state.event(&event)?;
+                        state.persist_signatures().await?;
+                    }
+                    if state.done {
+                        continue;
+                    }
                     return Err(io::Error::new(
                         io::ErrorKind::UnexpectedEof,
                         "Antigravity stream ended before a finish reason",
-                    ))
+                    ));
                 }
             }
         }
@@ -1044,12 +849,10 @@ pub(crate) fn translate(
 /// only after durable quota settlement succeeds.
 pub(crate) fn forward_accounted(
     response: reqwest::Response,
-    model: String,
-    include_usage: bool,
+    options: StreamOptions,
     usage_context: UsageContext,
     permits: (OwnedSemaphorePermit, Option<OwnedSemaphorePermit>),
     provider_load: Option<ProviderLoadGuard>,
-    signature_context: Option<SignatureContext>,
 ) -> Body {
     let (sender, receiver) = mpsc::channel::<Result<Bytes, io::Error>>(8);
     tokio::spawn(async move {
@@ -1060,29 +863,7 @@ pub(crate) fn forward_accounted(
         let mut pending = Vec::new();
         let mut connected = true;
         let mut complete = false;
-        let mut state = State {
-            source: stream::empty().boxed(),
-            buffer: Vec::new(),
-            data: String::new(),
-            pending: VecDeque::new(),
-            id: format!(
-                "chatcmpl-agy-{}",
-                random_hex(8).unwrap_or_else(|_| "unavailable".to_owned())
-            ),
-            model,
-            created: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |time| time.as_secs()),
-            next_tool: 0,
-            call_prefix: random_hex(8).unwrap_or_else(|_| "unavailable".to_owned()),
-            pending_signature: None,
-            signatures: Vec::new(),
-            signature_context,
-            include_usage,
-            started: false,
-            finished: false,
-            done: false,
-        };
+        let mut state = State::new(options);
         'source: loop {
             let chunk = match tokio::time::timeout(HEADER_TIMEOUT, source.next()).await {
                 Ok(Some(Ok(chunk))) => chunk,
@@ -1097,14 +878,10 @@ pub(crate) fn forward_accounted(
                     break 'source;
                 }
                 let frame: Vec<u8> = pending.drain(..end).collect();
-                let event = match decode_frame(&frame) {
-                    Ok(event) => event,
-                    Err(()) => break 'source,
+                let Ok(event) = decode_frame(&frame) else {
+                    continue;
                 };
-                let response = match event.get("response") {
-                    Some(response) => response,
-                    None => break 'source,
-                };
+                let response = event.get("response").unwrap_or(&event);
                 let terminal_usage = if response.get("usageMetadata").is_some()
                     && response
                         .get("candidates")
@@ -1142,12 +919,13 @@ pub(crate) fn forward_accounted(
                         connected = false;
                     }
                 }
-                if complete {
+                if complete || state.failed {
                     break 'source;
                 }
             }
         }
-        if !complete && connected {
+        // An upstream error frame already told the client why it ended.
+        if !complete && !state.failed && connected {
             let _ = sender
                 .send(Err(io::Error::other(
                     "Antigravity stream ended without recorded usage",
@@ -1164,68 +942,157 @@ pub(crate) fn forward_accounted(
 mod tests {
     use super::*;
 
-    #[test]
-    fn request_maps_tools_and_preserves_project_boundary() {
-        let signatures = HashMap::from([("call_1".to_owned(), "opaque-signature".to_owned())]);
-        let request = request(
-            &json!({
-                "model":"alias",
-                "messages":[
-                    {"role":"system","content":"Be terse."},
-                    {"role":"user","content":"weather"},
-                    {"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"weather","arguments":"{\"city\":\"SP\"}"}}]},
-                    {"role":"tool","tool_call_id":"call_1","content":"sunny"}
-                ],
-                "tools":[{"type":"function","function":{"name":"weather","description":"Weather","parameters":{"type":"object"}}}],
-                "tool_choice":"auto",
-                "stream":true,
-                "stream_options":{"include_usage":true}
-            }),
-            "gemini-2.5-pro",
-            Some("project-1"),
-            Some(Signatures {
-                stored: &signatures,
-                mode: SignatureCacheMode::Enabled,
-            }),
-        )
-        .unwrap();
-        assert_eq!(request["project"], "project-1");
-        assert_eq!(request["model"], "gemini-2.5-pro");
-        assert_eq!(request["request"]["contents"][0]["role"], "user");
-        assert_eq!(
-            request["request"]["contents"][0]["parts"][0]["text"],
-            "Be terse."
-        );
-        assert_eq!(
-            request["request"]["contents"][1]["parts"][0]["functionCall"]["name"],
-            "weather"
-        );
-        assert_eq!(
-            request["request"]["contents"][1]["parts"][0]["thoughtSignature"],
-            "opaque-signature"
-        );
-        assert_eq!(
-            request["request"]["contents"][2]["parts"][0]["functionResponse"]["name"],
-            "weather"
-        );
+    const SIGNATURE_BYPASS: &str = "skip_thought_signature_validator";
+
+    fn oracle() -> Value {
+        serde_json::from_str(include_str!("antigravity_translation_oracle.json")).unwrap()
+    }
+
+    fn stored(case: &Value) -> HashMap<String, String> {
+        case["signatures"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(id, signature)| (id.clone(), signature.as_str().unwrap().to_owned()))
+            .collect()
     }
 
     #[test]
-    fn request_rejects_options_that_would_be_silently_lost() {
-        assert!(request(
-            &json!({"model":"alias","messages":[{"role":"user","content":"hi"}],"n":2}),
-            "gemini-2.5-pro",
-            None,
-            None,
-        )
-        .is_err());
-        assert!(request(
-            &json!({"model":"alias","messages":[{"role":"tool","tool_call_id":"missing","content":"value"}]}),
-            "gemini-2.5-pro",
-            None,
-            None,
-        )
-        .is_err());
+    fn requests_follow_the_legacy_translator() {
+        let oracle = oracle();
+        let mut failures = Vec::new();
+        for case in oracle["requests"].as_array().unwrap() {
+            let stored = stored(case);
+            let signatures = Signatures {
+                stored: &stored,
+                mode: SignatureCacheMode::normalize(&case["mode"]),
+            };
+            let model = case["model"].as_str().unwrap();
+            match request(&case["body"], model, Some("project-1"), Some(signatures)) {
+                Ok(mut body) => {
+                    // Generated per request.
+                    assert!(body["requestId"].as_str().unwrap().starts_with("agent/"));
+                    assert!(body["request"]["sessionId"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with('-'));
+                    body.as_object_mut().unwrap().remove("requestId");
+                    body["request"].as_object_mut().unwrap().remove("sessionId");
+                    if body != case["output"] {
+                        failures.push(format!("{}: {body} != {}", case["name"], case["output"]));
+                    }
+                }
+                Err(()) => failures.push(format!("{}: refused", case["name"])),
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn whole_answers_follow_the_legacy_collector() {
+        let oracle = oracle();
+        let names = ToolNames::default();
+        let arguments = |call: &Value| {
+            serde_json::from_str::<Value>(call["function"]["arguments"].as_str().unwrap()).unwrap()
+        };
+        let mut failures = Vec::new();
+        for case in oracle["answers"].as_array().unwrap() {
+            let name = &case["name"];
+            let expected = &case["output"];
+            let Some(collected) = collect(case["sse"].as_str().unwrap(), &names, "test") else {
+                failures.push(format!("{name}: nothing collected"));
+                continue;
+            };
+            let value = collected.completion("id".to_owned(), 0, "model").value;
+            let choice = &value["choices"][0];
+            if choice["message"]["content"] != expected["message"]["content"] {
+                failures.push(format!("{name}: content {}", choice["message"]["content"]));
+            }
+            if choice["finish_reason"] != expected["finish_reason"] {
+                failures.push(format!("{name}: finish {}", choice["finish_reason"]));
+            }
+            // A missing usage is `null` in the oracle and absent here.
+            if value.get("usage").unwrap_or(&Value::Null) != &expected["usage"] {
+                failures.push(format!("{name}: usage {:?}", value.get("usage")));
+            }
+            let empty = Vec::new();
+            let calls = choice["message"]["tool_calls"].as_array().unwrap_or(&empty);
+            let wanted = expected["message"]["tool_calls"]
+                .as_array()
+                .unwrap_or(&empty);
+            if calls.len() != wanted.len() {
+                failures.push(format!("{name}: {} tool calls", calls.len()));
+                continue;
+            }
+            for (index, (call, wanted)) in calls.iter().zip(wanted).enumerate() {
+                let function = wanted["function"]["name"].as_str().unwrap();
+                // The legacy names a call the upstream gave no id by the
+                // clock; this port by a random prefix.
+                let generated = wanted["id"] == format!("{function}-0-{index}");
+                let id = if generated {
+                    json!(format!("call_agy_test_{index}"))
+                } else {
+                    wanted["id"].clone()
+                };
+                if call["id"] != id
+                    || call["index"] != wanted["index"]
+                    || call["type"] != wanted["type"]
+                    || call["function"]["name"] != wanted["function"]["name"]
+                    || arguments(call) != arguments(wanted)
+                {
+                    failures.push(format!("{name}: tool call {call} != {wanted}"));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn a_request_is_not_refused_for_what_the_legacy_drops() {
+        let body = json!({
+            "model": "alias",
+            "n": 2,
+            "user": "u",
+            "seed": 1,
+            "metadata": {"a": "b"},
+            "max_tokens": 10,
+            "max_completion_tokens": 20,
+            "messages": [
+                {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]},
+                {"role": "assistant", "name": "bot", "refusal": null, "content": ""},
+                {"role": "tool", "tool_call_id": "missing", "content": "value"},
+                {"role": "system", "content": "late"}
+            ]
+        });
+        let request = request(&body, "gemini-2.5-pro", None, None).unwrap();
+        assert_eq!(request["project"], "");
+        assert_eq!(
+            request["request"]["contents"][0]["parts"],
+            json!([{"text": "late"}, {"inlineData": {"mimeType": "image/png", "data": "AAAA"}}])
+        );
+        // What the legacy translator throws on is still refused.
+        for refused in [
+            json!({"messages": ["text"]}),
+            json!({"messages": [{"role": "user", "content": "hi"}], "tools": "weather"}),
+            json!({"messages": [{"role": "assistant", "tool_calls": [{"id": 5, "type": "function", "function": {"name": "t", "arguments": "{}"}}]}]}),
+        ] {
+            assert!(super::request(&refused, "gemini-2.5-pro", None, None).is_err());
+        }
+    }
+
+    #[test]
+    fn historical_tool_call_ids_are_the_storable_ones_once() {
+        let long = "x".repeat(600);
+        let body = json!({"messages": [
+            {"role": "assistant", "tool_calls": [{"id": "a"}, {"id": "b"}, {"id": "a"}, {"id": ""}, {"id": 5}, {"id": long}, {"id": "bad\nid"}, {}]},
+            {"role": "assistant", "tool_calls": "junk"},
+            "junk"
+        ]});
+        assert_eq!(
+            historical_tool_call_ids(&body),
+            Ok(vec!["a".to_owned(), "b".to_owned()])
+        );
+        assert_eq!(historical_tool_call_ids(&json!({})), Ok(Vec::new()));
     }
 
     // Ported from tests/unit/signature-cache-bypass.test.ts.
@@ -1298,25 +1165,44 @@ mod tests {
             "response": {
                 "responseId": "response-1",
                 "candidates": [{
-                    "content": {"parts": [{
-                        "thoughtSignature": "opaque-upstream-signature",
-                        "functionCall": {"name": "weather", "args": {"city": "SP"}}
-                    }]},
+                    "content": {"parts": [
+                        {"thought": true, "text": "planning"},
+                        {
+                            "thoughtSignature": "opaque-upstream-signature",
+                            "functionCall": {"name": "bash", "args": {"city": "SP"}}
+                        }
+                    ]},
                     "finishReason": "STOP"
                 }],
                 "usageMetadata": {
                     "promptTokenCount": 2,
                     "candidatesTokenCount": 3,
-                    "totalTokenCount": 5
+                    "totalTokenCount": 9,
+                    "thoughtsTokenCount": 4,
+                    "cachedContentTokenCount": 1
                 }
             }
         });
         let bytes = format!("data: {event}\n\n");
-        let collected = response(bytes.as_bytes(), "gemini-3-pro").unwrap();
-        let call_id = collected.value["choices"][0]["message"]["tool_calls"][0]["id"]
-            .as_str()
-            .unwrap();
+        let names = ToolNames::from_pairs(vec![("Bash".to_owned(), "Bash".to_owned())]);
+        let collected = response(bytes.as_bytes(), "gemini-3-pro", &names).unwrap();
+        let message = &collected.value["choices"][0]["message"];
+        let call_id = message["tool_calls"][0]["id"].as_str().unwrap();
         assert!(call_id.starts_with("call_agy_"));
+        // The client hears the name it sent, whatever case the upstream used.
+        assert_eq!(message["tool_calls"][0]["function"]["name"], "Bash");
+        assert_eq!(message["reasoning_content"], "planning");
+        assert_eq!(collected.value["choices"][0]["finish_reason"], "tool_calls");
+        assert_eq!(
+            collected.value["usage"],
+            json!({
+                "prompt_tokens": 2,
+                "completion_tokens": 7,
+                "total_tokens": 9,
+                "prompt_tokens_details": {"cached_tokens": 1},
+                "completion_tokens_details": {"reasoning_tokens": 4}
+            })
+        );
         assert!(!collected
             .value
             .to_string()
@@ -1325,5 +1211,96 @@ mod tests {
             collected.signatures,
             vec![(call_id.to_owned(), "opaque-upstream-signature".to_owned())]
         );
+        assert!(response(b"", "gemini-3-pro", &names).is_err());
+        assert!(response(b": nothing\n\n", "gemini-3-pro", &names).is_err());
+    }
+
+    fn stream_state(include_usage: bool) -> State {
+        State::new(StreamOptions {
+            model: "routed-model".to_owned(),
+            include_usage,
+            signature_context: None,
+            tool_names: ToolNames::from_pairs(vec![("Bash".to_owned(), "Bash".to_owned())]),
+        })
+    }
+
+    fn drain(state: &mut State) -> Vec<String> {
+        state
+            .pending
+            .drain(..)
+            .map(|bytes| String::from_utf8(bytes.to_vec()).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_stream_reports_the_routed_model_and_usage_on_request() {
+        let event = json!({"response": {
+            "responseId": "agy-1",
+            "modelVersion": "upstream-model",
+            "candidates": [{
+                "content": {"parts": [
+                    {"text": "calling"},
+                    {"thoughtSignature": "opaque", "functionCall": {"name": "bash", "args": {}}}
+                ]},
+                "finishReason": "STOP"
+            }],
+            "usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 4, "totalTokenCount": 9}
+        }});
+        let mut state = stream_state(true);
+        state.event(&event).unwrap();
+        let frames = drain(&mut state);
+        assert_eq!(frames.len(), 6, "{frames:?}");
+        assert!(frames
+            .iter()
+            .take(5)
+            .all(|frame| frame.contains("\"model\":\"routed-model\"")));
+        assert!(frames[2].contains("\"name\":\"Bash\""));
+        assert!(frames[2].contains("call_agy_"));
+        assert!(frames[3].contains("\"finish_reason\":\"tool_calls\""));
+        assert!(!frames[3].contains("usage"));
+        assert!(frames[4].contains("\"choices\":[]"));
+        assert!(frames[4].contains("\"total_tokens\":9"));
+        assert_eq!(frames[5], "data: [DONE]\n\n");
+        assert!(!frames.concat().contains("opaque"));
+        assert_eq!(state.signatures.len(), 1);
+        assert_eq!(state.signatures[0].1, "opaque");
+        assert!(state.done && !state.failed);
+        // Nothing follows the finish.
+        assert!(state.event(&event).is_err());
+
+        let mut quiet = stream_state(false);
+        quiet.event(&event).unwrap();
+        let frames = drain(&mut quiet);
+        assert_eq!(frames.len(), 5, "{frames:?}");
+        assert!(!frames.concat().contains("total_tokens"));
+    }
+
+    #[test]
+    fn a_stream_ends_on_a_safety_block_or_an_upstream_error() {
+        let mut blocked = stream_state(false);
+        blocked
+            .event(&json!({"response": {"promptFeedback": {"blockReason": "SAFETY"}}}))
+            .unwrap();
+        let frames = drain(&mut blocked);
+        assert!(frames
+            .concat()
+            .contains("\"finish_reason\":\"content_filter\""));
+        assert_eq!(frames.last().unwrap(), "data: [DONE]\n\n");
+
+        for failure in [
+            json!({"error": {"code": 503, "message": "overloaded", "status": "UNAVAILABLE"}}),
+            json!({"response": {"error": {"code": 429, "message": "exhausted", "status": "RESOURCE_EXHAUSTED"}}}),
+        ] {
+            let mut state = stream_state(false);
+            state
+                .event(&json!({"response": {"candidates": [{"content": {"parts": [{"text": "partial"}]}}]}}))
+                .unwrap();
+            state.event(&failure).unwrap();
+            let text = drain(&mut state).concat();
+            assert!(text.contains("partial"), "{text}");
+            assert!(text.contains("\"error\""), "{text}");
+            assert!(text.ends_with("data: [DONE]\n\n"), "{text}");
+            assert!(state.done && state.failed);
+        }
     }
 }
