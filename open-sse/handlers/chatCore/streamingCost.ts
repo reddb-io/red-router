@@ -10,6 +10,7 @@
  */
 
 import { reportAllRequests } from "@/lib/usage/reportingAttributes";
+import { responseCharge, type SupplierCharge } from "@/lib/usage/supplierCharge";
 
 type CostResolver = (
   provider: string,
@@ -47,6 +48,7 @@ export function recordStreamingCost(args: {
     cost: number,
     details?: {
       provider?: string | null;
+      supplierCharge?: SupplierCharge;
       model?: string | null;
       tokens?: unknown;
       serviceTier?: string | null;
@@ -60,11 +62,13 @@ export function recordStreamingCost(args: {
   if (!args.apiKeyId || !args.streamUsage) return;
 
   const apiKeyId = args.apiKeyId;
+  const supplierCharge = responseCharge(args.provider, {usage: args.streamUsage});
   args
     .calculateCost(args.provider, args.model, args.streamUsage, { serviceTier: args.serviceTier })
     .then((estimatedCost) => {
       if (estimatedCost > 0 || reportAllRequests()) {
         args.recordCost(apiKeyId, Number.isFinite(estimatedCost) ? Math.max(0, estimatedCost) : 0, {
+          supplierCharge,
           provider: args.provider,
           model: args.model,
           tokens: args.streamUsage,
@@ -78,6 +82,7 @@ export function recordStreamingCost(args: {
     .catch(() => {
       if (reportAllRequests()) {
         args.recordCost(apiKeyId, 0, {
+          supplierCharge,
           provider: args.provider,
           model: args.model,
           tokens: args.streamUsage,

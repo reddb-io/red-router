@@ -6312,7 +6312,7 @@ async function handleChatCoreInner({
         recordChatCallCost(
           { id: apiKeyId, attribution: apiKeyInfo?.attribution },
           meteredBudgetCost(provider, cost),
-          {...details, supplierCharge:responseCharge(provider,{usage:streamUsage})},
+          details ?? {},
           details?.success ?? true
         );
       },
