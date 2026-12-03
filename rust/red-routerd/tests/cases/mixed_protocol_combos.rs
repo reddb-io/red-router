@@ -1,9 +1,7 @@
 // A legacy combo lists steps of any provider format and translates each
 // attempt to its step's format and the answer back (`open-sse/translator`,
-// `handleComboChat`). A native chat combo holds accounts of every protocol a
-// Chat Completions request translates to, each target takes the translation
-// of its own account, and fallback moves between protocols. A combo of
-// another protocol keeps to its one provider protocol.
+// `handleComboChat`). Chat, Messages and Responses clients can call the
+// same combo with fallback across providers and a shared rotation.
 type MixedSeen = Arc<Mutex<Vec<(&'static str, serde_json::Value)>>>;
 
 struct MixedUpstream {
@@ -61,6 +59,17 @@ async fn mixed_upstream() -> MixedUpstream {
                     seen.lock().unwrap().push(("openai", body.clone()));
                     if fail[0].load(Ordering::SeqCst) {
                         return (StatusCode::SERVICE_UNAVAILABLE, "retry").into_response();
+                    }
+                    if body["stream"] == true {
+                        return (
+                            [(header::CONTENT_TYPE, "text/event-stream")],
+                            concat!(
+                                "data: {\"id\":\"chatcmpl-mixed\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"gpt-mixed\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"from openai\"},\"finish_reason\":null}]}\n\n",
+                                "data: {\"id\":\"chatcmpl-mixed\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"gpt-mixed\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":1,\"total_tokens\":12}}\n\n",
+                                "data: [DONE]\n\n"
+                            ),
+                        )
+                            .into_response();
                     }
                     Json(serde_json::json!({
                         "id":"chatcmpl-mixed","object":"chat.completion","created":1,"model":body["model"],
@@ -513,6 +522,210 @@ async fn a_chat_combo_mixes_accounts_of_every_translated_protocol() {
     upstream.task.abort();
 }
 
+#[derive(Clone, Copy, Debug)]
+enum MixedClient {
+    Chat,
+    Messages,
+    Responses,
+}
+
+impl MixedClient {
+    const ALL: [Self; 3] = [Self::Chat, Self::Messages, Self::Responses];
+
+    fn request(
+        self,
+        client: &reqwest::Client,
+        base: &str,
+        model: &str,
+        stream: bool,
+    ) -> reqwest::RequestBuilder {
+        let mut body = serde_json::json!({"model": model, "stream": stream});
+        let path = match self {
+            Self::Chat => {
+                body["messages"] = serde_json::json!([{"role":"user","content":"hi"}]);
+                "/v1/chat/completions"
+            }
+            Self::Messages => {
+                body["messages"] = serde_json::json!([{"role":"user","content":"hi"}]);
+                body["max_tokens"] = 64.into();
+                "/v1/messages"
+            }
+            Self::Responses => {
+                body["input"] = "hi".into();
+                body["max_output_tokens"] = 64.into();
+                "/v1/responses"
+            }
+        };
+        let request = client
+            .post(format!("{base}{path}"))
+            .bearer_auth(RUST_CLIENT_KEY)
+            .json(&body);
+        match self {
+            Self::Messages => request.header("anthropic-version", "2023-06-01"),
+            _ => request,
+        }
+    }
+
+    async fn assert_reply(
+        self,
+        client: &reqwest::Client,
+        base: &str,
+        model: &str,
+        stream: bool,
+        expected: &str,
+    ) {
+        let response = self
+            .request(client, base, model, stream)
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        let is_sse = response.headers()[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream");
+        let text = response.text().await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{self:?} {model}: {text}");
+        assert_eq!(is_sse, stream, "{self:?} {model}: {text}");
+        if stream {
+            let (terminal, delta) = match self {
+                Self::Chat => ("data: [DONE]", "/choices/0/delta/content"),
+                Self::Messages => ("event: message_stop", "/delta/text"),
+                Self::Responses => ("event: response.completed", "/delta"),
+            };
+            let output: String = text
+                .lines()
+                .filter_map(|line| line.strip_prefix("data: "))
+                .filter(|data| *data != "[DONE]")
+                .map(|data| serde_json::from_str::<serde_json::Value>(data).unwrap())
+                .filter_map(|event| event.pointer(delta)?.as_str().map(str::to_owned))
+                .collect();
+            assert_eq!(output, expected, "{self:?} {model}: {text}");
+            assert!(text.lines().any(|line| line == terminal), "{text}");
+        } else {
+            let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let (kind, expected_kind, content) = match self {
+                Self::Chat => ("object", "chat.completion", "/choices/0/message/content"),
+                Self::Messages => ("type", "message", "/content/0/text"),
+                Self::Responses => ("object", "response", "/output/0/content/0/text"),
+            };
+            assert_eq!(value[kind], expected_kind, "{self:?} {model}: {text}");
+            assert_eq!(
+                value.pointer(content).and_then(serde_json::Value::as_str),
+                Some(expected),
+                "{self:?} {model}: {text}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn one_combo_rotates_and_falls_back_across_all_three_clients() {
+    let (_directory, control) = messages_client_control("combo-clients.sqlite").await;
+    let upstream = mixed_upstream().await;
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    mixed_accounts(&client, &base, upstream.address).await;
+
+    for (path, body) in [
+        (
+            "global-settings/combo_sticky_round_robin_limit",
+            serde_json::json!(2),
+        ),
+        (
+            "combos/nested-gemini",
+            serde_json::json!({
+                "protocol":"openai-to-gemini",
+                "targets":[{"provider_id":"mix-gemini","model":"gemini-2.5-flash"}]
+            }),
+        ),
+        (
+            "combos/shared-combo",
+            serde_json::json!({
+                "protocol":"openai","strategy":"round-robin","fallback":true,
+                "targets":[
+                    {"provider_id":"mix-openai","model":"gpt-mixed"},
+                    {"kind":"provider-pool","provider_id":"anthropic","model":"claude-mixed"},
+                    {"kind":"combo-ref","combo_id":"nested-gemini"}
+                ]
+            }),
+        ),
+        (
+            "client-keys/shared-combo-client",
+            serde_json::json!({
+                "label":"Shared combo", "api_key":RUST_CLIENT_KEY, "enabled":true,
+                "allowed_models":["shared-combo"], "allowed_combos":["shared-combo"]
+            }),
+        ),
+    ] {
+        let response = client
+            .put(format!("{base}/api/admin/{path}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{path}: {}",
+            response.text().await.unwrap()
+        );
+    }
+    for protocol in MixedClient::ALL {
+        for forbidden in ["nested-gemini", "openai-compatible/gpt-mixed"] {
+            let response = protocol
+                .request(&client, &base, forbidden, false)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::FORBIDDEN,
+                "{protocol:?} {forbidden}"
+            );
+        }
+    }
+    assert!(upstream.seen.lock().unwrap().is_empty());
+
+    // Two successes from different clients complete each sticky batch.
+    // Each endpoint is tested in JSON and SSE on this same public model.
+    for (protocol, stream, expected) in [
+        (MixedClient::Chat, false, "from openai"),
+        (MixedClient::Messages, true, "from openai"),
+        (MixedClient::Responses, false, "from claude"),
+        (MixedClient::Chat, true, "from claude"),
+        (MixedClient::Messages, false, "from gemini"),
+        (MixedClient::Responses, true, "from gemini"),
+    ] {
+        protocol
+            .assert_reply(&client, &base, "shared-combo", stream, expected)
+            .await;
+    }
+    assert_eq!(upstream.calls("openai"), 2);
+    assert_eq!(upstream.calls("claude"), 2);
+    assert_eq!(upstream.calls("gemini"), 2);
+
+    upstream.fail[0].store(true, Ordering::SeqCst);
+    MixedClient::Responses
+        .assert_reply(&client, &base, "shared-combo", false, "from claude")
+        .await;
+    assert_eq!(
+        upstream.calls("openai"),
+        3,
+        "the rotation returned to OpenAI"
+    );
+    assert_eq!(
+        upstream.calls("claude"),
+        3,
+        "the Anthropic pool served fallback"
+    );
+
+    gateway_task.abort();
+    upstream.task.abort();
+}
+
 // A legacy combo whose steps span provider formats adopts whole as one chat
 // combo; a step on an account without a chat translation is refused by name.
 #[tokio::test]
@@ -631,41 +844,24 @@ async fn a_mixed_legacy_combo_adopts_whole_and_walks_its_protocols() {
     assert_eq!(targets[1]["provider_id"], "anthropic");
     assert_eq!(targets[2]["provider_id"], "mix-gemini");
 
-    let ask = |stream: bool| {
-        let mut body = serde_json::json!({
-            "model":"legacy-mixed",
-            "messages":[{"role":"user","content":"hi"}]
-        });
-        if stream {
-            body["stream"] = true.into();
-        }
-        let request = client
-            .post(format!("{base}/v1/chat/completions"))
-            .bearer_auth(RUST_CLIENT_KEY)
-            .json(&body);
-        async move {
-            let response = request.send().await.unwrap();
-            let status = response.status();
-            let text = response.text().await.unwrap();
-            assert_eq!(status, StatusCode::OK, "{text}");
-            text
-        }
-    };
-    // The OpenAI step fails; the Anthropic step answers, translated.
+    // After adoption every client can use the same name. The OpenAI step
+    // fails, so each JSON reply comes from the Anthropic pool.
     upstream.fail[0].store(true, Ordering::SeqCst);
-    let text = ask(false).await;
-    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(
-        value["choices"][0]["message"]["content"], "from claude",
-        "{text}"
-    );
+    for protocol in MixedClient::ALL {
+        protocol
+            .assert_reply(&client, &base, "legacy-mixed", false, "from claude")
+            .await;
+    }
     assert!(upstream.calls("openai") >= 1);
     assert_eq!(upstream.calls("gemini"), 0);
     // The Anthropic step fails too; the pinned Gemini account streams.
     upstream.fail[1].store(true, Ordering::SeqCst);
-    let text = ask(true).await;
-    assert!(text.contains("\"content\":\"from gemini\""), "{text}");
-    assert!(text.trim_end().ends_with("data: [DONE]"), "{text}");
+    for protocol in MixedClient::ALL {
+        protocol
+            .assert_reply(&client, &base, "legacy-mixed", true, "from gemini")
+            .await;
+    }
+    assert_eq!(upstream.calls("gemini"), 3);
     assert_eq!(upstream.calls("responses"), 0);
 
     gateway_task.abort();
