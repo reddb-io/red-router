@@ -5418,6 +5418,7 @@ impl ControlPlane {
             .clone()
             .ok_or("native usage storage unavailable")?;
         let zero = crate::accounting::ChatUsage {
+            supplier_charge: None,
             input: 0,
             output: 0,
             reasoning: 0,

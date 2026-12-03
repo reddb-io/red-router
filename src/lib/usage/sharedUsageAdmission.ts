@@ -138,7 +138,8 @@ export function settleSharedUsageAttempt(
     endUser?: string | null;
     tags?: readonly string[] | null;
     sessionId?: string | null;
-  } | null
+  } | null,
+  supplierCharge?: import("./supplierCharge").SupplierCharge
 ): void {
   settleUsageOnDb(getDbInstance(), {
     id: attempt.id,
@@ -151,6 +152,7 @@ export function settleSharedUsageAttempt(
     cacheRead: usageInteger(tokens, ["cache_read_input_tokens", "cached_tokens"]),
     cacheCreation: usageInteger(tokens, ["cache_creation_input_tokens"]),
     prices: attempt.prices,
+    supplierCharge,
     attribution,
     nowMs: Date.now(),
   });

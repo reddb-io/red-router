@@ -30,6 +30,7 @@ import { toNumber } from "@/shared/utils/numeric";
 import { serializeAttributionTags } from "@/shared/constants/attribution";
 
 export interface CostLedgerRecorderInput {
+  supplierCharge?: CostLedgerEntry["supplierCharge"];
   apiKeyId: string | null | undefined;
   provider: string | null | undefined;
   model: string | null | undefined;
@@ -88,6 +89,7 @@ export async function recordLedgerFromCost(input: CostLedgerRecorderInput): Prom
     tokensCacheCreation: getPromptCacheCreationTokens(input.tokens),
     pricingKnown,
     pricingSnapshot,
+    supplierCharge: input.supplierCharge,
     unitPriceInput,
     unitPriceOutput,
     amountUsd: Math.max(0, Number.isFinite(input.amountUsd) ? input.amountUsd : 0),

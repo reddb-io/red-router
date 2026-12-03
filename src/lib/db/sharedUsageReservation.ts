@@ -1,4 +1,5 @@
 /** Shared, durable pre-dispatch reservations used by Rust and TypeScript request paths. */
+import { packPricing, type SupplierCharge } from "../usage/supplierCharge";
 type Statement = { get(...params: unknown[]): unknown; run(...params: unknown[]): unknown };
 export type ReservationDatabase = {
   driver: string;
@@ -206,6 +207,7 @@ export function cancelUndispatchedUsageOnDb(
 }
 
 export type CompletedReservedUsage = Pick<UsageReservation, "id" | "keyId" | "nowMs"> & {
+  supplierCharge?: SupplierCharge;
   provider: AccountedProvider;
   model: string;
   input: number;
@@ -320,7 +322,7 @@ export function settleUsageOnDb(db: ReservationDatabase, event: CompletedReserve
     }
     const existing = db
       .prepare(
-        "SELECT api_key_id,provider,model,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,unit_price_input,unit_price_output,amount_usd,timestamp,tenant_id,success,pricing_known,end_user,tags,session_id FROM request_cost_ledger WHERE event_id = ?"
+        "SELECT api_key_id,provider,model,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,unit_price_input,unit_price_output,amount_usd,timestamp,tenant_id,success,pricing_known,pricing_snapshot,end_user,tags,session_id FROM request_cost_ledger WHERE event_id = ?"
       )
       .get(event.id) as Record<string, unknown> | undefined;
     if (existing) {
@@ -340,6 +342,7 @@ export function settleUsageOnDb(db: ReservationDatabase, event: CompletedReserve
         tenant_id: "red",
         success: 1,
         pricing_known: 1,
+        pricing_snapshot: packPricing(null, event.supplierCharge),
         end_user: endUser,
         tags,
         session_id: sessionId,
@@ -349,7 +352,7 @@ export function settleUsageOnDb(db: ReservationDatabase, event: CompletedReserve
     } else {
       if (!row) throw new Error("Reservation unavailable");
       db.prepare(
-        "INSERT INTO request_cost_ledger(api_key_id,provider,model,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,unit_price_input,unit_price_output,amount_usd,service_tier,success,timestamp,event_id,pricing_known,tenant_id,end_user,tags,session_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,'standard',1,?,?,1,'red',?,?,?)"
+        "INSERT INTO request_cost_ledger(api_key_id,provider,model,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,unit_price_input,unit_price_output,amount_usd,service_tier,success,timestamp,event_id,pricing_known,tenant_id,end_user,tags,session_id,pricing_snapshot) VALUES (?,?,?,?,?,?,?,?,?,?,?,'standard',1,?,?,1,'red',?,?,?,?)"
       ).run(
         event.keyId,
         event.provider,
@@ -366,7 +369,8 @@ export function settleUsageOnDb(db: ReservationDatabase, event: CompletedReserve
         event.id,
         endUser,
         tags,
-        sessionId
+        sessionId,
+        packPricing(null, event.supplierCharge)
       );
       if (billable > 0)
         db.prepare(

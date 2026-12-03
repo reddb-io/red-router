@@ -266,6 +266,7 @@ fn anthropic_event(
         }
         "message_stop" if state.input.is_some() && state.saw_delta => {
             let usage = ChatUsage {
+                supplier_charge: None,
                 input: state.input.ok_or(())?,
                 output: state.output.ok_or(())?,
                 reasoning: 0,
@@ -548,6 +549,7 @@ mod tests {
             Ok(Event::Complete(usage)) => assert_eq!(
                 usage,
                 ChatUsage {
+                    supplier_charge: None,
                     input: 6,
                     output: 4,
                     reasoning: 0,
@@ -575,6 +577,7 @@ mod tests {
             Ok(Event::HoldComplete(usage)) => assert_eq!(
                 usage,
                 ChatUsage {
+                    supplier_charge: None,
                     input: 2,
                     output: 4,
                     reasoning: 1,

@@ -31,6 +31,7 @@ import {
 } from "./errors";
 import { isPrivateHost, isCloudMetadataHost } from "@/shared/network/outboundUrlGuard";
 import { recordEmbeddingUsage } from "./usage";
+import { responseCharge } from "../usage/supplierCharge";
 import { attachOmniRouteMetaHeaders } from "@/domain/omnirouteResponseMeta";
 import { generateRequestId } from "@/shared/utils/requestId";
 import { resolveLocalSyncedEndpointRoute } from "@/lib/providerModels/syncedEndpointRouting";
@@ -479,6 +480,7 @@ export async function createEmbeddingResponse(
     const usage = (result.data as { usage?: Record<string, number> })?.usage ?? null;
     const requestId = generateRequestId();
     const costUsd = await recordEmbeddingUsage({
+      supplierCharge: responseCharge(provider, result.data),
       apiKeyId: options.apiKeyId,
       provider,
       model: effectiveModel ?? "",

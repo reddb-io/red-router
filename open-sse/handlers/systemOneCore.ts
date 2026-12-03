@@ -176,7 +176,7 @@ export async function forwardSystemOne(
   token: string | null,
   body: SystemOneRequest,
   options: { signal?: AbortSignal; fetchImpl?: typeof fetch; timeoutMs?: number } = {}
-): Promise<{ response: Response; usage: Record<string, unknown> | null }> {
+): Promise<{ response: Response; usage: Record<string, unknown> | null; generationId?: string }> {
   if (!token && target.provider !== "opencode") {
     return {
       response: new Response(
@@ -300,6 +300,7 @@ export async function forwardSystemOne(
   }
   return {
     response: new Response(JSON.stringify(result), { status: upstream.status, headers }),
+    ...(typeof result.id === "string" ? {generationId:result.id} : {}),
     usage:
       result.usage && typeof result.usage === "object" && !Array.isArray(result.usage)
         ? (result.usage as Record<string, unknown>)

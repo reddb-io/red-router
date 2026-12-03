@@ -71,6 +71,7 @@ fn has_credential_attribute_name(name: &str) -> bool {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatUsage {
+    pub supplier_charge: Option<Value>,
     pub input: u64,
     pub output: u64,
     pub reasoning: u64,
@@ -79,6 +80,59 @@ pub struct ChatUsage {
 }
 
 impl ChatUsage {
+    /// Keep the response charge separate from the router's quota estimate.
+    pub(crate) fn attach_supplier_charge(
+        &self,
+        provider: &str,
+        snapshot: Option<String>,
+    ) -> Result<Option<String>, &'static str> {
+        let Some(receipt) = self
+            .supplier_charge
+            .as_ref()
+            .filter(|_| provider == "openrouter")
+        else {
+            return Ok(snapshot);
+        };
+        let mut prices: Value = snapshot
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|_| "invalid pricing snapshot")?
+            .unwrap_or_else(|| serde_json::json!({}));
+        prices["supplierCharge"] = receipt.clone();
+        Ok(Some(prices.to_string()))
+    }
+
+    fn supplier_charge(response: &Value) -> Option<Value> {
+        let cost = response.pointer("/usage/cost")?;
+        let usd = match cost {
+            Value::Number(n) => n.as_f64()?.to_string(),
+            Value::String(s) => s.clone(),
+            _ => return None,
+        };
+        let (whole, fraction) = usd.split_once('.').unwrap_or((&usd, ""));
+        if whole.is_empty()
+            || whole.len() > 12
+            || (whole.len() > 1 && whole.starts_with('0'))
+            || fraction.len() > 18
+            || usd.ends_with('.')
+            || !whole
+                .bytes()
+                .chain(fraction.bytes())
+                .all(|c| c.is_ascii_digit())
+        {
+            return None;
+        }
+        let mut receipt = serde_json::json!({"source":"openrouter-response","usd":usd});
+        if let Some(id) = response["id"]
+            .as_str()
+            .filter(|id| !id.is_empty() && id.len() <= 200)
+        {
+            receipt["generationId"] = id.into();
+        }
+        Some(receipt)
+    }
+
     /// Parse a completed OpenAI-compatible response. Missing or inconsistent
     /// accounting must not be interpreted as free usage.
     pub fn from_response(response: &Value) -> Result<Self, &'static str> {
@@ -121,6 +175,7 @@ impl ChatUsage {
             return Err("inconsistent token details");
         }
         let result = Self {
+            supplier_charge: Self::supplier_charge(response),
             input,
             output,
             reasoning,
@@ -158,6 +213,7 @@ impl ChatUsage {
         }
         let input = prompt.or(total).ok_or("embedding token usage is missing")?;
         let result = Self {
+            supplier_charge: Self::supplier_charge(response),
             input,
             output: 0,
             reasoning: 0,
@@ -216,6 +272,7 @@ impl ChatUsage {
             return Err("inconsistent responses token details");
         }
         let result = Self {
+            supplier_charge: Self::supplier_charge(response),
             input,
             output,
             reasoning,
@@ -253,6 +310,7 @@ impl ChatUsage {
             .and_then(|tokens| tokens.checked_add(cache_creation))
             .ok_or("token usage overflow")?;
         let result = Self {
+            supplier_charge: Self::supplier_charge(response),
             input,
             output,
             reasoning: 0,
@@ -298,6 +356,7 @@ impl ChatUsage {
             }
         }
         let result = Self {
+            supplier_charge: Self::supplier_charge(response),
             input,
             output,
             reasoning,
@@ -316,6 +375,22 @@ impl ChatUsage {
             .filter(|n| *n <= i64::MAX as u64)
             .ok_or("token usage overflow")
     }
+}
+
+pub(crate) fn split_supplier_snapshot(mut prices: Option<Value>) -> (Option<Value>, Option<Value>) {
+    let receipt = prices
+        .as_mut()
+        .and_then(Value::as_object_mut)
+        .and_then(|object| object.remove("supplierCharge"));
+    if receipt.is_some()
+        && prices
+            .as_ref()
+            .and_then(Value::as_object)
+            .is_some_and(|p| p.is_empty())
+    {
+        prices = None;
+    }
+    (prices, receipt)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -479,7 +554,10 @@ async fn record_usage(
     let pricing_known = i64::from(event.prices.is_some());
     let unit_price_input = event.prices.map_or(0.0, |prices| prices.input);
     let unit_price_output = event.prices.map_or(0.0, |prices| prices.output);
-    let pricing_snapshot = ledger_pricing_snapshot(event.prices, event.timestamp_ms)?;
+    let pricing_snapshot = event.usage.attach_supplier_charge(
+        event.provider,
+        ledger_pricing_snapshot(event.prices, event.timestamp_ms)?,
+    )?;
     let usage_attributes = usage_attributes.json();
     let input = i64::try_from(event.usage.input).map_err(|_| "invalid token usage")?;
     let output = i64::try_from(event.usage.output).map_err(|_| "invalid token usage")?;
@@ -637,6 +715,28 @@ mod tests {
     use super::*;
     use serde_json::json;
     use sqlx::sqlite::SqlitePoolOptions;
+
+    #[test]
+    fn supplier_receipts_survive_without_a_catalog_price() {
+        let usage = ChatUsage::from_response(&json!({"id":"gen-1","usage":{
+            "prompt_tokens":1, "completion_tokens":2, "cost":0.0000000123
+        }}))
+        .unwrap();
+        let stored = usage
+            .attach_supplier_charge("openrouter", None)
+            .unwrap()
+            .unwrap();
+        let (prices, receipt) = split_supplier_snapshot(serde_json::from_str(&stored).unwrap());
+        assert!(prices.is_none());
+        assert_eq!(
+            receipt.unwrap(),
+            json!({"source":"openrouter-response","usd":"0.0000000123","generationId":"gen-1"})
+        );
+        assert!(usage
+            .attach_supplier_charge("openai", None)
+            .unwrap()
+            .is_none());
+    }
 
     async fn accounting_database() -> SqlitePool {
         let pool = SqlitePoolOptions::new()
@@ -923,6 +1023,7 @@ mod tests {
             assert_eq!(
                 ChatUsage::from_embedding_response(&response).unwrap(),
                 ChatUsage {
+                    supplier_charge: None,
                     input: 42,
                     output: 0,
                     reasoning: 0,
@@ -955,6 +1056,7 @@ mod tests {
         assert_eq!(
             usage,
             ChatUsage {
+                supplier_charge: None,
                 input: 10,
                 output: 5,
                 reasoning: 4,
@@ -985,6 +1087,7 @@ mod tests {
         assert_eq!(
             anthropic,
             ChatUsage {
+                supplier_charge: None,
                 input: 12,
                 output: 4,
                 reasoning: 0,
@@ -1003,6 +1106,7 @@ mod tests {
         assert_eq!(
             gemini,
             ChatUsage {
+                supplier_charge: None,
                 input: 10,
                 output: 6,
                 reasoning: 2,

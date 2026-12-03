@@ -15,6 +15,7 @@ const { aggregateUsageSink } = await import("../../../src/lib/usageSinks/engine.
 const { snapshotModelPricing } = await import("../../../src/lib/usage/pricingSnapshot.ts");
 const { windowPayload } = await import("../../../src/lib/usageSinks/payloads.ts");
 const { listCostedUsageAfter } = await import("../../../src/lib/db/usageSinks.ts");
+const { responseCharge } = await import("../../../src/lib/usage/supplierCharge.ts");
 
 after(() => {
   resetDbInstance();
@@ -40,6 +41,15 @@ test("all token prices survive recording, a price change, restart and sink deliv
 });
 
 test("missing historical prices stay null and zero-priced cache remains zero", () => {
+  assert.equal(responseCharge("openrouter", {usage:{}}), undefined);
+  assert.equal(responseCharge("other", {usage:{cost:0}}), undefined);
+  assert.equal(responseCharge("openrouter", {usage:{cost:0}})?.usd, "0");
+  const receipt = responseCharge("openrouter", {id:"gen-receipt", usage:{cost:1.23e-8}});
+  assert.deepEqual(receipt, {source:"openrouter-response", usd:"0.0000000123", generationId:"gen-receipt"});
+  recordLedgerEntry({apiKeyId:"key-receipt",provider:"openrouter",model:"new/model",amountUsd:8,supplierCharge:receipt});
+  const measured = listCostedUsageAfter(0, 100).find(row => row.apiKeyId === "key-receipt");
+  assert.deepEqual(measured?.supplierCharge,receipt);
+  assert.equal(measured?.pricingSnapshot,null);
   recordLedgerEntry({ apiKeyId: "key-old", provider: "fixture", model: "old", amountUsd: 0.01 });
   const row = listCostedUsageAfter(0, 100).find(row => row.apiKeyId === "key-old");
   assert.equal(row?.pricingSnapshot, null);
