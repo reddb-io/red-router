@@ -643,6 +643,7 @@ async fn one_combo_rotates_and_falls_back_across_all_three_clients() {
             "combos/shared-combo",
             serde_json::json!({
                 "protocol":"openai","strategy":"round-robin","fallback":true,
+                "connection_aware_expansion":{"enabled":true},
                 "targets":[
                     {"provider_id":"mix-openai","model":"gpt-mixed"},
                     {"kind":"provider-pool","provider_id":"anthropic","model":"claude-mixed"},

@@ -12376,7 +12376,7 @@ impl ControlPlane {
                 last_good: Arc::new(std::sync::atomic::AtomicUsize::new(
                     last_good.unwrap_or(crate::NO_ROUTE_TARGET),
                 )),
-                sticky: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                sticky: Arc::new(StdMutex::new(None)),
                 client_routes: Vec::new(),
                 shared_targets: Vec::new(),
                 shared_target_count,
@@ -14860,7 +14860,7 @@ pub(crate) fn direct_model_route(
         cursor: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         seed: crate::route_seed(requested),
         last_good: Arc::new(std::sync::atomic::AtomicUsize::new(crate::NO_ROUTE_TARGET)),
-        sticky: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+        sticky: Arc::new(StdMutex::new(None)),
         client_routes: Vec::new(),
         shared_targets: Vec::new(),
         shared_target_count: 0,

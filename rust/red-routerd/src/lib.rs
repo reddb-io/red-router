@@ -1009,9 +1009,9 @@ pub(crate) struct ModelRoute {
     cursor: Arc<AtomicUsize>,
     seed: usize,
     last_good: Arc<AtomicUsize>,
-    /// The round-robin sticky batch (legacy `rrStickyTargets`): the target
-    /// index plus one in the high half, its successes in the low half.
-    sticky: Arc<std::sync::atomic::AtomicU64>,
+    /// The shared round-robin batch (legacy `rrStickyTargets`). Completing a
+    /// batch updates the cursor and batch together under this lock.
+    sticky: Arc<std::sync::Mutex<Option<StickyBatch>>>,
     /// A combo's targets compiled again for the conversational clients of
     /// another protocol (`combo_protocols::retargets`), one route per client
     /// protocol. A legacy combo has no protocol: any client format reaches
@@ -1023,6 +1023,12 @@ pub(crate) struct ModelRoute {
     shared_targets: Vec<usize>,
     /// Size of the shared rotation's index space. Zero for independent routes.
     shared_target_count: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StickyBatch {
+    target: usize,
+    successes: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -1429,10 +1435,9 @@ impl ModelRoute {
     /// batch is open, else the rotation counter, which only a completed
     /// batch advances.
     fn sticky_round_robin_start(&self, eligible: &[&ModelTarget], sticky_limit: u32) -> usize {
-        let sticky = self.sticky.load(Ordering::Acquire);
-        let (target, successes) = ((sticky >> 32) as usize, sticky as u32);
-        if target > 0 && successes < sticky_limit {
-            if let Some(position) = self.shared_target(target - 1).and_then(|target| {
+        let sticky = self.sticky.lock().unwrap();
+        if let Some(batch) = sticky.filter(|batch| batch.successes < sticky_limit) {
+            if let Some(position) = self.shared_target(batch.target).and_then(|target| {
                 eligible
                     .iter()
                     .position(|candidate| std::ptr::eq(*candidate, target))
@@ -1467,12 +1472,10 @@ impl ModelRoute {
             return;
         };
         let index = self.shared_index(index);
-        let sticky = self.sticky.load(Ordering::Acquire);
-        let successes = if (sticky >> 32) as usize == index + 1 {
-            (sticky as u32).saturating_add(1)
-        } else {
-            1
-        };
+        let mut sticky = self.sticky.lock().unwrap();
+        let successes = sticky
+            .filter(|batch| batch.target == index)
+            .map_or(1, |batch| batch.successes.saturating_add(1));
         if successes >= sticky_limit {
             let next = if self.shared_target_count == 0 {
                 eligible
@@ -1486,12 +1489,12 @@ impl ModelRoute {
                 index + 1
             };
             self.cursor.store(next, Ordering::Relaxed);
-            self.sticky.store(0, Ordering::Release);
+            *sticky = None;
         } else {
-            self.sticky.store(
-                ((index as u64 + 1) << 32) | u64::from(successes),
-                Ordering::Release,
-            );
+            *sticky = Some(StickyBatch {
+                target: index,
+                successes,
+            });
         }
     }
 
@@ -3244,7 +3247,7 @@ impl ProxyState {
                             route_seed(alias)
                         },
                         last_good: Arc::new(AtomicUsize::new(NO_ROUTE_TARGET)),
-                        sticky: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                        sticky: Arc::new(std::sync::Mutex::new(None)),
                         client_routes: Vec::new(),
                         shared_targets: Vec::new(),
                         shared_target_count: 0,
@@ -17540,15 +17543,27 @@ mod client_route_tests {
         // The client's first target is the combo's second: the batch opens
         // there for both.
         client.record_round_robin_success(&client.targets[0], &client_eligible, 3);
-        assert_eq!(combo.sticky.load(Ordering::Acquire), (2 << 32) | 1);
+        assert_eq!(
+            *combo.sticky.lock().unwrap(),
+            Some(StickyBatch {
+                target: 1,
+                successes: 1
+            })
+        );
         assert_eq!(combo.sticky_round_robin_start(&combo_eligible, 3), 1);
         assert_eq!(client.sticky_round_robin_start(&client_eligible, 3), 0);
         // The combo serves the same target: one batch, counted together.
         combo.record_round_robin_success(&combo.targets[1], &combo_eligible, 3);
-        assert_eq!(combo.sticky.load(Ordering::Acquire), (2 << 32) | 2);
+        assert_eq!(
+            *combo.sticky.lock().unwrap(),
+            Some(StickyBatch {
+                target: 1,
+                successes: 2
+            })
+        );
         // The batch is full: the rotation moves past the served target.
         client.record_round_robin_success(&client.targets[0], &client_eligible, 3);
-        assert_eq!(combo.sticky.load(Ordering::Acquire), 0);
+        assert!(combo.sticky.lock().unwrap().is_none());
         assert_eq!(combo.cursor.load(Ordering::Relaxed), 2);
         assert_eq!(combo.sticky_round_robin_start(&combo_eligible, 3), 2);
         assert_eq!(client.sticky_round_robin_start(&client_eligible, 3), 1);
@@ -17572,6 +17587,30 @@ mod client_route_tests {
         assert_eq!(combo.selection_start(&combo_eligible, 1), 2);
         assert_eq!(combo.selection_start(&combo_eligible, 1), 0);
         assert_eq!(client.selection_start(&client_eligible, 1), 0);
+    }
+
+    #[tokio::test]
+    async fn concurrent_successes_from_both_client_routes_complete_one_batch() {
+        const SUCCESSES: u32 = 8;
+        let combo = combo(RouteStrategy::RoundRobin).await;
+        let client = client_route(&combo);
+        let gate = std::sync::Barrier::new(SUCCESSES as usize);
+        std::thread::scope(|scope| {
+            for (route, position) in [(&combo, 1), (&client, 0)]
+                .into_iter()
+                .cycle()
+                .take(SUCCESSES as usize)
+            {
+                let gate = &gate;
+                scope.spawn(move || {
+                    let eligible: Vec<_> = route.targets.iter().collect();
+                    gate.wait();
+                    route.record_round_robin_success(eligible[position], &eligible, SUCCESSES);
+                });
+            }
+        });
+        assert!(combo.sticky.lock().unwrap().is_none());
+        assert_eq!(combo.cursor.load(Ordering::Relaxed), 2);
     }
 
     #[tokio::test]
