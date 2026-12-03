@@ -951,14 +951,28 @@ different backend explicitly using `RED_ROUTER_DB_BACKEND` and a matching URL:
 Remote RedDB uses RedWire. `reds://` enables TLS with the bundled public WebPKI roots;
 `red://` is plaintext. Set `?ca=/absolute/path/ca.pem` on a `reds://` URL to trust a
 private CA. Authentication can be supplied as URL user/password or `?token=...`.
-Authenticated RedWire requires a server with the native-listener authentication
-fix, available in RedDB 1.28.15 and later. Upgrade affected remote servers before
-relying on that authentication boundary.
-Database connection strings can
-contain credentials; do not commit or log them. A selected backend that is
+The Rust client and remote server used for conformance are pinned to RedDB 1.46.4.
+Use the server's configured RedWire TLS listener port. Bun applications using
+`@reddb-io/client-bun` can read the same RedWire data.
+Database connection strings can contain credentials. Keep them out of source
+control and logs. A selected backend that is
 unavailable causes startup to fail, with no automatic switch to a local database.
 RedDB's known concurrent indexed-read issue remains under investigation; these
 settings are not yet suitable evidence of safe clustered operation.
+
+For `docker-compose.yml` and `docker-compose.prod.yml`, set both variables in
+`.env`, then recreate the service with `docker compose up -d` (add
+`-f docker-compose.prod.yml` before `up` for production). For `red-router serve`
+or `red-routerd`, export the variables in the process environment. Use a dedicated
+database for a new installation. Changing the connection selects the data already
+at the destination. Existing local data needs a separate migration.
+PostgreSQL supports `?sslmode=verify-full` and, for a private CA,
+`&sslrootcert=/path/to/ca.pem`. Mount CA files read-only where the daemon can
+read them. The Rust usage ledger and native token and spend quotas require SQLite.
+
+When upgrading an existing RedDB installation, upgrade all router replicas together.
+The router reads previously saved runtime settings and writes subsequent changes to
+`redrouter_runtime_settings_v3`. Older router binaries read the earlier settings table.
 
 An existing `red-router.rdb` from the previous default is not migrated. If it is
 present and the default SQLite file is absent, startup requires an explicit backend

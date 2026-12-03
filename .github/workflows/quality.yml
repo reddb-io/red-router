@@ -18,6 +18,7 @@ concurrency:
   cancel-in-progress: true
 env:
   CI_NODE_VERSION: "24"
+  REDDB_VERSION: "1.46.4"
   NEXT_TELEMETRY_DISABLED: "1"
   DISABLE_SQLITE_AUTO_BACKUP: "true"
   OMNIROUTE_SKIP_SYSTEM_TRUST: "1"
@@ -120,8 +121,8 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl --fail --location --retry 3 -o red-linux-x86_64-static https://github.com/reddb-io/reddb/releases/download/v1.28.13/red-linux-x86_64-static
-          curl --fail --location --retry 3 -o SHA256SUMS https://github.com/reddb-io/reddb/releases/download/v1.28.13/SHA256SUMS
+          curl --fail --location --retry 3 -o red-linux-x86_64-static "https://github.com/reddb-io/reddb/releases/download/v${REDDB_VERSION}/red-linux-x86_64-static"
+          curl --fail --location --retry 3 -o SHA256SUMS "https://github.com/reddb-io/reddb/releases/download/v${REDDB_VERSION}/SHA256SUMS"
           awk '$2 == "red-linux-x86_64-static" { print; found = 1 } END { if (!found) exit 1 }' SHA256SUMS > red.sha256
           sha256sum --check red.sha256
           chmod +x red-linux-x86_64-static
@@ -373,8 +374,8 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl --fail --location --retry 3 -o red-linux-x86_64-static https://github.com/reddb-io/reddb/releases/download/v1.28.13/red-linux-x86_64-static
-          curl --fail --location --retry 3 -o SHA256SUMS https://github.com/reddb-io/reddb/releases/download/v1.28.13/SHA256SUMS
+          curl --fail --location --retry 3 -o red-linux-x86_64-static "https://github.com/reddb-io/reddb/releases/download/v${REDDB_VERSION}/red-linux-x86_64-static"
+          curl --fail --location --retry 3 -o SHA256SUMS "https://github.com/reddb-io/reddb/releases/download/v${REDDB_VERSION}/SHA256SUMS"
           awk '$2 == "red-linux-x86_64-static" { print; found = 1 } END { if (!found) exit 1 }' SHA256SUMS > routing.sha256
           sha256sum --check routing.sha256
           chmod +x red-linux-x86_64-static

@@ -36,7 +36,6 @@ describe("Rust production entrypoint", () => {
 
     assert.ok(service);
     assert.match(service, /dockerfile: Dockerfile\.rust/);
-    assert.match(service, /RED_ROUTER_DB_BACKEND=sqlite/);
     assert.match(service, /RED_ROUTER_SPA_DIR=\/app\/dashboard/);
     assert.ok(service.includes("${APP_BIND_HOST:-127.0.0.1}"));
     assert.doesNotMatch(service, /profiles:/);
@@ -44,8 +43,15 @@ describe("Rust production entrypoint", () => {
 
     const productionCompose = await read("docker-compose.prod.yml");
     assert.match(productionCompose, /dockerfile: Dockerfile\.rust/);
-    assert.match(productionCompose, /RED_ROUTER_DB_BACKEND=sqlite/);
     assert.doesNotMatch(productionCompose, /node|next|runner-cli/i);
+    for (const manifest of [service, productionCompose]) {
+      assert.ok(manifest.includes("RED_ROUTER_DB_BACKEND=${RED_ROUTER_DB_BACKEND:-sqlite}"));
+      assert.ok(
+        manifest.includes(
+          "RED_ROUTER_DATABASE_URL=${RED_ROUTER_DATABASE_URL:-sqlite:///app/data/red-router.sqlite}"
+        )
+      );
+    }
   });
 
   it("keeps Node and Next.js out of the Rust runtime image", async () => {

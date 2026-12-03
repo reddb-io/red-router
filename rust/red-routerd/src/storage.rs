@@ -269,13 +269,25 @@ const LIST_RESILIENCE: &str = "SELECT provider_id, rate_limit_scope, revision FR
 const UPSERT_RESILIENCE: &str = "INSERT INTO redrouter_provider_resilience (record_id, provider_id, rate_limit_scope, revision) VALUES ($1,$2,$3,$4) ON CONFLICT (record_id) DO UPDATE SET rate_limit_scope = $3";
 const DELETE_RESILIENCE: &str = "DELETE FROM redrouter_provider_resilience WHERE provider_id = $1";
 // Versioning avoids ALTER TABLE assumptions across SQLite, Postgres and RedDB.
-// Keep the pre-cooldown shape as a read-only migration source and rollback
-// target; new writes are authoritative in v2.
+// Keep the pre-cooldown shape as a read-only migration source.
 const CREATE_RUNTIME_SETTINGS_LEGACY: &str = "CREATE TABLE IF NOT EXISTS redrouter_runtime_settings (id BIGINT PRIMARY KEY, quota_preflight_enabled BIGINT NOT NULL, quota_preflight_threshold_ppm BIGINT NOT NULL, revision BIGINT NOT NULL)";
-const READ_RUNTIME_SETTINGS_LEGACY: &str = "SELECT quota_preflight_enabled, quota_preflight_threshold_ppm, revision FROM redrouter_runtime_settings WHERE id = 1";
-const CREATE_RUNTIME_SETTINGS: &str = "CREATE TABLE IF NOT EXISTS redrouter_runtime_settings_v2 (id BIGINT PRIMARY KEY, quota_preflight_enabled BIGINT NOT NULL, quota_preflight_threshold_ppm BIGINT NOT NULL, oauth_cooldown_base_ms BIGINT NOT NULL, oauth_cooldown_retry_hints BIGINT NOT NULL, oauth_cooldown_max_backoff_steps BIGINT NOT NULL, apikey_cooldown_base_ms BIGINT NOT NULL, apikey_cooldown_retry_hints BIGINT NOT NULL, apikey_cooldown_max_backoff_steps BIGINT NOT NULL, oauth_breaker_failure_threshold BIGINT NOT NULL, oauth_breaker_degradation_threshold BIGINT NOT NULL, oauth_breaker_reset_timeout_ms BIGINT NOT NULL, apikey_breaker_failure_threshold BIGINT NOT NULL, apikey_breaker_degradation_threshold BIGINT NOT NULL, apikey_breaker_reset_timeout_ms BIGINT NOT NULL, revision BIGINT NOT NULL)";
-const READ_RUNTIME_SETTINGS: &str = "SELECT quota_preflight_enabled, quota_preflight_threshold_ppm, oauth_cooldown_base_ms, oauth_cooldown_retry_hints, oauth_cooldown_max_backoff_steps, apikey_cooldown_base_ms, apikey_cooldown_retry_hints, apikey_cooldown_max_backoff_steps, oauth_breaker_failure_threshold, oauth_breaker_degradation_threshold, oauth_breaker_reset_timeout_ms, apikey_breaker_failure_threshold, apikey_breaker_degradation_threshold, apikey_breaker_reset_timeout_ms, revision FROM redrouter_runtime_settings_v2 WHERE id = 1";
-const UPSERT_RUNTIME_SETTINGS: &str = "INSERT INTO redrouter_runtime_settings_v2 (id, quota_preflight_enabled, quota_preflight_threshold_ppm, oauth_cooldown_base_ms, oauth_cooldown_retry_hints, oauth_cooldown_max_backoff_steps, apikey_cooldown_base_ms, apikey_cooldown_retry_hints, apikey_cooldown_max_backoff_steps, oauth_breaker_failure_threshold, oauth_breaker_degradation_threshold, oauth_breaker_reset_timeout_ms, apikey_breaker_failure_threshold, apikey_breaker_degradation_threshold, apikey_breaker_reset_timeout_ms, revision) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT (id) DO UPDATE SET quota_preflight_enabled = $1, quota_preflight_threshold_ppm = $2, oauth_cooldown_base_ms = $3, oauth_cooldown_retry_hints = $4, oauth_cooldown_max_backoff_steps = $5, apikey_cooldown_base_ms = $6, apikey_cooldown_retry_hints = $7, apikey_cooldown_max_backoff_steps = $8, oauth_breaker_failure_threshold = $9, oauth_breaker_degradation_threshold = $10, oauth_breaker_reset_timeout_ms = $11, apikey_breaker_failure_threshold = $12, apikey_breaker_degradation_threshold = $13, apikey_breaker_reset_timeout_ms = $14, revision = $15";
+// RedDB 1.46.4's equality shortcut can miss a stored BIGINT primary key.
+// IN selects the logical singleton for both existing settings table versions.
+const READ_RUNTIME_SETTINGS_LEGACY: &str = "SELECT quota_preflight_enabled, quota_preflight_threshold_ppm, revision FROM redrouter_runtime_settings WHERE id IN (1)";
+// RedDB 1.46.4 needs INTEGER for conflict detection on a numeric primary key.
+// Preserve existing BIGINT settings as a read source and write new RedDB settings
+// to a versioned table. SQLite and PostgreSQL continue using the existing table.
+macro_rules! runtime_settings_table {
+    ($module:ident, $table:literal, $key:literal) => {
+        mod $module {
+            pub(super) const CREATE: &str = concat!("CREATE TABLE IF NOT EXISTS ", $table, " (id ", $key, " PRIMARY KEY, quota_preflight_enabled BIGINT NOT NULL, quota_preflight_threshold_ppm BIGINT NOT NULL, oauth_cooldown_base_ms BIGINT NOT NULL, oauth_cooldown_retry_hints BIGINT NOT NULL, oauth_cooldown_max_backoff_steps BIGINT NOT NULL, apikey_cooldown_base_ms BIGINT NOT NULL, apikey_cooldown_retry_hints BIGINT NOT NULL, apikey_cooldown_max_backoff_steps BIGINT NOT NULL, oauth_breaker_failure_threshold BIGINT NOT NULL, oauth_breaker_degradation_threshold BIGINT NOT NULL, oauth_breaker_reset_timeout_ms BIGINT NOT NULL, apikey_breaker_failure_threshold BIGINT NOT NULL, apikey_breaker_degradation_threshold BIGINT NOT NULL, apikey_breaker_reset_timeout_ms BIGINT NOT NULL, revision BIGINT NOT NULL)");
+            pub(super) const READ: &str = concat!("SELECT quota_preflight_enabled, quota_preflight_threshold_ppm, oauth_cooldown_base_ms, oauth_cooldown_retry_hints, oauth_cooldown_max_backoff_steps, apikey_cooldown_base_ms, apikey_cooldown_retry_hints, apikey_cooldown_max_backoff_steps, oauth_breaker_failure_threshold, oauth_breaker_degradation_threshold, oauth_breaker_reset_timeout_ms, apikey_breaker_failure_threshold, apikey_breaker_degradation_threshold, apikey_breaker_reset_timeout_ms, revision FROM ", $table, " WHERE id IN (1)");
+            pub(super) const UPSERT: &str = concat!("INSERT INTO ", $table, " (id, quota_preflight_enabled, quota_preflight_threshold_ppm, oauth_cooldown_base_ms, oauth_cooldown_retry_hints, oauth_cooldown_max_backoff_steps, apikey_cooldown_base_ms, apikey_cooldown_retry_hints, apikey_cooldown_max_backoff_steps, oauth_breaker_failure_threshold, oauth_breaker_degradation_threshold, oauth_breaker_reset_timeout_ms, apikey_breaker_failure_threshold, apikey_breaker_degradation_threshold, apikey_breaker_reset_timeout_ms, revision) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT (id) DO UPDATE SET quota_preflight_enabled = $1, quota_preflight_threshold_ppm = $2, oauth_cooldown_base_ms = $3, oauth_cooldown_retry_hints = $4, oauth_cooldown_max_backoff_steps = $5, apikey_cooldown_base_ms = $6, apikey_cooldown_retry_hints = $7, apikey_cooldown_max_backoff_steps = $8, oauth_breaker_failure_threshold = $9, oauth_breaker_degradation_threshold = $10, oauth_breaker_reset_timeout_ms = $11, apikey_breaker_failure_threshold = $12, apikey_breaker_degradation_threshold = $13, apikey_breaker_reset_timeout_ms = $14, revision = $15");
+        }
+    };
+}
+runtime_settings_table!(runtime_v2, "redrouter_runtime_settings_v2", "BIGINT");
+runtime_settings_table!(runtime_reddb, "redrouter_runtime_settings_v3", "INTEGER");
 const CREATE_OIDC: &str = "CREATE TABLE IF NOT EXISTS redrouter_control_oidc (id INTEGER PRIMARY KEY, enabled BIGINT NOT NULL, issuer TEXT NOT NULL, audience TEXT NOT NULL, jwks_uri TEXT NOT NULL, required_claims_json TEXT NOT NULL, allowed_subjects_json TEXT NOT NULL, revision BIGINT NOT NULL)";
 const READ_OIDC: &str = "SELECT enabled, issuer, audience, jwks_uri, required_claims_json, allowed_subjects_json, revision FROM redrouter_control_oidc WHERE id = 1";
 const UPSERT_OIDC: &str = "INSERT INTO redrouter_control_oidc (id, enabled, issuer, audience, jwks_uri, required_claims_json, allowed_subjects_json, revision) VALUES (1,$1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO UPDATE SET enabled = $1, issuer = $2, audience = $3, jwks_uri = $4, required_claims_json = $5, allowed_subjects_json = $6, revision = $7";
@@ -882,7 +894,8 @@ impl Database {
                         CREATE_AVAILABILITY,
                         CREATE_RESILIENCE,
                         CREATE_RUNTIME_SETTINGS_LEGACY,
-                        CREATE_RUNTIME_SETTINGS,
+                        runtime_v2::CREATE,
+                        runtime_reddb::CREATE,
                         CREATE_OIDC,
                         CREATE_OIDC_BROWSER,
                         CREATE_MODEL_CATALOG,
@@ -1052,7 +1065,8 @@ impl Database {
                 db.remote_schema_query(CREATE_RESILIENCE).await?;
                 db.remote_schema_query(CREATE_RUNTIME_SETTINGS_LEGACY)
                     .await?;
-                db.remote_schema_query(CREATE_RUNTIME_SETTINGS).await?;
+                db.remote_schema_query(runtime_v2::CREATE).await?;
+                db.remote_schema_query(runtime_reddb::CREATE).await?;
                 db.remote_schema_query(CREATE_OIDC).await?;
                 db.remote_schema_query(CREATE_OIDC_BROWSER).await?;
                 db.remote_schema_query(CREATE_MODEL_CATALOG).await?;
@@ -1185,7 +1199,7 @@ impl Database {
                     CREATE_AVAILABILITY,
                     CREATE_RESILIENCE,
                     CREATE_RUNTIME_SETTINGS_LEGACY,
-                    CREATE_RUNTIME_SETTINGS,
+                    runtime_v2::CREATE,
                     CREATE_OIDC,
                     CREATE_OIDC_BROWSER,
                     CREATE_MODEL_CATALOG,
@@ -4611,8 +4625,23 @@ impl Database {
     }
 
     pub async fn runtime_settings(&self) -> Result<Option<StoredRuntimeSettings>, &'static str> {
-        let current = match self {
-            Self::Sql(pool) => sqlx::query(READ_RUNTIME_SETTINGS)
+        if !matches!(self, Self::Sql(_)) {
+            if let Some(current) = self.read_runtime_settings(runtime_reddb::READ).await? {
+                return Ok(Some(current));
+            }
+        }
+        if let Some(current) = self.read_runtime_settings(runtime_v2::READ).await? {
+            return Ok(Some(current));
+        }
+        self.legacy_runtime_settings().await
+    }
+
+    async fn read_runtime_settings(
+        &self,
+        query: &'static str,
+    ) -> Result<Option<StoredRuntimeSettings>, &'static str> {
+        match self {
+            Self::Sql(pool) => sqlx::query(query)
                 .fetch_optional(pool)
                 .await
                 .map_err(|_| "cannot read runtime settings")?
@@ -4620,7 +4649,7 @@ impl Database {
                 .map(read_sql_runtime_settings)
                 .transpose(),
             Self::Remote(_) => self
-                .remote_query(READ_RUNTIME_SETTINGS, &[])
+                .remote_query(query, &[])
                 .await?
                 .rows
                 .first()
@@ -4628,18 +4657,14 @@ impl Database {
                 .transpose(),
             #[cfg(feature = "reddb-embedded")]
             Self::Embedded { db, .. } => db
-                .query(READ_RUNTIME_SETTINGS)
+                .query(query)
                 .await
                 .map_err(|_| "cannot read runtime settings")?
                 .rows
                 .first()
                 .map(read_reddb_runtime_settings)
                 .transpose(),
-        }?;
-        if current.is_some() {
-            return Ok(current);
         }
-        self.legacy_runtime_settings().await
     }
 
     async fn legacy_runtime_settings(&self) -> Result<Option<StoredRuntimeSettings>, &'static str> {
@@ -4679,7 +4704,7 @@ impl Database {
         let apikey_retry_hints = i64::from(settings.apikey_cooldown_retry_hints);
         match self {
             Self::Sql(pool) => {
-                sqlx::query(UPSERT_RUNTIME_SETTINGS)
+                sqlx::query(runtime_v2::UPSERT)
                     .bind(enabled)
                     .bind(settings.quota_preflight_threshold_ppm)
                     .bind(settings.oauth_cooldown_base_ms)
@@ -4701,7 +4726,7 @@ impl Database {
             }
             Self::Remote(_) => {
                 self.remote_query(
-                    UPSERT_RUNTIME_SETTINGS,
+                    runtime_reddb::UPSERT,
                     &runtime_settings_params(
                         settings,
                         enabled,
@@ -4714,7 +4739,7 @@ impl Database {
             #[cfg(feature = "reddb-embedded")]
             Self::Embedded { db, .. } => {
                 db.query_with(
-                    UPSERT_RUNTIME_SETTINGS,
+                    runtime_reddb::UPSERT,
                     runtime_settings_params(
                         settings,
                         enabled,
@@ -5214,11 +5239,11 @@ impl Database {
         let connection = guard.as_mut().ok_or("database connection is closed")?;
         match tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            connection.query_with(sql, params),
+            connection.query_envelope_json(sql, params),
         )
         .await
         {
-            Ok(Ok(result)) => Ok(result),
+            Ok(Ok(envelope)) => Ok(decode_redwire_rows(envelope)),
             _ => {
                 *guard = None;
                 Err("database operation failed")
@@ -5253,6 +5278,33 @@ impl Database {
             }
         }
     }
+}
+
+fn decode_redwire_rows(mut envelope: serde_json::Value) -> reddb_client::QueryResult {
+    // RedWire tags i64s outside the JSON safe-integer range. Decode them before
+    // the SDK flattens objects into strings, while preserving literal TEXT.
+    if let Some(records) = envelope
+        .pointer_mut("/result/records")
+        .and_then(|v| v.as_array_mut())
+    {
+        for row in records {
+            if let Some(fields) = row.get_mut("values").and_then(|v| v.as_object_mut()) {
+                for value in fields.values_mut() {
+                    let Some(tag) = value.as_object().filter(|tag| tag.len() == 1) else {
+                        continue;
+                    };
+                    if let Some(integer) = tag
+                        .get("$int")
+                        .and_then(|v| v.as_str())
+                        .and_then(|v| v.parse::<i64>().ok())
+                    {
+                        *value = integer.into();
+                    }
+                }
+            }
+        }
+    }
+    reddb_client::QueryResult::from_envelope(envelope)
 }
 
 async fn migrate_sqlite_usage_schema(pool: &AnyPool) -> Result<(), &'static str> {

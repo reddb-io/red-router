@@ -13,8 +13,8 @@ services:
     environment:
       - RED_ROUTER_LISTEN=0.0.0.0:${DASHBOARD_PORT:-25050}
       - RED_ROUTER_ALLOW_REMOTE_LISTEN=1
-      - RED_ROUTER_DB_BACKEND=sqlite
-      - RED_ROUTER_DATABASE_URL=sqlite:///app/data/red-router.sqlite
+      - RED_ROUTER_DB_BACKEND=${RED_ROUTER_DB_BACKEND:-sqlite}
+      - RED_ROUTER_DATABASE_URL=${RED_ROUTER_DATABASE_URL:-sqlite:///app/data/red-router.sqlite}
       - RED_ROUTER_SPA_DIR=/app/dashboard
       - RED_ROUTER_ADMIN_KEY=${RED_ROUTER_ADMIN_KEY:-}
       - STORAGE_ENCRYPTION_KEY=${STORAGE_ENCRYPTION_KEY:-}

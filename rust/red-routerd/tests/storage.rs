@@ -462,7 +462,8 @@ async fn exercise(backend: Backend, url: &str) {
     let resilience = StoredResilience {
         provider_id: "first".into(),
         rate_limit_scope: "model".into(),
-        revision: 13,
+        // Control-plane revisions use nanoseconds, beyond JSON's safe integer range.
+        revision: 1_796_298_460_617_478_001,
     };
     db.upsert_provider_resilience(&resilience).await.unwrap();
     assert_eq!(
@@ -487,6 +488,20 @@ async fn exercise(backend: Backend, url: &str) {
         revision: 14,
     };
     assert_eq!(db.runtime_settings().await.unwrap(), None);
+    let mut initial_settings = runtime_settings.clone();
+    initial_settings.revision -= 1;
+    if let Database::Remote(connection) = &db {
+        // Existing installations already have settings under the BIGINT key.
+        connection.lock().await.as_mut().unwrap().query_with(
+            "INSERT INTO redrouter_runtime_settings_v2 (id,quota_preflight_enabled,quota_preflight_threshold_ppm,oauth_cooldown_base_ms,oauth_cooldown_retry_hints,oauth_cooldown_max_backoff_steps,apikey_cooldown_base_ms,apikey_cooldown_retry_hints,apikey_cooldown_max_backoff_steps,oauth_breaker_failure_threshold,oauth_breaker_degradation_threshold,oauth_breaker_reset_timeout_ms,apikey_breaker_failure_threshold,apikey_breaker_degradation_threshold,apikey_breaker_reset_timeout_ms,revision) VALUES (1,1,20000,5000,0,8,3000,1,5,8,5,60000,12,7,30000,13)",
+            &[],
+        ).await.unwrap();
+        assert_eq!(
+            db.runtime_settings().await.unwrap(),
+            Some(initial_settings.clone())
+        );
+    }
+    db.upsert_runtime_settings(&initial_settings).await.unwrap();
     db.upsert_runtime_settings(&runtime_settings).await.unwrap();
     assert_eq!(
         db.runtime_settings().await.unwrap(),

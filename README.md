@@ -138,6 +138,14 @@ six hours apart with bounded deletion batches and existing page reclamation;
 large backlogs may require several passes. Full SQLite VACUUM keeps its separate
 schedule and can be run manually from the storage page.
 
+### Remote database for the Rust server
+
+The Rust daemon and its Compose services default to SQLite. To use an existing
+PostgreSQL or RedDB server, set `RED_ROUTER_DB_BACKEND` to `postgres` or
+`reddb-remote` and set `RED_ROUTER_DATABASE_URL` to the matching connection URL.
+The [database selection guide](rust/red-routerd/README.md#experimental-database-selection)
+covers TLS, credentials, container configuration and backend-specific limits.
+
 ## API surfaces
 
 These route implementations are present in the current source. Protocol and

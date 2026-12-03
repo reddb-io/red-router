@@ -8,7 +8,7 @@ const ROOT = path.resolve(import.meta.dirname, "../..");
 test("the Rust-only compose topology has no external proxy sidecars", () => {
   const compose = fs.readFileSync(path.join(ROOT, "docker-compose.yml"), "utf8");
   assert.doesNotMatch(compose, /cliproxyapi|qdrant|bifrost|redis/i);
-  assert.match(compose, /RED_ROUTER_DB_BACKEND=sqlite/);
+  assert.ok(compose.includes("RED_ROUTER_DB_BACKEND=${RED_ROUTER_DB_BACKEND:-sqlite}"));
 });
 
 test(".env.example retains legacy bind documentation for upgrade compatibility", () => {
