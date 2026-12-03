@@ -304,7 +304,9 @@ mod tests {
         assert!(!accepts_nested(chat, ProviderProtocol::OpenAiSpeech));
         // A single-family parent cannot take a combo that may hold others.
         assert!(!accepts_nested(ProviderProtocol::OpenAiToAnthropic, chat));
-        assert!(accepts_nested(
+        // A Messages combo may hold accounts of every conversational protocol,
+        // so a single-family parent cannot flatten it either.
+        assert!(!accepts_nested(
             ProviderProtocol::OpenAiToAnthropic,
             ProviderProtocol::Anthropic
         ));
