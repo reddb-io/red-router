@@ -1,0 +1,51 @@
+# Remote backend parity audit
+
+Status: first code-backed pass on `codex/remote-backend-parity`, based on the Rust router at `d37c0321` (2026-12-03). The target is one RedRouter product contract with SQLite for standalone use and PostgreSQL or RedDB for connected deployments. A backend-specific implementation may use different SQL or a native RedDB model, but must preserve the product result, ownership, isolation, durability and concurrency semantics. No durable operation may silently fall back to a local SQLite file when the selected authority is remote.
+
+## What has passed
+
+The compiled router's provider, client-key and combo storage conformance tests passed with disposable PostgreSQL and RedDB servers. The usage contract and HTTP gateway test passed locally with PostgreSQL 18.7 and RedDB 1.48.1: token and spend admission, shared budgets, usage settlement, reports, Chat JSON/streaming and model token-limit CRUD. These tests prove those scenarios, not complete product parity or multi-host capacity. See [usage storage evidence](USAGE_STORAGE.md).
+
+## Confirmed application gates
+
+These are restrictions in RedRouter's Rust repositories and routes. They do **not** establish that PostgreSQL or RedDB lacks the underlying data model.
+
+| Product behavior | PostgreSQL | RedDB remote | Code evidence / required migration |
+| --- | --- | --- | --- |
+| Record upstream attempts; search logs, summaries, latency and route explanations | Blocked | Blocked | `record_request_attempt` skips non-SQLite; `request_log_page`, `request_log_summary` and `request_latency_stats` reject them in `rust/red-routerd/src/control_plane.rs` near lines 5060–5140. Port the write, retention and query contract in `request_log.rs` and initialize its schema for both. |
+| Managed usage exports and sink delivery | Blocked by configuration gate | Blocked by configuration and event reader | `resolve_usage_export` in `control_plane.rs` near line 10676 requires SQLite; `usage_export_events` in `storage.rs` near line 2772 has no RedDB branch. Export sink types include BigQuery, webhook, RedDB, SQS and Kafka. Audit outbox/export is a separate feature with different backend support. |
+| Provider OAuth refresh and credential rotation | Blocked | Blocked | Lease, status CAS and credential rotation in `storage.rs` near lines 2132–2320 require SQLite. Port the atomic generation compare/update and lease recovery, retaining encrypted credentials. |
+| Scheduled/manual catalog refresh and synced model inventory | Blocked | Blocked | Catalog lease methods in `storage.rs` near lines 2209–2250 require SQLite; `synced_models_storage.rs` near line 108 rejects remote databases. Manual provider/model configuration has separate, already remote-capable paths. |
+| Synced pricing layers and some unit-price inputs | Partial | Partial | `pricing.rs` near line 188 reads the `key_value` synced layers only on SQLite. Remote operator pricing exists; the upstream-synced layers need repositories and source precedence conformance. |
+| Legacy quota pools and quota-exclusive virtual models | Blocked | Blocked | `quota_share_store` in `quota_share.rs` near line 452 intentionally exposes the SQLite-only quota-pool tables. This is distinct from the native token/spend quotas that passed remotely. |
+| Outbound proxy registry, assignments, rotation and settings | Blocked | Blocked | The five `proxy_registry` schema objects are in the SQLite-only initialization block of `storage.rs` near line 1309; `proxy_registry.rs` reads them through a SQL pool. A PostgreSQL gateway test logged a missing `redrouter_proxy_settings` table and took the direct-route fallback. Porting just the settings table would leave proxy selection and rotation incomplete. |
+| Routing profiles, provider rules and model activation | Blocked or partial; conformance needed per route | Blocked or partial; conformance needed per route | The routing profile schema is SQLite-only (`routing_api.rs`); `provider_rules_storage.rs` and `provider_models_storage.rs` contain explicit SQLite gates. Some base provider/model records already persist remotely, so audit each feature independently. |
+
+## SQLite-only schema initialization needing behavioral audit
+
+The `if backend == Backend::Sqlite` block in `rust/red-routerd/src/storage.rs` near lines 1278–1390 contains **106 schema statements across 35 module groups**. Some of these modules have a separate remote-capable base table; the SQLite block can add indexes, defaults or extra tables. Each statement needs a remote equivalent or an explicit explanation that the product behavior is node-local. The list identifies audit targets, not 35 proven broken routes:
+
+| Area | SQLite-initialized modules |
+| --- | --- |
+| Request and routing operations | `request_log`, `routing_api`, `session_leases`, `response_cache_store`, `compression_ccr`, `compression_analytics`, `guardrail_events`, `provider_rules_storage`, `provider_models_storage`, `synced_models_storage` |
+| Client and tenant operations | `registered_keys`, `tenant_users`, `tenant_profiles`, `quota_pools`, `quota_schedules`, `quota_share`, `proxy_registry`, `proxy_subscriptions`, `relay`, `cli_tokens` |
+| File, media and asynchronous work | `files_api`, `batches_api`, `video_jobs`, `a2a_tasks`, `conductor_api`, `cloud_agents_api`, `webhooks`, `log_export`, `usage_outbox` |
+| Memory, tools and extensions | `memories`, `memory_vectors`, `mcp_server`, `plugins_api`, `skill_registry`, `tool_fence` |
+
+`sql_pool()` also appears in 51 Rust source modules, including `fallback_chains`, `learned_queue_limits`, `mcp_catalog`, `prometheus_metrics`, `provider_groups`, `provider_models` and `tenant_portal`, which are not all represented by the SQLite schema list. Those call sites require method-level review. This is a first pass and is not an exhaustive parity certification.
+
+The TypeScript-to-Rust feature migration is a separate parity axis. Its open functions are tracked in [Rustify open work](RUSTIFY_OPEN_WORK.md). Those functions need a Rust implementation **and** three-backend persistence conformance when they own durable state.
+
+## RedDB documentation and observed behavior
+
+The [v1.48.1 public surface matrix](https://github.com/reddb-io/reddb/blob/v1.48.1/docs/conformance/public-surface-contract-matrix.json) marks the complete native time-series readback promise unsupported over RedWire. That is a broad contract status. Direct SQL over RedWire on the v1.48.1 binary accepted `CREATE TIMESERIES`, inserts, simple reads and `CREATE HYPERTABLE ... CHUNK_INTERVAL '1d'`; [the direct responses](REDDB_1481_DOC_PROBE.jsonl) are retained. The latter syntax matches the [tagged README](https://github.com/reddb-io/reddb/blob/v1.48.1/README.md). The live [time-series page](https://reddb.io/p/dbaas/models/time-series) instead shows `CREATE TIMESERIES ... CHUNK INTERVAL 1 d`; this form failed to parse locally. `GROUP BY` over a `time_bucket` alias failed in the tested query, while a numeric timestamp-bucket aggregation worked. A materialized view stayed empty after inserts into two day buckets in the tested scenario. These are version-specific SQL and documentation observations. They do not justify declaring RedDB incapable of providing RedRouter's request logs, quotas or other repository contracts.
+
+## Delivery rule and order
+
+1. Define the observable contract and a three-backend test for each durable domain. Preserve tenant scope, stable ordering, encryption, idempotency, exact accounting and concurrent-write outcomes.
+2. Port request logs and managed usage exports first: they are generated on the inference path and are currently lost or unavailable remotely.
+3. Port OAuth rotation, catalog leases/inventory/pricing, outbound proxy selection and legacy quota pools with cross-replica contention tests. A missing schema or error must remain visible until the complete path is available.
+4. Audit the remaining 35 schema groups against actual routes; implement each domain on PostgreSQL and RedDB before calling the corresponding product feature remote-ready. Provide backend-native backup/restore and maintenance behavior where SQLite currently owns the operation.
+5. Re-run the same functional, restart, contention and performance fixtures on all three backends. A passing SQL statement or the presence of a RedDB model is not a full RedRouter feature test.
+
+To refresh the static inventory, run `rg -n 'requires SQLite|SQLite storage|is_sqlite\(\)' rust/red-routerd/src -g '*.rs'` and inspect the SQLite-only schema block in `rust/red-routerd/src/storage.rs`. Review callers and runtime tests before changing an item's status.

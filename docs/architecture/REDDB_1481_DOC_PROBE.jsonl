@@ -1,0 +1,8 @@
+{"q":"CREATE HYPERTABLE access_log TIME_COLUMN ts CHUNK_INTERVAL '1d' TTL '90d'","ok":true,"rows":[{"message":"hypertable 'access_log' created"}]}
+{"q":"CREATE TIMESERIES token_probe RETENTION 90 d","ok":true,"rows":[{"message":"timeseries 'token_probe' created (retention=7776000000ms)"}]}
+{"q":"CREATE MATERIALIZED VIEW token_rollup AS SELECT timestamp / 86400000000000 AS day, metric, SUM(value) AS tokens FROM token_probe GROUP BY day,metric","ok":true,"rows":[{"message":"materialized view token_rollup created"}]}
+{"q":"INSERT INTO token_probe (timestamp,metric,value,tags) VALUES (1796317051000000000,'tokens.input',3,JSON_PARSE('{\"tenant\":\"t1\"}'))","ok":true,"rows":[]}
+{"q":"SELECT * FROM token_rollup","ok":true,"rows":[]}
+{"q":"INSERT INTO token_probe (timestamp,metric,value,tags) VALUES (1796403451000000000,'tokens.input',5,JSON_PARSE('{\"tenant\":\"t1\"}'))","ok":true,"rows":[]}
+{"q":"SELECT * FROM token_rollup","ok":true,"rows":[]}
+{"q":"SELECT time_bucket('1d',timestamp) AS day, SUM(value) AS tokens FROM token_probe GROUP BY day","error":"RedDBError: query error: projection `day` must appear in GROUP BY or be an aggregate"}
