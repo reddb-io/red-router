@@ -14,7 +14,9 @@
 //! OpenAI chat form: its attempt takes the protocol the chat client would use
 //! for the account, and the client translator turns the request into that
 //! form and the answer back (`client_translation`); an Anthropic account
-//! keeps the untranslated passthrough. `translation` lists the attempt
+//! keeps the untranslated passthrough. An OpenAI Responses client reaches
+//! them the same way, and a Responses account keeps its passthrough.
+//! `translation` lists the attempt
 //! protocols by client protocol, so another client gains its accounts by
 //! adding rows there. A combo of any other protocol (the explicit
 //! `openai-to-*` families included) keeps to accounts of its one provider
@@ -59,6 +61,16 @@ pub(crate) fn translation(
         // the Messages client translator.
         (ProviderProtocol::Anthropic, ProviderProtocol::OpenAi) => Some(ProviderProtocol::OpenAi),
         (ProviderProtocol::Anthropic, provider) if provider != ProviderProtocol::Anthropic => {
+            translation(ProviderProtocol::OpenAi, provider)
+        }
+        // A Responses client reaches an account in the OpenAI chat form too,
+        // wrapped by the Responses client translator.
+        (ProviderProtocol::OpenAiResponses, ProviderProtocol::OpenAi) => {
+            Some(ProviderProtocol::OpenAi)
+        }
+        (ProviderProtocol::OpenAiResponses, provider)
+            if provider != ProviderProtocol::OpenAiResponses =>
+        {
             translation(ProviderProtocol::OpenAi, provider)
         }
         _ => None,
@@ -226,7 +238,9 @@ mod tests {
         for combo in ALL {
             if matches!(
                 combo,
-                ProviderProtocol::OpenAi | ProviderProtocol::Anthropic
+                ProviderProtocol::OpenAi
+                    | ProviderProtocol::Anthropic
+                    | ProviderProtocol::OpenAiResponses
             ) {
                 continue;
             }
@@ -240,13 +254,49 @@ mod tests {
             }
         }
         // No translator serves another client protocol from a chat account.
-        for combo in [
-            ProviderProtocol::OpenAiResponses,
-            ProviderProtocol::Gemini,
-            ProviderProtocol::Antigravity,
-        ] {
+        for combo in [ProviderProtocol::Gemini, ProviderProtocol::Antigravity] {
             assert!(attempt_protocol(combo, ProviderProtocol::OpenAi).is_none());
         }
+    }
+
+    #[test]
+    fn a_responses_combo_reaches_every_account_in_the_chat_form() {
+        let responses = ProviderProtocol::OpenAiResponses;
+        for (provider, attempt) in [
+            // Its own accounts keep the untranslated passthrough.
+            (
+                ProviderProtocol::OpenAiResponses,
+                ProviderProtocol::OpenAiResponses,
+            ),
+            (ProviderProtocol::OpenAi, ProviderProtocol::OpenAi),
+            (
+                ProviderProtocol::Anthropic,
+                ProviderProtocol::OpenAiToAnthropic,
+            ),
+            (
+                ProviderProtocol::Antigravity,
+                ProviderProtocol::OpenAiToAntigravity,
+            ),
+            (ProviderProtocol::Gemini, ProviderProtocol::OpenAiToGemini),
+        ] {
+            assert!(attempt_protocol(responses, provider) == Some(attempt));
+        }
+        for provider in ALL {
+            if !CONVERSATIONAL.contains(&provider) {
+                assert!(attempt_protocol(responses, provider).is_none());
+            }
+        }
+        // It flattens a chat and a Messages combo, and they flatten it.
+        for other in [ProviderProtocol::OpenAi, ProviderProtocol::Anthropic] {
+            assert!(accepts_nested(responses, other));
+            assert!(accepts_nested(other, responses));
+        }
+        assert!(accepts_nested(responses, ProviderProtocol::OpenAiToGemini));
+        assert!(!accepts_nested(
+            responses,
+            ProviderProtocol::OpenAiEmbeddings
+        ));
+        assert!(accepts_nested_named("openai-responses", "openai"));
     }
 
     #[test]

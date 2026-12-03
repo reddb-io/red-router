@@ -6280,6 +6280,11 @@ impl ControlPlane {
                     (ProviderProtocol::Anthropic, account) => {
                         combo_protocols::translation(ProviderProtocol::Anthropic, account)?
                     }
+                    // And a Responses client: a Responses account matched
+                    // above and keeps its passthrough.
+                    (ProviderProtocol::OpenAiResponses, account) => {
+                        combo_protocols::translation(ProviderProtocol::OpenAiResponses, account)?
+                    }
                     _ => return None,
                 };
                 // A Vertex account also carries Claude, Mistral and MaaS models.

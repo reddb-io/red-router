@@ -23,6 +23,14 @@
 //! An account that speaks the client's own protocol keeps
 //! [`ClientTranslator::None`] and its untranslated passthrough.
 //!
+//! An OpenAI Responses client (the Codex CLI, for one) is served the same
+//! way: its request becomes a chat request (`responses_client_translation`),
+//! and the chat answer becomes a Responses object or the Responses stream
+//! events (`responses_client_stream`). Its translator refuses the requests
+//! the chat form cannot carry ([`ClientTranslator::refusal`]), and its stream
+//! tells a `[DONE]` from a bare end and reports a broken chat stream in its
+//! own terminal event ([`ClientStream::done`], [`ClientStream::abort`]).
+//!
 //! The attempts answer in the chat form and name the [`ClientAnswer`] of the
 //! answering attempt; [`translate_answer`] applies seams 2 and 3 to that
 //! answer before anything outside the attempts sees it, so the response cache,
@@ -38,6 +46,9 @@ use futures_util::StreamExt;
 use serde_json::{json, Value};
 
 use crate::messages_client_translation as messages;
+use crate::responses_client_stream::{ResponsesClientStream, ResponsesEvent};
+use crate::responses_client_translation as responses;
+use crate::stream_error_format::StreamFailure;
 use crate::ProviderProtocol;
 
 /// The longest whole answer read for translation; a longer one passes as it is.
@@ -54,15 +65,60 @@ pub(crate) enum ClientTranslator {
     None,
     /// An Anthropic Messages client on an account reached in the chat form.
     Messages,
+    /// An OpenAI Responses client on an account reached in the chat form.
+    Responses,
 }
 
 /// What the request seam needs to know about the attempt's account.
 #[derive(Clone, Copy, Default)]
-pub(crate) struct HubTarget {
+pub(crate) struct HubTarget<'a> {
     /// The account honours OpenAI-format `cache_control` breakpoints.
     pub(crate) preserve_cache_control: bool,
     /// The chat body is translated on for a Responses account.
     pub(crate) responses_target: bool,
+    /// The provider id of the account, when it is known.
+    pub(crate) provider: Option<&'a str>,
+    /// The client is GitHub Copilot (legacy `isCopilotClient`).
+    pub(crate) copilot_client: bool,
+}
+
+/// A client request its translator refuses: the chat form cannot carry it
+/// (legacy `unsupportedFeature`, answered 400 `unsupported_feature`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ClientRefusal {
+    message: String,
+}
+
+impl IntoResponse for ClientRefusal {
+    fn into_response(self) -> Response {
+        let status = responses::UnsupportedFeature::STATUS;
+        let kind = responses::UnsupportedFeature::ERROR_TYPE;
+        let body = crate::public_error::build_error_body(
+            status,
+            &self.message,
+            None,
+            &crate::public_error::Classification {
+                error_type: Some(kind),
+                code: Some(kind),
+                ..crate::public_error::Classification::default()
+            },
+        );
+        (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_REQUEST),
+            Json(body),
+        )
+            .into_response()
+    }
+}
+
+/// The failure of a chat stream that carried no error body of its own.
+fn upstream_failure(message: &str) -> StreamFailure {
+    StreamFailure {
+        status: StatusCode::BAD_GATEWAY.as_u16(),
+        message: message.to_owned(),
+        code: Some("bad_gateway".to_owned()),
+        error_type: Some("server_error".to_owned()),
+    }
 }
 
 impl ClientTranslator {
@@ -77,6 +133,14 @@ impl ClientTranslator {
                 | ProviderProtocol::OpenAiToAntigravity
                 | ProviderProtocol::OpenAiToGemini,
             ) => Self::Messages,
+            // A Responses account keeps the untranslated passthrough.
+            (
+                ProviderProtocol::OpenAiResponses,
+                ProviderProtocol::OpenAi
+                | ProviderProtocol::OpenAiToAnthropic
+                | ProviderProtocol::OpenAiToAntigravity
+                | ProviderProtocol::OpenAiToGemini,
+            ) => Self::Responses,
             _ => Self::None,
         }
     }
@@ -103,9 +167,56 @@ impl ClientTranslator {
     /// `model`; `None` when the attempt takes the client body as it is. A
     /// streamed chat request asks for the usage chunk, which the answer seams
     /// and the usage accounting read.
-    pub(crate) fn request(self, body: &Value, model: &str, target: HubTarget) -> Option<Value> {
+    pub(crate) fn request(self, body: &Value, model: &str, target: HubTarget<'_>) -> Option<Value> {
         match self {
             Self::None => None,
+            Self::Responses => {
+                let options = responses::RequestOptions {
+                    provider: target.provider,
+                    // Only a Responses account stores Responses state, and it
+                    // keeps the untranslated passthrough.
+                    store_enabled: false,
+                    preserve_reasoning_content: target.provider.is_some_and(|provider| {
+                        crate::reasoning_replay::requires_reasoning_replay(
+                            provider,
+                            model,
+                            crate::reasoning_replay::has_thinking_config(body),
+                        )
+                    }),
+                    copilot_client: target.copilot_client,
+                };
+                // Without a target model the client's own names the request.
+                let named = if model.is_empty() {
+                    Value::Null
+                } else {
+                    json!(model)
+                };
+                let mut chat = responses::responses_to_chat_request(&named, body, &options)
+                    .ok()?
+                    .body;
+                let record = chat.as_object_mut()?;
+                responses::chat_token_field(record);
+                if !model.is_empty() {
+                    record.insert("model".to_owned(), named);
+                }
+                if record.get("stream") == Some(&Value::Bool(true)) {
+                    match record
+                        .get_mut("stream_options")
+                        .and_then(Value::as_object_mut)
+                    {
+                        Some(stream_options) => {
+                            stream_options.insert("include_usage".to_owned(), json!(true));
+                        }
+                        None => {
+                            record.insert(
+                                "stream_options".to_owned(),
+                                json!({ "include_usage": true }),
+                            );
+                        }
+                    }
+                }
+                Some(chat)
+            }
             Self::Messages => {
                 let stream = body.get("stream").and_then(Value::as_bool) == Some(true);
                 let mut chat = messages::request_to_chat(
@@ -126,10 +237,40 @@ impl ClientTranslator {
         }
     }
 
+    /// Why the client request `body` has no chat form, when this translator
+    /// refuses it: no client-translated attempt can carry the request.
+    pub(crate) fn refusal(self, body: &Value) -> Option<ClientRefusal> {
+        match self {
+            Self::None | Self::Messages => None,
+            Self::Responses => responses::responses_to_chat_request(
+                &Value::Null,
+                body,
+                &responses::RequestOptions::default(),
+            )
+            .err()
+            .map(|unsupported| ClientRefusal {
+                message: unsupported.message,
+            }),
+        }
+    }
+
     /// The answer seams of this translator for the client request `body`.
     pub(crate) fn answer(self, body: &Value) -> Option<ClientAnswer> {
         match self {
             Self::None => None,
+            // The request translation names the namespace tools the answer
+            // restores; a refused request never reaches an answer.
+            Self::Responses => Some(ClientAnswer::Responses {
+                context: responses::responses_to_chat_request(
+                    &Value::Null,
+                    body,
+                    &responses::RequestOptions::default(),
+                )
+                .map_or_else(
+                    |_| responses::ResponseContext::for_request(body),
+                    |request| request.response,
+                ),
+            }),
             Self::Messages => Some(ClientAnswer::Messages {
                 thinking: messages::requested_thinking(body),
             }),
@@ -145,6 +286,10 @@ pub(crate) enum ClientAnswer {
         /// The client asked for thinking blocks.
         thinking: bool,
     },
+    Responses {
+        /// The tools and the choice count of the request the answer restores.
+        context: responses::ResponseContext,
+    },
 }
 
 /// A chat completion the client translator cannot turn into the client's form.
@@ -159,6 +304,16 @@ pub(crate) trait ClientStream {
     fn fail(&mut self, error: &Value) -> Vec<String>;
     /// The end of the chat stream: the frames still held back.
     fn finish(&mut self) -> Vec<String>;
+    /// The `[DONE]` sentinel of the chat stream, an end on purpose. A client
+    /// stream that does not tell it from a bare end takes `finish`.
+    fn done(&mut self) -> Vec<String> {
+        self.finish()
+    }
+    /// The chat stream broke before its end: the frames the client stream
+    /// closes with. With none, the client stream is cut with the same error.
+    fn abort(&mut self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 impl ClientAnswer {
@@ -169,6 +324,9 @@ impl ClientAnswer {
                 messages::chat_response_to_message(chat, &[], Some(*thinking), messages::now_ms())
                     .map_err(|_| UntranslatableAnswer)
             }
+            Self::Responses { context } => {
+                responses::chat_completion_to_response(chat, context).ok_or(UntranslatableAnswer)
+            }
         }
     }
 
@@ -178,6 +336,9 @@ impl ClientAnswer {
             Self::Messages { thinking } => Box::new(MessagesClientStream(
                 messages::MessagesStream::new(Some(*thinking), Vec::new()),
             )),
+            Self::Responses { context } => {
+                Box::new(ResponsesFrames(ResponsesClientStream::new(context.clone())))
+            }
         }
     }
 
@@ -188,6 +349,12 @@ impl ClientAnswer {
                 "type": "error",
                 "error": { "type": "api_error", "message": message },
             }),
+            Self::Responses { .. } => crate::public_error::build_error_body(
+                StatusCode::BAD_GATEWAY.as_u16(),
+                message,
+                None,
+                &crate::public_error::Classification::default(),
+            ),
         }
     }
 }
@@ -216,6 +383,49 @@ impl ClientStream for MessagesClientStream {
 
     fn finish(&mut self) -> Vec<String> {
         frames(self.0.finish())
+    }
+}
+
+/// The Responses events of one answer, each framed as `event:` and `data:`.
+/// A Responses stream ends with its terminal event, never with `[DONE]`.
+struct ResponsesFrames(ResponsesClientStream);
+
+fn response_frames(events: Vec<ResponsesEvent>) -> Vec<String> {
+    events
+        .iter()
+        .map(|event| format!("event: {}\ndata: {}\n\n", event.event, event.data))
+        .collect()
+}
+
+impl ClientStream for ResponsesFrames {
+    fn push(&mut self, chunk: &Value) -> Vec<String> {
+        response_frames(self.0.push(chunk))
+    }
+
+    /// The failure is reported by the terminal event (`response.failed`)
+    /// once the chat stream ends.
+    fn fail(&mut self, error: &Value) -> Vec<String> {
+        if error.is_object() || error.is_array() {
+            return response_frames(self.0.push(&json!({ "error": error })));
+        }
+        self.0.fail(upstream_failure(
+            error.as_str().unwrap_or("Upstream stream failed"),
+        ));
+        Vec::new()
+    }
+
+    /// A stream that ends with neither a finish reason nor `[DONE]` failed.
+    fn finish(&mut self) -> Vec<String> {
+        response_frames(self.0.finish())
+    }
+
+    fn done(&mut self) -> Vec<String> {
+        response_frames(self.0.done())
+    }
+
+    fn abort(&mut self) -> Vec<String> {
+        self.0.fail(upstream_failure("Upstream stream failed"));
+        response_frames(self.0.finish())
     }
 }
 
@@ -278,7 +488,7 @@ impl StreamPump {
             return;
         }
         if data.trim() == "[DONE]" {
-            out.push_str(&self.end());
+            out.push_str(&self.sentinel());
             return;
         }
         let Ok(chunk) = serde_json::from_str::<Value>(&data) else {
@@ -300,6 +510,22 @@ impl StreamPump {
             return String::new();
         }
         self.stream.finish().concat()
+    }
+
+    /// The `[DONE]` sentinel of the chat stream, once.
+    fn sentinel(&mut self) -> String {
+        if std::mem::replace(&mut self.ended, true) {
+            return String::new();
+        }
+        self.stream.done().concat()
+    }
+
+    /// The chat stream broke: the frames the client stream closes with.
+    fn abort(&mut self) -> String {
+        if std::mem::replace(&mut self.ended, true) {
+            return String::new();
+        }
+        self.stream.abort().concat()
     }
 }
 
@@ -341,8 +567,13 @@ pub(crate) async fn translate_answer(
                 let frames = match chat.next().await {
                     Some(Ok(bytes)) => pump.feed(&bytes),
                     Some(Err(error)) => {
-                        pump.ended = true;
-                        return Some((Err(error), (chat, pump)));
+                        // A client stream that reports the failure itself
+                        // ends with its own terminal event; any other is cut.
+                        let frames = pump.abort();
+                        if frames.is_empty() {
+                            return Some((Err(error), (chat, pump)));
+                        }
+                        frames
                     }
                     None => pump.end(),
                 };
@@ -587,5 +818,304 @@ mod tests {
         // A stream that ends without a finish chunk ends without one.
         assert_eq!(pump.end(), "");
         assert_eq!(pump.end(), "");
+    }
+
+    fn responses_request() -> Value {
+        json!({
+            "model": "codex-combo",
+            "stream": true,
+            "stream_options": { "include_obfuscation": false },
+            "instructions": "be brief",
+            "max_output_tokens": 64,
+            "store": false,
+            "prompt_cache_key": "cache-key",
+            "text": { "verbosity": "low" },
+            "input": [{ "role": "user", "content": [{ "type": "input_text", "text": "hi" }] }],
+        })
+    }
+
+    fn responses_answer() -> std::sync::Mutex<Option<ClientAnswer>> {
+        slot(ClientTranslator::Responses.answer(&responses_request()))
+    }
+
+    fn event_stream(text: String) -> Response {
+        let mut response = Response::new(Body::from(text));
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            header::HeaderValue::from_static("text/event-stream"),
+        );
+        response
+    }
+
+    fn text_chunk(delta: Value, finish: Value) -> Value {
+        json!({
+            "id": "chatcmpl-stream02", "model": "gpt-x",
+            "choices": [{ "index": 0, "delta": delta, "finish_reason": finish }],
+        })
+    }
+
+    fn event_names(text: &str) -> Vec<&str> {
+        text.lines()
+            .filter_map(|line| line.strip_prefix("event: "))
+            .collect()
+    }
+
+    #[test]
+    fn a_responses_client_translates_on_every_account_but_its_own() {
+        use ProviderProtocol::*;
+        for attempt in [
+            OpenAi,
+            OpenAiToAnthropic,
+            OpenAiToAntigravity,
+            OpenAiToGemini,
+        ] {
+            assert_eq!(
+                ClientTranslator::for_attempt(OpenAiResponses, attempt),
+                ClientTranslator::Responses
+            );
+        }
+        // A Responses account keeps the untranslated passthrough.
+        assert_eq!(
+            ClientTranslator::for_attempt(OpenAiResponses, OpenAiResponses),
+            ClientTranslator::None
+        );
+        assert_eq!(
+            ClientTranslator::for_attempts(OpenAiResponses, [OpenAiResponses, OpenAiToAnthropic]),
+            ClientTranslator::Responses
+        );
+        assert_eq!(
+            ClientTranslator::for_attempts(OpenAiResponses, [OpenAiResponses]),
+            ClientTranslator::None
+        );
+    }
+
+    #[test]
+    fn the_responses_request_seam_builds_the_chat_body() {
+        let body = responses_request();
+        let compatible = HubTarget {
+            provider: Some("openai-compatible"),
+            ..HubTarget::default()
+        };
+        let chat = ClientTranslator::Responses
+            .request(&body, "gpt-x", compatible)
+            .unwrap();
+        assert_eq!(chat["model"], "gpt-x");
+        assert_eq!(chat["messages"][0]["role"], "system");
+        assert_eq!(chat["messages"][0]["content"], "be brief");
+        assert_eq!(chat["messages"][1]["role"], "user");
+        assert_eq!(chat["max_tokens"], 64);
+        assert_eq!(chat["stream"], true);
+        // The usage chunk is asked for beside the client's own stream options.
+        assert_eq!(chat["stream_options"]["include_usage"], true);
+        assert_eq!(chat["stream_options"]["include_obfuscation"], false);
+        for dropped in [
+            "input",
+            "instructions",
+            "store",
+            "max_output_tokens",
+            "text",
+            "verbosity",
+            "prompt_cache_key",
+            "_omnirouteResponsesStore",
+        ] {
+            assert!(chat.get(dropped).is_none(), "{dropped}: {chat}");
+        }
+        // An OpenAI destination keeps the cache key and the verbosity.
+        let openai = HubTarget {
+            provider: Some("openai"),
+            ..HubTarget::default()
+        };
+        let chat = ClientTranslator::Responses
+            .request(&body, "gpt-x", openai)
+            .unwrap();
+        assert_eq!(chat["prompt_cache_key"], "cache-key");
+        assert_eq!(chat["verbosity"], "low");
+        // Without a target model the client's own stays, and a whole request
+        // asks for no usage chunk.
+        let whole = ClientTranslator::Responses
+            .request(
+                &json!({ "model": "codex-combo", "input": "hi" }),
+                "",
+                HubTarget::default(),
+            )
+            .unwrap();
+        assert_eq!(whole["model"], "codex-combo");
+        assert_eq!(whole["messages"][0]["role"], "user");
+        assert!(whole.get("stream_options").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_responses_request_without_a_chat_form_is_refused() {
+        let body = json!({
+            "model": "codex-combo",
+            "input": "hi",
+            "tools": [{ "type": "computer_use_preview" }],
+        });
+        assert!(ClientTranslator::Responses
+            .request(&body, "gpt-x", HubTarget::default())
+            .is_none());
+        let refusal = ClientTranslator::Responses.refusal(&body).unwrap();
+        let response = refusal.into_response();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let error: Value = serde_json::from_str(&body_text(response).await).unwrap();
+        assert_eq!(error["error"]["type"], "unsupported_feature", "{error}");
+        assert_eq!(error["error"]["code"], "unsupported_feature", "{error}");
+        assert!(ClientTranslator::Responses
+            .refusal(&responses_request())
+            .is_none());
+        assert!(ClientTranslator::Messages.refusal(&body).is_none());
+        assert!(ClientTranslator::None.refusal(&body).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_whole_chat_answer_becomes_a_response() {
+        let chat = json!({
+            "id": "chatcmpl-1", "object": "chat.completion", "model": "gpt-x",
+            "choices": [{
+                "message": { "role": "assistant", "content": "hello" },
+                "finish_reason": "stop",
+            }],
+            "usage": { "prompt_tokens": 7, "completion_tokens": 2, "total_tokens": 9 },
+        });
+        let translated = translate_answer(Json(chat).into_response(), &responses_answer()).await;
+        assert_eq!(translated.status(), StatusCode::OK);
+        let response: Value = serde_json::from_str(&body_text(translated).await).unwrap();
+        assert_eq!(response["object"], "response", "{response}");
+        assert_eq!(response["id"], "resp_chatcmpl-1", "{response}");
+        assert_eq!(response["status"], "completed", "{response}");
+        assert_eq!(response["output"][0]["type"], "message", "{response}");
+        assert_eq!(response["output_text"], "hello", "{response}");
+        assert_eq!(response["usage"]["input_tokens"], 7, "{response}");
+        assert_eq!(response["usage"]["output_tokens"], 2, "{response}");
+        assert!(response.get("choices").is_none(), "{response}");
+        // An answer that is no chat completion is a bad gateway, in the
+        // OpenAI error shape.
+        let unreadable = Json(json!({ "object": "list" })).into_response();
+        let response = translate_answer(unreadable, &responses_answer()).await;
+        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+        let body: Value = serde_json::from_str(&body_text(response).await).unwrap();
+        assert_eq!(body["error"]["type"], "server_error", "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_chat_stream_becomes_response_events() {
+        let sse = chat_sse(&[
+            text_chunk(
+                json!({ "role": "assistant", "content": "Hel" }),
+                Value::Null,
+            ),
+            text_chunk(json!({ "content": "lo" }), Value::Null),
+            text_chunk(json!({}), json!("stop")),
+            json!({
+                "id": "chatcmpl-stream02", "choices": [],
+                "usage": { "prompt_tokens": 9, "completion_tokens": 3, "total_tokens": 12 },
+            }),
+        ]);
+        let text = body_text(translate_answer(event_stream(sse), &responses_answer()).await).await;
+        let events = event_names(&text);
+        assert_eq!(
+            events[..2],
+            ["response.created", "response.in_progress"],
+            "{text}"
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|name| **name == "response.output_text.delta")
+                .count(),
+            2,
+            "{text}"
+        );
+        assert_eq!(events.last().copied(), Some("response.completed"), "{text}");
+        assert!(text.contains(r#""delta":"Hel""#), "{text}");
+        assert!(text.contains(r#""input_tokens":9"#), "{text}");
+        assert!(text.contains(r#""sequence_number":1"#), "{text}");
+        // A Responses stream ends with its terminal event.
+        assert!(!text.contains("[DONE]"), "{text}");
+        assert!(!text.contains("chat.completion"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn a_chat_stream_that_only_stops_fails_the_response() {
+        // No finish reason and no sentinel: the upstream stream was cut.
+        let cut = format!(
+            "data: {}\n\n",
+            text_chunk(
+                json!({ "role": "assistant", "content": "Hel" }),
+                Value::Null
+            )
+        );
+        let text =
+            body_text(translate_answer(event_stream(cut.clone()), &responses_answer()).await).await;
+        assert_eq!(
+            event_names(&text).last().copied(),
+            Some("response.failed"),
+            "{text}"
+        );
+        // The sentinel ends it on purpose.
+        let ended = format!("{cut}data: [DONE]\n\n");
+        let text =
+            body_text(translate_answer(event_stream(ended), &responses_answer()).await).await;
+        assert_eq!(
+            event_names(&text).last().copied(),
+            Some("response.completed"),
+            "{text}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_broken_chat_stream_ends_with_a_failed_response() {
+        let first = format!(
+            "data: {}\n\n",
+            text_chunk(
+                json!({ "role": "assistant", "content": "Hel" }),
+                Value::Null
+            )
+        );
+        let parts: [Result<Bytes, std::io::Error>; 2] = [
+            Ok(Bytes::from(first)),
+            Err(std::io::Error::other("connection reset")),
+        ];
+        let mut response = Response::new(Body::from_stream(futures_util::stream::iter(parts)));
+        response.headers_mut().insert(
+            header::CONTENT_TYPE,
+            header::HeaderValue::from_static("text/event-stream"),
+        );
+        // The client stream closes itself: the body ends without an error.
+        let text = body_text(translate_answer(response, &responses_answer()).await).await;
+        let events = event_names(&text);
+        assert_eq!(events.first().copied(), Some("response.created"), "{text}");
+        assert_eq!(events.last().copied(), Some("response.failed"), "{text}");
+        assert!(!text.contains("connection reset"), "{text}");
+    }
+
+    #[test]
+    fn a_responses_stream_failure_waits_for_the_terminal_event() {
+        let answer = ClientTranslator::Responses
+            .answer(&responses_request())
+            .unwrap();
+        let mut pump = StreamPump::new(answer.stream());
+        let opened = pump.feed(
+            format!(
+                "data: {}\n\n",
+                text_chunk(
+                    json!({ "role": "assistant", "content": "Hel" }),
+                    Value::Null
+                )
+            )
+            .as_bytes(),
+        );
+        assert!(opened.starts_with("event: response.created\n"), "{opened}");
+        let failed = pump.feed(b"data: {\"error\":{\"message\":\"busy\",\"code\":429}}\n\n");
+        assert!(!failed.contains("response.failed"), "{failed}");
+        let closed = pump.end();
+        assert_eq!(
+            event_names(&closed).last().copied(),
+            Some("response.failed"),
+            "{closed}"
+        );
+        assert_eq!(pump.end(), "");
+        assert_eq!(pump.sentinel(), "");
+        assert_eq!(pump.abort(), "");
     }
 }

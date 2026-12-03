@@ -85,7 +85,7 @@ fn unsupported(message: String) -> UnsupportedFeature {
 }
 
 /// What the answer side needs to know about the request it answers.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ResponseContext {
     /// Chat wire names of the custom (freeform) tools the request declared.
     pub custom_tool_names: BTreeSet<String>,
@@ -127,7 +127,9 @@ pub(crate) struct ChatRequest {
     pub body: Value,
     pub response: ResponseContext,
     /// The client asked for a background run, which is served synchronously
-    /// (legacy `BACKGROUND_DEGRADE` log marker).
+    /// (legacy `BACKGROUND_DEGRADE` log marker). The request path serves it
+    /// without the log line; the oracle tests read the flag.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub background: bool,
 }
 

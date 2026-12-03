@@ -12613,6 +12613,7 @@ include!("cases/provider_pool_target.rs");
 include!("cases/legacy_combo_adoption.rs");
 include!("cases/mixed_protocol_combos.rs");
 include!("cases/messages_client_translation.rs");
+include!("cases/responses_client_translation.rs");
 include!("cases/combo_step_retry.rs");
 include!("cases/legacy_usage_sinks.rs");
 include!("cases/legacy_oidc_adoption.rs");

@@ -207,11 +207,9 @@ mod media_providers;
 #[cfg_attr(not(test), allow(dead_code))]
 mod response_cache;
 mod responses_adapter;
-// The Responses client through the Chat hub: the pure translators, wired once
-// the shared client translator hook lands.
-#[allow(dead_code)]
+// The Responses client through the Chat hub: the translators the client
+// translator runs (`client_translation`).
 mod responses_client_stream;
-#[allow(dead_code)]
 mod responses_client_translation;
 pub mod responses_helpers;
 mod responses_input_sanitizer;
@@ -11146,11 +11144,23 @@ async fn proxy_attempts(
     // refusal answers only when no target is left.
     // A client-translated attempt translates from the OpenAI chat form of the
     // request (`client_translation`), so the translators are asked about it.
-    let hub_parsed = client_translation::ClientTranslator::for_attempts(
+    let hub_translator = client_translation::ClientTranslator::for_attempts(
         protocol,
         eligible.iter().map(|target| target.protocol),
-    )
-    .request(&parsed, "", client_translation::HubTarget::default());
+    );
+    // A request the client translator refuses has no chat form: the targets
+    // that need it are left out, and the refusal answers when none is left
+    // (legacy `unsupportedFeature`, 400).
+    if let Some(refusal) = hub_translator.refusal(&parsed) {
+        eligible.retain(|target| {
+            !client_translation::ClientTranslator::for_attempt(protocol, target.protocol)
+                .is_active()
+        });
+        if eligible.is_empty() {
+            return refusal.into_response();
+        }
+    }
+    let hub_parsed = hub_translator.request(&parsed, "", client_translation::HubTarget::default());
     let translator_parsed = hub_parsed.as_ref().unwrap_or(&parsed);
     let antigravity_history = eligible
         .iter()
@@ -12262,6 +12272,12 @@ async fn proxy_attempts(
         let attempt_protocol = target.map_or(protocol, |target| target.protocol);
         let client_translator =
             client_translation::ClientTranslator::for_attempt(protocol, attempt_protocol);
+        // Legacy isCopilotClient: any header name or value naming Copilot.
+        let copilot_client = client_translator.is_active()
+            && original_headers.iter().any(|(name, value)| {
+                let names = |text: &str| text.to_ascii_lowercase().contains("copilot");
+                names(name.as_str()) || value.to_str().is_ok_and(names)
+            });
         // The OpenAI chat form of this attempt's request, when it has one.
         let mut attempt_hub = None;
         let attempt_antigravity = matches!(
@@ -12387,10 +12403,19 @@ async fn proxy_attempts(
                             && cache_policy
                                 .preserves(target.provider_name.as_deref().unwrap_or_default()),
                         responses_target: translate_responses,
+                        provider: target.provider_name.as_deref(),
+                        copilot_client,
                     },
                 ) {
                     attempt_parsed = hub;
                     attempt_hub = Some(attempt_parsed.clone());
+                } else if client_translator.is_active() {
+                    // The body this attempt rewrote has no chat form: it is
+                    // never sent in the client's own form to a chat account.
+                    return match client_translator.refusal(&attempt_parsed) {
+                        Some(refusal) => refusal.into_response(),
+                        None => error(StatusCode::BAD_REQUEST, "Invalid JSON request"),
+                    };
                 }
                 let encoded = if translate_antigravity {
                     antigravity_translation::request(

@@ -356,11 +356,13 @@ impl ResponsesClientStream {
 
     /// The failure the stream ended with, if any: a mid-stream error chunk,
     /// one set through `fail`, or the missing terminal event `finish` found.
+    #[cfg(test)]
     pub(crate) fn upstream_error(&self) -> Option<&StreamFailure> {
         self.upstream_error.as_ref()
     }
 
     /// Whether the terminal event has been emitted.
+    #[cfg(test)]
     pub(crate) fn is_complete(&self) -> bool {
         self.completed_sent
     }
