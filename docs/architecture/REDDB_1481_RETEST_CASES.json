@@ -1,0 +1,7154 @@
+[
+  {
+    "isolation": "BEGIN",
+    "schedule": "serial",
+    "id": "default_serial_0",
+    "initial": [
+      {
+        "id": "default_serial_0",
+        "revision": 0,
+        "rid": 1029
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_serial_0",
+        "revision": 0,
+        "rid": 1029
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_serial_0",
+        "revision": 1,
+        "rid": 1029
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=17 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=18 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=17 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=18 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_serial_0",
+        "revision": 2,
+        "rid": 1029
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_serial_0",
+        "revision": 2,
+        "rid": 1029
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "serial",
+    "id": "default_serial_1",
+    "initial": [
+      {
+        "id": "default_serial_1",
+        "revision": 0,
+        "rid": 1032
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_serial_1",
+        "revision": 0,
+        "rid": 1032
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_serial_1",
+        "revision": 1,
+        "rid": 1032
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=35 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=36 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=35 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=36 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_serial_1",
+        "revision": 2,
+        "rid": 1032
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_serial_1",
+        "revision": 2,
+        "rid": 1032
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "serial",
+    "id": "default_serial_2",
+    "initial": [
+      {
+        "id": "default_serial_2",
+        "revision": 0,
+        "rid": 1035
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_serial_2",
+        "revision": 0,
+        "rid": 1035
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_serial_2",
+        "revision": 1,
+        "rid": 1035
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=53 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=54 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=53 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=54 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_serial_2",
+        "revision": 2,
+        "rid": 1035
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_serial_2",
+        "revision": 2,
+        "rid": 1035
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "serial",
+    "id": "default_serial_3",
+    "initial": [
+      {
+        "id": "default_serial_3",
+        "revision": 0,
+        "rid": 1038
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_serial_3",
+        "revision": 0,
+        "rid": 1038
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_serial_3",
+        "revision": 1,
+        "rid": 1038
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=71 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=72 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=71 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=72 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_serial_3",
+        "revision": 2,
+        "rid": 1038
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_serial_3",
+        "revision": 2,
+        "rid": 1038
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "serial",
+    "id": "default_serial_4",
+    "initial": [
+      {
+        "id": "default_serial_4",
+        "revision": 0,
+        "rid": 1041
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_serial_4",
+        "revision": 0,
+        "rid": 1041
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_serial_4",
+        "revision": 1,
+        "rid": 1041
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=89 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=90 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=89 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=90 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_serial_4",
+        "revision": 2,
+        "rid": 1041
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_serial_4",
+        "revision": 2,
+        "rid": 1041
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "serial",
+    "id": "default_serial_5",
+    "initial": [
+      {
+        "id": "default_serial_5",
+        "revision": 0,
+        "rid": 1044
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_serial_5",
+        "revision": 0,
+        "rid": 1044
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_serial_5",
+        "revision": 1,
+        "rid": 1044
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=107 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=108 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=107 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=108 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_serial_5",
+        "revision": 2,
+        "rid": 1044
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_serial_5",
+        "revision": 2,
+        "rid": 1044
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "serial",
+    "id": "default_serial_6",
+    "initial": [
+      {
+        "id": "default_serial_6",
+        "revision": 0,
+        "rid": 1047
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_serial_6",
+        "revision": 0,
+        "rid": 1047
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_serial_6",
+        "revision": 1,
+        "rid": 1047
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=125 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=126 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=125 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=126 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_serial_6",
+        "revision": 2,
+        "rid": 1047
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_serial_6",
+        "revision": 2,
+        "rid": 1047
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "serial",
+    "id": "default_serial_7",
+    "initial": [
+      {
+        "id": "default_serial_7",
+        "revision": 0,
+        "rid": 1050
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_serial_7",
+        "revision": 0,
+        "rid": 1050
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_serial_7",
+        "revision": 1,
+        "rid": 1050
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=143 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=144 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=143 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=144 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_serial_7",
+        "revision": 2,
+        "rid": 1050
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_serial_7",
+        "revision": 2,
+        "rid": 1050
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "serial",
+    "id": "default_serial_8",
+    "initial": [
+      {
+        "id": "default_serial_8",
+        "revision": 0,
+        "rid": 1053
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_serial_8",
+        "revision": 0,
+        "rid": 1053
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_serial_8",
+        "revision": 1,
+        "rid": 1053
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=161 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=162 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=161 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=162 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_serial_8",
+        "revision": 2,
+        "rid": 1053
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_serial_8",
+        "revision": 2,
+        "rid": 1053
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "serial",
+    "id": "default_serial_9",
+    "initial": [
+      {
+        "id": "default_serial_9",
+        "revision": 0,
+        "rid": 1056
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_serial_9",
+        "revision": 0,
+        "rid": 1056
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_serial_9",
+        "revision": 1,
+        "rid": 1056
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=179 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=180 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=179 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=180 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_serial_9",
+        "revision": 2,
+        "rid": 1056
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_serial_9",
+        "revision": 2,
+        "rid": 1056
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "serial",
+    "id": "default_serial_10",
+    "initial": [
+      {
+        "id": "default_serial_10",
+        "revision": 0,
+        "rid": 1059
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_serial_10",
+        "revision": 0,
+        "rid": 1059
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_serial_10",
+        "revision": 1,
+        "rid": 1059
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=197 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=198 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=197 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=198 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_serial_10",
+        "revision": 2,
+        "rid": 1059
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_serial_10",
+        "revision": 2,
+        "rid": 1059
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "serial",
+    "id": "default_serial_11",
+    "initial": [
+      {
+        "id": "default_serial_11",
+        "revision": 0,
+        "rid": 1062
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_serial_11",
+        "revision": 0,
+        "rid": 1062
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_serial_11",
+        "revision": 1,
+        "rid": 1062
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=215 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=216 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=215 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=216 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_serial_11",
+        "revision": 2,
+        "rid": 1062
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_serial_11",
+        "revision": 2,
+        "rid": 1062
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "commit-before-second-update",
+    "id": "default_commit-before-second-update_0",
+    "initial": [
+      {
+        "id": "default_commit-before-second-update_0",
+        "revision": 0,
+        "rid": 1065
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_commit-before-second-update_0",
+        "revision": 0,
+        "rid": 1065
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_commit-before-second-update_0",
+        "revision": 0,
+        "rid": 1065
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=233 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=234 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=233 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1065 was modified by concurrent transaction 233"
+    },
+    "indexed": [
+      {
+        "id": "default_commit-before-second-update_0",
+        "revision": 1,
+        "rid": 1065
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_commit-before-second-update_0",
+        "revision": 1,
+        "rid": 1065
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "commit-before-second-update",
+    "id": "default_commit-before-second-update_1",
+    "initial": [
+      {
+        "id": "default_commit-before-second-update_1",
+        "revision": 0,
+        "rid": 1068
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_commit-before-second-update_1",
+        "revision": 0,
+        "rid": 1068
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_commit-before-second-update_1",
+        "revision": 0,
+        "rid": 1068
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=251 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=252 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=251 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1068 was modified by concurrent transaction 251"
+    },
+    "indexed": [
+      {
+        "id": "default_commit-before-second-update_1",
+        "revision": 1,
+        "rid": 1068
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_commit-before-second-update_1",
+        "revision": 1,
+        "rid": 1068
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "commit-before-second-update",
+    "id": "default_commit-before-second-update_2",
+    "initial": [
+      {
+        "id": "default_commit-before-second-update_2",
+        "revision": 0,
+        "rid": 1071
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_commit-before-second-update_2",
+        "revision": 0,
+        "rid": 1071
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_commit-before-second-update_2",
+        "revision": 0,
+        "rid": 1071
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=269 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=270 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=269 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1071 was modified by concurrent transaction 269"
+    },
+    "indexed": [
+      {
+        "id": "default_commit-before-second-update_2",
+        "revision": 1,
+        "rid": 1071
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_commit-before-second-update_2",
+        "revision": 1,
+        "rid": 1071
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "commit-before-second-update",
+    "id": "default_commit-before-second-update_3",
+    "initial": [
+      {
+        "id": "default_commit-before-second-update_3",
+        "revision": 0,
+        "rid": 1074
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_commit-before-second-update_3",
+        "revision": 0,
+        "rid": 1074
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_commit-before-second-update_3",
+        "revision": 0,
+        "rid": 1074
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=287 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=288 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=287 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1074 was modified by concurrent transaction 287"
+    },
+    "indexed": [
+      {
+        "id": "default_commit-before-second-update_3",
+        "revision": 1,
+        "rid": 1074
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_commit-before-second-update_3",
+        "revision": 1,
+        "rid": 1074
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "commit-before-second-update",
+    "id": "default_commit-before-second-update_4",
+    "initial": [
+      {
+        "id": "default_commit-before-second-update_4",
+        "revision": 0,
+        "rid": 1077
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_commit-before-second-update_4",
+        "revision": 0,
+        "rid": 1077
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_commit-before-second-update_4",
+        "revision": 0,
+        "rid": 1077
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=305 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=306 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=305 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1077 was modified by concurrent transaction 305"
+    },
+    "indexed": [
+      {
+        "id": "default_commit-before-second-update_4",
+        "revision": 1,
+        "rid": 1077
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_commit-before-second-update_4",
+        "revision": 1,
+        "rid": 1077
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "commit-before-second-update",
+    "id": "default_commit-before-second-update_5",
+    "initial": [
+      {
+        "id": "default_commit-before-second-update_5",
+        "revision": 0,
+        "rid": 1080
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_commit-before-second-update_5",
+        "revision": 0,
+        "rid": 1080
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_commit-before-second-update_5",
+        "revision": 0,
+        "rid": 1080
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=323 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=324 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=323 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1080 was modified by concurrent transaction 323"
+    },
+    "indexed": [
+      {
+        "id": "default_commit-before-second-update_5",
+        "revision": 1,
+        "rid": 1080
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_commit-before-second-update_5",
+        "revision": 1,
+        "rid": 1080
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "commit-before-second-update",
+    "id": "default_commit-before-second-update_6",
+    "initial": [
+      {
+        "id": "default_commit-before-second-update_6",
+        "revision": 0,
+        "rid": 1083
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_commit-before-second-update_6",
+        "revision": 0,
+        "rid": 1083
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_commit-before-second-update_6",
+        "revision": 0,
+        "rid": 1083
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=341 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=342 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=341 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1083 was modified by concurrent transaction 341"
+    },
+    "indexed": [
+      {
+        "id": "default_commit-before-second-update_6",
+        "revision": 1,
+        "rid": 1083
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_commit-before-second-update_6",
+        "revision": 1,
+        "rid": 1083
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "commit-before-second-update",
+    "id": "default_commit-before-second-update_7",
+    "initial": [
+      {
+        "id": "default_commit-before-second-update_7",
+        "revision": 0,
+        "rid": 1086
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_commit-before-second-update_7",
+        "revision": 0,
+        "rid": 1086
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_commit-before-second-update_7",
+        "revision": 0,
+        "rid": 1086
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=359 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=360 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=359 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1086 was modified by concurrent transaction 359"
+    },
+    "indexed": [
+      {
+        "id": "default_commit-before-second-update_7",
+        "revision": 1,
+        "rid": 1086
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_commit-before-second-update_7",
+        "revision": 1,
+        "rid": 1086
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "commit-before-second-update",
+    "id": "default_commit-before-second-update_8",
+    "initial": [
+      {
+        "id": "default_commit-before-second-update_8",
+        "revision": 0,
+        "rid": 1089
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_commit-before-second-update_8",
+        "revision": 0,
+        "rid": 1089
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_commit-before-second-update_8",
+        "revision": 0,
+        "rid": 1089
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=377 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=378 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=377 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1089 was modified by concurrent transaction 377"
+    },
+    "indexed": [
+      {
+        "id": "default_commit-before-second-update_8",
+        "revision": 1,
+        "rid": 1089
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_commit-before-second-update_8",
+        "revision": 1,
+        "rid": 1089
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "commit-before-second-update",
+    "id": "default_commit-before-second-update_9",
+    "initial": [
+      {
+        "id": "default_commit-before-second-update_9",
+        "revision": 0,
+        "rid": 1092
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_commit-before-second-update_9",
+        "revision": 0,
+        "rid": 1092
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_commit-before-second-update_9",
+        "revision": 0,
+        "rid": 1092
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=395 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=396 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=395 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1092 was modified by concurrent transaction 395"
+    },
+    "indexed": [
+      {
+        "id": "default_commit-before-second-update_9",
+        "revision": 1,
+        "rid": 1092
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_commit-before-second-update_9",
+        "revision": 1,
+        "rid": 1092
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "commit-before-second-update",
+    "id": "default_commit-before-second-update_10",
+    "initial": [
+      {
+        "id": "default_commit-before-second-update_10",
+        "revision": 0,
+        "rid": 1095
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_commit-before-second-update_10",
+        "revision": 0,
+        "rid": 1095
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_commit-before-second-update_10",
+        "revision": 0,
+        "rid": 1095
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=413 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=414 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=413 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1095 was modified by concurrent transaction 413"
+    },
+    "indexed": [
+      {
+        "id": "default_commit-before-second-update_10",
+        "revision": 1,
+        "rid": 1095
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_commit-before-second-update_10",
+        "revision": 1,
+        "rid": 1095
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "commit-before-second-update",
+    "id": "default_commit-before-second-update_11",
+    "initial": [
+      {
+        "id": "default_commit-before-second-update_11",
+        "revision": 0,
+        "rid": 1098
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_commit-before-second-update_11",
+        "revision": 0,
+        "rid": 1098
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_commit-before-second-update_11",
+        "revision": 0,
+        "rid": 1098
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=431 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=432 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=431 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1098 was modified by concurrent transaction 431"
+    },
+    "indexed": [
+      {
+        "id": "default_commit-before-second-update_11",
+        "revision": 1,
+        "rid": 1098
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_commit-before-second-update_11",
+        "revision": 1,
+        "rid": 1098
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-in-order",
+    "id": "default_stage-both-commit-in-order_0",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-in-order_0",
+        "revision": 0,
+        "rid": 1101
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-in-order_0",
+        "revision": 0,
+        "rid": 1101
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-in-order_0",
+        "revision": 0,
+        "rid": 1101
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=449 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=450 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=449 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1101 was modified by concurrent transaction 449"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-in-order_0",
+        "revision": 1,
+        "rid": 1101
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-in-order_0",
+        "revision": 1,
+        "rid": 1101
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-in-order",
+    "id": "default_stage-both-commit-in-order_1",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-in-order_1",
+        "revision": 0,
+        "rid": 1104
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-in-order_1",
+        "revision": 0,
+        "rid": 1104
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-in-order_1",
+        "revision": 0,
+        "rid": 1104
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=467 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=468 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=467 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1104 was modified by concurrent transaction 467"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-in-order_1",
+        "revision": 1,
+        "rid": 1104
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-in-order_1",
+        "revision": 1,
+        "rid": 1104
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-in-order",
+    "id": "default_stage-both-commit-in-order_2",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-in-order_2",
+        "revision": 0,
+        "rid": 1107
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-in-order_2",
+        "revision": 0,
+        "rid": 1107
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-in-order_2",
+        "revision": 0,
+        "rid": 1107
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=485 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=486 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=485 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1107 was modified by concurrent transaction 485"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-in-order_2",
+        "revision": 1,
+        "rid": 1107
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-in-order_2",
+        "revision": 1,
+        "rid": 1107
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-in-order",
+    "id": "default_stage-both-commit-in-order_3",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-in-order_3",
+        "revision": 0,
+        "rid": 1110
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-in-order_3",
+        "revision": 0,
+        "rid": 1110
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-in-order_3",
+        "revision": 0,
+        "rid": 1110
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=503 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=504 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=503 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1110 was modified by concurrent transaction 503"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-in-order_3",
+        "revision": 1,
+        "rid": 1110
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-in-order_3",
+        "revision": 1,
+        "rid": 1110
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-in-order",
+    "id": "default_stage-both-commit-in-order_4",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-in-order_4",
+        "revision": 0,
+        "rid": 1113
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-in-order_4",
+        "revision": 0,
+        "rid": 1113
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-in-order_4",
+        "revision": 0,
+        "rid": 1113
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=521 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=522 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=521 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1113 was modified by concurrent transaction 521"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-in-order_4",
+        "revision": 1,
+        "rid": 1113
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-in-order_4",
+        "revision": 1,
+        "rid": 1113
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-in-order",
+    "id": "default_stage-both-commit-in-order_5",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-in-order_5",
+        "revision": 0,
+        "rid": 1116
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-in-order_5",
+        "revision": 0,
+        "rid": 1116
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-in-order_5",
+        "revision": 0,
+        "rid": 1116
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=539 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=540 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=539 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1116 was modified by concurrent transaction 539"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-in-order_5",
+        "revision": 1,
+        "rid": 1116
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-in-order_5",
+        "revision": 1,
+        "rid": 1116
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-in-order",
+    "id": "default_stage-both-commit-in-order_6",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-in-order_6",
+        "revision": 0,
+        "rid": 1119
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-in-order_6",
+        "revision": 0,
+        "rid": 1119
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-in-order_6",
+        "revision": 0,
+        "rid": 1119
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=557 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=558 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=557 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1119 was modified by concurrent transaction 557"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-in-order_6",
+        "revision": 1,
+        "rid": 1119
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-in-order_6",
+        "revision": 1,
+        "rid": 1119
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-in-order",
+    "id": "default_stage-both-commit-in-order_7",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-in-order_7",
+        "revision": 0,
+        "rid": 1122
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-in-order_7",
+        "revision": 0,
+        "rid": 1122
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-in-order_7",
+        "revision": 0,
+        "rid": 1122
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=575 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=576 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=575 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1122 was modified by concurrent transaction 575"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-in-order_7",
+        "revision": 1,
+        "rid": 1122
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-in-order_7",
+        "revision": 1,
+        "rid": 1122
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-in-order",
+    "id": "default_stage-both-commit-in-order_8",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-in-order_8",
+        "revision": 0,
+        "rid": 1125
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-in-order_8",
+        "revision": 0,
+        "rid": 1125
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-in-order_8",
+        "revision": 0,
+        "rid": 1125
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=593 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=594 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=593 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1125 was modified by concurrent transaction 593"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-in-order_8",
+        "revision": 1,
+        "rid": 1125
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-in-order_8",
+        "revision": 1,
+        "rid": 1125
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-in-order",
+    "id": "default_stage-both-commit-in-order_9",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-in-order_9",
+        "revision": 0,
+        "rid": 1128
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-in-order_9",
+        "revision": 0,
+        "rid": 1128
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-in-order_9",
+        "revision": 0,
+        "rid": 1128
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=611 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=612 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=611 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1128 was modified by concurrent transaction 611"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-in-order_9",
+        "revision": 1,
+        "rid": 1128
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-in-order_9",
+        "revision": 1,
+        "rid": 1128
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-in-order",
+    "id": "default_stage-both-commit-in-order_10",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-in-order_10",
+        "revision": 0,
+        "rid": 1131
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-in-order_10",
+        "revision": 0,
+        "rid": 1131
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-in-order_10",
+        "revision": 0,
+        "rid": 1131
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=629 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=630 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=629 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1131 was modified by concurrent transaction 629"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-in-order_10",
+        "revision": 1,
+        "rid": 1131
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-in-order_10",
+        "revision": 1,
+        "rid": 1131
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-in-order",
+    "id": "default_stage-both-commit-in-order_11",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-in-order_11",
+        "revision": 0,
+        "rid": 1134
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-in-order_11",
+        "revision": 0,
+        "rid": 1134
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-in-order_11",
+        "revision": 0,
+        "rid": 1134
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=647 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=648 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=647 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1134 was modified by concurrent transaction 647"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-in-order_11",
+        "revision": 1,
+        "rid": 1134
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-in-order_11",
+        "revision": 1,
+        "rid": 1134
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-together",
+    "id": "default_stage-both-commit-together_0",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-together_0",
+        "revision": 0,
+        "rid": 1137
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-together_0",
+        "revision": 0,
+        "rid": 1137
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-together_0",
+        "revision": 0,
+        "rid": 1137
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=665 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=666 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=665 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1137 was modified by concurrent transaction 665"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-together_0",
+        "revision": 1,
+        "rid": 1137
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-together_0",
+        "revision": 1,
+        "rid": 1137
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-together",
+    "id": "default_stage-both-commit-together_1",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-together_1",
+        "revision": 0,
+        "rid": 1140
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-together_1",
+        "revision": 0,
+        "rid": 1140
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-together_1",
+        "revision": 0,
+        "rid": 1140
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=683 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=684 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=683 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1140 was modified by concurrent transaction 683"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-together_1",
+        "revision": 1,
+        "rid": 1140
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-together_1",
+        "revision": 1,
+        "rid": 1140
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-together",
+    "id": "default_stage-both-commit-together_2",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-together_2",
+        "revision": 0,
+        "rid": 1143
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-together_2",
+        "revision": 0,
+        "rid": 1143
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-together_2",
+        "revision": 0,
+        "rid": 1143
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=701 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=702 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=701 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1143 was modified by concurrent transaction 701"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-together_2",
+        "revision": 1,
+        "rid": 1143
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-together_2",
+        "revision": 1,
+        "rid": 1143
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-together",
+    "id": "default_stage-both-commit-together_3",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-together_3",
+        "revision": 0,
+        "rid": 1146
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-together_3",
+        "revision": 0,
+        "rid": 1146
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-together_3",
+        "revision": 0,
+        "rid": 1146
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=719 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=720 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=719 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1146 was modified by concurrent transaction 719"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-together_3",
+        "revision": 1,
+        "rid": 1146
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-together_3",
+        "revision": 1,
+        "rid": 1146
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-together",
+    "id": "default_stage-both-commit-together_4",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-together_4",
+        "revision": 0,
+        "rid": 1149
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-together_4",
+        "revision": 0,
+        "rid": 1149
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-together_4",
+        "revision": 0,
+        "rid": 1149
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=737 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=738 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "error": "query error: serialization conflict: table row tx_counter/1149 was modified by concurrent transaction 738"
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=738 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-together_4",
+        "revision": 1,
+        "rid": 1149
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-together_4",
+        "revision": 1,
+        "rid": 1149
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-together",
+    "id": "default_stage-both-commit-together_5",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-together_5",
+        "revision": 0,
+        "rid": 1152
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-together_5",
+        "revision": 0,
+        "rid": 1152
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-together_5",
+        "revision": 0,
+        "rid": 1152
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=755 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=756 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=755 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1152 was modified by concurrent transaction 755"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-together_5",
+        "revision": 1,
+        "rid": 1152
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-together_5",
+        "revision": 1,
+        "rid": 1152
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-together",
+    "id": "default_stage-both-commit-together_6",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-together_6",
+        "revision": 0,
+        "rid": 1155
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-together_6",
+        "revision": 0,
+        "rid": 1155
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-together_6",
+        "revision": 0,
+        "rid": 1155
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=773 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=774 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "error": "query error: serialization conflict: table row tx_counter/1155 was modified by concurrent transaction 774"
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=774 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-together_6",
+        "revision": 1,
+        "rid": 1155
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-together_6",
+        "revision": 1,
+        "rid": 1155
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-together",
+    "id": "default_stage-both-commit-together_7",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-together_7",
+        "revision": 0,
+        "rid": 1158
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-together_7",
+        "revision": 0,
+        "rid": 1158
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-together_7",
+        "revision": 0,
+        "rid": 1158
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=791 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=792 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=791 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1158 was modified by concurrent transaction 791"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-together_7",
+        "revision": 1,
+        "rid": 1158
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-together_7",
+        "revision": 1,
+        "rid": 1158
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-together",
+    "id": "default_stage-both-commit-together_8",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-together_8",
+        "revision": 0,
+        "rid": 1161
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-together_8",
+        "revision": 0,
+        "rid": 1161
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-together_8",
+        "revision": 0,
+        "rid": 1161
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=809 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=810 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=809 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1161 was modified by concurrent transaction 809"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-together_8",
+        "revision": 1,
+        "rid": 1161
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-together_8",
+        "revision": 1,
+        "rid": 1161
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-together",
+    "id": "default_stage-both-commit-together_9",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-together_9",
+        "revision": 0,
+        "rid": 1164
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-together_9",
+        "revision": 0,
+        "rid": 1164
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-together_9",
+        "revision": 0,
+        "rid": 1164
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=827 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=828 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=827 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1164 was modified by concurrent transaction 827"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-together_9",
+        "revision": 1,
+        "rid": 1164
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-together_9",
+        "revision": 1,
+        "rid": 1164
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-together",
+    "id": "default_stage-both-commit-together_10",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-together_10",
+        "revision": 0,
+        "rid": 1167
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-together_10",
+        "revision": 0,
+        "rid": 1167
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-together_10",
+        "revision": 0,
+        "rid": 1167
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=845 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=846 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "error": "query error: serialization conflict: table row tx_counter/1167 was modified by concurrent transaction 846"
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=846 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-together_10",
+        "revision": 1,
+        "rid": 1167
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-together_10",
+        "revision": 1,
+        "rid": 1167
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN",
+    "schedule": "stage-both-commit-together",
+    "id": "default_stage-both-commit-together_11",
+    "initial": [
+      {
+        "id": "default_stage-both-commit-together_11",
+        "revision": 0,
+        "rid": 1170
+      }
+    ],
+    "readA": [
+      {
+        "id": "default_stage-both-commit-together_11",
+        "revision": 0,
+        "rid": 1170
+      }
+    ],
+    "readB": [
+      {
+        "id": "default_stage-both-commit-together_11",
+        "revision": 0,
+        "rid": 1170
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=863 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=864 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=863 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1170 was modified by concurrent transaction 863"
+    },
+    "indexed": [
+      {
+        "id": "default_stage-both-commit-together_11",
+        "revision": 1,
+        "rid": 1170
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "default_stage-both-commit-together_11",
+        "revision": 1,
+        "rid": 1170
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "serial",
+    "id": "explicit_serial_0",
+    "initial": [
+      {
+        "id": "explicit_serial_0",
+        "revision": 0,
+        "rid": 1173
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_serial_0",
+        "revision": 0,
+        "rid": 1173
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_serial_0",
+        "revision": 1,
+        "rid": 1173
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=881 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=882 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=881 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=882 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_serial_0",
+        "revision": 2,
+        "rid": 1173
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_serial_0",
+        "revision": 2,
+        "rid": 1173
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "serial",
+    "id": "explicit_serial_1",
+    "initial": [
+      {
+        "id": "explicit_serial_1",
+        "revision": 0,
+        "rid": 1176
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_serial_1",
+        "revision": 0,
+        "rid": 1176
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_serial_1",
+        "revision": 1,
+        "rid": 1176
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=899 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=900 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=899 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=900 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_serial_1",
+        "revision": 2,
+        "rid": 1176
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_serial_1",
+        "revision": 2,
+        "rid": 1176
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "serial",
+    "id": "explicit_serial_2",
+    "initial": [
+      {
+        "id": "explicit_serial_2",
+        "revision": 0,
+        "rid": 1179
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_serial_2",
+        "revision": 0,
+        "rid": 1179
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_serial_2",
+        "revision": 1,
+        "rid": 1179
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=917 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=918 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=917 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=918 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_serial_2",
+        "revision": 2,
+        "rid": 1179
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_serial_2",
+        "revision": 2,
+        "rid": 1179
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "serial",
+    "id": "explicit_serial_3",
+    "initial": [
+      {
+        "id": "explicit_serial_3",
+        "revision": 0,
+        "rid": 1182
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_serial_3",
+        "revision": 0,
+        "rid": 1182
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_serial_3",
+        "revision": 1,
+        "rid": 1182
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=935 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=936 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=935 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=936 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_serial_3",
+        "revision": 2,
+        "rid": 1182
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_serial_3",
+        "revision": 2,
+        "rid": 1182
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "serial",
+    "id": "explicit_serial_4",
+    "initial": [
+      {
+        "id": "explicit_serial_4",
+        "revision": 0,
+        "rid": 1185
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_serial_4",
+        "revision": 0,
+        "rid": 1185
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_serial_4",
+        "revision": 1,
+        "rid": 1185
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=953 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=954 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=953 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=954 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_serial_4",
+        "revision": 2,
+        "rid": 1185
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_serial_4",
+        "revision": 2,
+        "rid": 1185
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "serial",
+    "id": "explicit_serial_5",
+    "initial": [
+      {
+        "id": "explicit_serial_5",
+        "revision": 0,
+        "rid": 1188
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_serial_5",
+        "revision": 0,
+        "rid": 1188
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_serial_5",
+        "revision": 1,
+        "rid": 1188
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=971 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=972 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=971 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=972 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_serial_5",
+        "revision": 2,
+        "rid": 1188
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_serial_5",
+        "revision": 2,
+        "rid": 1188
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "serial",
+    "id": "explicit_serial_6",
+    "initial": [
+      {
+        "id": "explicit_serial_6",
+        "revision": 0,
+        "rid": 1191
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_serial_6",
+        "revision": 0,
+        "rid": 1191
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_serial_6",
+        "revision": 1,
+        "rid": 1191
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=989 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=990 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=989 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=990 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_serial_6",
+        "revision": 2,
+        "rid": 1191
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_serial_6",
+        "revision": 2,
+        "rid": 1191
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "serial",
+    "id": "explicit_serial_7",
+    "initial": [
+      {
+        "id": "explicit_serial_7",
+        "revision": 0,
+        "rid": 1194
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_serial_7",
+        "revision": 0,
+        "rid": 1194
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_serial_7",
+        "revision": 1,
+        "rid": 1194
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1007 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1008 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1007 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1008 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_serial_7",
+        "revision": 2,
+        "rid": 1194
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_serial_7",
+        "revision": 2,
+        "rid": 1194
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "serial",
+    "id": "explicit_serial_8",
+    "initial": [
+      {
+        "id": "explicit_serial_8",
+        "revision": 0,
+        "rid": 1197
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_serial_8",
+        "revision": 0,
+        "rid": 1197
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_serial_8",
+        "revision": 1,
+        "rid": 1197
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1025 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1026 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1025 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1026 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_serial_8",
+        "revision": 2,
+        "rid": 1197
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_serial_8",
+        "revision": 2,
+        "rid": 1197
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "serial",
+    "id": "explicit_serial_9",
+    "initial": [
+      {
+        "id": "explicit_serial_9",
+        "revision": 0,
+        "rid": 1200
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_serial_9",
+        "revision": 0,
+        "rid": 1200
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_serial_9",
+        "revision": 1,
+        "rid": 1200
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1043 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1044 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1043 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1044 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_serial_9",
+        "revision": 2,
+        "rid": 1200
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_serial_9",
+        "revision": 2,
+        "rid": 1200
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "serial",
+    "id": "explicit_serial_10",
+    "initial": [
+      {
+        "id": "explicit_serial_10",
+        "revision": 0,
+        "rid": 1203
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_serial_10",
+        "revision": 0,
+        "rid": 1203
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_serial_10",
+        "revision": 1,
+        "rid": 1203
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1061 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1062 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1061 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1062 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_serial_10",
+        "revision": 2,
+        "rid": 1203
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_serial_10",
+        "revision": 2,
+        "rid": 1203
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "serial",
+    "id": "explicit_serial_11",
+    "initial": [
+      {
+        "id": "explicit_serial_11",
+        "revision": 0,
+        "rid": 1206
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_serial_11",
+        "revision": 0,
+        "rid": 1206
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_serial_11",
+        "revision": 1,
+        "rid": 1206
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1079 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1080 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1079 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1080 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_serial_11",
+        "revision": 2,
+        "rid": 1206
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_serial_11",
+        "revision": 2,
+        "rid": 1206
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "commit-before-second-update",
+    "id": "explicit_commit-before-second-update_0",
+    "initial": [
+      {
+        "id": "explicit_commit-before-second-update_0",
+        "revision": 0,
+        "rid": 1209
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_commit-before-second-update_0",
+        "revision": 0,
+        "rid": 1209
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_commit-before-second-update_0",
+        "revision": 0,
+        "rid": 1209
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1097 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1098 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1097 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1209 was modified by concurrent transaction 1097"
+    },
+    "indexed": [
+      {
+        "id": "explicit_commit-before-second-update_0",
+        "revision": 1,
+        "rid": 1209
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_commit-before-second-update_0",
+        "revision": 1,
+        "rid": 1209
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "commit-before-second-update",
+    "id": "explicit_commit-before-second-update_1",
+    "initial": [
+      {
+        "id": "explicit_commit-before-second-update_1",
+        "revision": 0,
+        "rid": 1212
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_commit-before-second-update_1",
+        "revision": 0,
+        "rid": 1212
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_commit-before-second-update_1",
+        "revision": 0,
+        "rid": 1212
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1115 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1116 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1115 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1212 was modified by concurrent transaction 1115"
+    },
+    "indexed": [
+      {
+        "id": "explicit_commit-before-second-update_1",
+        "revision": 1,
+        "rid": 1212
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_commit-before-second-update_1",
+        "revision": 1,
+        "rid": 1212
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "commit-before-second-update",
+    "id": "explicit_commit-before-second-update_2",
+    "initial": [
+      {
+        "id": "explicit_commit-before-second-update_2",
+        "revision": 0,
+        "rid": 1215
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_commit-before-second-update_2",
+        "revision": 0,
+        "rid": 1215
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_commit-before-second-update_2",
+        "revision": 0,
+        "rid": 1215
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1133 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1134 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1133 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1215 was modified by concurrent transaction 1133"
+    },
+    "indexed": [
+      {
+        "id": "explicit_commit-before-second-update_2",
+        "revision": 1,
+        "rid": 1215
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_commit-before-second-update_2",
+        "revision": 1,
+        "rid": 1215
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "commit-before-second-update",
+    "id": "explicit_commit-before-second-update_3",
+    "initial": [
+      {
+        "id": "explicit_commit-before-second-update_3",
+        "revision": 0,
+        "rid": 1218
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_commit-before-second-update_3",
+        "revision": 0,
+        "rid": 1218
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_commit-before-second-update_3",
+        "revision": 0,
+        "rid": 1218
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1151 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1152 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1151 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1218 was modified by concurrent transaction 1151"
+    },
+    "indexed": [
+      {
+        "id": "explicit_commit-before-second-update_3",
+        "revision": 1,
+        "rid": 1218
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_commit-before-second-update_3",
+        "revision": 1,
+        "rid": 1218
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "commit-before-second-update",
+    "id": "explicit_commit-before-second-update_4",
+    "initial": [
+      {
+        "id": "explicit_commit-before-second-update_4",
+        "revision": 0,
+        "rid": 1221
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_commit-before-second-update_4",
+        "revision": 0,
+        "rid": 1221
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_commit-before-second-update_4",
+        "revision": 0,
+        "rid": 1221
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1169 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1170 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1169 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1221 was modified by concurrent transaction 1169"
+    },
+    "indexed": [
+      {
+        "id": "explicit_commit-before-second-update_4",
+        "revision": 1,
+        "rid": 1221
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_commit-before-second-update_4",
+        "revision": 1,
+        "rid": 1221
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "commit-before-second-update",
+    "id": "explicit_commit-before-second-update_5",
+    "initial": [
+      {
+        "id": "explicit_commit-before-second-update_5",
+        "revision": 0,
+        "rid": 1224
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_commit-before-second-update_5",
+        "revision": 0,
+        "rid": 1224
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_commit-before-second-update_5",
+        "revision": 0,
+        "rid": 1224
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1187 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1188 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1187 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1224 was modified by concurrent transaction 1187"
+    },
+    "indexed": [
+      {
+        "id": "explicit_commit-before-second-update_5",
+        "revision": 1,
+        "rid": 1224
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_commit-before-second-update_5",
+        "revision": 1,
+        "rid": 1224
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "commit-before-second-update",
+    "id": "explicit_commit-before-second-update_6",
+    "initial": [
+      {
+        "id": "explicit_commit-before-second-update_6",
+        "revision": 0,
+        "rid": 1227
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_commit-before-second-update_6",
+        "revision": 0,
+        "rid": 1227
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_commit-before-second-update_6",
+        "revision": 0,
+        "rid": 1227
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1205 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1206 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1205 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1227 was modified by concurrent transaction 1205"
+    },
+    "indexed": [
+      {
+        "id": "explicit_commit-before-second-update_6",
+        "revision": 1,
+        "rid": 1227
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_commit-before-second-update_6",
+        "revision": 1,
+        "rid": 1227
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "commit-before-second-update",
+    "id": "explicit_commit-before-second-update_7",
+    "initial": [
+      {
+        "id": "explicit_commit-before-second-update_7",
+        "revision": 0,
+        "rid": 1230
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_commit-before-second-update_7",
+        "revision": 0,
+        "rid": 1230
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_commit-before-second-update_7",
+        "revision": 0,
+        "rid": 1230
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1223 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1224 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1223 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1230 was modified by concurrent transaction 1223"
+    },
+    "indexed": [
+      {
+        "id": "explicit_commit-before-second-update_7",
+        "revision": 1,
+        "rid": 1230
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_commit-before-second-update_7",
+        "revision": 1,
+        "rid": 1230
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "commit-before-second-update",
+    "id": "explicit_commit-before-second-update_8",
+    "initial": [
+      {
+        "id": "explicit_commit-before-second-update_8",
+        "revision": 0,
+        "rid": 1233
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_commit-before-second-update_8",
+        "revision": 0,
+        "rid": 1233
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_commit-before-second-update_8",
+        "revision": 0,
+        "rid": 1233
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1241 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1242 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1241 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1233 was modified by concurrent transaction 1241"
+    },
+    "indexed": [
+      {
+        "id": "explicit_commit-before-second-update_8",
+        "revision": 1,
+        "rid": 1233
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_commit-before-second-update_8",
+        "revision": 1,
+        "rid": 1233
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "commit-before-second-update",
+    "id": "explicit_commit-before-second-update_9",
+    "initial": [
+      {
+        "id": "explicit_commit-before-second-update_9",
+        "revision": 0,
+        "rid": 1236
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_commit-before-second-update_9",
+        "revision": 0,
+        "rid": 1236
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_commit-before-second-update_9",
+        "revision": 0,
+        "rid": 1236
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1259 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1260 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1259 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1236 was modified by concurrent transaction 1259"
+    },
+    "indexed": [
+      {
+        "id": "explicit_commit-before-second-update_9",
+        "revision": 1,
+        "rid": 1236
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_commit-before-second-update_9",
+        "revision": 1,
+        "rid": 1236
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "commit-before-second-update",
+    "id": "explicit_commit-before-second-update_10",
+    "initial": [
+      {
+        "id": "explicit_commit-before-second-update_10",
+        "revision": 0,
+        "rid": 1239
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_commit-before-second-update_10",
+        "revision": 0,
+        "rid": 1239
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_commit-before-second-update_10",
+        "revision": 0,
+        "rid": 1239
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1277 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1278 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1277 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1239 was modified by concurrent transaction 1277"
+    },
+    "indexed": [
+      {
+        "id": "explicit_commit-before-second-update_10",
+        "revision": 1,
+        "rid": 1239
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_commit-before-second-update_10",
+        "revision": 1,
+        "rid": 1239
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "commit-before-second-update",
+    "id": "explicit_commit-before-second-update_11",
+    "initial": [
+      {
+        "id": "explicit_commit-before-second-update_11",
+        "revision": 0,
+        "rid": 1242
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_commit-before-second-update_11",
+        "revision": 0,
+        "rid": 1242
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_commit-before-second-update_11",
+        "revision": 0,
+        "rid": 1242
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1295 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1296 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1295 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1242 was modified by concurrent transaction 1295"
+    },
+    "indexed": [
+      {
+        "id": "explicit_commit-before-second-update_11",
+        "revision": 1,
+        "rid": 1242
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_commit-before-second-update_11",
+        "revision": 1,
+        "rid": 1242
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-in-order",
+    "id": "explicit_stage-both-commit-in-order_0",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-in-order_0",
+        "revision": 0,
+        "rid": 1245
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-in-order_0",
+        "revision": 0,
+        "rid": 1245
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-in-order_0",
+        "revision": 0,
+        "rid": 1245
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1313 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1314 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1313 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1245 was modified by concurrent transaction 1313"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-in-order_0",
+        "revision": 1,
+        "rid": 1245
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-in-order_0",
+        "revision": 1,
+        "rid": 1245
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-in-order",
+    "id": "explicit_stage-both-commit-in-order_1",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-in-order_1",
+        "revision": 0,
+        "rid": 1248
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-in-order_1",
+        "revision": 0,
+        "rid": 1248
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-in-order_1",
+        "revision": 0,
+        "rid": 1248
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1331 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1332 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1331 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1248 was modified by concurrent transaction 1331"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-in-order_1",
+        "revision": 1,
+        "rid": 1248
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-in-order_1",
+        "revision": 1,
+        "rid": 1248
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-in-order",
+    "id": "explicit_stage-both-commit-in-order_2",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-in-order_2",
+        "revision": 0,
+        "rid": 1251
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-in-order_2",
+        "revision": 0,
+        "rid": 1251
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-in-order_2",
+        "revision": 0,
+        "rid": 1251
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1349 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1350 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1349 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1251 was modified by concurrent transaction 1349"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-in-order_2",
+        "revision": 1,
+        "rid": 1251
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-in-order_2",
+        "revision": 1,
+        "rid": 1251
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-in-order",
+    "id": "explicit_stage-both-commit-in-order_3",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-in-order_3",
+        "revision": 0,
+        "rid": 1254
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-in-order_3",
+        "revision": 0,
+        "rid": 1254
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-in-order_3",
+        "revision": 0,
+        "rid": 1254
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1367 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1368 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1367 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1254 was modified by concurrent transaction 1367"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-in-order_3",
+        "revision": 1,
+        "rid": 1254
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-in-order_3",
+        "revision": 1,
+        "rid": 1254
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-in-order",
+    "id": "explicit_stage-both-commit-in-order_4",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-in-order_4",
+        "revision": 0,
+        "rid": 1257
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-in-order_4",
+        "revision": 0,
+        "rid": 1257
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-in-order_4",
+        "revision": 0,
+        "rid": 1257
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1385 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1386 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1385 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1257 was modified by concurrent transaction 1385"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-in-order_4",
+        "revision": 1,
+        "rid": 1257
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-in-order_4",
+        "revision": 1,
+        "rid": 1257
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-in-order",
+    "id": "explicit_stage-both-commit-in-order_5",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-in-order_5",
+        "revision": 0,
+        "rid": 1260
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-in-order_5",
+        "revision": 0,
+        "rid": 1260
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-in-order_5",
+        "revision": 0,
+        "rid": 1260
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1403 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1404 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1403 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1260 was modified by concurrent transaction 1403"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-in-order_5",
+        "revision": 1,
+        "rid": 1260
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-in-order_5",
+        "revision": 1,
+        "rid": 1260
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-in-order",
+    "id": "explicit_stage-both-commit-in-order_6",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-in-order_6",
+        "revision": 0,
+        "rid": 1263
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-in-order_6",
+        "revision": 0,
+        "rid": 1263
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-in-order_6",
+        "revision": 0,
+        "rid": 1263
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1421 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1422 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1421 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1263 was modified by concurrent transaction 1421"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-in-order_6",
+        "revision": 1,
+        "rid": 1263
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-in-order_6",
+        "revision": 1,
+        "rid": 1263
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-in-order",
+    "id": "explicit_stage-both-commit-in-order_7",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-in-order_7",
+        "revision": 0,
+        "rid": 1266
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-in-order_7",
+        "revision": 0,
+        "rid": 1266
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-in-order_7",
+        "revision": 0,
+        "rid": 1266
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1439 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1440 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1439 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1266 was modified by concurrent transaction 1439"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-in-order_7",
+        "revision": 1,
+        "rid": 1266
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-in-order_7",
+        "revision": 1,
+        "rid": 1266
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-in-order",
+    "id": "explicit_stage-both-commit-in-order_8",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-in-order_8",
+        "revision": 0,
+        "rid": 1269
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-in-order_8",
+        "revision": 0,
+        "rid": 1269
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-in-order_8",
+        "revision": 0,
+        "rid": 1269
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1457 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1458 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1457 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1269 was modified by concurrent transaction 1457"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-in-order_8",
+        "revision": 1,
+        "rid": 1269
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-in-order_8",
+        "revision": 1,
+        "rid": 1269
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-in-order",
+    "id": "explicit_stage-both-commit-in-order_9",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-in-order_9",
+        "revision": 0,
+        "rid": 1272
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-in-order_9",
+        "revision": 0,
+        "rid": 1272
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-in-order_9",
+        "revision": 0,
+        "rid": 1272
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1475 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1476 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1475 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1272 was modified by concurrent transaction 1475"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-in-order_9",
+        "revision": 1,
+        "rid": 1272
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-in-order_9",
+        "revision": 1,
+        "rid": 1272
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-in-order",
+    "id": "explicit_stage-both-commit-in-order_10",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-in-order_10",
+        "revision": 0,
+        "rid": 1275
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-in-order_10",
+        "revision": 0,
+        "rid": 1275
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-in-order_10",
+        "revision": 0,
+        "rid": 1275
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1493 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1494 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1493 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1275 was modified by concurrent transaction 1493"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-in-order_10",
+        "revision": 1,
+        "rid": 1275
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-in-order_10",
+        "revision": 1,
+        "rid": 1275
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-in-order",
+    "id": "explicit_stage-both-commit-in-order_11",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-in-order_11",
+        "revision": 0,
+        "rid": 1278
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-in-order_11",
+        "revision": 0,
+        "rid": 1278
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-in-order_11",
+        "revision": 0,
+        "rid": 1278
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1511 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1512 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1511 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1278 was modified by concurrent transaction 1511"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-in-order_11",
+        "revision": 1,
+        "rid": 1278
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-in-order_11",
+        "revision": 1,
+        "rid": 1278
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-together",
+    "id": "explicit_stage-both-commit-together_0",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-together_0",
+        "revision": 0,
+        "rid": 1281
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-together_0",
+        "revision": 0,
+        "rid": 1281
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-together_0",
+        "revision": 0,
+        "rid": 1281
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1529 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1530 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1529 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1281 was modified by concurrent transaction 1529"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-together_0",
+        "revision": 1,
+        "rid": 1281
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-together_0",
+        "revision": 1,
+        "rid": 1281
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-together",
+    "id": "explicit_stage-both-commit-together_1",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-together_1",
+        "revision": 0,
+        "rid": 1284
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-together_1",
+        "revision": 0,
+        "rid": 1284
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-together_1",
+        "revision": 0,
+        "rid": 1284
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1547 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1548 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1547 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1284 was modified by concurrent transaction 1547"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-together_1",
+        "revision": 1,
+        "rid": 1284
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-together_1",
+        "revision": 1,
+        "rid": 1284
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-together",
+    "id": "explicit_stage-both-commit-together_2",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-together_2",
+        "revision": 0,
+        "rid": 1287
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-together_2",
+        "revision": 0,
+        "rid": 1287
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-together_2",
+        "revision": 0,
+        "rid": 1287
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1565 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1566 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1565 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1287 was modified by concurrent transaction 1565"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-together_2",
+        "revision": 1,
+        "rid": 1287
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-together_2",
+        "revision": 1,
+        "rid": 1287
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-together",
+    "id": "explicit_stage-both-commit-together_3",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-together_3",
+        "revision": 0,
+        "rid": 1290
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-together_3",
+        "revision": 0,
+        "rid": 1290
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-together_3",
+        "revision": 0,
+        "rid": 1290
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1583 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1584 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1583 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1290 was modified by concurrent transaction 1583"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-together_3",
+        "revision": 1,
+        "rid": 1290
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-together_3",
+        "revision": 1,
+        "rid": 1290
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-together",
+    "id": "explicit_stage-both-commit-together_4",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-together_4",
+        "revision": 0,
+        "rid": 1293
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-together_4",
+        "revision": 0,
+        "rid": 1293
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-together_4",
+        "revision": 0,
+        "rid": 1293
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1601 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1602 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "error": "query error: serialization conflict: table row tx_counter/1293 was modified by concurrent transaction 1602"
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1602 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-together_4",
+        "revision": 1,
+        "rid": 1293
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-together_4",
+        "revision": 1,
+        "rid": 1293
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-together",
+    "id": "explicit_stage-both-commit-together_5",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-together_5",
+        "revision": 0,
+        "rid": 1296
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-together_5",
+        "revision": 0,
+        "rid": 1296
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-together_5",
+        "revision": 0,
+        "rid": 1296
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1619 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1620 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "error": "query error: serialization conflict: table row tx_counter/1296 was modified by concurrent transaction 1620"
+    },
+    "commitB": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1620 committed"
+        }
+      ],
+      "ok": true
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-together_5",
+        "revision": 1,
+        "rid": 1296
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-together_5",
+        "revision": 1,
+        "rid": 1296
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-together",
+    "id": "explicit_stage-both-commit-together_6",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-together_6",
+        "revision": 0,
+        "rid": 1299
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-together_6",
+        "revision": 0,
+        "rid": 1299
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-together_6",
+        "revision": 0,
+        "rid": 1299
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1637 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1638 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1637 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1299 was modified by concurrent transaction 1637"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-together_6",
+        "revision": 1,
+        "rid": 1299
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-together_6",
+        "revision": 1,
+        "rid": 1299
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-together",
+    "id": "explicit_stage-both-commit-together_7",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-together_7",
+        "revision": 0,
+        "rid": 1302
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-together_7",
+        "revision": 0,
+        "rid": 1302
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-together_7",
+        "revision": 0,
+        "rid": 1302
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1655 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1656 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1655 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1302 was modified by concurrent transaction 1655"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-together_7",
+        "revision": 1,
+        "rid": 1302
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-together_7",
+        "revision": 1,
+        "rid": 1302
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-together",
+    "id": "explicit_stage-both-commit-together_8",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-together_8",
+        "revision": 0,
+        "rid": 1305
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-together_8",
+        "revision": 0,
+        "rid": 1305
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-together_8",
+        "revision": 0,
+        "rid": 1305
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1673 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1674 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1673 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1305 was modified by concurrent transaction 1673"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-together_8",
+        "revision": 1,
+        "rid": 1305
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-together_8",
+        "revision": 1,
+        "rid": 1305
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-together",
+    "id": "explicit_stage-both-commit-together_9",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-together_9",
+        "revision": 0,
+        "rid": 1308
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-together_9",
+        "revision": 0,
+        "rid": 1308
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-together_9",
+        "revision": 0,
+        "rid": 1308
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1691 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1692 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1691 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1308 was modified by concurrent transaction 1691"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-together_9",
+        "revision": 1,
+        "rid": 1308
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-together_9",
+        "revision": 1,
+        "rid": 1308
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-together",
+    "id": "explicit_stage-both-commit-together_10",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-together_10",
+        "revision": 0,
+        "rid": 1311
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-together_10",
+        "revision": 0,
+        "rid": 1311
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-together_10",
+        "revision": 0,
+        "rid": 1311
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1709 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1710 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1709 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1311 was modified by concurrent transaction 1709"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-together_10",
+        "revision": 1,
+        "rid": 1311
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-together_10",
+        "revision": 1,
+        "rid": 1311
+      }
+    ],
+    "count": 1
+  },
+  {
+    "isolation": "BEGIN ISOLATION LEVEL SERIALIZABLE",
+    "schedule": "stage-both-commit-together",
+    "id": "explicit_stage-both-commit-together_11",
+    "initial": [
+      {
+        "id": "explicit_stage-both-commit-together_11",
+        "revision": 0,
+        "rid": 1314
+      }
+    ],
+    "readA": [
+      {
+        "id": "explicit_stage-both-commit-together_11",
+        "revision": 0,
+        "rid": 1314
+      }
+    ],
+    "readB": [
+      {
+        "id": "explicit_stage-both-commit-together_11",
+        "revision": 0,
+        "rid": 1314
+      }
+    ],
+    "startA": [
+      {
+        "message": "BEGIN — xid=1727 (snapshot isolation)"
+      }
+    ],
+    "startB": [
+      {
+        "message": "BEGIN — xid=1728 (snapshot isolation)"
+      }
+    ],
+    "updA": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "updB": {
+      "affected": 1,
+      "rows": [],
+      "ok": true
+    },
+    "commitA": {
+      "affected": null,
+      "rows": [
+        {
+          "message": "COMMIT — xid=1727 committed"
+        }
+      ],
+      "ok": true
+    },
+    "commitB": {
+      "error": "query error: serialization conflict: table row tx_counter/1314 was modified by concurrent transaction 1727"
+    },
+    "indexed": [
+      {
+        "id": "explicit_stage-both-commit-together_11",
+        "revision": 1,
+        "rid": 1314
+      }
+    ],
+    "enumerated": [
+      {
+        "id": "explicit_stage-both-commit-together_11",
+        "revision": 1,
+        "rid": 1314
+      }
+    ],
+    "count": 1
+  }
+]

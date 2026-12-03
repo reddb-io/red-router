@@ -1,5 +1,13 @@
 # RedDB 1.46.4 aceita dois commits concorrentes na mesma linha
 
+## Reteste com RedDB 1.48.1 (3 de dezembro de 2026)
+
+A [versão 1.48.1](https://github.com/reddb-io/reddb/releases/tag/v1.48.1) inclui a [correção #3133](https://github.com/reddb-io/reddb/pull/3133) para commits simultâneos sobre a mesma linha. Retestamos o binário Windows publicado (`reddb 1.48.1`, SHA-256 `CE4E5701ABA43177EEABAF657793E973DE5957AF6718CD51E91233DE566C35B6`) com `@reddb-io/client-bun@1.48.1`, três conexões RedWire independentes e um arquivo persistente descartável. O checksum do binário coincidiu com o arquivo `.sha256` da release.
+
+Repetimos 12 chaves em cada combinação de `BEGIN` ou `BEGIN ISOLATION LEVEL SERIALIZABLE` e quatro sequências de atualização e commit: 96 casos. Nos **24 casos com commits simultâneos**, exatamente um commit confirmou e o outro recebeu `serialization conflict`. A busca por chave, `COUNT(*) WHERE id` e a varredura completa concordaram: uma linha por chave, `revision = 1`. Após checkpoint HTTP 200, encerramento e reabertura do mesmo `.rdb`, **zero das 96 chaves** tinha linha duplicada. Os 24 casos em sequência confirmaram ambos os commits e terminaram com `revision = 2`; os demais 48 controles rejeitaram o escritor com snapshot antigo. O caso individual registrou `COMMIT — xid=665 committed` contra `serialization conflict: table row tx_counter/1137 was modified by concurrent transaction 665`.
+
+Os [96 resultados completos](REDDB_1481_RETEST_CASES.json) e a [varredura após restart](REDDB_1481_RETEST_RESTART.json) preservam as respostas recebidas. O defeito de confirmação dupla foi corrigido para essa matriz local. A própria descrição da #3133 ressalva que a atualização não reconcilia linhas já duplicadas por versões anteriores nem desfaz confirmações que a aplicação já aceitou. Bancos existentes precisam de auditoria antes da migração. Este reteste não mede capacidade de produção ou substitui a validação fim a fim do RedRouter.
+
 ## Resumo para triagem
 
 Dois clientes RedWire iniciaram transações a partir da mesma versão de uma linha, leram `revision = 0` e executaram `UPDATE ... SET revision = revision + 1` na linha de mesma chave primária. Quando os dois comandos `COMMIT` foram enviados em paralelo, ambos receberam confirmação de sucesso. Uma terceira conexão leu `revision = 1` por chave primária e encontrou duas entradas com o mesmo `id` e `rid` em `SELECT *`. O resultado persistiu depois de checkpoint, encerramento do servidor e reabertura do mesmo arquivo.

@@ -1,0 +1,11 @@
+{"sql":"CREATE TIMESERIES ts_1481 RETENTION 90 d","ok":true,"rows":[{"message":"timeseries 'ts_1481' created (retention=7776000000ms)"}]}
+{"sql":"INSERT INTO ts_1481 (timestamp,metric,value,tags) VALUES (1796317051000000000,'tokens.input',3,JSON_PARSE('{\"tenant\":\"t1\"}'))","ok":true,"rows":[]}
+{"sql":"INSERT INTO ts_1481 (timestamp,metric,value,tags) VALUES (1796317052000000000,'tokens.input',5,JSON_PARSE('{\"tenant\":\"t1\"}'))","ok":true,"rows":[]}
+{"sql":"SELECT time_bucket('1m',timestamp) AS bucket, SUM(value) AS tokens FROM ts_1481 GROUP BY bucket","error":"RedDBError: query error: projection `bucket` must appear in GROUP BY or be an aggregate"}
+{"sql":"CREATE MATERIALIZED VIEW token_minute_1481 AS SELECT timestamp / 60000000000 AS minute, metric, SUM(value) AS tokens FROM ts_1481 GROUP BY minute,metric","ok":true,"rows":[{"message":"materialized view token_minute_1481 created"}]}
+{"sql":"SELECT * FROM token_minute_1481","ok":true,"rows":[]}
+{"sql":"INSERT INTO ts_1481 (timestamp,metric,value,tags) VALUES (1796317058000000000,'tokens.input',7,JSON_PARSE('{\"tenant\":\"t1\"}'))","ok":true,"rows":[]}
+{"sql":"SELECT * FROM token_minute_1481","ok":true,"rows":[]}
+{"sql":"REFRESH MATERIALIZED VIEW token_minute_1481","ok":true,"rows":[{"message":"materialized view token_minute_1481 refreshed"}]}
+{"sql":"SELECT * FROM token_minute_1481","ok":true,"rows":[{"DIV(timestamp,60000000000)":29938617,"collection":"token_minute_1481","created_at":1796321216,"kind":"row","metric":"tokens.input","minute":29938617,"rid":1326,"tenant":null,"tokens":15,"updated_at":1796321216}]}
+{"sql":"CREATE TIMESERIES ts_chunk_1481 RETENTION 90 d CHUNK INTERVAL 1 d","error":"RedDBError: query error: Parse error: Parse error at 1:48: Unexpected token after query: CHUNK"}
