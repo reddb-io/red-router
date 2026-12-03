@@ -12349,6 +12349,11 @@ impl ControlPlane {
             if last_good.is_some() {
                 retained_pins.push(record.id.clone());
             }
+            let shared_target_count = if client_targets.iter().any(|targets| !targets.is_empty()) {
+                targets.len()
+            } else {
+                0
+            };
             let mut route = ModelRoute {
                 public_model_alias: aliases.public_name(&record.id).map(Arc::from),
                 provider_direct: false,
@@ -12374,6 +12379,7 @@ impl ControlPlane {
                 sticky: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                 client_routes: Vec::new(),
                 shared_targets: Vec::new(),
+                shared_target_count,
             };
             // A client whose every target is left out has no route: its
             // request answers that the combo has no executable target.
@@ -14857,6 +14863,7 @@ pub(crate) fn direct_model_route(
         sticky: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         client_routes: Vec::new(),
         shared_targets: Vec::new(),
+        shared_target_count: 0,
     }
 }
 

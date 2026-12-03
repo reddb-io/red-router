@@ -1021,6 +1021,8 @@ pub(crate) struct ModelRoute {
     /// `sticky` count in the combo's own targets, and a client route leaves
     /// out the targets its client has no translation for. Empty on the combo.
     shared_targets: Vec<usize>,
+    /// Size of the shared rotation's index space. Zero for independent routes.
+    shared_target_count: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -1361,6 +1363,7 @@ impl ModelRoute {
             sticky: self.sticky.clone(),
             client_routes: Vec::new(),
             shared_targets,
+            shared_target_count: self.shared_target_count,
         }
     }
 
@@ -1379,6 +1382,29 @@ impl ModelRoute {
             .iter()
             .position(|shared| *shared == index)?;
         self.targets.get(local)
+    }
+
+    /// Find the next eligible target in the combo's original order. A filtered
+    /// client route can skip a slot without making another client repeat it.
+    fn shared_round_robin_choice(
+        &self,
+        eligible: &[&ModelTarget],
+        cursor: usize,
+    ) -> (usize, usize) {
+        let start = cursor % self.shared_target_count;
+        let mut targets = self.targets.iter().enumerate();
+        eligible
+            .iter()
+            .enumerate()
+            .map(|(position, target)| {
+                // Filtering preserves the order of the compiled targets.
+                let (local, _) = targets
+                    .find(|(_, candidate)| std::ptr::eq(*candidate, *target))
+                    .expect("eligible target belongs to route");
+                (position, self.shared_index(local))
+            })
+            .min_by_key(|&(_, slot)| (slot < start, slot))
+            .expect("round robin needs an eligible target")
     }
 
     fn target_allowed(
@@ -1414,7 +1440,12 @@ impl ModelRoute {
                 return position;
             }
         }
-        self.cursor.load(Ordering::Relaxed) % eligible.len()
+        let cursor = self.cursor.load(Ordering::Relaxed);
+        if self.shared_target_count == 0 {
+            cursor % eligible.len()
+        } else {
+            self.shared_round_robin_choice(eligible, cursor).0
+        }
     }
 
     /// Legacy `recordStickyRoundRobinSuccess`: count the served target's
@@ -1443,13 +1474,17 @@ impl ModelRoute {
             1
         };
         if successes >= sticky_limit {
-            let next = eligible
-                .iter()
-                .position(|candidate| std::ptr::eq(*candidate, target))
-                .map_or_else(
-                    || self.cursor.load(Ordering::Relaxed) + 1,
-                    |served| served + 1,
-                );
+            let next = if self.shared_target_count == 0 {
+                eligible
+                    .iter()
+                    .position(|candidate| std::ptr::eq(*candidate, target))
+                    .map_or_else(
+                        || self.cursor.load(Ordering::Relaxed) + 1,
+                        |served| served + 1,
+                    )
+            } else {
+                index + 1
+            };
             self.cursor.store(next, Ordering::Relaxed);
             self.sticky.store(0, Ordering::Release);
         } else {
@@ -1470,8 +1505,23 @@ impl ModelRoute {
             RouteStrategy::RoundRobin if sticky_limit > 1 => {
                 self.sticky_round_robin_start(eligible, sticky_limit)
             }
-            RouteStrategy::RoundRobin => {
+            RouteStrategy::RoundRobin if self.shared_target_count == 0 => {
                 self.cursor.fetch_add(1, Ordering::Relaxed) % eligible.len()
+            }
+            RouteStrategy::RoundRobin => {
+                let mut cursor = self.cursor.load(Ordering::Relaxed);
+                loop {
+                    let (position, slot) = self.shared_round_robin_choice(eligible, cursor);
+                    match self.cursor.compare_exchange_weak(
+                        cursor,
+                        slot + 1,
+                        Ordering::Relaxed,
+                        Ordering::Relaxed,
+                    ) {
+                        Ok(_) => break position,
+                        Err(current) => cursor = current,
+                    }
+                }
             }
             RouteStrategy::Random => {
                 pseudo_random(self.cursor.fetch_add(1, Ordering::Relaxed)) % eligible.len()
@@ -3197,6 +3247,7 @@ impl ProxyState {
                         sticky: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                         client_routes: Vec::new(),
                         shared_targets: Vec::new(),
+                        shared_target_count: 0,
                     }),
                 )
                 .is_some()
@@ -17465,6 +17516,7 @@ mod client_route_tests {
             control_plane::direct_model_route("red", "combo", targets, ProviderProtocol::OpenAi);
         route.provider_direct = false;
         route.strategy = strategy;
+        route.shared_target_count = route.targets.len();
         route
     }
 
@@ -17497,14 +17549,29 @@ mod client_route_tests {
         // The batch is full: the rotation moves past the served target.
         client.record_round_robin_success(&client.targets[0], &client_eligible, 3);
         assert_eq!(combo.sticky.load(Ordering::Acquire), 0);
-        assert_eq!(combo.cursor.load(Ordering::Relaxed), 1);
-        assert_eq!(combo.sticky_round_robin_start(&combo_eligible, 3), 1);
+        assert_eq!(combo.cursor.load(Ordering::Relaxed), 2);
+        assert_eq!(combo.sticky_round_robin_start(&combo_eligible, 3), 2);
         assert_eq!(client.sticky_round_robin_start(&client_eligible, 3), 1);
         // A batch open on a target the client leaves out: the client follows
         // the shared counter.
         combo.record_round_robin_success(&combo.targets[0], &combo_eligible, 3);
         assert_eq!(combo.sticky_round_robin_start(&combo_eligible, 3), 0);
         assert_eq!(client.sticky_round_robin_start(&client_eligible, 3), 1);
+    }
+
+    #[tokio::test]
+    async fn a_round_robin_client_without_the_next_slot_advances_past_the_target_it_uses() {
+        let combo = combo(RouteStrategy::RoundRobin).await;
+        let client = client_route(&combo);
+        let combo_eligible: Vec<_> = combo.targets.iter().collect();
+        let client_eligible: Vec<_> = client.targets.iter().collect();
+
+        // The alternate route cannot serve slot zero and selects slot one.
+        // The full route continues on slot two, then wraps to zero.
+        assert_eq!(client.selection_start(&client_eligible, 1), 0);
+        assert_eq!(combo.selection_start(&combo_eligible, 1), 2);
+        assert_eq!(combo.selection_start(&combo_eligible, 1), 0);
+        assert_eq!(client.selection_start(&client_eligible, 1), 0);
     }
 
     #[tokio::test]
