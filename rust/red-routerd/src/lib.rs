@@ -7382,7 +7382,11 @@ async fn generate_context_relay_summary(
         bytes.extend_from_slice(&chunk);
     }
     let response: serde_json::Value = if antigravity {
-        let Ok(response) = antigravity_translation::response(&bytes, &target.model) else {
+        let Ok(response) = antigravity_translation::response(
+            &bytes,
+            &target.model,
+            &gemini_translation::ToolNames::default(),
+        ) else {
             return ContextRelaySummaryOutcome::InvalidSuccess;
         };
         response.value
@@ -8105,9 +8109,10 @@ async fn execute_fusion_panel_target(
         gemini_translation::request(
             &body,
             &target.model,
-            gemini_translation::RequestOptions {
-                strip_function_call_id: vertex::is_vertex(Some(target.provider_name.as_str())),
-            },
+            gemini_translation::RequestOptions::gemini(
+                vertex::is_vertex(Some(target.provider_name.as_str())),
+                None,
+            ),
         )
         .and_then(|translated| serde_json::to_vec(&translated.body).map_err(|_| ()))
     } else if translate_responses {
@@ -8412,16 +8417,22 @@ async fn execute_fusion_panel_target(
         return Err(InternalTargetFailure::internal());
     }
     let (value, usage) = if antigravity {
-        let translated = antigravity_translation::response(&bytes, &target.model)
-            .map_err(|_| InternalTargetFailure::internal())?
-            .value;
+        // The panel sends no tools, so no tool name was renamed.
+        let translated = antigravity_translation::response(
+            &bytes,
+            &target.model,
+            &gemini_translation::ToolNames::default(),
+        )
+        .map_err(|_| InternalTargetFailure::internal())?
+        .value;
         let usage = accounting::ChatUsage::from_response(&translated).ok();
         (translated, usage)
     } else if translate_gemini {
         // The panel sends no tools, so no tool name was renamed.
         let translated =
             gemini_translation::response(&bytes, &gemini_translation::ToolNames::default())
-                .map_err(|_| InternalTargetFailure::internal())?;
+                .map_err(|_| InternalTargetFailure::internal())?
+                .value;
         let usage = accounting::ChatUsage::from_response(&translated).ok();
         (translated, usage)
     } else if translate_responses {
@@ -12220,7 +12231,7 @@ async fn proxy_attempts(
             target.is_some_and(|target| target.protocol == ProviderProtocol::OpenAiToAntigravity);
         let translate_gemini =
             target.is_some_and(|target| target.protocol == ProviderProtocol::OpenAiToGemini);
-        let attempt_signature_context = if translate_antigravity {
+        let attempt_signature_context = if translate_antigravity || translate_gemini {
             match (
                 state.control_plane.as_ref(),
                 target.and_then(|target| target.provider_id.as_deref()),
@@ -12231,6 +12242,9 @@ async fn proxy_attempts(
                         provider_id.to_owned(),
                     ))
                 }
+                // A Gemini target without a stored account has no signature
+                // store: its tool history is sent as context text.
+                (Some(_), None) if translate_gemini => None,
                 (Some(_), None) => {
                     return error(
                         StatusCode::SERVICE_UNAVAILABLE,
@@ -12242,10 +12256,22 @@ async fn proxy_attempts(
         } else {
             None
         };
+        // Legacy geminiThoughtSignatureStore: the signatures an earlier answer
+        // of this account stored for the tool calls in the history.
+        let gemini_history_ids = if translate_gemini {
+            antigravity_translation::historical_tool_call_ids(&parsed).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let attempt_signatures = if let Some(context) = attempt_signature_context.as_ref() {
+            let history_ids = if translate_gemini {
+                &gemini_history_ids
+            } else {
+                &antigravity_history_ids
+            };
             match context
                 .control()
-                .antigravity_thought_signatures(context.provider_id(), &antigravity_history_ids)
+                .antigravity_thought_signatures(context.provider_id(), history_ids)
                 .await
             {
                 Ok(signatures) => Some(signatures),
@@ -12416,16 +12442,22 @@ async fn proxy_attempts(
                         serde_json::to_vec(&value).map_err(|_| ())
                     })
                 } else if translate_gemini {
-                    // Legacy openaiToGeminiRequest; Vertex's function call and
-                    // response messages take no id.
+                    // Legacy openaiToGeminiRequest as the legacy registers it:
+                    // a tool call is replayed with its stored thought signature,
+                    // and one without is sent as context text. Vertex's function
+                    // call and response messages take no id.
                     gemini_translation::request(
                         &attempt_parsed,
                         &target.model,
-                        gemini_translation::RequestOptions {
-                            strip_function_call_id: vertex::is_vertex(
-                                target.provider_name.as_deref(),
-                            ),
-                        },
+                        gemini_translation::RequestOptions::gemini(
+                            vertex::is_vertex(target.provider_name.as_deref()),
+                            attempt_signatures.as_ref().map(|stored| {
+                                antigravity_translation::Signatures {
+                                    stored,
+                                    mode: signature_cache_mode,
+                                }
+                            }),
+                        ),
                     )
                     .and_then(|translated| {
                         let mut value = translated.body;
@@ -15044,6 +15076,9 @@ async fn proxy_attempts(
     };
     if final_antigravity_translated && response.status().is_success() {
         let signature_context = final_signature_context;
+        // Cloud Code answers with the names the request sent, often in lower
+        // case; the client hears its own.
+        let tool_names = antigravity_translation::tool_names(&parsed, &model);
         let Some(response) = response.into_streaming() else {
             return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
         };
@@ -15080,19 +15115,25 @@ async fn proxy_attempts(
                 };
                 antigravity_translation::forward_accounted(
                     response,
-                    model.clone(),
-                    include_usage,
+                    antigravity_translation::StreamOptions {
+                        model: model.clone(),
+                        include_usage,
+                        signature_context,
+                        tool_names,
+                    },
                     context,
                     (permit, client_permit),
                     provider_load_guard,
-                    signature_context,
                 )
             } else {
                 let stream = antigravity_translation::translate(
                     response,
-                    model.clone(),
-                    include_usage,
-                    signature_context,
+                    antigravity_translation::StreamOptions {
+                        model: model.clone(),
+                        include_usage,
+                        signature_context,
+                        tool_names,
+                    },
                 )
                 .map(move |chunk| {
                     let _keep_alive = (&permit, &client_permit, &provider_load_guard);
@@ -15128,7 +15169,7 @@ async fn proxy_attempts(
                 }
                 bytes.extend_from_slice(&chunk);
             }
-            let response = antigravity_translation::response(&bytes, &model)?;
+            let response = antigravity_translation::response(&bytes, &model, &tool_names)?;
             response.persist(signature_context.as_ref()).await
         };
         let mut value = match tokio::time::timeout(HEADER_TIMEOUT, read).await {
@@ -15178,7 +15219,8 @@ async fn proxy_attempts(
             return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
         };
         // Gemini answers with the names the request sent; the client hears its own.
-        let tool_names = gemini_translation::tool_names(&parsed, &model);
+        let tool_names = gemini_translation::tool_names(&parsed, &model, false);
+        let signature_context = final_signature_context;
         if parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true) {
             // The translated frames are Chat Completions SSE whose last chunk has the usage,
             // so the usage wrapper settles the reservation on the translated stream.
@@ -15193,15 +15235,19 @@ async fn proxy_attempts(
                     }
                 };
                 usage_stream::forward_source(
-                    Box::pin(gemini_translation::translate(response, tool_names)),
+                    Box::pin(gemini_translation::translate(
+                        response,
+                        tool_names,
+                        signature_context,
+                    )),
                     ProviderProtocol::OpenAi,
                     context,
                     (permit, client_permit),
                     provider_load_guard,
                 )
             } else {
-                let stream =
-                    gemini_translation::translate(response, tool_names).map(move |chunk| {
+                let stream = gemini_translation::translate(response, tool_names, signature_context)
+                    .map(move |chunk| {
                         let _keep_alive = (&permit, &client_permit, &provider_load_guard);
                         chunk
                     });
@@ -15233,7 +15279,12 @@ async fn proxy_attempts(
                 }
                 bytes.extend_from_slice(&chunk);
             }
-            gemini_translation::response(&bytes, &tool_names)
+            let answer = gemini_translation::response(&bytes, &tool_names)?;
+            // A store failure costs the replay, not the answer.
+            if let Some(context) = signature_context.as_ref() {
+                let _ = context.store(&answer.signatures).await;
+            }
+            Ok::<_, ()>(answer.value)
         };
         return match tokio::time::timeout(HEADER_TIMEOUT, read).await {
             Ok(Ok(mut value)) => {

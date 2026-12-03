@@ -154,10 +154,12 @@ pub(crate) fn translation_refusal(
                 .is_err()
                 .then_some("Unsupported OpenAI request for Antigravity translation")
         }
+        // The mode the attempt translates in: a historical tool call with
+        // no stored signature is sent as context text, never parsed.
         ProviderProtocol::OpenAiToGemini => crate::gemini_translation::request(
             body,
             &target.model,
-            crate::gemini_translation::RequestOptions::default(),
+            crate::gemini_translation::RequestOptions::gemini(false, None),
         )
         .is_err()
         .then_some("Unsupported OpenAI request for Gemini translation"),

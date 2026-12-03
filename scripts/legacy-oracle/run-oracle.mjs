@@ -61,6 +61,7 @@ const ORACLES = {
   "cursor-text": { script: "cursor-text-oracle", arg: "source:open-sse", hooks: [], out: `${src}/cursor_text_oracle.json` },
   "kimi-coding": { script: "kimi-coding-oracle", arg: "source:open-sse", hooks: [], out: `${src}/kimi_coding_oracle.json` },
   "gemini-translation": { script: "gemini-translation-oracle", arg: "root-url", hooks: FULL, out: `${src}/gemini_translation_oracle.json` },
+  "antigravity-translation": { script: "antigravity-translation-oracle", arg: "root-url", hooks: FULL, out: `${src}/antigravity_translation_oracle.json` },
   "vertex": { script: "vertex-oracle", arg: "root-path", hooks: [], out: `${src}/vertex_oracle.json` },
   "gitlab-duo": { script: "gitlab-duo-oracle", arg: "root-path", hooks: [], out: `${src}/gitlab_duo_oracle.json` },
   "qoder": { script: "qoder-oracle", arg: "root-url", hooks: FULL, out: `${src}/qoder_oracle.json` },
