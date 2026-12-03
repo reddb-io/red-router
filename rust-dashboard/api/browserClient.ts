@@ -502,7 +502,9 @@ export type RustComboProtocol =
   | "cohere-rerank"
   | "anthropic"
   | "openai-to-anthropic"
+  | "openai-to-responses"
   | "openai-to-antigravity"
+  | "openai-to-gemini"
   | "gemini"
   | "antigravity";
 
@@ -1124,7 +1126,9 @@ const RUST_COMBO_PROTOCOLS: RustComboProtocol[] = [
   "cohere-rerank",
   "anthropic",
   "openai-to-anthropic",
+  "openai-to-responses",
   "openai-to-antigravity",
+  "openai-to-gemini",
   "gemini",
   "antigravity",
 ];

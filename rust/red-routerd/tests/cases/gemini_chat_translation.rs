@@ -213,8 +213,9 @@ async fn a_gemini_account_serves_chat_completions_translated() {
     let text = response.text().await.unwrap();
     assert_eq!(status, StatusCode::OK, "{text}");
 
-    // A tool call whose arguments are not a JSON string is refused before
-    // any call.
+    // A historical tool call with no stored thought signature is not
+    // replayed, whatever its arguments are: its result goes as context text
+    // (the mode the legacy registers for the format).
     let response = chat(serde_json::json!({
         "model":"gemini-chat",
         "messages":[
@@ -227,10 +228,29 @@ async fn a_gemini_account_serves_chat_completions_translated() {
     .unwrap();
     let status = response.status();
     let text = response.text().await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{text}");
+
+    // A message that is not an object is refused before any call, as the
+    // legacy handler refuses it.
+    let response = chat(serde_json::json!({
+        "model":"gemini-chat",
+        "messages":[{"role":"user","content":"hi"}, "text"]
+    }))
+    .await
+    .unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
     assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
 
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 5);
+    assert_eq!(requests.len(), 6);
+    assert_eq!(
+        requests[5].2["contents"],
+        serde_json::json!([{"role":"user","parts":[
+            {"text":"hi"},
+            {"text":"<previous_tool_result_context source=\"union\">\ndone\n</previous_tool_result_context>"}
+        ]}])
+    );
     assert_eq!(
         requests[4].2["tools"][0]["functionDeclarations"][0]["parameters"]["properties"]["value"],
         serde_json::json!({"type":"string"})

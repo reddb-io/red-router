@@ -47,7 +47,8 @@ use tokio::sync::{mpsc, OwnedSemaphorePermit};
 
 pub(crate) const MAX_TOOL_CALLS: usize = 128;
 const MAX_SIGNATURE_BYTES: usize = 65_536;
-const DEFAULT_SYSTEM: &str = "You are Antigravity, a powerful agentic AI coding assistant designed by the Google Deepmind team working on Advanced Agentic Coding.\nYou are pair programming with a USER to solve their coding task.\n**Absolute paths only**\n**Proactiveness**";
+/// Legacy `ANTIGRAVITY_DEFAULT_SYSTEM`.
+const DEFAULT_SYSTEM: &str = "You are Antigravity, a powerful agentic AI coding assistant designed by the Google Deepmind team working on Advanced Agentic Coding.\nYou are pair programming with a USER to solve their coding task. The task may require creating a new codebase, modifying or debugging an existing codebase, or simply answering a question.\n**Absolute paths only**\n**Proactiveness**";
 /// Legacy `ANTIGRAVITY_CLAUDE_MAX_OUTPUT_TOKENS`: the output cap observed on
 /// the Antigravity wrapper around Claude models.
 const CLAUDE_MAX_OUTPUT_TOKENS: f64 = 16_384.0;

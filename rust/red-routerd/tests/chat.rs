@@ -620,7 +620,13 @@ async fn openai_to_anthropic_translates_tool_history_and_response_without_leakin
             assert!(headers.get("x-api-key").is_none());
             let body: serde_json::Value = serde_json::from_str(&body).unwrap();
             assert_eq!(body["model"], "claude-target");
-            assert_eq!(body["system"][0]["text"], "Be concise");
+            let system = body["system"][0]["text"].as_str().unwrap();
+            if body["system"][0]["text"] != "Be concise" {
+                // JSON mode is a system instruction after the client's own.
+                assert!(system.starts_with("Be concise\nYou must respond with valid JSON."));
+            }
+            assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
+            assert!(body.get("stream").is_none());
             assert_eq!(body["messages"][1]["content"][0]["input"]["city"], "Paris");
             assert_eq!(body["messages"][2]["content"][0]["tool_use_id"], "call_1");
             assert_eq!(body["tools"][0]["input_schema"]["type"], "object");
@@ -654,8 +660,14 @@ async fn openai_to_anthropic_translates_tool_history_and_response_without_leakin
         {"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"weather","arguments":"{\"city\":\"Paris\"}"}}]},
         {"role":"tool","tool_call_id":"call_1","content":"sunny"}],
         "tools":[{"type":"function","function":{"name":"weather","parameters":{"type":"object"}}}],"tool_choice":"auto","parallel_tool_calls":false});
-    let mut invalid = body.clone();
-    invalid["response_format"] = serde_json::json!({"type":"json_object"});
+    // Fields the legacy translator maps or drops are no longer refused: JSON
+    // mode becomes a system instruction, the OpenAI-only options are dropped
+    // and a `stream` that is not `true` is a whole answer.
+    let mut json_mode = body.clone();
+    json_mode["response_format"] = serde_json::json!({"type":"json_object"});
+    json_mode["user"] = serde_json::json!("user-1234");
+    json_mode["seed"] = serde_json::json!(7);
+    json_mode["modalities"] = serde_json::json!(["text"]);
     let send = |value: &serde_json::Value| {
         client
             .post(format!("{base}/v1/chat/completions"))
@@ -663,16 +675,11 @@ async fn openai_to_anthropic_translates_tool_history_and_response_without_leakin
             .body(value.to_string())
             .send()
     };
-    assert_eq!(
-        send(&invalid).await.unwrap().status(),
-        StatusCode::BAD_REQUEST
-    );
+    assert_eq!(send(&json_mode).await.unwrap().status(), StatusCode::OK);
     let mut stream = body.clone();
     stream["stream"] = serde_json::json!("invalid");
-    assert_eq!(
-        send(&stream).await.unwrap().status(),
-        StatusCode::BAD_REQUEST
-    );
+    assert_eq!(send(&stream).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
     let response = send(&body).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let result: serde_json::Value = serde_json::from_str(&response.text().await.unwrap()).unwrap();
@@ -691,7 +698,12 @@ async fn openai_to_anthropic_translates_tool_history_and_response_without_leakin
     assert_eq!(args["city"], "Rome");
     assert_eq!(result["usage"]["total_tokens"], 16);
     assert_eq!(result["usage"]["prompt_tokens_details"]["cached_tokens"], 3);
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        result["usage"]["prompt_tokens_details"]["cache_creation_tokens"],
+        2
+    );
+    assert_eq!(result["id"], "chatcmpl-msg_123");
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
     task.abort();
     provider_task.abort();
 }
@@ -1619,6 +1631,8 @@ async fn mixed_provider_combo_translates_only_the_anthropic_attempt() {
     let routes = serde_json::json!([{"model":"mixed","fallback":true,"targets":[
         {"url":format!("http://{addr}/v1/chat/completions"),"model":"gpt-model","api_key_env":"OPENAI"},
         {"url":format!("http://{addr}/v1/messages"),"model":"claude-model","api_key_env":"ANTHROPIC","protocol":"openai-to-anthropic"}
+    ]},{"model":"claude-only","targets":[
+        {"url":format!("http://{addr}/v1/messages"),"model":"claude-model","api_key_env":"ANTHROPIC","protocol":"openai-to-anthropic"}
     ]}]).to_string();
     let state = ProxyState::new(
         &format!("http://{addr}/v1/chat/completions"),
@@ -1664,14 +1678,34 @@ async fn mixed_provider_combo_translates_only_the_anthropic_attempt() {
     let stream = send(streaming).await.unwrap().text().await.unwrap();
     assert!(stream.contains("fallback"));
     assert!(stream.contains("[DONE]"));
+    // A target whose translator refuses the request is left out, never
+    // called, and the target that can carry the request answers.
+    fail_primary.store(false, Ordering::SeqCst);
     let before = calls[0].load(Ordering::SeqCst);
+    // The Anthropic translator still refuses what the legacy handler refuses, a
+    // message that is not an object.
     let mut unsupported = body;
-    unsupported["modalities"] = serde_json::json!(["audio"]);
+    unsupported["messages"] = serde_json::json!([{"role":"user","content":"hello"}, null]);
+    let carried = send(unsupported.clone()).await.unwrap();
+    assert_eq!(carried.status(), StatusCode::OK);
+    let carried: serde_json::Value = serde_json::from_str(&carried.text().await.unwrap()).unwrap();
+    assert_eq!(carried["provider"], "openai");
+    assert_eq!(calls[0].load(Ordering::SeqCst), before + 1);
+    assert_eq!(calls[1].load(Ordering::SeqCst), 2);
+    // Every target refusing the request is the translation refusal.
+    let mut refused = unsupported.clone();
+    refused["model"] = "claude-only".into();
     assert_eq!(
-        send(unsupported).await.unwrap().status(),
+        send(refused).await.unwrap().status(),
         StatusCode::BAD_REQUEST
     );
-    assert_eq!(calls[0].load(Ordering::SeqCst), before);
+    assert_eq!(calls[0].load(Ordering::SeqCst), before + 1);
+    assert_eq!(calls[1].load(Ordering::SeqCst), 2);
+    // The left-out target is no fallback for this request either.
+    fail_primary.store(true, Ordering::SeqCst);
+    let unanswered = send(unsupported).await.unwrap().status();
+    assert_ne!(unanswered, StatusCode::OK);
+    assert_ne!(unanswered, StatusCode::BAD_REQUEST);
     assert_eq!(calls[1].load(Ordering::SeqCst), 2);
     proxy_task.abort();
     provider_task.abort();
