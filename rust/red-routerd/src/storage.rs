@@ -196,6 +196,20 @@ const UPSERT_CLIENT_KEY_OWNERSHIP: &str = "INSERT INTO redrouter_control_client_
 const CREATE_CLIENT_KEY_QUOTAS: &str = "CREATE TABLE IF NOT EXISTS redrouter_control_client_key_quotas (key_id TEXT PRIMARY KEY, max_tokens_per_minute BIGINT NOT NULL, max_tokens_per_day BIGINT NOT NULL, max_monthly_microusd BIGINT NOT NULL, reservation_tokens BIGINT NOT NULL, reservation_microusd BIGINT NOT NULL, revision BIGINT NOT NULL)";
 const LIST_CLIENT_KEY_QUOTAS: &str = "SELECT key_id, max_tokens_per_minute, max_tokens_per_day, max_monthly_microusd, reservation_tokens, reservation_microusd, revision FROM redrouter_control_client_key_quotas ORDER BY key_id ASC";
 const UPSERT_CLIENT_KEY_QUOTA: &str = "INSERT INTO redrouter_control_client_key_quotas (key_id, max_tokens_per_minute, max_tokens_per_day, max_monthly_microusd, reservation_tokens, reservation_microusd, revision) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (key_id) DO UPDATE SET max_tokens_per_minute = $2, max_tokens_per_day = $3, max_monthly_microusd = $4, reservation_tokens = $5, reservation_microusd = $6, revision = $7";
+const USAGE_SCHEMA: &[&str] = &[
+    CREATE_USAGE_COUNTERS,
+    CREATE_LEGACY_QUOTA_BASELINES,
+    CREATE_LEGACY_MODEL_TOKEN_BASELINES,
+    CREATE_CLIENT_MODEL_TOKEN_LIMITS,
+    CREATE_REQUEST_RATE_COUNTERS,
+    crate::shared_budget::CREATE_ALERTS,
+    CREATE_SHARED_BUDGET_TENANT_INDEX,
+    CREATE_USAGE_RESERVATIONS_KEY_INDEX,
+    CREATE_USAGE_RESERVATIONS_TENANT_INDEX,
+    CREATE_USAGE_LEDGER_KEY_INDEX,
+    CREATE_USAGE_LEDGER_TENANT_INDEX,
+    CREATE_USAGE_LEDGER_TENANT_KEY_INDEX,
+];
 const CREATE_USAGE_RESERVATIONS: &str = "CREATE TABLE IF NOT EXISTS redrouter_usage_reservations (event_id TEXT PRIMARY KEY, key_id TEXT NOT NULL, tenant_id TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, quota_model TEXT NOT NULL DEFAULT '', reserved_tokens BIGINT NOT NULL, reserved_microusd BIGINT NOT NULL, created_at_unix_ms BIGINT NOT NULL, state TEXT NOT NULL, end_user TEXT, tags_json TEXT NOT NULL DEFAULT '[]')";
 const CREATE_DASHBOARD_KEY_VALUE: &str = "CREATE TABLE IF NOT EXISTS key_value (namespace TEXT NOT NULL, key TEXT NOT NULL, value TEXT, PRIMARY KEY (namespace,key))";
 const CREATE_USAGE_LEDGER: &str = "CREATE TABLE IF NOT EXISTS redrouter_usage_ledger (event_id TEXT PRIMARY KEY, key_id TEXT NOT NULL, key_name TEXT NOT NULL DEFAULT '', tenant_id TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, quota_model TEXT NOT NULL DEFAULT '', usage_kind TEXT NOT NULL DEFAULT 'tokens', search_units BIGINT NOT NULL DEFAULT 0, tokens_input BIGINT NOT NULL, tokens_output BIGINT NOT NULL, tokens_cache_read BIGINT NOT NULL, tokens_cache_creation BIGINT NOT NULL, tokens_reasoning BIGINT NOT NULL, amount_microusd BIGINT NOT NULL, pricing_known BIGINT NOT NULL, pricing_snapshot TEXT, created_at_unix_ms BIGINT NOT NULL, end_user TEXT, tags_json TEXT NOT NULL DEFAULT '[]', service_tier TEXT NOT NULL DEFAULT 'standard')";
@@ -753,7 +767,7 @@ impl Backend {
 
 pub enum Database {
     Sql(AnyPool),
-    Remote(tokio::sync::Mutex<Option<reddb_client::redwire::RedWireClient>>),
+    Remote(std::sync::Arc<crate::usage_store::RemoteDatabase>),
     #[cfg(feature = "reddb-embedded")]
     Embedded {
         db: reddb_client::Reddb,
@@ -977,12 +991,14 @@ impl Database {
                 }
                 let client = tokio::time::timeout(
                     std::time::Duration::from_secs(5),
-                    RedWireClient::connect(options),
+                    RedWireClient::connect(options.clone()),
                 )
                 .await
                 .map_err(|_| "database connection timed out")?
                 .map_err(|_| "cannot connect to selected database")?;
-                let db = Self::Remote(tokio::sync::Mutex::new(Some(client)));
+                let db = Self::Remote(std::sync::Arc::new(
+                    crate::usage_store::RemoteDatabase::new(options, client),
+                ));
                 db.remote_schema_query(CREATE).await?;
                 db.remote_schema_query(CREATE_PROVIDERS).await?;
                 db.remote_schema_query(CREATE_PROVIDER_OWNERSHIP).await?;
@@ -1045,6 +1061,13 @@ impl Database {
                 db.remote_schema_query(CREATE_AUDIT_OUTBOX_ORDER_INDEX)
                     .await?;
                 db.remote_schema_query(CREATE_AUDIT_SINK_CURSORS).await?;
+                for statement in include_str!("usage_reddb.sql")
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|statement| !statement.is_empty())
+                {
+                    db.remote_schema_query(statement).await?;
+                }
                 db.remote_schema_query(CREATE_USAGE_EXPORTS).await?;
                 db.remote_schema_query(CREATE_CLIENT_KEY_OWNERSHIP).await?;
                 db.remote_schema_query(CREATE_CLIENT_KEY_QUOTAS).await?;
@@ -1223,6 +1246,35 @@ impl Database {
                     .execute(&pool)
                     .await
                     .map_err(|_| "cannot initialize provider namespace index")?;
+                if backend == Backend::Postgres {
+                    for statement in include_str!("usage_postgres.sql")
+                        .split(';')
+                        .map(str::trim)
+                        .filter(|statement| !statement.is_empty())
+                    {
+                        sqlx::query(statement)
+                            .execute(&pool)
+                            .await
+                            .map_err(|_| "cannot initialize PostgreSQL usage schema")?;
+                    }
+                } else {
+                    for statement in [
+                        CREATE_USAGE_RESERVATIONS,
+                        CREATE_USAGE_LEDGER,
+                        CREATE_SHARED_BUDGETS,
+                    ] {
+                        sqlx::query(statement)
+                            .execute(&pool)
+                            .await
+                            .map_err(|_| "cannot initialize SQLite usage schema")?;
+                    }
+                }
+                for statement in USAGE_SCHEMA {
+                    sqlx::query(statement)
+                        .execute(&pool)
+                        .await
+                        .map_err(|_| "cannot initialize usage database")?;
+                }
                 if backend == Backend::Sqlite {
                     for statement in [
                         CREATE_MODEL_CATALOG_REFRESH_LEASE,
@@ -1231,23 +1283,8 @@ impl Database {
                         provider_rules_storage::CREATE,
                         provider_models_storage::CREATE_ACTIVATION_DEFAULTS,
                         CREATE_DASHBOARD_KEY_VALUE,
-                        CREATE_USAGE_RESERVATIONS,
-                        CREATE_USAGE_LEDGER,
-                        CREATE_USAGE_COUNTERS,
-                        CREATE_LEGACY_QUOTA_BASELINES,
-                        CREATE_LEGACY_MODEL_TOKEN_BASELINES,
-                        CREATE_CLIENT_MODEL_TOKEN_LIMITS,
-                        CREATE_REQUEST_RATE_COUNTERS,
-                        CREATE_SHARED_BUDGETS,
                         crate::usage_outbox::CREATE,
                         crate::usage_outbox::CREATE_DUE_INDEX,
-                        crate::shared_budget::CREATE_ALERTS,
-                        CREATE_SHARED_BUDGET_TENANT_INDEX,
-                        CREATE_USAGE_RESERVATIONS_KEY_INDEX,
-                        CREATE_USAGE_RESERVATIONS_TENANT_INDEX,
-                        CREATE_USAGE_LEDGER_KEY_INDEX,
-                        CREATE_USAGE_LEDGER_TENANT_INDEX,
-                        CREATE_USAGE_LEDGER_TENANT_KEY_INDEX,
                         crate::request_log::CREATE,
                         crate::request_log::CREATE_TIME_INDEX,
                         crate::request_log::CREATE_TENANT_TIME_INDEX,
@@ -2735,7 +2772,7 @@ impl Database {
             return Err("usage export requires SQLite storage");
         };
         let limit = i64::try_from(limit).map_err(|_| "invalid usage export cursor")?;
-        sqlx::query("SELECT event_id,created_at_unix_ms,tenant_id,key_id,CASE WHEN key_name = '' THEN key_id ELSE key_name END AS key_name,end_user,tags_json,provider,model,usage_kind,search_units,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,pricing_snapshot FROM redrouter_usage_ledger WHERE created_at_unix_ms > $1 OR (created_at_unix_ms = $1 AND event_id > $2) ORDER BY created_at_unix_ms ASC,event_id ASC LIMIT $3")
+        sqlx::query("SELECT event_id,created_at_unix_ms,tenant_id,key_id,CASE WHEN key_name = '' THEN key_id ELSE key_name END AS key_name,end_user,CAST(tags_json AS TEXT) AS tags_json,provider,model,usage_kind,search_units,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,CAST(pricing_snapshot AS TEXT) AS pricing_snapshot FROM redrouter_usage_ledger WHERE created_at_unix_ms > $1 OR (created_at_unix_ms = $1 AND event_id > $2) ORDER BY created_at_unix_ms ASC,event_id ASC LIMIT $3")
             .bind(after_created_at_unix_ms)
             .bind(after_event_id)
             .bind(limit)
@@ -3619,13 +3656,8 @@ impl Database {
     }
 
     pub(crate) async fn is_sqlite(&self) -> bool {
-        match self {
-            Self::Sql(pool) => sqlx::query_scalar::<_, String>("SELECT sqlite_version()")
-                .fetch_one(pool)
-                .await
-                .is_ok(),
-            _ => false,
-        }
+        self.sql_pool()
+            .is_some_and(|pool| pool.connect_options().database_url.scheme() == "sqlite")
     }
 
     pub async fn combos(&self) -> Result<Vec<StoredCombo>, &'static str> {
@@ -5212,6 +5244,7 @@ impl Database {
         match self {
             Self::Sql(pool) => pool.close().await,
             Self::Remote(client) => {
+                client.close_usage();
                 if let Some(client) = client.lock().await.take() {
                     tokio::time::timeout(std::time::Duration::from_secs(5), client.close())
                         .await
@@ -5280,7 +5313,7 @@ impl Database {
     }
 }
 
-fn decode_redwire_rows(mut envelope: serde_json::Value) -> reddb_client::QueryResult {
+pub(crate) fn decode_redwire_rows(mut envelope: serde_json::Value) -> reddb_client::QueryResult {
     // RedWire tags i64s outside the JSON safe-integer range. Decode them before
     // the SDK flattens objects into strings, while preserving literal TEXT.
     if let Some(records) = envelope

@@ -1230,9 +1230,14 @@ async fn run(
         )
         .await?
         .with_control_plane(control)
-        // SQLite is the current durable usage authority. Keep the ledger complete so a
-        // dashboard-managed export can be enabled without losing requests before its first poll.
-        .with_native_usage_reporting(usage_export_enabled || backend == Backend::Sqlite)
+        // Keep the ledger complete for each backend that supports native accounting.
+        .with_native_usage_reporting(
+            usage_export_enabled
+                || matches!(
+                    backend,
+                    Backend::Sqlite | Backend::Postgres | Backend::ReddbRemote
+                ),
+        )
         .with_antigravity_credits_mode(&antigravity_credits_mode)?;
         if let Some(limit) = max_in_flight {
             state = state.with_max_in_flight(limit)?;

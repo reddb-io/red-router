@@ -142,6 +142,10 @@ mod vertex_refresh;
 #[path = "video_jobs.rs"]
 pub mod video_jobs;
 
+use crate::usage_store::{
+    transaction as usage_transaction, Dialect as UsageDialect, Query as UsageQuery,
+    Session as UsageSession,
+};
 use crate::{
     availability::{AvailabilityStatus, ConnectionCooldownProfile, ProviderAvailability},
     circuit::{BreakerStatus, CircuitProfile, ProviderCircuit},
@@ -2812,7 +2816,7 @@ impl ControlPlane {
         } else {
             None
         };
-        let native_usage = if sqlite {
+        let native_usage = if crate::usage_store::Dialect::of(&database).is_ok() {
             Some(crate::native_usage::NativeUsage::new(database.clone())?)
         } else {
             None
@@ -5061,8 +5065,7 @@ impl ControlPlane {
         );
         let control = self.clone();
         tokio::spawn(async move {
-            // Native usage storage exists only on SQLite, like this log.
-            if control.0.native_usage.read().await.is_none() {
+            if !control.0.database.is_sqlite().await {
                 return;
             }
             let Some(pool) = control.0.database.sql_pool() else {
@@ -5086,7 +5089,7 @@ impl ControlPlane {
         &self,
         query: &crate::request_log::Query,
     ) -> Result<crate::request_log::Page, &'static str> {
-        if self.0.native_usage.read().await.is_none() {
+        if !self.0.database.is_sqlite().await {
             return Err("request log requires SQLite storage");
         }
         let pool = self
@@ -5104,7 +5107,7 @@ impl ControlPlane {
         &self,
         query: &crate::request_log::Query,
     ) -> Result<crate::request_log::Summary, &'static str> {
-        if self.0.native_usage.read().await.is_none() {
+        if !self.0.database.is_sqlite().await {
             return Err("request log requires SQLite storage");
         }
         let pool = self
@@ -5123,7 +5126,7 @@ impl ControlPlane {
         min_samples: usize,
         max_rows: i64,
     ) -> Result<Vec<crate::request_log::LatencyStats>, &'static str> {
-        if self.0.native_usage.read().await.is_none() {
+        if !self.0.database.is_sqlite().await {
             return Err("request log requires SQLite storage");
         }
         let pool = self
@@ -5559,6 +5562,26 @@ impl ControlPlane {
             UsageKind::Tokens => return Err("token usage has no unit price"),
             UsageKind::Search => return Err("search usage is priced by the search registry"),
         };
+        if !self.0.database.is_sqlite().await {
+            let record = self.operator_model_pricing(provider, model).await?;
+            let value = record.as_ref().and_then(|record| {
+                fields
+                    .iter()
+                    .filter_map(|field| record.get(*field))
+                    .find(|v| !v.is_null())
+            });
+            return value
+                .map(|v| {
+                    v.as_f64()
+                        .filter(|price| price.is_finite() && *price >= 0.0)
+                        .map(|per_unit| crate::native_usage::UnitPrice {
+                            per_unit,
+                            source: "dashboard-user",
+                        })
+                        .ok_or("invalid unit pricing")
+                })
+                .transpose();
+        }
         let normalized = model.rsplit('/').next().unwrap_or(model);
         let pool = self
             .0
@@ -9899,7 +9922,7 @@ impl ControlPlane {
         // Imported keys remain disabled until their historical consumption and
         // unresolved reservations have been adopted into native accounting.
         let mut imported_key = false;
-        if self.0.native_usage.read().await.is_some() {
+        if self.0.database.is_sqlite().await {
             let pool = self
                 .0
                 .database
@@ -9975,21 +9998,12 @@ impl ControlPlane {
         }
         .validate()?;
         if native_quota.enabled() && self.0.native_usage.read().await.is_none() {
-            return Err("native usage quotas require SQLite storage");
+            return Err("native usage quotas require transactional usage storage");
         }
-        if self.0.database.is_sqlite().await {
-            let pool = self
-                .0
-                .database
-                .sql_pool()
-                .ok_or("model quota unavailable")?;
-            let minimum: Option<i64> = sqlx::query_scalar(
-                "SELECT MIN(token_limit) FROM redrouter_client_model_token_limits WHERE key_id=$1",
-            )
-            .bind(id)
-            .fetch_one(pool)
-            .await
-            .map_err(|_| "model quota unavailable")?;
+        if UsageDialect::of(&self.0.database).is_ok() {
+            let mut db = UsageSession::read(&self.0.database).await?;
+            let minimum=UsageQuery::new("SELECT token_limit FROM redrouter_client_model_token_limits WHERE key_id=$1 ORDER BY token_limit LIMIT 1")
+                .bind(id).fetch_optional(&mut db).await?.map(|row|row.get::<i64>("token_limit")).transpose()?;
             if minimum.is_some_and(|limit| {
                 !native_quota.enabled()
                     || native_quota.reservation_tokens <= 0
@@ -10080,7 +10094,7 @@ impl ControlPlane {
                 limits.validate()?;
                 // Spend windows read the native usage ledger.
                 if limits.spend_limits().enabled() && self.0.native_usage.read().await.is_none() {
-                    return Err("client key spend limits require SQLite storage");
+                    return Err("client key spend limits require transactional usage storage");
                 }
                 limits.encode()
             },
@@ -11973,7 +11987,7 @@ impl ControlPlane {
             if policies.iter().any(|policy| policy.usage_quota.is_some())
                 && self.0.native_usage.read().await.is_none()
             {
-                return Err("native usage quotas require SQLite storage");
+                return Err("native usage quotas require transactional usage storage");
             }
             ClientSnapshot::Current(Arc::new(ClientPolicies::from_stored(policies)?))
         };
@@ -13105,45 +13119,39 @@ impl ControlPlane {
         tenant_id: Option<&str>,
     ) -> Result<Vec<serde_json::Value>, &'static str> {
         validate_id(key_id)?;
-        let pool = self
-            .0
-            .database
-            .sql_pool()
-            .ok_or("token limits require SQLite storage")?;
-        let owner: Option<String> = sqlx::query_scalar(
+        let mut db = UsageSession::read(&self.0.database).await?;
+        let owner = UsageQuery::new(
             "SELECT tenant_id FROM redrouter_control_client_key_ownership WHERE key_id=$1",
         )
         .bind(key_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut db)
         .await
         .map_err(|_| "token limit storage unavailable")?;
-        let owner = owner.ok_or("client key not found")?;
+        let owner: String = owner.ok_or("client key not found")?.get("tenant_id")?;
         if tenant_id.is_some_and(|tenant| tenant != owner) {
             return Err("client key not found");
         }
         let now = unix_time_ms()?;
-        let rows = sqlx::query("SELECT model,reset_interval,reset_minutes,token_limit FROM redrouter_client_model_token_limits WHERE key_id=$1 ORDER BY model,reset_interval")
-            .bind(key_id).fetch_all(pool).await.map_err(|_| "token limit storage unavailable")?;
+        let rows = UsageQuery::new("SELECT model,reset_interval,reset_minutes,token_limit FROM redrouter_client_model_token_limits WHERE key_id=$1 ORDER BY model,reset_interval")
+            .bind(key_id).fetch_all(&mut db).await.map_err(|_| "token limit storage unavailable")?;
         let mut views = Vec::with_capacity(rows.len());
         for row in rows {
-            let model: String = row.try_get("model").map_err(|_| "invalid token limit")?;
+            let model: String = row.get("model").map_err(|_| "invalid token limit")?;
             let interval: String = row
-                .try_get("reset_interval")
+                .get("reset_interval")
                 .map_err(|_| "invalid token limit")?;
             let reset: i64 = row
-                .try_get("reset_minutes")
+                .get("reset_minutes")
                 .map_err(|_| "invalid token limit")?;
-            let limit: i64 = row
-                .try_get("token_limit")
-                .map_err(|_| "invalid token limit")?;
+            let limit: i64 = row.get("token_limit").map_err(|_| "invalid token limit")?;
             let start = crate::native_usage::model_window_start(now, &interval, reset)?;
-            let mut used: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(tokens_input+tokens_output+tokens_reasoning),0) FROM redrouter_usage_ledger WHERE key_id=$1 AND (model=$2 OR quota_model=$2) AND created_at_unix_ms >= $3")
-                .bind(key_id).bind(&model).bind(start).fetch_one(pool).await.map_err(|_| "token limit ledger unavailable")?;
-            if let Some(baseline) = sqlx::query("SELECT window_start_unix_ms,tokens_used FROM redrouter_legacy_model_token_baselines WHERE key_id=$1 AND model=$2 AND reset_interval=$3")
-                .bind(key_id).bind(&model).bind(&interval).fetch_optional(pool).await.map_err(|_| "legacy model quota baseline unavailable")?
+            let mut used: i64 = UsageQuery::new(format!("SELECT {} FROM redrouter_usage_ledger WHERE key_id=$1 AND (model=$2 OR quota_model=$2) AND created_at_unix_ms >= $3",db.dialect().token_sums(true)))
+                .bind(key_id).bind(&model).bind(start).fetch_one(&mut db).await.map_err(|_| "token limit ledger unavailable")?.token_total(true)?;
+            if let Some(baseline) = UsageQuery::new("SELECT window_start_unix_ms,tokens_used FROM redrouter_legacy_model_token_baselines WHERE key_id=$1 AND model=$2 AND reset_interval=$3")
+                .bind(key_id).bind(&model).bind(&interval).fetch_optional(&mut db).await.map_err(|_| "legacy model quota baseline unavailable")?
             {
-                let baseline_start: i64 = baseline.try_get("window_start_unix_ms").map_err(|_| "invalid legacy model quota baseline")?;
-                let baseline_used: i64 = baseline.try_get("tokens_used").map_err(|_| "invalid legacy model quota baseline")?;
+                let baseline_start: i64 = baseline.get("window_start_unix_ms").map_err(|_| "invalid legacy model quota baseline")?;
+                let baseline_used: i64 = baseline.get("tokens_used").map_err(|_| "invalid legacy model quota baseline")?;
                 if baseline_start > start || baseline_used < 0 { return Err("invalid legacy model quota baseline"); }
                 if baseline_start == start { used = used.checked_add(baseline_used).ok_or("usage counter overflow")?; }
             }
@@ -13190,62 +13198,38 @@ impl ControlPlane {
             .await?
             .into_iter()
             .find(|limit| limit["id"] == expected);
-        let pool = self
-            .0
-            .database
-            .sql_pool()
-            .ok_or("token limits require SQLite storage")?;
-        let mut db = pool
-            .acquire()
-            .await
-            .map_err(|_| "token limit storage unavailable")?;
-        sqlx::query("BEGIN IMMEDIATE")
-            .execute(&mut *db)
-            .await
-            .map_err(|_| "token limit storage unavailable")?;
-        let result: Result<(), &'static str> = async {
-            let row = sqlx::query("SELECT k.enabled,q.reservation_tokens,q.max_tokens_per_minute,q.max_tokens_per_day,q.max_monthly_microusd,o.tenant_id FROM redrouter_control_client_keys k JOIN redrouter_control_client_key_quotas q ON q.key_id=k.id AND q.revision=k.revision JOIN redrouter_control_client_key_ownership o ON o.key_id=k.id AND o.revision=k.revision WHERE k.id=$1")
-                .bind(&input.api_key_id).fetch_optional(&mut *db).await.map_err(|_| "client quota unavailable")?.ok_or("client key not found")?;
-            let owner: String = row.try_get("tenant_id").map_err(|_| "invalid client quota")?;
-            if tenant_id.is_some_and(|tenant| tenant != owner) { return Err("client key not found"); }
-            let enabled: i64 = row.try_get("enabled").map_err(|_| "invalid client quota")?;
-            let reservation: i64 = row.try_get("reservation_tokens").map_err(|_| "invalid client quota")?;
-            let has_global = ["max_tokens_per_minute","max_tokens_per_day","max_monthly_microusd"].iter().try_fold(false,|found,field| row.try_get::<i64,_>(*field).map(|value|found||value>0).map_err(|_|"invalid client quota"))?;
+        let owner=usage_transaction!(&self.0.database,&input.api_key_id, async |db|{
+            let key=UsageQuery::new("SELECT enabled,revision FROM redrouter_control_client_keys WHERE id=$1")
+                .bind(&input.api_key_id).fetch_optional(db).await?.ok_or("client key not found")?;
+            let revision:i64=key.get("revision")?;
+            let owner:String=UsageQuery::new("SELECT tenant_id FROM redrouter_control_client_key_ownership WHERE key_id=$1 AND revision=$2")
+                .bind(&input.api_key_id).bind(revision).fetch_optional(db).await?.ok_or("client key not found")?.get("tenant_id")?;
+            if tenant_id.is_some_and(|tenant| tenant != owner) {return Err("client key not found");}
+            let enabled:i64=key.get("enabled")?;
+            let row=UsageQuery::new("SELECT reservation_tokens,max_tokens_per_minute,max_tokens_per_day,max_monthly_microusd FROM redrouter_control_client_key_quotas WHERE key_id=$1 AND revision=$2")
+                .bind(&input.api_key_id).bind(revision).fetch_optional(db).await?.ok_or("client quota unavailable")?;
+            let reservation:i64=row.get("reservation_tokens")?;
+            let has_global = ["max_tokens_per_minute","max_tokens_per_day","max_monthly_microusd"].iter().try_fold(false,|found,field| row.get::<i64>(*field).map(|value|found||value>0).map_err(|_|"invalid client quota"))?;
             if enabled != 0 || !has_global || reservation <= 0 || reservation > input.token_limit { return Err("disable the key and configure a compatible reservation first"); }
             // SQLite resolves every table referenced by a statement before it
             // evaluates CASE branches. Keep the optional legacy table out of
             // the second statement entirely when a native database has never
             // run the legacy importer.
-            let migration_table: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='redrouter_legacy_key_migration'")
-                .fetch_one(&mut *db).await.map_err(|_| "migration state unavailable")?;
+            let migration_table: i64 = if db.dialect()==UsageDialect::Sqlite {UsageQuery::new("SELECT COUNT(*) AS found FROM sqlite_master WHERE type='table' AND name='redrouter_legacy_key_migration'")
+                .fetch_one(db).await.map_err(|_| "migration state unavailable")?.get("found")?}else{0};
             let migrated: i64 = if migration_table == 0 {
                 0
             } else {
-                sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_legacy_key_migration WHERE key_id=$1")
-                    .bind(&input.api_key_id).fetch_one(&mut *db).await.map_err(|_| "migration state unavailable")?
+                UsageQuery::new("SELECT COUNT(*) AS found FROM redrouter_legacy_key_migration WHERE key_id=$1")
+                    .bind(&input.api_key_id).fetch_one(db).await.map_err(|_| "migration state unavailable")?.get("found")?
             };
             if migrated != 0 { return Err("legacy model quota baseline requires migration"); }
-            sqlx::query("INSERT INTO redrouter_client_model_token_limits (key_id,model,reset_interval,reset_minutes,token_limit) VALUES ($1,$2,$3,$4,$5) ON CONFLICT(key_id,model,reset_interval) DO UPDATE SET reset_minutes=$4,token_limit=$5")
-                .bind(&input.api_key_id).bind(&input.scope_value).bind(&input.reset_interval).bind(reset).bind(input.token_limit)
-                .execute(&mut *db).await.map_err(|_| "cannot configure token limit")?;
-            Ok(())
-        }.await;
-        match result {
-            Ok(()) => sqlx::query("COMMIT")
-                .execute(&mut *db)
-                .await
-                .map(|_| ())
-                .map_err(|_| "cannot commit token limit")?,
-            Err(error) => {
-                let _ = sqlx::query("ROLLBACK").execute(&mut *db).await;
-                return Err(error);
-            }
-        }
-        // SQLite uses a single pooled connection so every proxy process sees
-        // one serialized quota authority. COMMIT ends the transaction but the
-        // PoolConnection remains checked out until it is dropped; release it
-        // before rebuilding the response and recording the audit event.
-        drop(db);
+            let red=db.dialect()==UsageDialect::Red;
+            let query=UsageQuery::new(if red {"INSERT INTO redrouter_client_model_token_limits (id,key_id,model,reset_interval,reset_minutes,token_limit) VALUES ($6,$1,$2,$3,$4,$5) ON CONFLICT(id) DO UPDATE SET reset_minutes=$4,token_limit=$5"}else{"INSERT INTO redrouter_client_model_token_limits (key_id,model,reset_interval,reset_minutes,token_limit) VALUES ($1,$2,$3,$4,$5) ON CONFLICT(key_id,model,reset_interval) DO UPDATE SET reset_minutes=$4,token_limit=$5"}).bind(&input.api_key_id).bind(&input.scope_value).bind(&input.reset_interval).bind(reset).bind(input.token_limit);
+            let query=if red {query.bind(&expected)}else{query};
+            query.execute(db).await.map_err(|_| "cannot configure token limit")?;
+            Ok(owner)
+        }).await?;
         let after = self
             .token_limit_views(&input.api_key_id, tenant_id)
             .await?
@@ -13255,13 +13239,6 @@ impl ControlPlane {
                     == token_limit_id(&input.api_key_id, &input.scope_value, &input.reset_interval)
             })
             .ok_or("token limit unavailable")?;
-        let owner: String = sqlx::query_scalar(
-            "SELECT tenant_id FROM redrouter_control_client_key_ownership WHERE key_id=$1",
-        )
-        .bind(&input.api_key_id)
-        .fetch_one(pool)
-        .await
-        .map_err(|_| "token limit storage unavailable")?;
         self.record_audit_event(
             AuditContext {
                 action: "client_key.token_limit.upsert",
@@ -13287,23 +13264,33 @@ impl ControlPlane {
         if id.is_empty() || id.len() > 64 {
             return Err("invalid token limit identifier");
         }
-        let pool = self
-            .0
-            .database
-            .sql_pool()
-            .ok_or("token limits require SQLite storage")?;
-        let rows = sqlx::query("SELECT l.key_id,l.model,l.reset_interval,o.tenant_id FROM redrouter_client_model_token_limits l JOIN redrouter_control_client_key_ownership o ON o.key_id=l.key_id")
-            .fetch_all(pool).await.map_err(|_| "token limit storage unavailable")?;
+        let mut db = UsageSession::read(&self.0.database).await?;
+        let rows = UsageQuery::new(
+            "SELECT key_id,model,reset_interval FROM redrouter_client_model_token_limits",
+        )
+        .fetch_all(&mut db)
+        .await
+        .map_err(|_| "token limit storage unavailable")?;
+        drop(db);
         for row in rows {
-            let key: String = row.try_get("key_id").map_err(|_| "invalid token limit")?;
-            let model: String = row.try_get("model").map_err(|_| "invalid token limit")?;
+            let key: String = row.get("key_id").map_err(|_| "invalid token limit")?;
+            let model: String = row.get("model").map_err(|_| "invalid token limit")?;
             let interval: String = row
-                .try_get("reset_interval")
-                .map_err(|_| "invalid token limit")?;
-            let tenant: String = row
-                .try_get("tenant_id")
+                .get("reset_interval")
                 .map_err(|_| "invalid token limit")?;
             if token_limit_id(&key, &model, &interval) == id {
+                let mut owner_db = UsageSession::read(&self.0.database).await?;
+                let Some(owner) = UsageQuery::new(
+                    "SELECT tenant_id FROM redrouter_control_client_key_ownership WHERE key_id=$1",
+                )
+                .bind(&key)
+                .fetch_optional(&mut owner_db)
+                .await?
+                else {
+                    return Ok(false);
+                };
+                let tenant: String = owner.get("tenant_id")?;
+                drop(owner_db);
                 if tenant_id.is_some_and(|expected| expected != tenant) {
                     return Ok(false);
                 }
@@ -13312,36 +13299,12 @@ impl ControlPlane {
                     .await?
                     .into_iter()
                     .find(|limit| limit["id"] == id);
-                let mut db = pool
-                    .acquire()
-                    .await
-                    .map_err(|_| "cannot delete token limit")?;
-                sqlx::query("BEGIN IMMEDIATE")
-                    .execute(&mut *db)
-                    .await
-                    .map_err(|_| "cannot delete token limit")?;
-                let result: Result<u64, &'static str> = async {
-                    sqlx::query("DELETE FROM redrouter_legacy_model_token_baselines WHERE key_id=$1 AND model=$2 AND reset_interval=$3")
-                        .bind(&key).bind(&model).bind(&interval).execute(&mut *db).await.map_err(|_| "cannot delete token limit baseline")?;
-                    sqlx::query("DELETE FROM redrouter_client_model_token_limits WHERE key_id=$1 AND model=$2 AND reset_interval=$3")
-                        .bind(&key).bind(&model).bind(&interval).execute(&mut *db).await.map(|result| result.rows_affected()).map_err(|_|"cannot delete token limit")
-                }.await;
-                let affected = match result {
-                    Ok(affected) => {
-                        sqlx::query("COMMIT")
-                            .execute(&mut *db)
-                            .await
-                            .map_err(|_| "cannot commit token limit deletion")?;
-                        affected
-                    }
-                    Err(error) => {
-                        let _ = sqlx::query("ROLLBACK").execute(&mut *db).await;
-                        return Err(error);
-                    }
-                };
-                // Release the single SQLite connection before the audit
-                // writer starts its own transaction.
-                drop(db);
+                let affected=usage_transaction!(&self.0.database,&key,async |db|{
+                    UsageQuery::new("DELETE FROM redrouter_legacy_model_token_baselines WHERE key_id=$1 AND model=$2 AND reset_interval=$3")
+                        .bind(&key).bind(&model).bind(&interval).execute(db).await.map_err(|_| "cannot delete token limit baseline")?;
+                    UsageQuery::new("DELETE FROM redrouter_client_model_token_limits WHERE key_id=$1 AND model=$2 AND reset_interval=$3")
+                        .bind(&key).bind(&model).bind(&interval).execute(db).await.map_err(|_|"cannot delete token limit")
+                }).await?;
                 if affected == 1 {
                     self.record_audit_event(
                         AuditContext {

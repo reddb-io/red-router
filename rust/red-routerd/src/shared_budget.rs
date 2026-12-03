@@ -1,12 +1,8 @@
-//! SQLite-first shared spend budgets for Rust-owned client keys.
-//!
-//! Admission runs inside the same `BEGIN IMMEDIATE` transaction that creates
-//! the usage reservation. Independent proxy processes therefore observe both
-//! settled ledger rows and every outstanding hold before admitting traffic.
+//! Shared spend budgets. Admission checks pending and settled spend in one tenant transaction.
 
 use crate::storage::Database;
+use crate::usage_store::{Dialect, Query, Session, UsageRow};
 use serde::{Deserialize, Serialize};
-use sqlx::{pool::PoolConnection, Any, QueryBuilder, Row};
 use std::sync::Arc;
 use time::{Date, Month, OffsetDateTime, Time};
 
@@ -51,28 +47,31 @@ pub(crate) async fn crossed_soft_thresholds(
     attribution: &crate::native_usage::UsageAttribution,
     now_ms: i64,
 ) -> Result<Vec<SoftAlert>, &'static str> {
-    let pool = database
-        .sql_pool()
-        .ok_or("shared budgets require SQLite storage")?;
+    let mut db = Session::read(database).await?;
     let mut alerts = Vec::new();
-    for budget in read_budgets(pool, Some(tenant_id)).await? {
+    for budget in read_budgets(&mut db, Some(tenant_id)).await? {
         if !budget.enabled || !applies(&budget, key_id, attribution) {
             continue;
         }
         let (window_start, reset_at) = budget_window(&budget.duration, now_ms)?;
-        let spent = ledger_total_pool(pool, &budget, window_start).await?;
+        let spent = ledger_total(&mut db, &budget, window_start).await?;
         let soft = effective_soft_microusd(&budget);
         if spent < soft {
             continue;
         }
-        let claimed = sqlx::query("INSERT INTO redrouter_control_budget_alerts (budget_id, window_start_unix_ms, alerted_at_unix_ms) VALUES ($1, $2, $3) ON CONFLICT (budget_id, window_start_unix_ms) DO NOTHING")
-            .bind(&budget.id)
+        let red = db.dialect() == Dialect::Red;
+        let query = Query::new(if red {"INSERT INTO redrouter_control_budget_alerts (id, budget_id, window_start_unix_ms, alerted_at_unix_ms) VALUES ($4,$1, $2, $3) ON CONFLICT (id) DO NOTHING"} else {"INSERT INTO redrouter_control_budget_alerts (budget_id, window_start_unix_ms, alerted_at_unix_ms) VALUES ($1, $2, $3) ON CONFLICT (budget_id, window_start_unix_ms) DO NOTHING"}).bind(&budget.id)
             .bind(window_start)
-            .bind(now_ms)
-            .execute(pool)
+            .bind(now_ms);
+        let query = if red {
+            query.bind(format!("{}:{window_start}", budget.id))
+        } else {
+            query
+        };
+        let claimed = query
+            .execute(&mut db)
             .await
-            .map_err(|_| "shared budget storage unavailable")?
-            .rows_affected();
+            .map_err(|_| "shared budget storage unavailable")?;
         if claimed == 1 {
             alerts.push(SoftAlert {
                 budget_id: budget.id,
@@ -165,10 +164,8 @@ pub(crate) async fn reservation_policy(
     key_id: &str,
     attribution: &crate::native_usage::UsageAttribution,
 ) -> Result<Option<ReservationPolicy>, &'static str> {
-    let pool = database
-        .sql_pool()
-        .ok_or("shared budgets require SQLite storage")?;
-    let budgets = read_budgets(pool, Some(tenant_id)).await?;
+    let mut db = Session::read(database).await?;
+    let budgets = read_budgets(&mut db, Some(tenant_id)).await?;
     let microusd = budgets
         .into_iter()
         .filter(|budget| budget.enabled && applies(budget, key_id, attribution))
@@ -178,41 +175,49 @@ pub(crate) async fn reservation_policy(
 }
 
 pub(crate) async fn admit_in(
-    connection: &mut PoolConnection<Any>,
+    connection: &mut Session,
     tenant_id: &str,
     key_id: &str,
     attribution: &crate::native_usage::UsageAttribution,
     reserved_microusd: i64,
+    individual_quota: bool,
     now_ms: i64,
-) -> Result<bool, &'static str> {
+) -> Result<Option<i64>, &'static str> {
     if reserved_microusd < 0 {
         return Err("invalid shared budget reservation");
     }
-    let rows = sqlx::query("SELECT id,tenant_id,name,max_microusd,reservation_microusd,soft_microusd,duration,enabled,key_ids_json,tags_json,users_json,revision FROM redrouter_control_budgets WHERE tenant_id=$1 AND enabled=1 ORDER BY id")
+    let rows = Query::new(format!("SELECT id,tenant_id,name,max_microusd,reservation_microusd,soft_microusd,duration,enabled,{},{},{},revision FROM redrouter_control_budgets WHERE tenant_id=$1 AND enabled=1 ORDER BY id",connection.dialect().json_column("key_ids_json"),connection.dialect().json_column("tags_json"),connection.dialect().json_column("users_json")))
         .bind(tenant_id)
-        .fetch_all(&mut **connection)
+        .fetch_all(connection)
         .await
         .map_err(|_| "shared budget storage unavailable")?;
-    for row in rows {
-        let budget = decode_budget(&row)?;
-        if !applies(&budget, key_id, attribution) {
-            continue;
-        }
-        if reserved_microusd == 0 {
-            return Err("shared spend budget requires a priced reservation");
-        }
+    let mut budgets = rows
+        .iter()
+        .map(decode_budget)
+        .collect::<Result<Vec<_>, _>>()?;
+    budgets.retain(|budget| applies(budget, key_id, attribution));
+    if budgets.is_empty() && !individual_quota {
+        return Err("invalid usage reservation");
+    }
+    let hold = budgets
+        .iter()
+        .map(|budget| budget.reservation_microusd)
+        .max()
+        .unwrap_or(0)
+        .max(reserved_microusd);
+    for budget in budgets {
         let (window_start, _) = budget_window(&budget.duration, now_ms)?;
         let spent = ledger_total(connection, &budget, window_start).await?;
         let held = reservation_total(connection, &budget, window_start).await?;
         if spent
             .checked_add(held)
-            .and_then(|value| value.checked_add(reserved_microusd))
+            .and_then(|value| value.checked_add(hold))
             .is_none_or(|value| value > budget.max_microusd)
         {
-            return Ok(false);
+            return Ok(None);
         }
     }
-    Ok(true)
+    Ok(Some(hold))
 }
 
 pub async fn list(
@@ -220,15 +225,13 @@ pub async fn list(
     tenant_id: Option<&str>,
     now_ms: i64,
 ) -> Result<Vec<BudgetView>, &'static str> {
-    let pool = database
-        .sql_pool()
-        .ok_or("shared budgets require SQLite storage")?;
-    let budgets = read_budgets(pool, tenant_id).await?;
+    let mut db = Session::read(database).await?;
+    let budgets = read_budgets(&mut db, tenant_id).await?;
     let mut views = Vec::with_capacity(budgets.len());
     for budget in budgets {
         let (window_start, reset_at) = budget_window(&budget.duration, now_ms)?;
-        let spent = ledger_total_pool(pool, &budget, window_start).await?;
-        let reserved = reservation_total_pool(pool, &budget, window_start).await?;
+        let spent = ledger_total(&mut db, &budget, window_start).await?;
+        let reserved = reservation_total(&mut db, &budget, window_start).await?;
         let effective_soft = effective_soft_microusd(&budget);
         views.push(BudgetView {
             id: budget.id,
@@ -263,32 +266,28 @@ pub async fn upsert(
     validate_id(id)?;
     validate_id(tenant_id)?;
     let input = validate_input(input)?;
-    let pool = database
-        .sql_pool()
-        .ok_or("shared budgets require SQLite storage")?;
     let key_ids = serde_json::to_string(&input.key_ids).map_err(|_| "invalid shared budget")?;
     let tags = serde_json::to_string(&input.tags).map_err(|_| "invalid shared budget")?;
     let users = serde_json::to_string(&input.users).map_err(|_| "invalid shared budget")?;
-    let affected = sqlx::query("INSERT INTO redrouter_control_budgets (id,tenant_id,name,max_microusd,reservation_microusd,duration,enabled,key_ids_json,tags_json,users_json,revision,soft_microusd) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (id) DO UPDATE SET name=$3,max_microusd=$4,reservation_microusd=$5,duration=$6,enabled=$7,key_ids_json=$8,tags_json=$9,users_json=$10,revision=$11,soft_microusd=$12 WHERE redrouter_control_budgets.tenant_id=$2")
-        .bind(id)
-        .bind(tenant_id)
-        .bind(&input.name)
-        .bind(usd_to_micros(input.max_spend_usd)?)
-        .bind(usd_to_micros(input.reservation_spend_usd)?)
-        .bind(&input.duration)
-        .bind(i64::from(input.enabled))
-        .bind(key_ids)
-        .bind(tags)
-        .bind(users)
-        .bind(revision)
-        .bind(input.soft_spend_usd.map(usd_to_micros).transpose()?)
-        .execute(pool)
-        .await
-        .map_err(|_| "cannot save shared budget")?
-        .rows_affected();
-    if affected != 1 {
-        return Err("shared budget belongs to another tenant");
-    }
+    crate::usage_store::transaction!(database, tenant_id, async |db| {
+        let existing = Query::new("SELECT tenant_id FROM redrouter_control_budgets WHERE id=$1").bind(id).fetch_optional(db).await?;
+        if let Some(row) = existing.as_ref() {
+            if row.get::<String>("tenant_id")? != tenant_id {return Err("shared budget belongs to another tenant");}
+        }
+        let d = db.dialect();
+        let (keys, tags_param, users_param)=(d.json("$8"), d.json("$9"), d.json("$10"));
+        let sql = if existing.is_none() {
+            format!("INSERT INTO redrouter_control_budgets (id,tenant_id,name,max_microusd,reservation_microusd,duration,enabled,key_ids_json,tags_json,users_json,revision,soft_microusd) VALUES ($1,$2,$3,$4,$5,$6,$7,{keys},{tags_param},{users_param},$11,$12)")
+        } else {
+            format!("UPDATE redrouter_control_budgets SET name=$3,max_microusd=$4,reservation_microusd=$5,duration=$6,enabled=$7,key_ids_json={keys},tags_json={tags_param},users_json={users_param},revision=$11,soft_microusd=$12 WHERE id=$1 AND tenant_id=$2")
+        };
+        let affected = Query::new(sql).bind(id).bind(tenant_id).bind(&input.name)
+            .bind(usd_to_micros(input.max_spend_usd)?).bind(usd_to_micros(input.reservation_spend_usd)?)
+            .bind(&input.duration).bind(i64::from(input.enabled)).bind(&key_ids).bind(&tags).bind(&users)
+            .bind(revision).bind(input.soft_spend_usd.map(usd_to_micros).transpose()?).execute(db).await?;
+        if affected != 1 {return Err("cannot save shared budget");}
+        Ok(())
+    }).await?;
     list(database, Some(tenant_id), now_ms()?)
         .await?
         .into_iter()
@@ -302,53 +301,44 @@ pub async fn delete(
     tenant_id: Option<&str>,
 ) -> Result<bool, &'static str> {
     validate_id(id)?;
-    let pool = database
-        .sql_pool()
-        .ok_or("shared budgets require SQLite storage")?;
+    let mut db = Session::read(database).await?;
     let affected = if let Some(tenant_id) = tenant_id {
-        sqlx::query("DELETE FROM redrouter_control_budgets WHERE id=$1 AND tenant_id=$2")
+        Query::new("DELETE FROM redrouter_control_budgets WHERE id=$1 AND tenant_id=$2")
             .bind(id)
             .bind(tenant_id)
-            .execute(pool)
+            .execute(&mut db)
             .await
     } else {
-        sqlx::query("DELETE FROM redrouter_control_budgets WHERE id=$1")
+        Query::new("DELETE FROM redrouter_control_budgets WHERE id=$1")
             .bind(id)
-            .execute(pool)
+            .execute(&mut db)
             .await
     }
-    .map_err(|_| "cannot delete shared budget")?
-    .rows_affected();
+    .map_err(|_| "cannot delete shared budget")?;
     Ok(affected == 1)
 }
 
 async fn read_budgets(
-    pool: &sqlx::AnyPool,
+    db: &mut Session,
     tenant_id: Option<&str>,
 ) -> Result<Vec<Budget>, &'static str> {
     let rows = if let Some(tenant_id) = tenant_id {
-        sqlx::query("SELECT id,tenant_id,name,max_microusd,reservation_microusd,soft_microusd,duration,enabled,key_ids_json,tags_json,users_json,revision FROM redrouter_control_budgets WHERE tenant_id=$1 ORDER BY name,id")
+        Query::new(format!("SELECT id,tenant_id,name,max_microusd,reservation_microusd,soft_microusd,duration,enabled,{},{},{},revision FROM redrouter_control_budgets WHERE tenant_id=$1 ORDER BY name,id",db.dialect().json_column("key_ids_json"),db.dialect().json_column("tags_json"),db.dialect().json_column("users_json")))
             .bind(tenant_id)
-            .fetch_all(pool)
+            .fetch_all(db)
             .await
     } else {
-        sqlx::query("SELECT id,tenant_id,name,max_microusd,reservation_microusd,soft_microusd,duration,enabled,key_ids_json,tags_json,users_json,revision FROM redrouter_control_budgets ORDER BY tenant_id,name,id")
-            .fetch_all(pool)
+        Query::new(format!("SELECT id,tenant_id,name,max_microusd,reservation_microusd,soft_microusd,duration,enabled,{},{},{},revision FROM redrouter_control_budgets ORDER BY tenant_id,name,id",db.dialect().json_column("key_ids_json"),db.dialect().json_column("tags_json"),db.dialect().json_column("users_json")))
+            .fetch_all(db)
             .await
     }
     .map_err(|_| "shared budget storage unavailable")?;
     rows.iter().map(decode_budget).collect()
 }
 
-fn decode_budget(row: &sqlx::any::AnyRow) -> Result<Budget, &'static str> {
-    let text = |name| {
-        row.try_get::<String, _>(name)
-            .map_err(|_| "invalid shared budget")
-    };
-    let integer = |name| {
-        row.try_get::<i64, _>(name)
-            .map_err(|_| "invalid shared budget")
-    };
+fn decode_budget(row: &UsageRow) -> Result<Budget, &'static str> {
+    let text = |name| row.get::<String>(name).map_err(|_| "invalid shared budget");
+    let integer = |name| row.get::<i64>(name).map_err(|_| "invalid shared budget");
     let key_ids = serde_json::from_str::<Vec<String>>(&text("key_ids_json")?)
         .map_err(|_| "invalid shared budget")?;
     let tags = serde_json::from_str::<Vec<String>>(&text("tags_json")?)
@@ -362,7 +352,7 @@ fn decode_budget(row: &sqlx::any::AnyRow) -> Result<Budget, &'static str> {
         max_microusd: integer("max_microusd")?,
         reservation_microusd: integer("reservation_microusd")?,
         soft_microusd: row
-            .try_get::<Option<i64>, _>("soft_microusd")
+            .get::<Option<i64>>("soft_microusd")
             .map_err(|_| "invalid shared budget")?,
         duration: text("duration")?,
         enabled: match integer("enabled")? {
@@ -468,122 +458,78 @@ fn applies(
 }
 
 async fn ledger_total(
-    connection: &mut PoolConnection<Any>,
+    connection: &mut Session,
     budget: &Budget,
     window_start: i64,
 ) -> Result<i64, &'static str> {
-    let mut query = total_query(
+    scoped_total(
+        connection,
         "redrouter_usage_ledger",
         "amount_microusd",
         budget,
         window_start,
-    );
-    query
-        .build_query_scalar::<i64>()
-        .fetch_one(&mut **connection)
-        .await
-        .map_err(|_| "shared budget ledger unavailable")
+    )
+    .await
 }
 
 async fn reservation_total(
-    connection: &mut PoolConnection<Any>,
+    connection: &mut Session,
     budget: &Budget,
     window_start: i64,
 ) -> Result<i64, &'static str> {
-    let mut query = total_query(
+    scoped_total(
+        connection,
         "redrouter_usage_reservations",
         "reserved_microusd",
         budget,
         window_start,
-    );
-    query
-        .build_query_scalar::<i64>()
-        .fetch_one(&mut **connection)
-        .await
-        .map_err(|_| "shared budget reservations unavailable")
+    )
+    .await
 }
 
-async fn ledger_total_pool(
-    pool: &sqlx::AnyPool,
+async fn scoped_total(
+    db: &mut Session,
+    table: &str,
+    amount: &str,
     budget: &Budget,
     window_start: i64,
 ) -> Result<i64, &'static str> {
-    let mut query = total_query(
-        "redrouter_usage_ledger",
-        "amount_microusd",
-        budget,
-        window_start,
-    );
-    query
-        .build_query_scalar::<i64>()
-        .fetch_one(pool)
-        .await
-        .map_err(|_| "shared budget ledger unavailable")
-}
-
-async fn reservation_total_pool(
-    pool: &sqlx::AnyPool,
-    budget: &Budget,
-    window_start: i64,
-) -> Result<i64, &'static str> {
-    let mut query = total_query(
-        "redrouter_usage_reservations",
-        "reserved_microusd",
-        budget,
-        window_start,
-    );
-    query
-        .build_query_scalar::<i64>()
-        .fetch_one(pool)
-        .await
-        .map_err(|_| "shared budget reservations unavailable")
-}
-
-fn total_query<'a>(
-    table: &'static str,
-    amount: &'static str,
-    budget: &'a Budget,
-    window_start: i64,
-) -> QueryBuilder<'a, Any> {
-    let mut query = QueryBuilder::<Any>::new(format!(
-        "SELECT COALESCE(SUM({amount}),0) FROM {table} WHERE tenant_id="
-    ));
-    query
-        .push_bind(&budget.tenant_id)
-        .push(" AND created_at_unix_ms >= ")
-        .push_bind(window_start);
-    let scoped = !budget.key_ids.is_empty() || !budget.tags.is_empty() || !budget.users.is_empty();
-    if scoped {
+    let dialect = db.dialect();
+    let scope = "WHERE tenant_id=$1 AND created_at_unix_ms >= $2";
+    let mut query = Query::new(format!(
+        "SELECT {} AS total FROM {table} {scope}",
+        dialect.sum(amount)
+    ))
+    .bind(&budget.tenant_id)
+    .bind(window_start);
+    if !budget.key_ids.is_empty() || !budget.users.is_empty() || !budget.tags.is_empty() {
         query.push(" AND (0=1");
-    }
-    if !budget.key_ids.is_empty() {
-        query.push(" OR key_id IN (");
-        let mut separated = query.separated(",");
-        for key in &budget.key_ids {
-            separated.push_bind(key);
+        for (col, values) in [("key_id", &budget.key_ids), ("end_user", &budget.users)] {
+            for value in values {
+                query.push(" OR ").push(col).push("=").push_bind(value);
+            }
         }
-        separated.push_unseparated(")");
-    }
-    if !budget.users.is_empty() {
-        query.push(" OR end_user IN (");
-        let mut separated = query.separated(",");
-        for user in &budget.users {
-            separated.push_bind(user);
+        if dialect == Dialect::Red {
+            for tag in &budget.tags {
+                query
+                    .push(" OR CONTAINS(tags_json,")
+                    .push_bind(tag)
+                    .push(")=TRUE");
+            }
+        } else if !budget.tags.is_empty() {
+            query.push(if dialect==Dialect::Sqlite {" OR EXISTS (SELECT 1 FROM json_each(tags_json) AS tag WHERE tag.value IN ("}
+                else {" OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CAST(tags_json AS jsonb)) AS tag(value) WHERE tag.value IN ("});
+            for (i, value) in budget.tags.iter().enumerate() {
+                if i > 0 {
+                    query.push(",");
+                }
+                query.push_bind(value);
+            }
+            query.push("))");
         }
-        separated.push_unseparated(")");
-    }
-    if !budget.tags.is_empty() {
-        query.push(" OR EXISTS (SELECT 1 FROM json_each(tags_json) AS budget_tag WHERE budget_tag.value IN (");
-        let mut separated = query.separated(",");
-        for tag in &budget.tags {
-            separated.push_bind(tag);
-        }
-        separated.push_unseparated("))");
-    }
-    if scoped {
         query.push(")");
     }
-    query
+    query.fetch_one(db).await?.sum("total")
 }
 
 fn budget_window(duration: &str, now_ms: i64) -> Result<(i64, Option<i64>), &'static str> {
@@ -662,12 +608,11 @@ mod tests {
         storage::Backend,
     };
     use tempfile::TempDir;
+    use url::Url;
 
     fn sqlite_url(folder: &TempDir) -> String {
-        format!(
-            "sqlite://{}?mode=rwc",
-            folder.path().join("budget.sqlite").display()
-        )
+        let file = Url::from_file_path(folder.path().join("budget.sqlite")).unwrap();
+        format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1))
     }
 
     #[test]

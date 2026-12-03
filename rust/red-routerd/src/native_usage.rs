@@ -1,12 +1,8 @@
-//! Rust-owned SQLite reservations and usage ledger for native client keys.
-//!
-//! Admission and settlement use `BEGIN IMMEDIATE`, so independent proxy
-//! processes sharing the same SQLite file serialize the quota decision rather
-//! than oversubscribing it in separate read/write transactions.
+//! Durable reservations and usage ledger for native client keys.
 
 use crate::accounting::{ChatUsage, TokenPrices};
+use crate::usage_store::{transaction, Dialect, Query, Session, UsageRow};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use sqlx::{pool::PoolConnection, Any, QueryBuilder, Row};
 use std::sync::Arc;
 use time::OffsetDateTime;
 
@@ -277,11 +273,29 @@ pub(crate) struct UsageMaintenanceReport {
     pub(crate) has_more: bool,
 }
 
+fn ledger_projection(dialect: Dialect) -> String {
+    let mut columns = vec!["COUNT(*) AS request_count".to_owned()];
+    for (name, expression) in [
+        ("priced_request_count", "pricing_known"),
+        ("tokens_input", "tokens_input"),
+        ("tokens_output", "tokens_output"),
+        ("tokens_cache_read", "tokens_cache_read"),
+        ("tokens_cache_creation", "tokens_cache_creation"),
+        ("tokens_reasoning", "tokens_reasoning"),
+        (
+            "search_units",
+            "CASE WHEN usage_kind = 'rerank' THEN search_units ELSE 0 END",
+        ),
+        ("amount_microusd", "amount_microusd"),
+    ] {
+        columns.push(format!("{} AS {name}", dialect.sum(expression)));
+    }
+    columns.join(", ")
+}
+
 impl NativeUsage {
     pub(crate) fn new(database: Arc<crate::storage::Database>) -> Result<Self, &'static str> {
-        database
-            .sql_pool()
-            .ok_or("native usage requires SQLite storage")?;
+        Dialect::of(&database)?;
         Ok(Self { database })
     }
 
@@ -307,53 +321,25 @@ impl NativeUsage {
         {
             return Err("invalid usage maintenance request");
         }
-        let mut connection = self.begin().await?;
-        let result = async {
-            // Quota admission reads only the current and immediately preceding
-            // minute. Older counters are operational scratch state, not ledger.
-            let minute_bucket = now_ms / 60_000;
-            let usage_counters_deleted = sqlx::query("DELETE FROM redrouter_usage_counters WHERE rowid IN (SELECT rowid FROM redrouter_usage_counters WHERE minute_bucket < $1 ORDER BY minute_bucket ASC LIMIT $2)")
-                .bind(minute_bucket - 1)
-                .bind(batch_size)
-                .execute(&mut *connection)
-                .await
-                .map_err(|_| "cannot prune usage counters")?
-                .rows_affected();
-
-            // Request admission likewise uses two buckets for each supported
-            // rolling window. Invalid internal window rows are fail-safe debris
-            // and can never participate in admission, so maintenance removes them.
-            let request_counters_deleted = sqlx::query("DELETE FROM redrouter_request_rate_counters WHERE rowid IN (SELECT rowid FROM redrouter_request_rate_counters WHERE (window_seconds = 60 AND bucket_index < $1) OR (window_seconds = 86400 AND bucket_index < $2) OR window_seconds NOT IN (60,86400) ORDER BY updated_at_unix_ms ASC LIMIT $3)")
-                .bind(minute_bucket - 1)
-                .bind(now_ms / 86_400_000 - 1)
-                .bind(batch_size)
-                .execute(&mut *connection)
-                .await
-                .map_err(|_| "cannot prune request rate-limit counters")?
-                .rows_affected();
-            let batch_size = u64::try_from(batch_size)
-                .map_err(|_| "invalid usage maintenance request")?;
-            Ok(UsageMaintenanceReport {
-                usage_counters_deleted,
-                request_counters_deleted,
-                has_more: usage_counters_deleted == batch_size
-                    || request_counters_deleted == batch_size,
-            })
-        }
-        .await;
-        match result {
-            Ok(report) => {
-                sqlx::query("COMMIT")
-                    .execute(&mut *connection)
-                    .await
-                    .map_err(|_| "usage maintenance unavailable")?;
-                Ok(report)
+        transaction!(&self.database, "maintenance", async |db| {
+            let minute = now_ms / 60_000 - 1;
+            let day = now_ms / 86_400_000 - 1;
+            let usage = Query::new("SELECT key_id,minute_bucket FROM redrouter_usage_counters WHERE minute_bucket < $1 ORDER BY minute_bucket LIMIT $2")
+                .bind(minute).bind(batch_size).fetch_all(db).await?;
+            let mut usage_counters_deleted = 0;
+            for row in usage {
+                usage_counters_deleted += Query::new("DELETE FROM redrouter_usage_counters WHERE key_id=$1 AND minute_bucket=$2")
+                    .bind(row.get::<String>("key_id")?).bind(row.get::<i64>("minute_bucket")?).execute(db).await?;
             }
-            Err(error) => {
-                let _ = sqlx::query("ROLLBACK").execute(&mut *connection).await;
-                Err(error)
+            let rates = Query::new("SELECT key_id,window_seconds,bucket_index FROM redrouter_request_rate_counters WHERE (window_seconds=60 AND bucket_index < $1) OR (window_seconds=86400 AND bucket_index < $2) OR (window_seconds<>60 AND window_seconds<>86400) ORDER BY updated_at_unix_ms LIMIT $3")
+                .bind(minute).bind(day).bind(batch_size).fetch_all(db).await?;
+            let mut request_counters_deleted = 0;
+            for row in rates {
+                request_counters_deleted += Query::new("DELETE FROM redrouter_request_rate_counters WHERE key_id=$1 AND window_seconds=$2 AND bucket_index=$3")
+                    .bind(row.get::<String>("key_id")?).bind(row.get::<i64>("window_seconds")?).bind(row.get::<i64>("bucket_index")?).execute(db).await?;
             }
-        }
+            Ok(UsageMaintenanceReport {usage_counters_deleted,request_counters_deleted,has_more:usage_counters_deleted==batch_size as u64 || request_counters_deleted==batch_size as u64})
+        }).await
     }
 
     /// The key's ledger spend since `since_ms`, and whether any request
@@ -364,20 +350,15 @@ impl NativeUsage {
         key_id: &str,
         since_ms: i64,
     ) -> Result<crate::spend_windows::WindowSpend, &'static str> {
-        let pool = self
-            .database
-            .sql_pool()
-            .ok_or("native usage requires SQLite storage")?;
-        let row = sqlx::query("SELECT COALESCE(SUM(amount_microusd),0) AS spent, COALESCE(SUM(CASE WHEN pricing_known = 0 THEN 1 ELSE 0 END),0) AS unpriced FROM redrouter_usage_ledger WHERE key_id = $1 AND created_at_unix_ms >= $2")
+        let mut session = Session::read(&self.database).await?;
+        let row = Query::new(format!("SELECT {} AS spent, {} AS unpriced FROM redrouter_usage_ledger WHERE key_id = $1 AND created_at_unix_ms >= $2",session.dialect().sum("amount_microusd"),session.dialect().sum("CASE WHEN pricing_known = 0 THEN 1 ELSE 0 END")))
             .bind(key_id)
             .bind(since_ms)
-            .fetch_one(pool)
+            .fetch_one(&mut session)
             .await
             .map_err(|_| "usage ledger unavailable")?;
-        let microusd: i64 = row.try_get("spent").map_err(|_| "invalid usage ledger")?;
-        let unpriced: i64 = row
-            .try_get("unpriced")
-            .map_err(|_| "invalid usage ledger")?;
+        let microusd: i64 = row.sum("spent").map_err(|_| "invalid usage ledger")?;
+        let unpriced: i64 = row.sum("unpriced").map_err(|_| "invalid usage ledger")?;
         Ok(crate::spend_windows::WindowSpend {
             microusd,
             unpriced: unpriced > 0,
@@ -400,34 +381,26 @@ impl NativeUsage {
         {
             return Err("invalid request rate limit");
         }
-        let mut connection = self.begin().await?;
-        let result = self
-            .admit_request_in(
-                &mut connection,
-                key_id,
-                max_requests_per_minute,
-                max_requests_per_day,
-                now_ms,
-            )
-            .await;
-        match result {
-            Ok(allowed) => {
-                sqlx::query("COMMIT")
-                    .execute(&mut *connection)
-                    .await
-                    .map_err(|_| "request rate-limit storage unavailable")?;
-                Ok(allowed)
-            }
-            Err(error) => {
-                let _ = sqlx::query("ROLLBACK").execute(&mut *connection).await;
-                Err(error)
-            }
-        }
+        transaction!(
+            &self.database,
+            &format!("rate/{key_id}"),
+            async |connection| {
+                self.admit_request_in(
+                    connection,
+                    key_id,
+                    max_requests_per_minute,
+                    max_requests_per_day,
+                    now_ms,
+                )
+                .await
+            },
+        )
+        .await
     }
 
     async fn admit_request_in(
         &self,
-        connection: &mut PoolConnection<Any>,
+        connection: &mut Session,
         key_id: &str,
         max_requests_per_minute: i64,
         max_requests_per_day: i64,
@@ -447,19 +420,19 @@ impl NativeUsage {
                 .checked_mul(1_000)
                 .ok_or("request rate-limit overflow")?;
             let bucket = now_ms / window_ms;
-            let counters = sqlx::query("SELECT COALESCE(SUM(CASE WHEN bucket_index = $1 THEN consumed_requests ELSE 0 END),0) AS current_requests, COALESCE(SUM(CASE WHEN bucket_index = $2 THEN consumed_requests ELSE 0 END),0) AS previous_requests FROM redrouter_request_rate_counters WHERE key_id = $3 AND window_seconds = $4 AND bucket_index IN ($1,$2)")
+            let counters = Query::new(format!("SELECT {} AS current_requests, {} AS previous_requests FROM redrouter_request_rate_counters WHERE key_id = $3 AND window_seconds = $4 AND (bucket_index=$1 OR bucket_index=$2)",connection.dialect().sum("CASE WHEN bucket_index = $1 THEN consumed_requests ELSE 0 END"),connection.dialect().sum("CASE WHEN bucket_index = $2 THEN consumed_requests ELSE 0 END")))
                 .bind(bucket)
                 .bind(bucket - 1)
                 .bind(key_id)
                 .bind(window_seconds)
-                .fetch_one(&mut **connection)
+                .fetch_one(connection)
                 .await
                 .map_err(|_| "request rate-limit counters unavailable")?;
             let current: i64 = counters
-                .try_get("current_requests")
+                .sum("current_requests")
                 .map_err(|_| "invalid request rate-limit counter")?;
             let previous: i64 = counters
-                .try_get("previous_requests")
+                .sum("previous_requests")
                 .map_err(|_| "invalid request rate-limit counter")?;
             if current < 0 || previous < 0 {
                 return Err("invalid request rate-limit counter");
@@ -482,20 +455,27 @@ impl NativeUsage {
             .into_iter()
             .filter(|(window_seconds, _, _)| *window_seconds > 0)
         {
-            sqlx::query("INSERT INTO redrouter_request_rate_counters (key_id,window_seconds,bucket_index,consumed_requests,updated_at_unix_ms) VALUES ($1,$2,$3,1,$4) ON CONFLICT (key_id,window_seconds,bucket_index) DO UPDATE SET consumed_requests = redrouter_request_rate_counters.consumed_requests + 1, updated_at_unix_ms = $4")
+            let red = connection.dialect() == Dialect::Red;
+            let query = Query::new(if red {"INSERT INTO redrouter_request_rate_counters (id,key_id,window_seconds,bucket_index,consumed_requests,updated_at_unix_ms) VALUES ($5,$1,$2,$3,1,$4) ON CONFLICT (id) DO UPDATE SET consumed_requests = redrouter_request_rate_counters.consumed_requests + 1, updated_at_unix_ms = $4"} else {"INSERT INTO redrouter_request_rate_counters (key_id,window_seconds,bucket_index,consumed_requests,updated_at_unix_ms) VALUES ($1,$2,$3,1,$4) ON CONFLICT (key_id,window_seconds,bucket_index) DO UPDATE SET consumed_requests = redrouter_request_rate_counters.consumed_requests + 1, updated_at_unix_ms = $4"})
                 .bind(key_id)
                 .bind(window_seconds)
                 .bind(bucket)
-                .bind(now_ms)
-                .execute(&mut **connection)
+                .bind(now_ms);
+            let query = if red {
+                query.bind(format!("{key_id}:{window_seconds}:{bucket}"))
+            } else {
+                query
+            };
+            query
+                .execute(connection)
                 .await
                 .map_err(|_| "cannot update request rate-limit counter")?;
             if first_in_bucket {
-                sqlx::query("DELETE FROM redrouter_request_rate_counters WHERE key_id = $1 AND window_seconds = $2 AND bucket_index < $3")
+                Query::new("DELETE FROM redrouter_request_rate_counters WHERE key_id = $1 AND window_seconds = $2 AND bucket_index < $3")
                     .bind(key_id)
                     .bind(window_seconds)
                     .bind(bucket - 1)
-                    .execute(&mut **connection)
+                    .execute(connection)
                     .await
                     .map_err(|_| "cannot prune request rate-limit counters")?;
             }
@@ -528,39 +508,37 @@ impl NativeUsage {
         {
             return Err("invalid usage report query");
         }
-        let pool = self
-            .database
-            .sql_pool()
-            .ok_or("native usage requires SQLite storage")?;
+        let mut session = Session::read(&self.database).await?;
         let cursor_unix_ms = cursor
             .as_ref()
             .map_or(to_unix_ms, |(timestamp, _)| *timestamp);
         let cursor_event_id = cursor
             .as_ref()
             .map_or("", |(_, event_id)| event_id.as_str());
-        let mut totals = QueryBuilder::<Any>::new("SELECT COUNT(*) AS request_count, COALESCE(SUM(pricing_known),0) AS priced_request_count, COALESCE(SUM(tokens_input),0) AS tokens_input, COALESCE(SUM(tokens_output),0) AS tokens_output, COALESCE(SUM(tokens_cache_read),0) AS tokens_cache_read, COALESCE(SUM(tokens_cache_creation),0) AS tokens_cache_creation, COALESCE(SUM(tokens_reasoning),0) AS tokens_reasoning, COALESCE(SUM(CASE WHEN usage_kind = 'rerank' THEN search_units ELSE 0 END),0) AS search_units, COALESCE(SUM(amount_microusd),0) AS amount_microusd FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ");
+        let projection = ledger_projection(session.dialect());
+        let mut totals = Query::new(format!(
+            "SELECT {projection} FROM redrouter_usage_ledger WHERE created_at_unix_ms >= "
+        ));
         totals
             .push_bind(from_unix_ms)
             .push(" AND created_at_unix_ms < ")
             .push_bind(to_unix_ms);
         push_usage_filters(&mut totals, tenant_id, key_id);
         let totals = totals
-            .build()
-            .fetch_one(pool)
+            .fetch_one(&mut session)
             .await
             .map_err(|_| "usage ledger unavailable")?;
-        let mut pending = QueryBuilder::<Any>::new("SELECT COUNT(*) AS request_count, COALESCE(SUM(reserved_tokens),0) AS reserved_tokens, COALESCE(SUM(reserved_microusd),0) AS reserved_microusd FROM redrouter_usage_reservations WHERE created_at_unix_ms >= ");
+        let mut pending = Query::new(format!("SELECT COUNT(*) AS request_count, {} AS reserved_tokens, {} AS reserved_microusd FROM redrouter_usage_reservations WHERE created_at_unix_ms >= ",session.dialect().sum("reserved_tokens"),session.dialect().sum("reserved_microusd")));
         pending
             .push_bind(from_unix_ms)
             .push(" AND created_at_unix_ms < ")
             .push_bind(to_unix_ms);
         push_usage_filters(&mut pending, tenant_id, key_id);
         let pending = pending
-            .build()
-            .fetch_one(pool)
+            .fetch_one(&mut session)
             .await
             .map_err(|_| "usage reservations unavailable")?;
-        let mut rows = QueryBuilder::<Any>::new("SELECT event_id,key_id,CASE WHEN key_name = '' THEN key_id ELSE key_name END AS key_name,tenant_id,provider,model,usage_kind,search_units,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,pricing_snapshot,created_at_unix_ms FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ");
+        let mut rows = Query::new(format!("SELECT event_id,key_id,CASE WHEN key_name = '' THEN key_id ELSE key_name END AS key_name,tenant_id,provider,model,usage_kind,search_units,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,{},created_at_unix_ms FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ", session.dialect().json_column("pricing_snapshot")));
         rows.push_bind(from_unix_ms)
             .push(" AND created_at_unix_ms < ")
             .push_bind(to_unix_ms);
@@ -574,23 +552,18 @@ impl NativeUsage {
             .push(")) ORDER BY created_at_unix_ms DESC, event_id DESC LIMIT ")
             .push_bind(limit + 1);
         let mut rows = rows
-            .build()
-            .fetch_all(pool)
+            .fetch_all(&mut session)
             .await
             .map_err(|_| "usage ledger unavailable")?;
         let page_size = usize::try_from(limit).map_err(|_| "invalid usage report query")?;
         let has_more = rows.len() > page_size;
         rows.truncate(page_size);
-        let integer = |row: &sqlx::any::AnyRow, name| {
-            row.try_get::<i64, _>(name)
-                .map_err(|_| "invalid usage ledger")
-        };
-        let text = |row: &sqlx::any::AnyRow, name| {
-            row.try_get::<String, _>(name)
-                .map_err(|_| "invalid usage ledger")
-        };
-        let optional_json = |row: &sqlx::any::AnyRow, name| {
-            row.try_get::<Option<String>, _>(name)
+        let integer =
+            |row: &UsageRow, name| row.get::<i64>(name).map_err(|_| "invalid usage ledger");
+        let text =
+            |row: &UsageRow, name| row.get::<String>(name).map_err(|_| "invalid usage ledger");
+        let optional_json = |row: &UsageRow, name| {
+            row.get::<Option<String>>(name)
                 .map_err(|_| "invalid usage ledger")?
                 .map(|value| {
                     serde_json::from_str::<serde_json::Value>(&value)
@@ -648,37 +621,21 @@ impl NativeUsage {
             from_unix_ms,
             to_unix_ms,
             key_id: key_id.map(str::to_owned),
-            request_count: integer(&totals, "request_count")?,
-            priced_request_count: integer(&totals, "priced_request_count")?,
-            tokens_input: integer(&totals, "tokens_input")?,
-            tokens_output: integer(&totals, "tokens_output")?,
-            tokens_cache_read: integer(&totals, "tokens_cache_read")?,
-            tokens_cache_creation: integer(&totals, "tokens_cache_creation")?,
-            tokens_reasoning: integer(&totals, "tokens_reasoning")?,
-            search_units: integer(&totals, "search_units")?,
-            amount_microusd: integer(&totals, "amount_microusd")?,
-            pending_request_count: integer(&pending, "request_count")?,
-            pending_reserved_tokens: integer(&pending, "reserved_tokens")?,
-            pending_reserved_microusd: integer(&pending, "reserved_microusd")?,
+            request_count: totals.sum("request_count")?,
+            priced_request_count: totals.sum("priced_request_count")?,
+            tokens_input: totals.sum("tokens_input")?,
+            tokens_output: totals.sum("tokens_output")?,
+            tokens_cache_read: totals.sum("tokens_cache_read")?,
+            tokens_cache_creation: totals.sum("tokens_cache_creation")?,
+            tokens_reasoning: totals.sum("tokens_reasoning")?,
+            search_units: totals.sum("search_units")?,
+            amount_microusd: totals.sum("amount_microusd")?,
+            pending_request_count: pending.sum("request_count")?,
+            pending_reserved_tokens: pending.sum("reserved_tokens")?,
+            pending_reserved_microusd: pending.sum("reserved_microusd")?,
             next_cursor,
             entries,
         })
-    }
-
-    async fn begin(&self) -> Result<PoolConnection<Any>, &'static str> {
-        let pool = self
-            .database
-            .sql_pool()
-            .ok_or("native usage requires SQLite storage")?;
-        let mut connection = pool
-            .acquire()
-            .await
-            .map_err(|_| "usage storage unavailable")?;
-        sqlx::query("BEGIN IMMEDIATE")
-            .execute(&mut *connection)
-            .await
-            .map_err(|_| "usage storage unavailable")?;
-        Ok(connection)
     }
 
     #[cfg(test)]
@@ -728,87 +685,66 @@ impl NativeUsage {
         {
             return Err("invalid usage reservation bounds");
         }
-        let shared_reservation = self
-            .shared_budget_reservation(reservation.tenant_id, reservation.key_id, attribution)
-            .await?;
-        if (!quota.enabled() && shared_reservation.is_none())
-            || !(MIN_USAGE_TIMESTAMP_MS..MAX_USAGE_TIMESTAMP_MS).contains(&reservation.now_ms)
-        {
+        if !(MIN_USAGE_TIMESTAMP_MS..MAX_USAGE_TIMESTAMP_MS).contains(&reservation.now_ms) {
             return Err("invalid usage reservation");
         }
-        let reserved_microusd = shared_reservation
-            .unwrap_or(0)
-            .max(reservation.reserved_microusd);
-        let mut connection = self.begin().await?;
-        let result = self
-            .reserve_in(
-                &mut connection,
+        transaction!(&self.database, reservation.tenant_id, async |connection| {
+            self.reserve_in(
+                connection,
                 reservation,
                 attribution,
-                reserved_microusd,
                 quota_model.filter(|model| *model != reservation.model),
             )
-            .await;
-        match result {
-            Ok(allowed) => {
-                sqlx::query("COMMIT")
-                    .execute(&mut *connection)
-                    .await
-                    .map_err(|_| "usage storage unavailable")?;
-                Ok(allowed)
-            }
-            Err(error) => {
-                let _ = sqlx::query("ROLLBACK").execute(&mut *connection).await;
-                Err(error)
-            }
-        }
+            .await
+        })
+        .await
     }
 
     async fn reserve_in(
         &self,
-        connection: &mut PoolConnection<Any>,
+        connection: &mut Session,
         reservation: &Reservation<'_>,
         attribution: &UsageAttribution,
-        reserved_microusd: i64,
         quota_model: Option<&str>,
     ) -> Result<bool, &'static str> {
         let quota = reservation.quota;
-        if !crate::shared_budget::admit_in(
+        let Some(reserved_microusd) = crate::shared_budget::admit_in(
             connection,
             reservation.tenant_id,
             reservation.key_id,
             attribution,
-            reserved_microusd,
+            reservation.reserved_microusd,
+            quota.enabled(),
             reservation.now_ms,
         )
         .await?
-        {
+        else {
             return Ok(false);
-        }
+        };
         let bucket = reservation.now_ms / 60_000;
-        let pending = sqlx::query("SELECT COUNT(*) AS count, COALESCE(SUM(reserved_tokens),0) AS tokens, COALESCE(SUM(reserved_microusd),0) AS microusd FROM redrouter_usage_reservations WHERE key_id = $1")
+        let pending = Query::new(format!("SELECT COUNT(*) AS count, {} AS tokens, {} AS microusd FROM redrouter_usage_reservations WHERE key_id = $1",connection.dialect().sum("reserved_tokens"),connection.dialect().sum("reserved_microusd")))
             .bind(reservation.key_id)
-            .fetch_one(&mut **connection)
+            .fetch_one(connection)
             .await
             .map_err(|_| "usage reservations unavailable")?;
         let pending_tokens: i64 = pending
-            .try_get("tokens")
+            .sum("tokens")
             .map_err(|_| "invalid usage reservation state")?;
         let pending_microusd: i64 = pending
-            .try_get("microusd")
+            .sum("microusd")
             .map_err(|_| "invalid usage reservation state")?;
-        let counters = sqlx::query("SELECT COALESCE(SUM(CASE WHEN minute_bucket = $1 THEN consumed_tokens ELSE 0 END),0) AS current_tokens, COALESCE(SUM(CASE WHEN minute_bucket = $2 THEN consumed_tokens ELSE 0 END),0) AS previous_tokens FROM redrouter_usage_counters WHERE key_id = $3 AND minute_bucket IN ($1,$2)")
+        let counters = Query::new(format!("SELECT {} AS current_tokens, {} AS previous_tokens FROM redrouter_usage_counters WHERE key_id = $3 AND (minute_bucket=$1 OR minute_bucket=$2)",connection.dialect().sum("CASE WHEN minute_bucket = $1 THEN consumed_tokens ELSE 0 END"),connection.dialect().sum("CASE WHEN minute_bucket = $2 THEN consumed_tokens ELSE 0 END")))
             .bind(bucket)
             .bind(bucket - 1)
             .bind(reservation.key_id)
-            .fetch_one(&mut **connection)
+            .fetch_one(connection)
             .await
             .map_err(|_| "usage counters unavailable")?;
         let current: i64 = counters
-            .try_get("current_tokens")
+            .sum("current_tokens")
             .map_err(|_| "invalid usage counter")?;
         let previous: i64 = counters
-            .try_get("previous_tokens")
+            .sum("previous_tokens")
             .map_err(|_| "invalid usage counter")?;
         let previous_weight = 60_000 - reservation.now_ms.rem_euclid(60_000);
         let weighted_previous = previous
@@ -823,30 +759,37 @@ impl NativeUsage {
         // The legacy daily quota counts input + output. Reasoning is already a
         // detail of output, while the separate TPM policy deliberately retains
         // its existing product-specific accounting formula.
-        let ledger = sqlx::query("SELECT COALESCE(SUM(CASE WHEN created_at_unix_ms >= $1 THEN tokens_input + tokens_output ELSE 0 END),0) AS daily_tokens, COALESCE(SUM(CASE WHEN created_at_unix_ms >= $2 THEN amount_microusd ELSE 0 END),0) AS monthly_microusd FROM redrouter_usage_ledger WHERE key_id = $3")
-            .bind(day_start)
-            .bind(month_start)
-            .bind(reservation.key_id)
-            .fetch_one(&mut **connection)
-            .await
-            .map_err(|_| "usage ledger unavailable")?;
-        let mut used_day: i64 = ledger
-            .try_get("daily_tokens")
-            .map_err(|_| "invalid usage ledger")?;
+        let dialect = connection.dialect();
+        let day_field = if dialect == Dialect::Red {
+            "utc_day"
+        } else {
+            "created_at_unix_ms"
+        };
+        let input = dialect.sum(&format!(
+            "CASE WHEN {day_field} >= $1 THEN tokens_input ELSE 0 END"
+        ));
+        let output = dialect.sum(&format!(
+            "CASE WHEN {day_field} >= $1 THEN tokens_output ELSE 0 END"
+        ));
+        let month_spend = dialect.sum("amount_microusd");
+        let ledger=Query::new(format!("SELECT {input} AS sum_input,{output} AS sum_output,{month_spend} AS monthly_microusd FROM redrouter_usage_ledger WHERE key_id=$3 AND created_at_unix_ms >= $2"))
+            .bind(if dialect==Dialect::Red {day_start/DAY_MS} else {day_start})
+            .bind(month_start).bind(reservation.key_id).fetch_one(connection).await.map_err(|_|"usage ledger unavailable")?;
+        let mut used_day = ledger.token_total(false)?;
         let mut used_month: i64 = ledger
-            .try_get("monthly_microusd")
+            .sum("monthly_microusd")
             .map_err(|_| "invalid usage ledger")?;
-        if let Some(baseline) = sqlx::query("SELECT tenant_id,day_start_unix_ms,daily_tokens,month_start_unix_ms,monthly_microusd FROM redrouter_legacy_quota_baselines WHERE key_id = $1")
+        if let Some(baseline) = Query::new("SELECT tenant_id,day_start_unix_ms,daily_tokens,month_start_unix_ms,monthly_microusd FROM redrouter_legacy_quota_baselines WHERE key_id = $1")
             .bind(reservation.key_id)
-            .fetch_optional(&mut **connection)
+            .fetch_optional(connection)
             .await
             .map_err(|_| "legacy quota baseline unavailable")?
         {
-            let tenant: String = baseline.try_get("tenant_id").map_err(|_| "invalid legacy quota baseline")?;
-            let legacy_day: i64 = baseline.try_get("day_start_unix_ms").map_err(|_| "invalid legacy quota baseline")?;
-            let daily: i64 = baseline.try_get("daily_tokens").map_err(|_| "invalid legacy quota baseline")?;
-            let legacy_month: i64 = baseline.try_get("month_start_unix_ms").map_err(|_| "invalid legacy quota baseline")?;
-            let monthly: i64 = baseline.try_get("monthly_microusd").map_err(|_| "invalid legacy quota baseline")?;
+            let tenant: String = baseline.get("tenant_id").map_err(|_| "invalid legacy quota baseline")?;
+            let legacy_day: i64 = baseline.get("day_start_unix_ms").map_err(|_| "invalid legacy quota baseline")?;
+            let daily: i64 = baseline.get("daily_tokens").map_err(|_| "invalid legacy quota baseline")?;
+            let legacy_month: i64 = baseline.get("month_start_unix_ms").map_err(|_| "invalid legacy quota baseline")?;
+            let monthly: i64 = baseline.get("monthly_microusd").map_err(|_| "invalid legacy quota baseline")?;
             if tenant != reservation.tenant_id || daily < 0 || monthly < 0 || legacy_day > day_start || legacy_month > month_start {
                 return Err("invalid legacy quota baseline");
             }
@@ -882,7 +825,7 @@ impl NativeUsage {
         }
         let tags_json =
             serde_json::to_string(&attribution.tags).map_err(|_| "invalid usage attribution")?;
-        let inserted = sqlx::query("INSERT INTO redrouter_usage_reservations (event_id,key_id,tenant_id,provider,model,quota_model,reserved_tokens,reserved_microusd,created_at_unix_ms,state,end_user,tags_json) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'dispatched',$10,$11) ON CONFLICT (event_id) DO NOTHING")
+        let inserted = Query::new(format!("INSERT INTO redrouter_usage_reservations (event_id,key_id,tenant_id,provider,model,quota_model,reserved_tokens,reserved_microusd,created_at_unix_ms,state,end_user,tags_json) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'dispatched',$10,{tags}) ON CONFLICT (event_id) DO NOTHING",tags=connection.dialect().json("$11")))
             .bind(reservation.event_id)
             .bind(reservation.key_id)
             .bind(reservation.tenant_id)
@@ -894,10 +837,9 @@ impl NativeUsage {
             .bind(reservation.now_ms)
             .bind(attribution.end_user.as_deref())
             .bind(tags_json)
-            .execute(&mut **connection)
+            .execute(connection)
             .await
-            .map_err(|_| "cannot create usage reservation")?
-            .rows_affected();
+            .map_err(|_| "cannot create usage reservation")?;
         if inserted != 1 {
             return Err("usage reservation collision");
         }
@@ -906,24 +848,24 @@ impl NativeUsage {
 
     async fn model_quota_allows(
         &self,
-        connection: &mut PoolConnection<Any>,
+        connection: &mut Session,
         reservation: &Reservation<'_>,
         model: &str,
     ) -> Result<bool, &'static str> {
         // Each matching model window is checked while the same SQLite write
         // lock protects both the completed ledger and all outstanding holds.
-        let model_limits = sqlx::query("SELECT reset_interval,reset_minutes,token_limit FROM redrouter_client_model_token_limits WHERE key_id=$1 AND model=$2")
-            .bind(reservation.key_id).bind(model).fetch_all(&mut **connection)
+        let model_limits = Query::new("SELECT reset_interval,reset_minutes,token_limit FROM redrouter_client_model_token_limits WHERE key_id=$1 AND model=$2")
+            .bind(reservation.key_id).bind(model).fetch_all(connection)
             .await.map_err(|_| "model quota unavailable")?;
         for limit in model_limits {
             let interval: String = limit
-                .try_get("reset_interval")
+                .get("reset_interval")
                 .map_err(|_| "invalid model quota")?;
             let reset: i64 = limit
-                .try_get("reset_minutes")
+                .get("reset_minutes")
                 .map_err(|_| "invalid model quota")?;
             let maximum: i64 = limit
-                .try_get("token_limit")
+                .get("token_limit")
                 .map_err(|_| "invalid model quota")?;
             if !(1..=MAX_SAFE_INTEGER).contains(&maximum) {
                 return Err("invalid model quota");
@@ -932,15 +874,15 @@ impl NativeUsage {
             // A quota is keyed by name, regardless of whether a previous
             // request used that name as the public or actual model. OR counts
             // each event once even when both fields match.
-            let mut consumed: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(tokens_input + tokens_output + tokens_reasoning),0) FROM redrouter_usage_ledger WHERE key_id=$1 AND (model=$2 OR quota_model=$2) AND created_at_unix_ms >= $3")
-                .bind(reservation.key_id).bind(model).bind(window).fetch_one(&mut **connection)
-                .await.map_err(|_| "model quota ledger unavailable")?;
-            if let Some(baseline) = sqlx::query("SELECT window_start_unix_ms,tokens_used FROM redrouter_legacy_model_token_baselines WHERE key_id=$1 AND model=$2 AND reset_interval=$3")
-                .bind(reservation.key_id).bind(model).bind(&interval).fetch_optional(&mut **connection)
+            let mut consumed: i64 = Query::new(format!("SELECT {} FROM redrouter_usage_ledger WHERE key_id=$1 AND (model=$2 OR quota_model=$2) AND created_at_unix_ms >= $3",connection.dialect().token_sums(true)))
+                .bind(reservation.key_id).bind(model).bind(window).fetch_one(connection)
+                .await.map_err(|_| "model quota ledger unavailable")?.token_total(true)?;
+            if let Some(baseline) = Query::new("SELECT window_start_unix_ms,tokens_used FROM redrouter_legacy_model_token_baselines WHERE key_id=$1 AND model=$2 AND reset_interval=$3")
+                .bind(reservation.key_id).bind(model).bind(&interval).fetch_optional(connection)
                 .await.map_err(|_| "legacy model quota baseline unavailable")?
             {
-                let baseline_window: i64 = baseline.try_get("window_start_unix_ms").map_err(|_| "invalid legacy model quota baseline")?;
-                let baseline_tokens: i64 = baseline.try_get("tokens_used").map_err(|_| "invalid legacy model quota baseline")?;
+                let baseline_window: i64 = baseline.get("window_start_unix_ms").map_err(|_| "invalid legacy model quota baseline")?;
+                let baseline_tokens: i64 = baseline.get("tokens_used").map_err(|_| "invalid legacy model quota baseline")?;
                 if baseline_window > window || baseline_tokens < 0 {
                     return Err("invalid legacy model quota baseline");
                 }
@@ -948,9 +890,9 @@ impl NativeUsage {
                     consumed = consumed.checked_add(baseline_tokens).ok_or("usage counter overflow")?;
                 }
             }
-            let held: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(reserved_tokens),0) FROM redrouter_usage_reservations WHERE key_id=$1 AND (model=$2 OR quota_model=$2)")
-                .bind(reservation.key_id).bind(model).fetch_one(&mut **connection)
-                .await.map_err(|_| "model quota reservations unavailable")?;
+            let held: i64 = Query::new(format!("SELECT {} AS total FROM redrouter_usage_reservations WHERE key_id=$1 AND (model=$2 OR quota_model=$2)",connection.dialect().sum("reserved_tokens")))
+                .bind(reservation.key_id).bind(model).fetch_one(connection)
+                .await.map_err(|_| "model quota reservations unavailable")?.sum("total")?;
             if consumed < 0 || held < 0 {
                 return Err("invalid model quota state");
             }
@@ -1024,10 +966,9 @@ impl NativeUsage {
             event.provider,
             native_pricing_snapshot(event.kind, event.prices, event.unit_price, event.now_ms)?,
         )?;
-        let mut connection = self.begin().await?;
-        let result = self
-            .settle_in(
-                &mut connection,
+        transaction!(&self.database, event.tenant_id, async |connection| {
+            self.settle_in(
+                connection,
                 event,
                 Settlement {
                     attribution,
@@ -1037,65 +978,44 @@ impl NativeUsage {
                     pricing_snapshot: pricing_snapshot.as_deref(),
                 },
             )
-            .await;
-        match result {
-            Ok(recorded) => {
-                sqlx::query("COMMIT")
-                    .execute(&mut *connection)
-                    .await
-                    .map_err(|_| "usage storage unavailable")?;
-                Ok(recorded)
-            }
-            Err("usage exceeds reservation; reconciliation required") => {
-                // Persist the quarantine before returning an error. Rolling
-                // this transaction back would leave the underestimated hold
-                // available for further admissions.
-                sqlx::query("COMMIT")
-                    .execute(&mut *connection)
-                    .await
-                    .map_err(|_| "usage storage unavailable")?;
-                Err("usage exceeds reservation; reconciliation required")
-            }
-            Err(error) => {
-                let _ = sqlx::query("ROLLBACK").execute(&mut *connection).await;
-                Err(error)
-            }
-        }
+            .await
+        })
+        .await
     }
 
     async fn settle_in(
         &self,
-        connection: &mut PoolConnection<Any>,
+        connection: &mut Session,
         event: &UsageEvent<'_>,
         settlement: Settlement<'_>,
     ) -> Result<bool, &'static str> {
         // Shared budgets reserve even when this key has no individual quota.
         // Detect the durable hold instead of trusting the caller's legacy
         // per-key `reserved` hint.
-        let reservation = sqlx::query("SELECT key_id,tenant_id,provider,model,quota_model,reserved_tokens,reserved_microusd,state,end_user,tags_json FROM redrouter_usage_reservations WHERE event_id = $1")
+        let reservation = Query::new(format!("SELECT key_id,tenant_id,provider,model,quota_model,reserved_tokens,reserved_microusd,state,end_user,{} FROM redrouter_usage_reservations WHERE event_id = $1", connection.dialect().json_column("tags_json")))
             .bind(event.event_id)
-            .fetch_optional(&mut **connection)
+            .fetch_optional(connection)
             .await
             .map_err(|_| "usage reservation unavailable")?;
         let had_reservation = reservation.is_some();
         let mut quota_model = String::new();
         if let Some(reservation) = reservation {
-            let text = |name| reservation.try_get::<String, _>(name).ok();
+            let text = |name| reservation.get::<String>(name).ok();
             let reserved_tokens = reservation
-                .try_get::<i64, _>("reserved_tokens")
+                .get::<i64>("reserved_tokens")
                 .map_err(|_| "invalid usage reservation")?;
             let reserved_microusd = reservation
-                .try_get::<i64, _>("reserved_microusd")
+                .get::<i64>("reserved_microusd")
                 .map_err(|_| "invalid usage reservation")?;
             let reserved_end_user = reservation
-                .try_get::<Option<String>, _>("end_user")
+                .get::<Option<String>>("end_user")
                 .map_err(|_| "invalid usage reservation")?;
             let reserved_tags = reservation
-                .try_get::<String, _>("tags_json")
+                .get::<String>("tags_json")
                 .ok()
                 .and_then(|value| serde_json::from_str::<Vec<String>>(&value).ok());
             quota_model = reservation
-                .try_get::<String, _>("quota_model")
+                .get::<String>("quota_model")
                 .map_err(|_| "invalid usage reservation")?;
             if text("key_id").as_deref() != Some(event.key_id)
                 || text("tenant_id").as_deref() != Some(event.tenant_id)
@@ -1114,22 +1034,23 @@ impl NativeUsage {
             if settlement.tokens > reserved_tokens
                 || (reserved_microusd > 0 && settlement.amount_microusd > reserved_microusd)
             {
-                sqlx::query("UPDATE redrouter_usage_reservations SET reserved_tokens = $2, reserved_microusd = $2 WHERE event_id = $1")
+                Query::new("UPDATE redrouter_usage_reservations SET reserved_tokens = $2, reserved_microusd = $2 WHERE event_id = $1")
                     .bind(event.event_id)
                     .bind(MAX_SAFE_INTEGER)
-                    .execute(&mut **connection)
+                    .execute(connection)
                     .await
                     .map_err(|_| "usage reservation unavailable")?;
-                return Err("usage exceeds reservation; reconciliation required");
+                return Err(crate::usage_store::QUARANTINE);
             }
         } else {
-            let exists: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM redrouter_usage_ledger WHERE event_id = $1",
+            let exists: i64 = Query::new(
+                "SELECT COUNT(*) AS count FROM redrouter_usage_ledger WHERE event_id = $1",
             )
             .bind(event.event_id)
-            .fetch_one(&mut **connection)
+            .fetch_one(connection)
             .await
-            .map_err(|_| "usage ledger unavailable")?;
+            .map_err(|_| "usage ledger unavailable")?
+            .get("count")?;
             if exists == 1 {
                 return Ok(false);
             }
@@ -1146,7 +1067,8 @@ impl NativeUsage {
         let reasoning = i64::try_from(event.usage.reasoning).map_err(|_| "invalid token usage")?;
         let tags_json = serde_json::to_string(&settlement.attribution.tags)
             .map_err(|_| "invalid usage attribution")?;
-        sqlx::query("INSERT INTO redrouter_usage_ledger (event_id,key_id,key_name,tenant_id,provider,model,quota_model,usage_kind,search_units,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,pricing_snapshot,created_at_unix_ms,end_user,tags_json,service_tier) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)")
+        let red = connection.dialect() == Dialect::Red;
+        let query = Query::new(format!("INSERT INTO redrouter_usage_ledger (event_id,key_id,key_name,tenant_id,provider,model,quota_model,usage_kind,search_units,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,pricing_snapshot,created_at_unix_ms,end_user,tags_json,service_tier{day_column}) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,{price},$18,$19,{tags},$21{day_param})",tags=connection.dialect().json("$20"),day_column=if red {",utc_day"}else{""},day_param=if red {",$22"}else{""},price=if !red || settlement.pricing_snapshot.is_some(){connection.dialect().json("$17")}else{"$17".to_owned()}))
             .bind(event.event_id)
             .bind(event.key_id)
             .bind(event.key_name)
@@ -1167,24 +1089,37 @@ impl NativeUsage {
             .bind(event.now_ms)
             .bind(settlement.attribution.end_user.as_deref())
             .bind(tags_json)
-            .bind(settlement.attribution.service_tier.unwrap_or("standard"))
-            .execute(&mut **connection)
+            .bind(settlement.attribution.service_tier.unwrap_or("standard"));
+        let query = if red {
+            query.bind(event.now_ms / DAY_MS)
+        } else {
+            query
+        };
+        query
+            .execute(connection)
             .await
             .map_err(|_| "cannot record usage ledger")?;
         if settlement.tokens > 0 {
-            sqlx::query("INSERT INTO redrouter_usage_counters (key_id,minute_bucket,consumed_tokens,updated_at_unix_ms) VALUES ($1,$2,$3,$4) ON CONFLICT (key_id,minute_bucket) DO UPDATE SET consumed_tokens = redrouter_usage_counters.consumed_tokens + excluded.consumed_tokens, updated_at_unix_ms = excluded.updated_at_unix_ms")
+            let red = connection.dialect() == Dialect::Red;
+            let query = Query::new(if red {"INSERT INTO redrouter_usage_counters (id,key_id,minute_bucket,consumed_tokens,updated_at_unix_ms) VALUES ($5,$1,$2,$3,$4) ON CONFLICT (id) DO UPDATE SET consumed_tokens = redrouter_usage_counters.consumed_tokens + excluded.consumed_tokens, updated_at_unix_ms = excluded.updated_at_unix_ms"} else {"INSERT INTO redrouter_usage_counters (key_id,minute_bucket,consumed_tokens,updated_at_unix_ms) VALUES ($1,$2,$3,$4) ON CONFLICT (key_id,minute_bucket) DO UPDATE SET consumed_tokens = redrouter_usage_counters.consumed_tokens + excluded.consumed_tokens, updated_at_unix_ms = excluded.updated_at_unix_ms"})
                 .bind(event.key_id)
                 .bind(event.now_ms / 60_000)
                 .bind(settlement.tokens)
-                .bind(event.now_ms)
-                .execute(&mut **connection)
+                .bind(event.now_ms);
+            let query = if red {
+                query.bind(format!("{}:{}", event.key_id, event.now_ms / 60_000))
+            } else {
+                query
+            };
+            query
+                .execute(connection)
                 .await
                 .map_err(|_| "cannot update usage counter")?;
         }
         if had_reservation {
-            sqlx::query("DELETE FROM redrouter_usage_reservations WHERE event_id = $1")
+            Query::new("DELETE FROM redrouter_usage_reservations WHERE event_id = $1")
                 .bind(event.event_id)
-                .execute(&mut **connection)
+                .execute(connection)
                 .await
                 .map_err(|_| "cannot settle usage reservation")?;
         }
@@ -1253,52 +1188,58 @@ impl NativeUsage {
         {
             return Err("invalid usage report query");
         }
-        let pool = self
-            .database
-            .sql_pool()
-            .ok_or("native usage requires SQLite storage")?;
-        let (group, label) = match by {
-            Breakdown::Model => ("model", "''"),
-            Breakdown::Provider => ("provider", "provider"),
-            Breakdown::Key => (
-                "key_id",
-                "MAX(CASE WHEN key_name = '' THEN key_id ELSE key_name END)",
-            ),
-            Breakdown::Day => ("CAST(created_at_unix_ms / 86400000 AS TEXT)", "''"),
+        let mut session = Session::read(&self.database).await?;
+        let group = match by {
+            Breakdown::Model => "model",
+            Breakdown::Provider => "provider",
+            Breakdown::Key => "key_id",
+            Breakdown::Day => session.dialect().day_bucket(),
         };
-        let mut rows = QueryBuilder::<Any>::new(format!(
-            "SELECT {group} AS bucket, {label} AS label, COUNT(*) AS request_count, COALESCE(SUM(pricing_known),0) AS priced_request_count, COALESCE(SUM(tokens_input),0) AS tokens_input, COALESCE(SUM(tokens_output),0) AS tokens_output, COALESCE(SUM(tokens_cache_read),0) AS tokens_cache_read, COALESCE(SUM(tokens_cache_creation),0) AS tokens_cache_creation, COALESCE(SUM(tokens_reasoning),0) AS tokens_reasoning, COALESCE(SUM(CASE WHEN usage_kind = 'rerank' THEN search_units ELSE 0 END),0) AS search_units, COALESCE(SUM(amount_microusd),0) AS amount_microusd FROM redrouter_usage_ledger WHERE created_at_unix_ms >= "
-        ));
+        let label = if by == Breakdown::Key {
+            "MAX(CASE WHEN key_name = '' THEN key_id ELSE key_name END) AS label,"
+        } else {
+            ""
+        };
+        let projection = ledger_projection(session.dialect());
+        let mut rows=Query::new(format!("SELECT {group} AS bucket, {label} {projection} FROM redrouter_usage_ledger WHERE created_at_unix_ms >= "));
         rows.push_bind(from_unix_ms)
             .push(" AND created_at_unix_ms < ")
             .push_bind(to_unix_ms);
         push_usage_filters(&mut rows, tenant_id, key_id);
-        rows.push(" GROUP BY bucket ORDER BY ");
+        rows.push(
+            if by == Breakdown::Day && session.dialect() == Dialect::Red {
+                " GROUP BY utc_day ORDER BY "
+            } else {
+                " GROUP BY bucket ORDER BY "
+            },
+        );
         rows.push(if by == Breakdown::Day {
-            "MIN(created_at_unix_ms) ASC"
+            "bucket ASC"
         } else {
             "amount_microusd DESC, request_count DESC, bucket ASC"
         });
         rows.push(" LIMIT ").push_bind(MAX_BREAKDOWN_GROUPS);
         let rows = rows
-            .build()
-            .fetch_all(pool)
+            .fetch_all(&mut session)
             .await
             .map_err(|_| "usage ledger unavailable")?;
         let invalid = "invalid usage ledger";
         rows.iter()
             .map(|row| {
-                let integer = |name: &str| row.try_get::<i64, _>(name).map_err(|_| invalid);
-                let bucket = row.try_get::<String, _>("bucket").map_err(|_| invalid)?;
-                let label = row.try_get::<String, _>("label").map_err(|_| invalid)?;
+                let integer = |name: &str| row.get::<i64>(name).map_err(|_| invalid);
+                let label = if by == Breakdown::Key {
+                    row.get::<String>("label").map_err(|_| invalid)?
+                } else {
+                    String::new()
+                };
                 let group = if by == Breakdown::Day {
-                    let day = bucket.parse::<i64>().map_err(|_| invalid)?;
+                    let day = session.dialect().read_day(row)?;
                     chrono::DateTime::from_timestamp_millis(day.saturating_mul(DAY_MS))
                         .ok_or(invalid)?
                         .format("%Y-%m-%d")
                         .to_string()
                 } else {
-                    bucket
+                    row.get::<String>("bucket")?
                 };
                 Ok(BreakdownRow {
                     label: if label.is_empty() {
@@ -1446,19 +1387,14 @@ impl NativeUsage {
         {
             return Err("invalid usage report query");
         }
-        let pool = self
-            .database
-            .sql_pool()
-            .ok_or("native usage requires SQLite storage")?;
+        let mut session = Session::read(&self.database).await?;
         let invalid = "invalid usage ledger";
-        let mut tiers = QueryBuilder::<Any>::new(
-            "SELECT service_tier AS tier, LOWER(provider) AS provider, LOWER(model) AS model, COUNT(*) AS request_count, COALESCE(SUM(tokens_input),0) AS tokens_input, COALESCE(SUM(tokens_output),0) AS tokens_output, COALESCE(SUM(amount_microusd),0) AS amount_microusd FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ",
+        let mut tiers = Query::new(format!("SELECT service_tier AS tier, LOWER(provider) AS provider, LOWER(model) AS model, COUNT(*) AS request_count, {} AS tokens_input, {} AS tokens_output, {} AS amount_microusd FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ",session.dialect().sum("tokens_input"),session.dialect().sum("tokens_output"),session.dialect().sum("amount_microusd")),
         );
         push_analytics_filters(&mut tiers, from_unix_ms, to_unix_ms, tenant_id, key_ids);
         tiers.push(" GROUP BY service_tier, LOWER(provider), LOWER(model)");
         let tier_rows = tiers
-            .build()
-            .fetch_all(pool)
+            .fetch_all(&mut session)
             .await
             .map_err(|_| "usage ledger unavailable")?;
         let mut by_tier = SERVICE_TIERS.map(|tier| ServiceTierRow {
@@ -1472,8 +1408,8 @@ impl NativeUsage {
             usage_savings_tokens: 0.0,
         });
         for row in &tier_rows {
-            let integer = |name: &str| row.try_get::<i64, _>(name).map_err(|_| invalid);
-            let text = |name: &str| row.try_get::<String, _>(name).map_err(|_| invalid);
+            let integer = |name: &str| row.get::<i64>(name).map_err(|_| invalid);
+            let text = |name: &str| row.get::<String>(name).map_err(|_| invalid);
             let tier = service_tier(&text("tier")?);
             let (provider, model) = (text("provider")?, text("model")?);
             let amount = integer("amount_microusd")?;
@@ -1507,14 +1443,16 @@ impl NativeUsage {
                 }
             }
         }
-        let mut days = QueryBuilder::<Any>::new(
-            "SELECT CAST(created_at_unix_ms / 86400000 AS TEXT) AS bucket, COUNT(*) AS request_count, COALESCE(SUM(tokens_input + tokens_output),0) AS total_tokens FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ",
+        let mut days = Query::new(format!("SELECT {day} AS bucket, COUNT(*) AS request_count, {} FROM redrouter_usage_ledger WHERE created_at_unix_ms >= ",session.dialect().token_sums(false),day=session.dialect().day_bucket()),
         );
         push_analytics_filters(&mut days, from_unix_ms, to_unix_ms, tenant_id, key_ids);
-        days.push(" GROUP BY bucket");
+        days.push(if session.dialect() == Dialect::Red {
+            " GROUP BY utc_day"
+        } else {
+            " GROUP BY bucket"
+        });
         let day_rows = days
-            .build()
-            .fetch_all(pool)
+            .fetch_all(&mut session)
             .await
             .map_err(|_| "usage ledger unavailable")?;
         let mut weekly_pattern = WEEKDAYS.map(|day| WeekdayRow {
@@ -1524,14 +1462,14 @@ impl NativeUsage {
             total_tokens: 0,
         });
         for row in &day_rows {
-            let integer = |name: &str| row.try_get::<i64, _>(name).map_err(|_| invalid);
-            let bucket = row.try_get::<String, _>("bucket").map_err(|_| invalid)?;
-            let entry = &mut weekly_pattern[weekday(bucket.parse::<i64>().map_err(|_| invalid)?)];
+            let integer = |name: &str| row.get::<i64>(name).map_err(|_| invalid);
+            let day = session.dialect().read_day(row)?;
+            let entry = &mut weekly_pattern[weekday(day)];
             entry.active_days += 1;
             entry.request_count = entry
                 .request_count
                 .saturating_add(integer("request_count")?);
-            entry.total_tokens = entry.total_tokens.saturating_add(integer("total_tokens")?);
+            entry.total_tokens = entry.total_tokens.saturating_add(row.token_total(false)?);
         }
         let sum = |field: fn(&ServiceTierRow) -> i64| {
             by_tier
@@ -1610,7 +1548,7 @@ mod tier_tests {
 }
 
 fn push_analytics_filters<'a>(
-    query: &mut QueryBuilder<'a, Any>,
+    query: &mut Query,
     from_unix_ms: i64,
     to_unix_ms: i64,
     tenant_id: Option<&'a str>,
@@ -1623,14 +1561,16 @@ fn push_analytics_filters<'a>(
     push_usage_filters(query, tenant_id, None);
     if !key_ids.is_empty() {
         // Legacy `apiKeyIds`: a key's id or its name.
-        for (index, column) in ["key_name", "key_id"].into_iter().enumerate() {
-            query.push(if index == 0 { " AND (" } else { " OR " });
-            query.push(column).push(" IN (");
-            let mut keys = query.separated(", ");
-            for key_id in key_ids {
-                keys.push_bind(key_id.as_str());
+        query.push(" AND (");
+        for (i, key) in key_ids.iter().enumerate() {
+            if i > 0 {
+                query.push(" OR ");
             }
-            keys.push_unseparated(")");
+            query
+                .push("key_id=")
+                .push_bind(key)
+                .push(" OR key_name=")
+                .push_bind(key);
         }
         query.push(")");
     }
@@ -1660,30 +1600,24 @@ impl NativeUsage {
         if from_unix_ms >= to_unix_ms {
             return Err("invalid usage report query");
         }
-        let pool = self
-            .database
-            .sql_pool()
-            .ok_or("native usage requires SQLite storage")?;
-        let rows = sqlx::query("SELECT provider, model, COUNT(*) AS request_count, COALESCE(SUM(tokens_input),0) AS input_tokens, COALESCE(SUM(tokens_output),0) AS output_tokens, COALESCE(SUM(amount_microusd),0) AS cost_microusd FROM redrouter_usage_ledger WHERE tenant_id = $1 AND key_id = $2 AND created_at_unix_ms >= $3 AND created_at_unix_ms < $4 GROUP BY provider, model ORDER BY cost_microusd DESC, request_count DESC, provider ASC, model ASC LIMIT 20")
+        let mut session = Session::read(&self.database).await?;
+        let rows = Query::new(format!("SELECT provider, model, COUNT(*) AS request_count, {} AS input_tokens, {} AS output_tokens, {} AS cost_microusd FROM redrouter_usage_ledger WHERE tenant_id = $1 AND key_id = $2 AND created_at_unix_ms >= $3 AND created_at_unix_ms < $4 GROUP BY provider, model ORDER BY cost_microusd DESC, request_count DESC, provider ASC, model ASC LIMIT 20",session.dialect().sum("tokens_input"),session.dialect().sum("tokens_output"),session.dialect().sum("amount_microusd")))
             .bind(tenant_id)
             .bind(key_id)
             .bind(from_unix_ms)
             .bind(to_unix_ms)
-            .fetch_all(pool)
+            .fetch_all(&mut session)
             .await
             .map_err(|_| "usage ledger unavailable")?;
         rows.iter()
             .map(|row| {
-                let integer = |name: &str| {
-                    row.try_get::<i64, _>(name)
-                        .map_err(|_| "invalid usage ledger")
-                };
+                let integer = |name: &str| row.get::<i64>(name).map_err(|_| "invalid usage ledger");
                 Ok(ModelUsage {
                     provider: row
-                        .try_get::<String, _>("provider")
+                        .get::<String>("provider")
                         .map_err(|_| "invalid usage ledger")?,
                     model: row
-                        .try_get::<String, _>("model")
+                        .get::<String>("model")
                         .map_err(|_| "invalid usage ledger")?,
                     requests: integer("request_count")?,
                     tokens_input: integer("input_tokens")?,
@@ -1695,11 +1629,7 @@ impl NativeUsage {
     }
 }
 
-fn push_usage_filters<'a>(
-    query: &mut QueryBuilder<'a, Any>,
-    tenant_id: Option<&'a str>,
-    key_id: Option<&'a str>,
-) {
+fn push_usage_filters<'a>(query: &mut Query, tenant_id: Option<&'a str>, key_id: Option<&'a str>) {
     if let Some(tenant_id) = tenant_id {
         query.push(" AND tenant_id = ").push_bind(tenant_id);
     }
@@ -1950,6 +1880,362 @@ mod tests {
             ms("2024-03-04T02:00:00Z")
         );
         assert!(model_window_start(ms("2024-03-04T02:00:00Z"), "hourly", 0).is_err());
+    }
+
+    /// Run against a disposable native server with two independent database pools.
+    #[tokio::test]
+    #[ignore = "requires a disposable PostgreSQL or RedDB server"]
+    async fn remote_usage_contract() {
+        let (backend, url) = match std::env::var("RED_ROUTER_TEST_POSTGRES_URL") {
+            Ok(url) => (Backend::Postgres, url),
+            Err(_) => (
+                Backend::ReddbRemote,
+                std::env::var("RED_ROUTER_TEST_REDDB_URL").expect("provide a remote test database"),
+            ),
+        };
+        assert_eq!(
+            std::env::var("RED_ROUTER_TEST_DISPOSABLE").as_deref(),
+            Ok("1")
+        );
+        let first = Arc::new(Database::connect(backend, &url).await.unwrap());
+        let second = Arc::new(Database::connect(backend, &url).await.unwrap());
+        let a = NativeUsage::new(first.clone()).unwrap();
+        let b = NativeUsage::new(second.clone()).unwrap();
+        let acquired = Arc::new(tokio::sync::Notify::new());
+        let cancel_db = first.clone();
+        let signal = acquired.clone();
+        let waiting = tokio::spawn(async move {
+            transaction!(&cancel_db, "cancelled-request", async |_connection| {
+                signal.notify_one();
+                std::future::pending::<Result<(), &'static str>>().await
+            })
+            .await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(10), acquired.notified())
+            .await
+            .unwrap();
+        waiting.abort();
+        assert!(waiting.await.unwrap_err().is_cancelled());
+        transaction!(&second, "cancelled-request", async |_connection| { Ok(()) })
+            .await
+            .unwrap();
+        let now = 1_700_000_000_000i64;
+        let attr = UsageAttribution {
+            end_user: Some("customer/42".into()),
+            tags: vec!["batch".into()],
+            service_tier: None,
+        };
+        let bounds = NativeQuota {
+            max_tokens_per_minute: 60,
+            max_tokens_per_day: 60,
+            max_monthly_microusd: 40,
+            reservation_tokens: 60,
+            reservation_microusd: 40,
+        };
+        let reservation = Reservation {
+            event_id: "remote-one",
+            key_id: "remote-key",
+            tenant_id: "remote-tenant",
+            provider: "openai",
+            model: "gpt",
+            quota: bounds,
+            reserved_tokens: 60,
+            reserved_microusd: 40,
+            now_ms: now,
+        };
+        let other = Reservation {
+            event_id: "remote-two",
+            ..reservation
+        };
+        let (one, two) = tokio::join!(
+            a.reserve_attributed(&reservation, &attr),
+            b.reserve_attributed(&other, &attr)
+        );
+        let (one, two) = (one.unwrap(), two.unwrap());
+        assert_ne!(one, two);
+        let event_id = if one {
+            reservation.event_id
+        } else {
+            other.event_id
+        };
+        let tokens = ChatUsage {
+            supplier_charge: None,
+            input: 10,
+            output: 5,
+            cache_read: 0,
+            cache_creation: 0,
+            reasoning: 0,
+        };
+        let prices = TokenPrices {
+            input: 2.0,
+            output: 4.0,
+            cache_read: 1.0,
+            cache_creation: 2.0,
+            reasoning: 4.0,
+        };
+        let event = UsageEvent {
+            event_id,
+            key_id: reservation.key_id,
+            key_name: "Test key",
+            tenant_id: reservation.tenant_id,
+            provider: "openai",
+            model: "gpt",
+            usage: &tokens,
+            prices: Some(&prices),
+            kind: UsageKind::Tokens,
+            search_units: 0,
+            unit_price: None,
+            now_ms: now + 1,
+            reserved: true,
+        };
+        assert!(a.settle_attributed(&event, &attr).await.unwrap());
+        assert!(!b.settle_attributed(&event, &attr).await.unwrap());
+        first.close().await.unwrap();
+        second.close().await.unwrap();
+        let db = Arc::new(Database::connect(backend, &url).await.unwrap());
+        let reopened = NativeUsage::new(db).unwrap();
+        let report = reopened
+            .report(
+                Some(reservation.tenant_id),
+                Some(reservation.key_id),
+                now,
+                now + 100,
+                10,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            (
+                report.request_count,
+                report.pending_request_count,
+                report.tokens_input,
+                report.tokens_output,
+                report.amount_microusd
+            ),
+            (1, 0, 10, 5, 40)
+        );
+        assert_eq!(
+            report.entries[0].pricing_snapshot.as_ref().unwrap()["input"],
+            2.0
+        );
+        let excluded = reopened
+            .report(Some("other-tenant"), None, now, now + 100, 10, None)
+            .await
+            .unwrap();
+        assert_eq!(excluded.request_count, 0);
+        let next = Reservation {
+            event_id: "third",
+            ..reservation
+        };
+        assert!(!reopened.reserve_attributed(&next, &attr).await.unwrap());
+        let spend_only = Reservation {
+            quota: NativeQuota {
+                max_tokens_per_minute: 0,
+                max_tokens_per_day: 0,
+                ..bounds
+            },
+            ..next
+        };
+        assert!(!reopened
+            .reserve_attributed(&spend_only, &attr)
+            .await
+            .unwrap());
+        for (minute, day) in [(60, 0), (0, 60)] {
+            let tokens_only = Reservation {
+                quota: NativeQuota {
+                    max_tokens_per_minute: minute,
+                    max_tokens_per_day: day,
+                    max_monthly_microusd: 0,
+                    ..bounds
+                },
+                ..next
+            };
+            assert!(!reopened
+                .reserve_attributed(&tokens_only, &attr)
+                .await
+                .unwrap());
+        }
+        assert_eq!(
+            reopened
+                .key_spend_since(reservation.key_id, now)
+                .await
+                .unwrap()
+                .microusd,
+            40
+        );
+        for group in [
+            Breakdown::Provider,
+            Breakdown::Model,
+            Breakdown::Day,
+            Breakdown::Key,
+        ] {
+            let rows = reopened
+                .breakdown(Some(reservation.tenant_id), None, now, now + 100, group)
+                .await
+                .unwrap();
+            assert_eq!((rows.len(), rows[0].amount_microusd), (1, 40));
+        }
+        reopened
+            .analytics(
+                Some(reservation.tenant_id),
+                &[reservation.key_id.into()],
+                now,
+                now + 100,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            reopened
+                .key_usage_by_model(reservation.tenant_id, reservation.key_id, now, now + 100)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        let scoped = crate::shared_budget::BudgetInput {
+            tenant_id: None,
+            name: "Batch".into(),
+            max_spend_usd: 0.000050,
+            reservation_spend_usd: 0.000020,
+            soft_spend_usd: Some(0.000035),
+            duration: "total".into(),
+            enabled: true,
+            key_ids: vec![],
+            tags: vec!["batch".into()],
+            users: vec![],
+        };
+        let view = crate::shared_budget::upsert(
+            &reopened.database,
+            "remote-budget",
+            reservation.tenant_id,
+            scoped,
+            1,
+        )
+        .await
+        .unwrap();
+        assert_eq!(view.spent_usd, 0.000040);
+        let shared = Reservation {
+            event_id: "shared-next",
+            key_id: "another-key",
+            quota: NativeQuota {
+                max_tokens_per_minute: 0,
+                max_tokens_per_day: 0,
+                max_monthly_microusd: 0,
+                reservation_tokens: 0,
+                reservation_microusd: 0,
+            },
+            reserved_tokens: 0,
+            reserved_microusd: 0,
+            ..next
+        };
+        assert!(!reopened.reserve_attributed(&shared, &attr).await.unwrap());
+        let alerts = crate::shared_budget::crossed_soft_thresholds(
+            &reopened.database,
+            reservation.tenant_id,
+            reservation.key_id,
+            &attr,
+            now + 10,
+        )
+        .await
+        .unwrap();
+        assert_eq!(alerts.len(), 1);
+        assert!(crate::shared_budget::crossed_soft_thresholds(
+            &reopened.database,
+            reservation.tenant_id,
+            reservation.key_id,
+            &attr,
+            now + 10
+        )
+        .await
+        .unwrap()
+        .is_empty());
+        let unpriced = UsageEvent {
+            event_id: "remote-unpriced",
+            key_id: "no-limit",
+            tenant_id: "other-tenant",
+            reserved: false,
+            prices: None,
+            ..event
+        };
+        assert!(reopened
+            .settle_attributed(&unpriced, &UsageAttribution::default())
+            .await
+            .unwrap());
+        let spent = reopened.key_spend_since("no-limit", now).await.unwrap();
+        assert!(spent.unpriced);
+        assert_eq!(spent.microusd, 0);
+        let unpriced_report = reopened
+            .report(Some("other-tenant"), None, now, now + 100, 1, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            (
+                unpriced_report.request_count,
+                unpriced_report.priced_request_count
+            ),
+            (1, 0)
+        );
+        assert!(unpriced_report.entries[0].pricing_snapshot.is_none());
+        let short = Reservation {
+            event_id: "remote-overrun",
+            key_id: "short",
+            tenant_id: "other-tenant",
+            quota: NativeQuota {
+                max_tokens_per_minute: 10,
+                max_tokens_per_day: 10,
+                max_monthly_microusd: 0,
+                reservation_tokens: 10,
+                reservation_microusd: 0,
+            },
+            reserved_tokens: 10,
+            reserved_microusd: 0,
+            ..reservation
+        };
+        assert!(reopened.reserve(&short).await.unwrap());
+        let over = UsageEvent {
+            event_id: short.event_id,
+            key_id: short.key_id,
+            tenant_id: short.tenant_id,
+            reserved: true,
+            ..unpriced
+        };
+        assert_eq!(
+            reopened.settle(&over).await,
+            Err(crate::usage_store::QUARANTINE)
+        );
+        let next_short = Reservation {
+            event_id: "remote-after-overrun",
+            ..short
+        };
+        assert!(!reopened.reserve(&next_short).await.unwrap());
+        let holds = reopened
+            .report(
+                Some(short.tenant_id),
+                Some(short.key_id),
+                now,
+                now + 100,
+                1,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            (
+                holds.request_count,
+                holds.pending_request_count,
+                holds.pending_reserved_tokens
+            ),
+            (0, 1, MAX_SAFE_INTEGER)
+        );
+        assert!(reopened
+            .admit_request("remote-rate", 1, 1, now)
+            .await
+            .unwrap());
+        assert!(!reopened
+            .admit_request("remote-rate", 1, 1, now)
+            .await
+            .unwrap());
     }
 
     #[tokio::test]

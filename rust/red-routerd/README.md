@@ -218,7 +218,7 @@ bootstrap connection protocol; it has no effect on an already saved provider.
   `tokens_cache_creation`, `tokens_reasoning`, `tokens_total`, `amount_microusd`, `amount_usd`,
   `pricing_known` and `pricing_snapshot_json`. `api_key_name` is a historical label snapshot;
   plaintext API-key secrets are never persisted or exported. This usage relay currently requires
-  SQLite because the Rust-native usage ledger is SQLite-owned.
+  the SQLite delivery outbox.
 - The same usage relay can now be managed through the existing usage-sinks dashboard and
   `GET/POST/PATCH/DELETE /api/usage-sinks`. Rust owns the destination row, tenant and optional
   API-key scope, cursor lease and live supervisor. Service-account JSON is accepted write-only,
@@ -968,7 +968,7 @@ database for a new installation. Changing the connection selects the data alread
 at the destination. Existing local data needs a separate migration.
 PostgreSQL supports `?sslmode=verify-full` and, for a private CA,
 `&sslrootcert=/path/to/ca.pem`. Mount CA files read-only where the daemon can
-read them. The Rust usage ledger and native token and spend quotas require SQLite.
+read them. SQLite, PostgreSQL and remote RedDB support the Rust usage ledger, token quotas and spend budgets. Reservations and settlements share the configured database across router replicas. See the [accounting storage design](../../docs/architecture/USAGE_STORAGE.md).
 
 When upgrading an existing RedDB installation, upgrade all router replicas together.
 The router reads previously saved runtime settings and writes subsequent changes to

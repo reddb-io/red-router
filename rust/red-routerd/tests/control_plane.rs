@@ -2866,7 +2866,29 @@ async fn rust_control_plane_enforces_native_token_and_spend_quotas_for_chat_and_
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("native-quotas.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    exercise_native_quota_gateway(Backend::Sqlite, &url).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_native_quota_gateway() {
+    assert_eq!(
+        std::env::var("RED_ROUTER_TEST_DISPOSABLE").as_deref(),
+        Ok("1")
+    );
+    let (backend, url) = match std::env::var("RED_ROUTER_TEST_POSTGRES_URL") {
+        Ok(url) => (Backend::Postgres, url),
+        Err(_) => (
+            Backend::ReddbRemote,
+            std::env::var("RED_ROUTER_TEST_REDDB_URL").expect("provide a remote test database"),
+        ),
+    };
+    exercise_native_quota_gateway(backend, &url).await;
+    exercise_model_token_limit_crud(backend, &url).await;
+}
+
+async fn exercise_native_quota_gateway(backend: Backend, url: &str) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
     let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
         .await
         .unwrap();
@@ -2988,19 +3010,6 @@ async fn rust_control_plane_enforces_native_token_and_spend_quotas_for_chat_and_
     assert_eq!(blocked_stream.status(), StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(requests.load(Ordering::SeqCst), 2);
 
-    let audit = sqlx::SqlitePool::connect(&url).await.unwrap();
-    let ledger: (i64, i64, i64) = sqlx::query_as(
-        "SELECT COUNT(*), SUM(tokens_input + tokens_output + tokens_reasoning), SUM(amount_microusd) FROM redrouter_usage_ledger",
-    )
-    .fetch_one(&audit)
-    .await
-    .unwrap();
-    assert_eq!(ledger, (2, 10, 10));
-    let pending: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_usage_reservations")
-        .fetch_one(&audit)
-        .await
-        .unwrap();
-    assert_eq!(pending, 0);
     let report = client
         .get(format!("{base}/api/admin/usage?limit=2"))
         .bearer_auth(ADMIN_KEY)
@@ -3091,46 +3100,61 @@ async fn rust_control_plane_enforces_native_token_and_spend_quotas_for_chat_and_
             .status(),
         StatusCode::UNAUTHORIZED
     );
-    sqlx::query("INSERT INTO redrouter_usage_counters (key_id,minute_bucket,consumed_tokens,updated_at_unix_ms) VALUES ('stale',1,1,60000)")
-        .execute(&audit)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO redrouter_request_rate_counters (key_id,window_seconds,bucket_index,consumed_requests,updated_at_unix_ms) VALUES ('stale',60,1,1,60000)")
-        .execute(&audit)
-        .await
-        .unwrap();
-    assert_eq!(
-        client
-            .post(format!("{base}/api/admin/usage/maintenance"))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::UNAUTHORIZED
-    );
-    let maintenance = client
-        .post(format!("{base}/api/admin/usage/maintenance"))
-        .bearer_auth(ADMIN_KEY)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(maintenance.status(), StatusCode::OK);
-    assert_eq!(
-        maintenance.headers()[header::CACHE_CONTROL],
-        "no-store, max-age=0"
-    );
-    let maintenance: serde_json::Value =
-        serde_json::from_str(&maintenance.text().await.unwrap()).unwrap();
-    assert_eq!(maintenance["maintenance"]["usage_counters_deleted"], 1);
-    assert_eq!(maintenance["maintenance"]["request_counters_deleted"], 1);
-    assert_eq!(maintenance["maintenance"]["has_more"], false);
-    let ledger_after_maintenance: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_usage_ledger")
+    if backend == Backend::Sqlite {
+        let audit = sqlx::SqlitePool::connect(url).await.unwrap();
+        let ledger: (i64, i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), SUM(tokens_input + tokens_output + tokens_reasoning), SUM(amount_microusd) FROM redrouter_usage_ledger",
+    )
+    .fetch_one(&audit)
+    .await
+    .unwrap();
+        assert_eq!(ledger, (2, 10, 10));
+        let pending: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_usage_reservations")
             .fetch_one(&audit)
             .await
             .unwrap();
-    assert_eq!(ledger_after_maintenance, 2);
-    audit.close().await;
+        assert_eq!(pending, 0);
+        sqlx::query("INSERT INTO redrouter_usage_counters (key_id,minute_bucket,consumed_tokens,updated_at_unix_ms) VALUES ('stale',1,1,60000)")
+        .execute(&audit)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO redrouter_request_rate_counters (key_id,window_seconds,bucket_index,consumed_requests,updated_at_unix_ms) VALUES ('stale',60,1,1,60000)")
+        .execute(&audit)
+        .await
+        .unwrap();
+        assert_eq!(
+            client
+                .post(format!("{base}/api/admin/usage/maintenance"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let maintenance = client
+            .post(format!("{base}/api/admin/usage/maintenance"))
+            .bearer_auth(ADMIN_KEY)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(maintenance.status(), StatusCode::OK);
+        assert_eq!(
+            maintenance.headers()[header::CACHE_CONTROL],
+            "no-store, max-age=0"
+        );
+        let maintenance: serde_json::Value =
+            serde_json::from_str(&maintenance.text().await.unwrap()).unwrap();
+        assert_eq!(maintenance["maintenance"]["usage_counters_deleted"], 1);
+        assert_eq!(maintenance["maintenance"]["request_counters_deleted"], 1);
+        assert_eq!(maintenance["maintenance"]["has_more"], false);
+        let ledger_after_maintenance: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_usage_ledger")
+                .fetch_one(&audit)
+                .await
+                .unwrap();
+        assert_eq!(ledger_after_maintenance, 2);
+        audit.close().await;
+    }
     gateway_task.abort();
     provider_task.abort();
 }
@@ -10668,7 +10692,11 @@ async fn rust_owns_dashboard_model_token_limit_crud() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("model-limits.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    exercise_model_token_limit_crud(Backend::Sqlite, &url).await;
+}
+
+async fn exercise_model_token_limit_crud(backend: Backend, url: &str) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
     let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
         .await
         .unwrap();

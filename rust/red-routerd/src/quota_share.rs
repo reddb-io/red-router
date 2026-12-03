@@ -453,7 +453,13 @@ impl ControlPlane {
         if self.0.native_usage.read().await.is_none() {
             return Err(STORAGE);
         }
-        self.0.database.sql_pool().ok_or(STORAGE)
+        let pool = self.0.database.sql_pool().ok_or(STORAGE)?;
+        // Quota-pool tables are initialized only for SQLite. Native limits
+        // remain available on remote backends through the usage store.
+        if pool.connect_options().database_url.scheme() != "sqlite" {
+            return Err(STORAGE);
+        }
+        Ok(pool)
     }
 
     async fn quota_share_providers(&self) -> Result<HashMap<String, String>, &'static str> {
