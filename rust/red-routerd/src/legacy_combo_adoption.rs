@@ -12,6 +12,12 @@
 //! as is any field or configuration key whose legacy behavior the native
 //! combo would not reproduce. The legacy steps are read like the legacy
 //! `normalizeComboStep` (`src/lib/combos/steps.ts`) reads them.
+//!
+//! A legacy combo mixes steps of any provider format and translates each
+//! attempt. It adopts as one `openai` combo whose targets each take the
+//! translation of their own account (`combo_protocols`); a step on an account
+//! a chat request has no translation for (an embeddings, image, speech,
+//! transcription, moderation or rerank account) is refused by name.
 use super::*;
 use crate::storage::StoredProviderNode;
 
@@ -681,6 +687,42 @@ pub(crate) fn translate(
                         ))
                     }
                 };
+                // The adopted chat combo reaches an account as it is or
+                // through the translation for its protocol; the accounts the
+                // step names are the pinned one, or the pool's enabled ones.
+                let step_accounts: Vec<&StoredProvider> = match &kind {
+                    Some(_) => native
+                        .providers
+                        .iter()
+                        .filter(|account| {
+                            account.tenant_id == LEGACY_COMBO_TENANT
+                                && account.enabled
+                                && account.provider == provider_id
+                        })
+                        .collect(),
+                    None => native.account(&provider_id).into_iter().collect(),
+                };
+                for account in step_accounts {
+                    let Some(attempt) = ProviderProtocol::from_configuration(
+                        &account.upstream_url,
+                        &account.protocol,
+                    )
+                    .ok()
+                    .and_then(|protocol| {
+                        combo_protocols::attempt_protocol(ProviderProtocol::OpenAi, protocol)
+                    }) else {
+                        return Err(refuse(
+                            "legacy combo step provider has no chat translation",
+                            field(),
+                        ));
+                    };
+                    if !combo_protocols::valid_target_model(attempt, &account.provider, model) {
+                        return Err(refuse(
+                            "legacy combo step model is not addressable by its provider",
+                            field(),
+                        ));
+                    }
+                }
                 targets.push(ComboTarget {
                     kind,
                     combo_id: None,
@@ -1430,6 +1472,106 @@ mod tests {
             refuse(
                 "legacy combo configuration requires migration",
                 "config.connectionAwareExpansion".to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn steps_of_any_translated_protocol_adopt_and_the_rest_are_refused_by_name() {
+        let account = |id: &str, kind: &str, protocol: &str, path: &str| {
+            let mut account = provider(id, kind);
+            account.protocol = protocol.into();
+            account.upstream_url = format!("https://example.invalid{path}");
+            account
+        };
+        let providers = [
+            account("cc-1", "claude", "auto", "/v1/messages"),
+            provider("or-1", "openrouter"),
+            account("agy-1", "agy", "auto", "/v1internal:streamGenerateContent"),
+            account("cx-1", "codex", "auto", "/backend-api/codex/responses"),
+            account("gm-1", "gemini", "auto", "/v1beta/models"),
+            account("emb-1", "voyage-ai", "auto", "/v1/embeddings"),
+            account("tts-1", "elevenlabs", "openai-speech", "/v1/text-to-speech"),
+            // A disabled account never joins the pool the step expands into.
+            {
+                let mut disabled = account("or-emb", "openrouter", "auto", "/v1/embeddings");
+                disabled.enabled = false;
+                disabled
+            },
+        ];
+        let native = NativeContext {
+            providers: &providers,
+            nodes: &[],
+        };
+        let known = names(&["mixed"]);
+        let plan = translate(
+            &staged(
+                "mixed",
+                serde_json::json!({"name":"mixed","models":[
+                    "cc/claude-sonnet-4-5",
+                    "openrouter/openai/gpt-5",
+                    {"provider":"antigravity","model":"gemini-3-pro","connectionId":"agy-1"},
+                    "codex/gpt-5.5",
+                    "gemini/gemini-2.5-pro"
+                ]}),
+            ),
+            &known,
+            &native,
+        )
+        .unwrap();
+        assert_eq!(plan.steps, 5);
+        assert_eq!(plan.input(true).protocol, "openai");
+        assert_eq!(
+            plan.targets
+                .iter()
+                .map(|target| (target.provider_id.as_str(), target.model.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("claude", "claude-sonnet-4-5"),
+                ("openrouter", "openai/gpt-5"),
+                ("agy-1", "gemini-3-pro"),
+                ("codex", "gpt-5.5"),
+                ("gemini", "gemini-2.5-pro"),
+            ]
+        );
+        let refusal = |models: serde_json::Value| {
+            translate(
+                &staged("mixed", serde_json::json!({"name":"mixed","models":models})),
+                &known,
+                &native,
+            )
+            .unwrap_err()
+        };
+        // The step names the account a chat request cannot be translated for.
+        assert_eq!(
+            refusal(serde_json::json!([
+                "cc/claude-sonnet-4-5",
+                "voyage-ai/voyage-3"
+            ])),
+            refuse(
+                "legacy combo step provider has no chat translation",
+                "models[1]"
+            )
+        );
+        assert_eq!(
+            refusal(serde_json::json!([
+                {"provider":"elevenlabs","model":"eleven_v3","connectionId":"tts-1"},
+                "openrouter/openai/gpt-5"
+            ])),
+            refuse(
+                "legacy combo step provider has no chat translation",
+                "models[0]"
+            )
+        );
+        // A Google endpoint carries the model in its path.
+        assert_eq!(
+            refusal(serde_json::json!([
+                "openrouter/openai/gpt-5",
+                "gemini/models/gemini-2.5-pro"
+            ])),
+            refuse(
+                "legacy combo step model is not addressable by its provider",
+                "models[1]"
             )
         );
     }

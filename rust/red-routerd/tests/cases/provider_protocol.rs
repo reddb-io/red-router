@@ -59,7 +59,10 @@ async fn explicit_provider_protocol_survives_restart_and_protects_existing_combo
     assert_eq!(client.put(&endpoint).bearer_auth(ADMIN_KEY).json(&input).send().await.unwrap().status(), StatusCode::OK);
     assert_eq!(db.providers().await.unwrap()[0].protocol, "openai");
     assert_eq!(chat_model(&client, &base, CLIENT_KEY, "custom-combo").await.status(), StatusCode::OK);
-    input["protocol"] = "anthropic".into();
+    // A chat combo translates for an account of another conversational
+    // protocol (cases/mixed_protocol_combos.rs); a protocol a chat request has
+    // no translation for would leave the combo without its target.
+    input["protocol"] = "openai-embeddings".into();
     assert_eq!(client.put(&endpoint).bearer_auth(ADMIN_KEY).json(&input).send().await.unwrap().status(), StatusCode::BAD_REQUEST);
     input["api_key"] = "custom-provider-secret".into();
     assert_eq!(client.put(&endpoint).bearer_auth(ADMIN_KEY).json(&input).send().await.unwrap().status(), StatusCode::CONFLICT);

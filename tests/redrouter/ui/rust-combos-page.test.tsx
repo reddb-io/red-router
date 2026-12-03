@@ -442,6 +442,63 @@ describe("Rust combo manager", () => {
     });
   });
 
+  it("offers the nested combos whose accounts the combo protocol reaches", async () => {
+    const translated = {
+      ...combo,
+      id: "claude-family",
+      protocol: "openai-to-anthropic",
+      strategy: "priority",
+      last_known_good: undefined,
+    };
+    const embeddings = {
+      ...combo,
+      id: "embed-family",
+      protocol: "openai-embeddings",
+      strategy: "priority",
+      last_known_good: undefined,
+    };
+    const mixed = {
+      ...combo,
+      id: "nested-mixed",
+      strategy: "priority",
+      targets: [{ kind: "combo-ref", combo_id: translated.id }],
+      last_known_good: undefined,
+    };
+    api.listRustCombos.mockResolvedValue([combo, translated, embeddings, mixed]);
+    api.replaceRustCombo.mockResolvedValue(mixed);
+    const container = await mount();
+    const editButtons = [...container.querySelectorAll("button")].filter(
+      (button) => button.textContent === "Edit"
+    );
+    await act(async () => {
+      editButtons[3]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+    });
+    // A chat combo flattens a single-family chat combo, never an embeddings one.
+    const reference = [...container.querySelectorAll("select")].find((select) =>
+      [...select.options].some((option) => option.value === translated.id)
+    ) as HTMLSelectElement;
+    expect(reference.value).toBe(translated.id);
+    const offered = [...reference.options].map((option) => option.value);
+    expect(offered).toContain(combo.id);
+    expect(offered).not.toContain(embeddings.id);
+    const save = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Save combo"
+    );
+    await act(async () => {
+      save?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(api.replaceRustCombo).toHaveBeenCalledWith(mixed.id, {
+      protocol: "openai",
+      strategy: "priority",
+      fallback: combo.fallback,
+      targets: [{ kind: "combo-ref", combo_id: translated.id }],
+      enabled: combo.enabled,
+    });
+  });
+
   it("edits and persists a nested combo reference for Rust flattening", async () => {
     const nestedCombo = {
       ...combo,

@@ -11132,69 +11132,54 @@ async fn proxy_attempts(
     if let Some(target) = product_target {
         parsed["model"] = serde_json::Value::String(target);
     }
-    // Validate translation before sending any attempt, so fallback cannot
-    // silently discard fields that were accepted by a different provider.
-    let translation_target = eligible
+    // Validate translation before sending any attempt. A target whose
+    // translator refuses the request cannot carry it: it is left out, never
+    // sent with fields silently discarded, and routing falls through to the
+    // targets that can, as a legacy combo moves on to its next step. The
+    // refusal answers only when no target is left.
+    let antigravity_history = eligible
         .iter()
-        .find(|target| target.protocol == ProviderProtocol::OpenAiToAnthropic);
-    let _translated_validation = if let Some(target) = translation_target {
-        // A Kimi account maps the thinking fields the translator refuses.
-        let kimi_body = kimi_coding::is_kimi_coding(target.provider_name.as_deref()).then(|| {
-            let mut body = parsed.clone();
-            kimi_coding::take_translated_thinking(&mut body, target.provider_name.as_deref());
-            body
-        });
-        match translation::request(kimi_body.as_ref().unwrap_or(&parsed), &target.model) {
-            Ok(value) => Some(value),
-            Err(_) => {
-                return error(
-                    StatusCode::BAD_REQUEST,
-                    "Unsupported OpenAI request for Anthropic translation",
-                )
-            }
+        .any(|target| target.protocol == ProviderProtocol::OpenAiToAntigravity)
+        .then(|| antigravity_translation::historical_tool_call_ids(&parsed));
+    let antigravity_history_refused = matches!(antigravity_history, Some(Err(())));
+    let mut translation_refusal = None;
+    // One translator run per protocol, provider and model: an alias pool
+    // holds many accounts of one model.
+    let mut translation_checks: Vec<(&ModelTarget, Option<&'static str>)> = Vec::new();
+    eligible.retain(|target| {
+        if !matches!(
+            target.protocol,
+            ProviderProtocol::OpenAiToAnthropic
+                | ProviderProtocol::OpenAiToAntigravity
+                | ProviderProtocol::OpenAiToGemini
+        ) {
+            return true;
         }
-    } else {
-        None
-    };
-    let translate_antigravity_route = eligible
-        .iter()
-        .any(|target| target.protocol == ProviderProtocol::OpenAiToAntigravity);
-    let mut antigravity_history_ids = Vec::new();
-    if translate_antigravity_route {
-        let target = eligible
-            .iter()
-            .find(|target| target.protocol == ProviderProtocol::OpenAiToAntigravity)
-            .expect("checked Antigravity translation target");
-        antigravity_history_ids = match antigravity_translation::historical_tool_call_ids(&parsed) {
-            Ok(ids) => ids,
-            Err(_) => {
-                return error(
-                    StatusCode::BAD_REQUEST,
-                    "Unsupported OpenAI tool history for Antigravity translation",
-                )
+        let refusal = match translation_checks.iter().find(|(checked, _)| {
+            checked.protocol == target.protocol
+                && checked.model == target.model
+                && checked.provider_name == target.provider_name
+        }) {
+            Some((_, refusal)) => *refusal,
+            None => {
+                let refusal = control_plane::combo_protocols::translation_refusal(
+                    target,
+                    &parsed,
+                    antigravity_history_refused,
+                );
+                translation_checks.push((*target, refusal));
+                refusal
             }
         };
-        if antigravity_translation::request(&parsed, &target.model, None, None).is_err() {
-            return error(
-                StatusCode::BAD_REQUEST,
-                "Unsupported OpenAI request for Antigravity translation",
-            );
+        if translation_refusal.is_none() {
+            translation_refusal = refusal;
         }
+        refusal.is_none()
+    });
+    if let Some(message) = translation_refusal.filter(|_| eligible.is_empty()) {
+        return error(StatusCode::BAD_REQUEST, message);
     }
-    if eligible.iter().any(|target| {
-        target.protocol == ProviderProtocol::OpenAiToGemini
-            && gemini_translation::request(
-                &parsed,
-                &target.model,
-                gemini_translation::RequestOptions::default(),
-            )
-            .is_err()
-    }) {
-        return error(
-            StatusCode::BAD_REQUEST,
-            "Unsupported OpenAI request for Gemini translation",
-        );
-    }
+    let antigravity_history_ids = antigravity_history.and_then(Result::ok).unwrap_or_default();
     let request_allowed = if let (Some(identity), Some(control)) =
         (policy.identity(), state.control_plane.as_ref())
     {
