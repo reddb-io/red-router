@@ -1749,6 +1749,7 @@ fn usage_webhook_payload(
         .map(serde_json::from_str::<serde_json::Value>)
         .transpose()
         .map_err(|_| "usage pricing snapshot is invalid")?;
+    let (pricing, receipt) = crate::accounting::split_supplier_snapshot(pricing);
     let mut payload = serde_json::json!({
         "type": "usage.recorded",
         "version": 1,
@@ -1783,6 +1784,9 @@ fn usage_webhook_payload(
             "cost": event.amount_microusd as f64 / 1_000_000.0,
         }
     });
+    if let Some(charge) = receipt {
+        payload["event"]["supplierCharge"] = charge;
+    }
     if test {
         payload["test"] = serde_json::Value::Bool(true);
     }
@@ -1917,6 +1921,7 @@ fn usage_window_payload(
             .map(serde_json::from_str::<serde_json::Value>)
             .transpose()
             .map_err(|_| "usage pricing snapshot is invalid")?;
+        let (pricing, _) = crate::accounting::split_supplier_snapshot(pricing);
         let model_id = serde_json::to_string(&serde_json::json!([
             event.provider,
             event.model,

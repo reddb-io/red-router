@@ -32,6 +32,7 @@ export function eventPayload(sink: UsageSink, row: CostedUsageRow, id: string) {
       attributes: row.usageAttributes ?? {},
       pricingKnown: row.pricingKnown !== false,
       pricing: row.pricingSnapshot ?? null,
+      ...(row.supplierCharge ? {supplierCharge:row.supplierCharge} : {}),
       requestId: row.requestId,
       timestamp: row.timestamp,
       apiKey: keyIdentity(row),

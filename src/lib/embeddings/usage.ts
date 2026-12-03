@@ -4,6 +4,7 @@ import { logger } from "@/shared/utils/logger";
 
 /** Record measured embedding usage through the same durable ledger as chat. */
 export async function recordEmbeddingUsage(input: {
+  supplierCharge?: import("../usage/supplierCharge").SupplierCharge;
   apiKeyId?: string | null;
   provider: string;
   model: string;
@@ -33,6 +34,7 @@ export async function recordEmbeddingUsage(input: {
       model: input.model,
       tokens,
       requestId: input.requestId,
+      supplierCharge: input.supplierCharge,
     },
     true
   );

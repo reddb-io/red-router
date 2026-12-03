@@ -602,7 +602,9 @@ impl NativeUsage {
             .iter()
             .map(|row| {
                 let pricing_known = integer(row, "pricing_known")?;
-                let pricing_snapshot = optional_json(row, "pricing_snapshot")?;
+                let (pricing_snapshot, _) = crate::accounting::split_supplier_snapshot(
+                    optional_json(row, "pricing_snapshot")?,
+                );
                 if !matches!(pricing_known, 0 | 1)
                     || (pricing_known == 1) != pricing_snapshot.is_some()
                 {
@@ -1018,8 +1020,10 @@ impl NativeUsage {
             (UsageKind::Tokens, _, _) | (_, Some(_), _) => return Err("invalid usage pricing"),
             (_, None, Some(price)) => unit_cost_micros(price, event.search_units)?,
         };
-        let pricing_snapshot =
-            native_pricing_snapshot(event.kind, event.prices, event.unit_price, event.now_ms)?;
+        let pricing_snapshot = event.usage.attach_supplier_charge(
+            event.provider,
+            native_pricing_snapshot(event.kind, event.prices, event.unit_price, event.now_ms)?,
+        )?;
         let mut connection = self.begin().await?;
         let result = self
             .settle_in(
@@ -2053,6 +2057,7 @@ mod tests {
             .unwrap());
 
         let tokens = ChatUsage {
+            supplier_charge: None,
             input: 50,
             output: 0,
             reasoning: 0,
@@ -2144,6 +2149,7 @@ mod tests {
             .await
             .unwrap());
         let tokens = ChatUsage {
+            supplier_charge: None,
             input: 50,
             output: 0,
             reasoning: 0,
@@ -2577,6 +2583,7 @@ mod tests {
         };
         assert!(usage.reserve(&reservation).await.unwrap());
         let tokens = ChatUsage {
+            supplier_charge: None,
             input: 61,
             output: 0,
             reasoning: 0,
@@ -2642,6 +2649,7 @@ mod tests {
             .await
             .unwrap());
         let tokens = ChatUsage {
+            supplier_charge: None,
             input: 10,
             output: 5,
             reasoning: 2,
@@ -2734,6 +2742,7 @@ mod tests {
         );
         let usage = NativeUsage::new(database.clone()).unwrap();
         let tokens = ChatUsage {
+            supplier_charge: None,
             input: 11,
             output: 7,
             reasoning: 2,
@@ -2804,6 +2813,7 @@ mod tests {
             .await
             .unwrap());
         let tokens = ChatUsage {
+            supplier_charge: None,
             input: 4,
             output: 0,
             reasoning: 0,
@@ -2869,6 +2879,7 @@ mod tests {
         );
         let usage = NativeUsage::new(database.clone()).unwrap();
         let zero = ChatUsage {
+            supplier_charge: None,
             input: 0,
             output: 0,
             reasoning: 0,
@@ -2966,6 +2977,7 @@ mod tests {
         );
         let usage = NativeUsage::new(database.clone()).unwrap();
         let zero = ChatUsage {
+            supplier_charge: None,
             input: 0,
             output: 0,
             reasoning: 0,
