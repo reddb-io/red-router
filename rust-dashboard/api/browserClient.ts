@@ -745,6 +745,10 @@ export async function rustAdminFetch(path: string, init: RequestInit = {}): Prom
   if (!path.startsWith("/api/admin/")) {
     throw new TypeError("admin requests must use a same-origin /api/admin/ path");
   }
+  return rustAuthenticatedFetch(path, init);
+}
+
+async function rustAuthenticatedFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const csrf = readRustAdminCsrfCookie();
   if (!csrf) throw new Error("admin session is unavailable");
   const headers = new Headers(init.headers);
@@ -1747,6 +1751,74 @@ function jsonRequest(method: "POST" | "PUT" | "PATCH", body: unknown): RequestIn
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   };
+}
+
+export type McpTransport = "stdio" | "sse" | "streamable-http";
+export interface McpSettings {
+  enabled: boolean;
+  transport: McpTransport;
+  enforceScopes: boolean;
+}
+export interface McpActivity {
+  totalCalls24h: number;
+  successRate: number;
+  avgDurationMs: number;
+}
+export interface McpStatus extends Pick<McpSettings, "enabled" | "transport"> {
+  online: boolean;
+  scopesEnforced: boolean;
+  activity: McpActivity;
+}
+export interface McpTool {
+  name: string;
+  description: string;
+  scopes: string[];
+}
+export interface McpAuditEntry {
+  id: number;
+  toolName: string;
+  apiKeyId: string | null;
+  success: boolean;
+  durationMs: number;
+  errorCode: string | null;
+  createdAt: string;
+  outputSummary: string;
+}
+export interface McpAuditPage {
+  entries: McpAuditEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+async function mcpBrowserJson(
+  path: "/api/settings/mcp" | "/api/mcp/status" | "/api/mcp/tools" | "/api/mcp/restart" | `/api/mcp/audit?${string}`,
+  init?: RequestInit,
+): Promise<unknown> {
+  const response = await rustAuthenticatedFetch(path, init);
+  const value: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(rustAdminError(value, response.status));
+  return value;
+}
+
+export function readMcpSettings(): Promise<McpSettings> {
+  return mcpBrowserJson("/api/settings/mcp") as Promise<McpSettings>;
+}
+export function saveMcpSettings(settings: McpSettings): Promise<McpSettings> {
+  return mcpBrowserJson("/api/settings/mcp", jsonRequest("PUT", settings)) as Promise<McpSettings>;
+}
+export function readMcpStatus(): Promise<McpStatus> {
+  return mcpBrowserJson("/api/mcp/status") as Promise<McpStatus>;
+}
+export async function listMcpTools(): Promise<McpTool[]> {
+  const value = (await mcpBrowserJson("/api/mcp/tools")) as { tools: McpTool[] };
+  return value.tools;
+}
+export function queryMcpAudit(query: URLSearchParams): Promise<McpAuditPage> {
+  return mcpBrowserJson(`/api/mcp/audit?${query}`) as Promise<McpAuditPage>;
+}
+export async function restartMcp(): Promise<void> {
+  await mcpBrowserJson("/api/mcp/restart", { method: "POST" });
 }
 
 export async function listRustTenants(): Promise<RustTenant[]> {

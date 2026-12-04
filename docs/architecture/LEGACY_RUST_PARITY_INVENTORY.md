@@ -15,13 +15,13 @@ The prioritized behavioral backlog is [LEGACY_RUST_PARITY_BACKLOG.md](LEGACY_RUS
   "areas": 8,
   "navigationGroups": 33,
   "navigationSurfaces": 106,
-  "spaPages": 35,
-  "missingSpaRoutes": 46,
-  "partialSpaRoutes": 58,
+  "spaPages": 36,
+  "missingSpaRoutes": 45,
+  "partialSpaRoutes": 59,
   "externalLinks": 2,
   "oldApiRouteFiles": 803,
-  "rustRegisteredPaths": 318,
-  "samePathCandidates": 153,
+  "rustRegisteredPaths": 319,
+  "samePathCandidates": 154,
   "v1RemapCandidates": 42,
   "mcpManagementTools": 61,
   "mcpKeyScopedTools": 10,
@@ -46,7 +46,7 @@ Partial means an existing page resolves the URL, not that the named functionalit
 | home | analytics / Provider stats | `/dashboard/provider-stats` | overview | partial-requires-behavior-review |
 | home | setup / Setup | `/dashboard/setup` | setup | partial-requires-behavior-review |
 | proxy | endpoint-keys / Endpoint | `/dashboard/endpoint` | endpoints | partial-requires-behavior-review |
-| proxy | endpoint-keys / MCP | `/dashboard/mcp` | — | missing-spa-route |
+| proxy | endpoint-keys / MCP | `/dashboard/mcp` | mcp | partial-requires-behavior-review |
 | proxy | endpoint-keys / A2A | `/dashboard/a2a` | a2a | partial-requires-behavior-review |
 | proxy | endpoint-keys / API keys | `/dashboard/api-manager` | keys | partial-requires-behavior-review |
 | proxy | endpoint-keys / Key routing | `/dashboard/api-manager/routing` | keys | partial-requires-behavior-review |
@@ -104,7 +104,7 @@ Partial means an existing page resolves the URL, not that the named functionalit
 | observe | logs / Conversations | `/dashboard/conversations` | — | missing-spa-route |
 | observe | logs / Activity | `/dashboard/activity` | usage | partial-requires-behavior-review |
 | observe | audit / Audit log | `/dashboard/audit` | audit | partial-requires-behavior-review |
-| observe | audit / MCP | `/dashboard/audit/mcp` | audit | partial-requires-behavior-review |
+| observe | audit / MCP | `/dashboard/audit/mcp` | mcp | partial-requires-behavior-review |
 | observe | audit / A2A | `/dashboard/audit/a2a` | audit | partial-requires-behavior-review |
 | observe | health / Health | `/dashboard/health` | overview | partial-requires-behavior-review |
 | observe | health / Runtime | `/dashboard/runtime` | overview | partial-requires-behavior-review |
@@ -198,7 +198,7 @@ Exact normalized path matches and mechanical `/api/v1` → `/v1` candidates do n
 | local | 4 | 0 | 0 |
 | log-export | 7 | 7 | 0 |
 | logs | 5 | 0 | 0 |
-| mcp | 7 | 6 | 0 |
+| mcp | 7 | 7 | 0 |
 | memory | 9 | 3 | 0 |
 | metrics | 2 | 2 | 0 |
 | middleware | 2 | 0 | 0 |

@@ -16,6 +16,20 @@ The existing RedWire session pool pins the transaction to one connection. A sink
 
 The local integration test passed with standalone SQLite, PostgreSQL 18.6 and RedDB 1.48.4. It creates the export through the management API, settles a Chat request, starts two workers, persists a failed delivery, closes and reopens the router's database connections, retries the same payload and delivery ID, and queries and deletes the result. The receiver is a local HTTP fixture. This verifies the remote database and outbox behavior independently of live destination credentials.
 
+## MCP management audit and restart
+
+The MCP audit repository uses the configured SQLite, PostgreSQL or RedDB database. RedDB stores a typed `TIMESTAMP_MS` with an index for recent activity. Results report the same public fields, and reads return HTTP 503 if the initialized audit repository becomes unavailable.
+
+The same local HTTP fixture passed on standalone SQLite, PostgreSQL 18.6 and RedDB 1.48.4. It exercises a scoped key, successful and denied tool calls, administrative read authorization, filtered searches, pagination, 24-hour summary and history after restarting the MCP HTTP sessions and reopening the database. The first RedDB test rejected the table default for `success`. Each writer already binds an explicit value, so the RedDB schema omits the default. Migration of old MCP audit rows into remote databases remains unverified.
+
+The same compiled daemon also passed the three independent HTTP fixtures for request logs, native token and spending quotas, and managed usage exports, each against a fresh PostgreSQL 18.6 database and a fresh RedDB 1.48.4 database.
+
+## Files and batches
+
+`/v1/files` and `/v1/batches` are registered. Their tables and indexes are initialized in the SQLite schema block, and the repositories acquire a SQLx pool. On a fresh PostgreSQL database, there is no router-created schema for these routes. The RedWire connection cannot provide the SQLx pool required by the handlers. The legacy dashboard links `/dashboard/batch` and `/dashboard/batch/files` currently have no Rust SPA page.
+
+The remaining contract includes file owner visibility and content, batch validation and creation, exclusive item execution across replicas, terminal state and output/error files, cancel, cleanup and recovery after restart. Establish the headless contract across the three databases before wiring the dashboard to it.
+
 ## What has passed
 
 The compiled router's provider, client-key and combo storage conformance tests passed with disposable PostgreSQL and RedDB servers. The usage contract and HTTP gateway test passed locally with PostgreSQL 18.7 and RedDB 1.48.1: token and spend admission, shared budgets, usage settlement, reports, Chat JSON/streaming and model token-limit CRUD. These tests prove those scenarios, not complete product parity or multi-host capacity. See [usage storage evidence](USAGE_STORAGE.md).

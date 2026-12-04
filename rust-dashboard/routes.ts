@@ -1,6 +1,7 @@
 export type SpaPageId =
   | "overview"
   | "endpoints"
+  | "mcp"
   | "playground"
   | "providers"
   | "resilience"
@@ -64,6 +65,12 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/endpoint",
     label: "Endpoint",
     aliases: ["/proxy/endpoint"],
+  },
+  {
+    id: "mcp",
+    path: "/dashboard/mcp",
+    label: "MCP",
+    aliases: ["/dashboard/audit/mcp", "/observe/audit/mcp"],
   },
   {
     id: "playground",

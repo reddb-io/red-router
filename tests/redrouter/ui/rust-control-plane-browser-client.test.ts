@@ -17,6 +17,7 @@ import {
   importRustProviderSession,
   importRustProviderSessionsBulk,
   issueRustClientKey,
+  listMcpTools,
   listRustAuditEvents,
   listRustCombos,
   listRustProviderHealth,
@@ -26,6 +27,9 @@ import {
   listRustProviderQuotas,
   listRustProviders,
   listRustTenants,
+  queryMcpAudit,
+  readMcpSettings,
+  readMcpStatus,
   readRustCatalogProvider,
   readRustModelCatalog,
   readRustRuntimeStatus,
@@ -41,12 +45,14 @@ import {
   refreshRustProviderOAuth,
   refreshRustProviderQuota,
   resetRustProviderHealth,
+  restartMcp,
   rotateRustProviderOAuth,
   rustAdminFetch,
   rustProviderOAuthFetch,
   rustProviderSessionFetch,
   rustTokenLimitFetch,
   rustUsageSinkFetch,
+  saveMcpSettings,
   saveRustTokenLimit,
   testRustProvider,
   type RustClientKey,
@@ -387,6 +393,36 @@ describe("Rust control-plane browser client", () => {
       "same-origin"
     );
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("sends MCP management requests through the authenticated browser session", async () => {
+    const fetch = vi.fn(async (_path: string, _init: RequestInit) => Response.json({ tools: [] }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(readMcpSettings()).rejects.toThrow("admin session is unavailable");
+    expect(fetch).not.toHaveBeenCalled();
+
+    document.cookie = "redrouter_admin_csrf=fixture-token; Path=/";
+    const settings = { enabled: true, transport: "streamable-http", enforceScopes: true } as const;
+    await readMcpSettings();
+    await saveMcpSettings(settings);
+    await readMcpStatus();
+    await listMcpTools();
+    await queryMcpAudit(new URLSearchParams({ apiKeyId: "a&b" }));
+    await restartMcp();
+
+    expect(fetch.mock.calls.map(([path, init]) => [path, init.method ?? "GET"])).toEqual([
+      ["/api/settings/mcp", "GET"],
+      ["/api/settings/mcp", "PUT"],
+      ["/api/mcp/status", "GET"],
+      ["/api/mcp/tools", "GET"],
+      ["/api/mcp/audit?apiKeyId=a%26b", "GET"],
+      ["/api/mcp/restart", "POST"],
+    ]);
+    for (const [, init] of fetch.mock.calls) {
+      expect(init.credentials).toBe("same-origin");
+      expect(new Headers(init.headers).get("x-red-router-csrf")).toBe("fixture-token");
+    }
+    expect(JSON.parse(String(fetch.mock.calls[1][1].body))).toEqual(settings);
   });
 
   it("adds the Rust CSRF proof only to same-origin usage-sink paths", async () => {

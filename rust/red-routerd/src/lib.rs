@@ -4256,6 +4256,7 @@ pub fn router(state: ProxyState) -> Router {
         )
         .route("/api/mcp/tools", get(control_plane::mcp_server::tools))
         .route("/api/mcp/status", get(control_plane::mcp_server::status))
+        .route("/api/mcp/restart", post(control_plane::mcp_server::restart))
         .route(
             "/api/mcp/stdio",
             post(control_plane::mcp_server::post_stdio),

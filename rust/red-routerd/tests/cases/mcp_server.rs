@@ -1,8 +1,12 @@
 // Legacy management MCP server (open-sse/mcp-server/httpTransport.ts, the
 // /api/mcp/stream and /api/mcp/sse routes): management auth, the mcpEnabled
 // and mcpTransport gates, stateful streamable sessions and the CCR tools.
+// Each fixture runs its own listener, but the daemon's MCP transport is process-wide.
+static MANAGEMENT_MCP_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
+    let _sessions = MANAGEMENT_MCP_TESTS.lock().await;
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("mcp-server.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
@@ -625,6 +629,7 @@ async fn the_management_mcp_server_serves_ccr_tools_over_streamable_sessions() {
 // tools manage plugins through the admin plugin routes.
 #[tokio::test]
 async fn the_management_mcp_server_serves_skill_and_plugin_tools() {
+    let _sessions = MANAGEMENT_MCP_TESTS.lock().await;
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("mcp-skills.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));

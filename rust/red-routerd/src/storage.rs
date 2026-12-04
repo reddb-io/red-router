@@ -1144,6 +1144,15 @@ impl Database {
                 ] {
                     db.remote_schema_query(statement).await?;
                 }
+                db.remote_schema_query(crate::control_plane::mcp_server::CREATE_AUDIT_REDDB)
+                    .await?;
+                for statement in [
+                    crate::control_plane::mcp_server::CREATE_AUDIT_TOOL_INDEX,
+                    crate::control_plane::mcp_server::CREATE_AUDIT_KEY_INDEX,
+                    crate::control_plane::mcp_server::CREATE_AUDIT_REDDB_TIME_INDEX,
+                ] {
+                    db.remote_schema_query(statement).await?;
+                }
                 db.remote_schema_query(CREATE_CLIENT_KEY_OWNERSHIP).await?;
                 db.remote_schema_query(CREATE_CLIENT_KEY_QUOTAS).await?;
                 db.remote_schema_query(CREATE_COMBOS).await?;
@@ -1482,6 +1491,16 @@ impl Database {
                         .execute(&pool)
                         .await
                         .map_err(|_| "cannot initialize request log")?;
+                    sqlx::query(crate::control_plane::mcp_server::CREATE_AUDIT_POSTGRES)
+                        .execute(&pool)
+                        .await
+                        .map_err(|_| "cannot initialize MCP audit")?;
+                    for statement in crate::control_plane::mcp_server::AUDIT_INDEXES {
+                        sqlx::query(statement)
+                            .execute(&pool)
+                            .await
+                            .map_err(|_| "cannot initialize MCP audit")?;
+                    }
                 }
                 for statement in [
                     crate::request_log::CREATE_TIME_INDEX,

@@ -7,13 +7,13 @@
     "areas": 8,
     "navigationGroups": 33,
     "navigationSurfaces": 106,
-    "spaPages": 35,
-    "missingSpaRoutes": 46,
-    "partialSpaRoutes": 58,
+    "spaPages": 36,
+    "missingSpaRoutes": 45,
+    "partialSpaRoutes": 59,
     "externalLinks": 2,
     "oldApiRouteFiles": 803,
-    "rustRegisteredPaths": 318,
-    "samePathCandidates": 153,
+    "rustRegisteredPaths": 319,
+    "samePathCandidates": 154,
     "v1RemapCandidates": 42,
     "mcpManagementTools": 61,
     "mcpKeyScopedTools": 10,
@@ -136,8 +136,8 @@
       "label": "MCP",
       "path": "/dashboard/mcp",
       "oldSource": "src/app/(dashboard)/dashboard/mcp/page.tsx",
-      "spaTarget": null,
-      "status": "missing-spa-route",
+      "spaTarget": "mcp",
+      "status": "partial-requires-behavior-review",
       "acceptance": "Open: compare UI actions, API semantics, persistence, tenant isolation and behavioral tests. URL resolution alone does not count."
     },
     {
@@ -716,7 +716,7 @@
       "label": "MCP",
       "path": "/dashboard/audit/mcp",
       "oldSource": "src/app/(dashboard)/dashboard/audit/mcp/page.tsx",
-      "spaTarget": "audit",
+      "spaTarget": "mcp",
       "status": "partial-requires-behavior-review",
       "acceptance": "Open: compare UI actions, API semantics, persistence, tenant isolation and behavioral tests. URL resolution alone does not count."
     },
@@ -3461,9 +3461,14 @@
       "methods": [
         "POST"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/mcp/restart",
+        "methods": [
+          "POST"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/mcp/sse",
@@ -11927,6 +11932,12 @@
       "path": "/api/mcp/status",
       "methods": [
         "GET"
+      ]
+    },
+    {
+      "path": "/api/mcp/restart",
+      "methods": [
+        "POST"
       ]
     },
     {

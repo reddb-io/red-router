@@ -3,7 +3,7 @@ import { resolveSpaPage, spaPageRoutes } from "../../../rust-dashboard/routes";
 
 describe("Rust SPA route compatibility", () => {
   it("owns a unique canonical route for every Rust dashboard surface", () => {
-    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(35);
+    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(36);
     expect(new Set(spaPageRoutes.map((page) => page.id)).size).toBe(spaPageRoutes.length);
     expect(new Set(spaPageRoutes.map((page) => page.path)).size).toBe(spaPageRoutes.length);
   });
@@ -42,7 +42,9 @@ describe("Rust SPA route compatibility", () => {
     ["/dashboard/skills", "skills"],
     ["/observe/logs/activity", "usage"],
     ["/system/organizations", "organizations"],
-    ["/observe/audit/mcp", "audit"],
+    ["/dashboard/mcp", "mcp"],
+    ["/dashboard/audit/mcp", "mcp"],
+    ["/observe/audit/mcp", "mcp"],
     ["/system/settings/security", "oidc"],
     ["/system/settings/access-tokens", "access-tokens"],
     ["/dashboard/settings/access-tokens", "access-tokens"],

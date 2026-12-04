@@ -19,6 +19,7 @@ import { resolveSpaPage, spaPageRoutes, type SpaPageId } from "./routes";
 
 const Overview = lazy(() => import("./Overview"));
 const Endpoints = lazy(() => import("./Endpoints"));
+const Mcp = lazy(() => import("./Mcp"));
 const Playground = lazy(() => import("./Playground"));
 const Providers = lazy(() => import("./pages/RustProvidersPageClient"));
 const Combos = lazy(() => import("./pages/RustCombosPageClient"));
@@ -56,6 +57,7 @@ const Translator = lazy(() => import("./Translator"));
 const pageComponents: Record<SpaPageId, ComponentType> = {
   overview: Overview,
   endpoints: Endpoints,
+  mcp: Mcp,
   playground: Playground,
   providers: Providers,
   resilience: ProviderResilience,
@@ -112,7 +114,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Routing",
     description: "Providers, models and fallback",
     icon: "alt_route",
-    pages: ["endpoints", "providers", "resilience", "models", "combos", "compression"],
+    pages: ["endpoints", "mcp", "providers", "resilience", "models", "combos", "compression"],
   },
   {
     id: "access",
@@ -148,6 +150,7 @@ const pageIcons: Record<SpaPageId, string> = {
   overview: "space_dashboard",
   endpoints: "cable",
   playground: "science",
+  mcp: "hub",
   providers: "dns",
   resilience: "health_and_safety",
   models: "database",
