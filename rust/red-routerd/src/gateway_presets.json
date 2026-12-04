@@ -1,0 +1,37 @@
+[
+  {
+    "id": "openrouter",
+    "label": "OpenRouter",
+    "base": "https://openrouter.ai/api/v1",
+    "example": "https://openrouter.ai/api/v1",
+    "messagesAuth": "bearer"
+  },
+  {
+    "id": "vercel-ai-gateway",
+    "label": "Vercel AI Gateway",
+    "base": "https://ai-gateway.vercel.sh/v1",
+    "example": "https://ai-gateway.vercel.sh/v1",
+    "messagesAuth": "bearer"
+  },
+  {
+    "id": "requesty",
+    "label": "Requesty",
+    "base": "https://router.requesty.ai/v1",
+    "example": "https://router.requesty.ai/v1",
+    "messagesAuth": "x-api-key"
+  },
+  {
+    "id": "cloudflare-ai-gateway",
+    "label": "Cloudflare AI Gateway",
+    "base": null,
+    "example": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+    "messagesAuth": "bearer"
+  },
+  {
+    "id": "litellm",
+    "label": "LiteLLM (self-hosted)",
+    "base": null,
+    "example": "https://litellm.example.com/v1",
+    "messagesAuth": "bearer"
+  }
+]

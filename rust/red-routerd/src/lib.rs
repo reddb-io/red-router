@@ -172,6 +172,7 @@ mod output_token_budget;
 // routing policy); the profile and tenant-row parts are not wired yet.
 #[cfg_attr(not(test), allow(dead_code))]
 mod bare_models;
+pub mod gateway_presets;
 mod payload_rules;
 mod policy;
 pub mod product;

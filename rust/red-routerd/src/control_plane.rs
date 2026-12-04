@@ -7967,6 +7967,24 @@ impl ControlPlane {
             input.protocol = Some(node.protocol);
         }
         validate_provider(&input.provider)?;
+        let gateway = if node_id.is_none() && input.credential_type == "static" {
+            crate::gateway_presets::for_provider(&input.provider)
+        } else {
+            None
+        };
+        if let Some(gateway) = gateway {
+            let previous_url = existing
+                .as_ref()
+                .filter(|stored| stored.provider == input.provider)
+                .map(|stored| stored.upstream_url.as_str());
+            let configured = if input.upstream_url.trim().is_empty() {
+                previous_url.unwrap_or_default()
+            } else {
+                &input.upstream_url
+            };
+            input.upstream_url =
+                gateway.endpoint(configured, input.protocol.as_deref().unwrap_or("auto"))?;
+        }
         // A web fetch or search provider keeps its API base, not a chat
         // endpoint; an empty one takes the provider's public API.
         // A media-only provider likewise keeps its media API base.
@@ -8125,7 +8143,20 @@ impl ControlPlane {
         if input.credential_type == "oauth" && protocol != "auto" {
             return Err("OAuth connections own their upstream protocol");
         }
-        let auth_scheme = ProviderAuthScheme::parse(&input.auth_scheme)?;
+        let preserve_auto = input.api_key.is_empty()
+            && existing_auth
+                .as_ref()
+                .is_some_and(|auth| auth.auth_scheme == "auto");
+        let auth_scheme = if let Some(gateway) = gateway.filter(|_| {
+            input.auth_scheme == "auto"
+                && !preserve_auto
+                && ProviderProtocol::from_configuration(&input.upstream_url, &protocol)
+                    .is_ok_and(|protocol| protocol == ProviderProtocol::Anthropic)
+        }) {
+            ProviderAuthScheme::parse(&gateway.messages_auth)?
+        } else {
+            ProviderAuthScheme::parse(&input.auth_scheme)?
+        };
         let unauthenticated = auth_scheme == ProviderAuthScheme::None;
         if unauthenticated
             && (input.credential_type != "static"

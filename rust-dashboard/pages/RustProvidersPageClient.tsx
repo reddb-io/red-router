@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import gatewayPresets from "../../rust/red-routerd/src/gateway_presets.json";
 import ProviderHeaders from "../ProviderHeaders";
 import ProviderDiscovery from "../ProviderDiscovery";
 import ProviderModelRules from "../ProviderModelRules";
@@ -154,6 +155,7 @@ function providerInput(draft: Draft, editing: boolean): RustProviderInput {
   const id = draft.id.trim();
   const provider = draft.provider.trim();
   const upstreamUrl = draft.upstreamUrl.trim();
+  const gateway = gatewayPresets.find((preset) => preset.id === provider);
   const apiKey = draft.apiKey;
   const label = draft.label.trim() || id;
   const accountEmail = draft.accountEmail.trim();
@@ -193,14 +195,17 @@ function providerInput(draft: Draft, editing: boolean): RustProviderInput {
     );
   }
   if (upstreamUrl.length > 2048) throw new Error("Upstream URL is too long");
-  let url: URL;
-  try {
-    url = new URL(upstreamUrl);
-  } catch {
-    throw new Error("A valid upstream URL is required");
-  }
-  if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new Error("Upstream URL must use HTTP or HTTPS");
+  const useGatewayDefault = !upstreamUrl && !!gateway?.base && draft.credentialType === "static";
+  if (!useGatewayDefault) {
+    let url: URL;
+    try {
+      url = new URL(upstreamUrl);
+    } catch {
+      throw new Error("A valid upstream URL is required");
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      throw new Error("Upstream URL must use HTTP or HTTPS");
+    }
   }
   const expiresAt = draft.expiresAt ? new Date(draft.expiresAt) : null;
   if (expiresAt && !Number.isFinite(expiresAt.getTime())) {
@@ -442,6 +447,7 @@ export default function RustProvidersPageClient() {
     () => catalog?.providers.find((provider) => provider.id === draft.provider.trim()) ?? null,
     [catalog, draft.provider]
   );
+  const selectedGatewayPreset = gatewayPresets.find((preset) => preset.id === draft.provider.trim());
 
   const reset = () => {
     setDraft({ ...EMPTY_DRAFT, provider: providerScope ?? EMPTY_DRAFT.provider });
@@ -992,14 +998,25 @@ export default function RustProvidersPageClient() {
               }}
             />
             <datalist id="rust-model-catalog-providers">
-              {catalog?.providers.map((provider) => (
-                <option key={provider.id} value={provider.id}>
-                  {provider.name ?? provider.id}
+              {gatewayPresets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label}
                 </option>
               ))}
+              {catalog?.providers
+                .filter((provider) => !gatewayPresets.some((preset) => preset.id === provider.id))
+                .map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.name ?? provider.id}
+                  </option>
+                ))}
             </datalist>
             <div className="flex min-h-5 items-center justify-between gap-2 font-normal">
-              <span>{selectedCatalogProvider?.name ?? "Custom OpenAI-compatible provider"}</span>
+              <span>
+                {selectedGatewayPreset?.label ??
+                  selectedCatalogProvider?.name ??
+                  "Custom OpenAI-compatible provider"}
+              </span>
               {selectedCatalogProvider && (
                 <button
                   type="button"
@@ -1142,7 +1159,9 @@ export default function RustProvidersPageClient() {
               type="url"
               value={draft.upstreamUrl}
               disabled={!!draft.nodeId && draft.credentialType === "static"}
-              placeholder="https://openrouter.ai/api/v1"
+              placeholder={
+                selectedGatewayPreset?.example ?? "https://provider.example.com/v1/chat/completions"
+              }
               onChange={(event) => set("upstreamUrl", event.target.value)}
             />
           </label>
