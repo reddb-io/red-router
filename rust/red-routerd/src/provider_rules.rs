@@ -274,10 +274,10 @@ pub async fn get_rules(
     let Some(scope) = control.management_scope(&headers).await else {
         return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
     };
-    if !control.0.database.is_sqlite().await {
+    if !control.0.database.supports_provider_model_rules() {
         return api_error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "Provider model rules require SQLite",
+            "Provider model rules unavailable for this backend",
         );
     }
     let provider = match control
@@ -308,6 +308,12 @@ pub async fn put_rules(
     let Some(scope) = control.management_scope(&headers).await else {
         return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
     };
+    if !control.0.database.supports_provider_model_rules() {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Provider model rules unavailable for this backend",
+        );
+    }
     let patterns = match normalize(&input.excluded_models) {
         Ok(patterns) => patterns,
         Err(error) => return api_error(StatusCode::BAD_REQUEST, error),

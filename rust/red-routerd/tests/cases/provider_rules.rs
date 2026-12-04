@@ -3,7 +3,28 @@ async fn provider_exclusions_are_durable_and_enforced_for_direct_alias_and_combo
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("rules.sqlite")).unwrap();
     let db_url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let db = Arc::new(Database::connect(Backend::Sqlite, &db_url).await.unwrap());
+    exercise_provider_exclusions(Backend::Sqlite, &db_url).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_provider_exclusions_match_sqlite() {
+    assert_eq!(
+        std::env::var("RED_ROUTER_TEST_DISPOSABLE").as_deref(),
+        Ok("1")
+    );
+    let (backend, url) = match std::env::var("RED_ROUTER_TEST_POSTGRES_URL") {
+        Ok(url) => (Backend::Postgres, url),
+        Err(_) => (
+            Backend::ReddbRemote,
+            std::env::var("RED_ROUTER_TEST_REDDB_URL").expect("provide a disposable RedDB server"),
+        ),
+    };
+    exercise_provider_exclusions(backend, &url).await;
+}
+
+async fn exercise_provider_exclusions(backend: Backend, db_url: &str) {
+    let db = Arc::new(Database::connect(backend, db_url).await.unwrap());
     let control = ControlPlane::new(db, ADMIN_KEY, STORAGE_KEY, true).await.unwrap();
     let (base, gateway_task) = gateway(control).await;
     let (upstream_a, calls_a, task_a) = alias_test_provider("rules-account-a", StatusCode::OK).await;
@@ -44,7 +65,7 @@ async fn provider_exclusions_are_durable_and_enforced_for_direct_alias_and_combo
     let catalog: serde_json::Value = client.get(format!("{base}/v1/models")).bearer_auth(restricted).send().await.unwrap().json().await.unwrap();
     assert!(!catalog["data"].as_array().unwrap().iter().any(|model| model["id"] == "friendly-rules" || model["id"] == "rules-combo"));
     assert_ne!(chat_model(&client, &base, restricted, "rules-combo").await.status(), StatusCode::OK);
-    let control2 = ControlPlane::new(Arc::new(Database::connect(Backend::Sqlite, &db_url).await.unwrap()), ADMIN_KEY, STORAGE_KEY, true).await.unwrap();
+    let control2 = ControlPlane::new(Arc::new(Database::connect(backend, db_url).await.unwrap()), ADMIN_KEY, STORAGE_KEY, true).await.unwrap();
     let (base2, gateway2_task) = gateway(control2).await;
     let endpoint2 = format!("{base2}/api/admin/providers/rules-a/model-rules");
     let persisted: serde_json::Value = client.get(&endpoint2).bearer_auth(ADMIN_KEY).send().await.unwrap().json().await.unwrap();
@@ -56,5 +77,101 @@ async fn provider_exclusions_are_durable_and_enforced_for_direct_alias_and_combo
     let (first, second) = tokio::join!(first, second);
     let statuses = [first.unwrap().status(), second.unwrap().status()];
     assert!(statuses.contains(&StatusCode::OK) && statuses.contains(&StatusCode::CONFLICT));
-    task_a.abort(); task_b.abort(); gateway_task.abort(); gateway2_task.abort();
+    // Both replicas must apply the winning rule without being reopened.
+    for peer in [&base, &base2] {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                if chat_model(&client, peer, restricted, "rules-combo")
+                    .await
+                    .status()
+                    == StatusCode::OK
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+        })
+        .await
+        .expect("replica did not converge to the winning rules");
+    }
+
+    // A rules edit racing with provider purge must not leave the previous
+    // account's rules attached when its ID is reused.
+    let provider_url = format!("{base}/api/admin/providers/rules-reused");
+    let first_rules = format!("{provider_url}/model-rules");
+    let other_rules = format!("{base2}/api/admin/providers/rules-reused/model-rules");
+    let account = serde_json::json!({
+        "provider":"private-api",
+        "upstream_url":"http://127.0.0.1:1/v1/chat/completions",
+        "api_key":"rules-reused-account"
+    });
+    let create = || {
+        client
+            .put(&provider_url)
+            .bearer_auth(ADMIN_KEY)
+            .json(&account)
+            .send()
+    };
+    create().await.unwrap().error_for_status().unwrap();
+    let saved: serde_json::Value = client
+        .put(&first_rules)
+        .bearer_auth(ADMIN_KEY)
+        .json(&input)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    client
+        .delete(&provider_url)
+        .bearer_auth(ADMIN_KEY)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    let replacement = serde_json::json!({"excluded_models":["new-*"],"revision":saved["revision"]});
+    let edit = client
+        .put(&other_rules)
+        .bearer_auth(ADMIN_KEY)
+        .json(&replacement)
+        .send();
+    let purge = client
+        .delete(format!("{provider_url}/purge"))
+        .bearer_auth(ADMIN_KEY)
+        .send();
+    let (edited, purged) = tokio::join!(edit, purge);
+    let status = edited.unwrap().status();
+    assert!(
+        matches!(
+            status,
+            StatusCode::OK | StatusCode::NOT_FOUND | StatusCode::CONFLICT
+        ),
+        "{status}"
+    );
+    purged.unwrap().error_for_status().unwrap();
+    create().await.unwrap().error_for_status().unwrap();
+    let reused: serde_json::Value = client
+        .get(&first_rules)
+        .bearer_auth(ADMIN_KEY)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        reused,
+        serde_json::json!({"excluded_models":[],"revision":null})
+    );
+
+    task_a.abort();
+    task_b.abort();
+    gateway_task.abort();
+    gateway2_task.abort();
 }

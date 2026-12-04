@@ -1067,6 +1067,8 @@ impl Database {
                 db.remote_schema_query(CREATE_PROVIDER_HEADERS).await?;
                 db.remote_schema_query(provider_discovery_storage::CREATE)
                     .await?;
+                db.remote_schema_query(provider_rules_storage::CREATE)
+                    .await?;
                 db.remote_schema_query(provider_protocol_storage::CREATE)
                     .await?;
                 db.remote_schema_query(provider_priority_storage::CREATE)
@@ -1257,6 +1259,7 @@ impl Database {
                     CREATE_PROVIDER_SESSIONS,
                     CREATE_PROVIDER_HEADERS,
                     provider_discovery_storage::CREATE,
+                    provider_rules_storage::CREATE,
                     provider_protocol_storage::CREATE,
                     provider_priority_storage::CREATE,
                     provider_default_storage::CREATE,
@@ -1364,7 +1367,6 @@ impl Database {
                         CREATE_MODEL_CATALOG_REFRESH_LEASE,
                         synced_models_storage::CREATE,
                         synced_models_storage::CREATE_LEGACY_ORIGIN,
-                        provider_rules_storage::CREATE,
                         provider_models_storage::CREATE_ACTIVATION_DEFAULTS,
                         CREATE_DASHBOARD_KEY_VALUE,
                         crate::control_plane::routing_api::CREATE_PROFILES,
@@ -1737,10 +1739,8 @@ impl Database {
         Ok(())
     }
 
-    /// Permanently remove the disabled provider row and its ownership record.
-    /// Callers delete provider-scoped auxiliary state first; deleting the
-    /// provider row before ownership keeps a retry-safe orphan if the second
-    /// statement fails on a backend without multi-statement transactions.
+    /// Remove the disabled provider, its ownership and its model rules.
+    /// Callers clean up other provider-scoped auxiliary state first.
     pub async fn delete_provider(&self, id: &str) -> Result<(), &'static str> {
         self.delete_provider_protocols(id).await?;
         self.delete_provider_priorities(id).await?;
@@ -1749,35 +1749,11 @@ impl Database {
         self.delete_provider_health_intervals(id).await?;
         self.delete_provider_node_bindings(id).await?;
         crate::control_plane::provider_groups::forget(self, id).await?;
-        let params = || vec![reddb_client::Value::Text(id.to_owned())];
         match self {
-            Self::Sql(pool) => {
-                let mut transaction = pool
-                    .begin()
-                    .await
-                    .map_err(|_| "cannot delete provider configuration")?;
-                sqlx::query(DELETE_PROVIDER)
-                    .bind(id)
-                    .execute(&mut *transaction)
-                    .await
-                    .map_err(|_| "cannot delete provider configuration")?;
-                sqlx::query(DELETE_PROVIDER_OWNERSHIP)
-                    .bind(id)
-                    .execute(&mut *transaction)
-                    .await
-                    .map_err(|_| "cannot delete provider configuration")?;
-                transaction
-                    .commit()
-                    .await
-                    .map_err(|_| "cannot delete provider configuration")?;
-            }
-            Self::Remote(_) => {
-                self.remote_query(DELETE_PROVIDER, &params()).await?;
-                self.remote_query(DELETE_PROVIDER_OWNERSHIP, &params())
-                    .await?;
-            }
+            Self::Sql(_) | Self::Remote(_) => self.delete_provider_with_model_rules(id).await?,
             #[cfg(feature = "reddb-embedded")]
             Self::Embedded { db, .. } => {
+                let params = || vec![reddb_client::Value::Text(id.to_owned())];
                 db.query_with(DELETE_PROVIDER, params())
                     .await
                     .map_err(|_| "cannot delete provider configuration")?;

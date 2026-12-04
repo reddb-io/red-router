@@ -24,9 +24,17 @@ The same local HTTP fixture passed on standalone SQLite, PostgreSQL 18.6 and Red
 
 The same compiled daemon also passed the three independent HTTP fixtures for request logs, native token and spending quotas, and managed usage exports, each against a fresh PostgreSQL 18.6 database and a fresh RedDB 1.48.4 database.
 
+## Provider model rules
+
+The existing provider management endpoint and dashboard editor load and save model exclusion rules through the configured backend. The repository verifies the provider revision and tenant before accepting a rule update. The rule revision is compared within the write transaction, and provider purge removes rules, ownership and the provider row together. The existing control snapshot refresh picks up rule changes from other replicas.
+
+Direct SQL checks passed on SQLite, PostgreSQL 18.6 and RedDB 1.48.4. They covered schema setup, ownership lookup, stale revision rejection, rollback and deletion. The gateway fixture in `tests/cases/provider_rules.rs` exercises direct, alias and combo routing, replica convergence, reopening the database and a rules edit racing with provider purge. The full gateway test on the new build is pending.
+
 ## Files and batches
 
 `/v1/files` and `/v1/batches` are registered. Their tables and indexes are initialized in the SQLite schema block, and the repositories acquire a SQLx pool. On a fresh PostgreSQL database, there is no router-created schema for these routes. The RedWire connection cannot provide the SQLx pool required by the handlers. The legacy dashboard links `/dashboard/batch` and `/dashboard/batch/files` currently have no Rust SPA page.
+
+A direct RedWire check on RedDB 1.48.4 inserted a binary parameter into a native `BLOB` and read back the exact bytes as hex. A RedDB file repository can preserve the binary column and decode that wire representation at its boundary. The PostgreSQL repository can bind the bytes to `BYTEA`. The existing SQLite schema already stores a `BLOB`.
 
 The remaining contract includes file owner visibility and content, batch validation and creation, exclusive item execution across replicas, terminal state and output/error files, cancel, cleanup and recovery after restart. Establish the headless contract across the three databases before wiring the dashboard to it.
 
