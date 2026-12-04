@@ -423,8 +423,11 @@ pub async fn spawn_from_env(database: &Arc<Database>) -> Result<bool, &'static s
             return Err("BigQuery audit and usage tables must be distinct");
         }
     }
-    if !database.supports_audit_sink_leases() {
-        return Err("BigQuery export relay requires SQLite or PostgreSQL");
+    if audit_config.is_some() && database.sql_pool().is_none() {
+        return Err("BigQuery audit export relay requires SQLite or PostgreSQL");
+    }
+    if usage_config.is_some() && !database.supports_audit_sink_leases() {
+        return Err("BigQuery usage export relay requires SQLite, PostgreSQL or remote RedDB");
     }
     if usage_config.is_some() {
         database.usage_export_events(0, "", 1).await?;
@@ -559,7 +562,7 @@ impl ManagedUsageRelay {
         if interval.is_zero() || interval > Duration::from_secs(3_600) {
             return Err("invalid usage export interval");
         }
-        let sink_id = format!("managed-{}", record.id);
+        let sink_id = crate::usage_outbox::managed_sink_id(&record.id);
         let window_sec = match record.mode.as_str() {
             "instant" if record.window_sec == 0 => None,
             "window" if record.window_sec > 0 => Some(record.window_sec),
@@ -2003,7 +2006,7 @@ pub fn spawn_persisted_usage(
     allow_private: bool,
 ) -> Result<(), &'static str> {
     if !database.supports_audit_sink_leases() {
-        return Err("managed usage export requires SQLite or PostgreSQL");
+        return Err("managed usage export requires SQLite, PostgreSQL or remote RedDB");
     }
     let weak = Arc::downgrade(database);
     let encryption_key = Zeroizing::new(encryption_key.to_owned());
@@ -2085,7 +2088,8 @@ fn spawn_managed_usage(
             if !current.is_some_and(|item| item.enabled && item.revision == revision) {
                 return;
             }
-            if let Err(error) = drain_managed_usage_once(&database, &relay, &owner).await {
+            if let Err(error) = drain_managed_usage_once(&database, &relay, revision, &owner).await
+            {
                 eprintln!("Rust managed usage export failed: {error}");
             }
         }
@@ -2239,11 +2243,18 @@ async fn drain_usage_once(
 async fn drain_managed_usage_once(
     database: &Database,
     relay: &ManagedUsageRelay,
+    revision: i64,
     owner: &str,
 ) -> Result<(), &'static str> {
     let now = unix_time_ms()?;
     if !database
-        .acquire_audit_sink_lease(&relay.sink_id, owner, now, now.saturating_add(LEASE_MS))
+        .acquire_managed_usage_lease(
+            &relay.export_id,
+            revision,
+            owner,
+            now,
+            now.saturating_add(LEASE_MS),
+        )
         .await?
     {
         return Ok(());
@@ -2293,11 +2304,8 @@ async fn drain_managed_usage_once(
             } else {
                 // Legacy commitUsageBatch: the page's deliveries and the
                 // cursor move together, whatever the destination does next.
-                let pool = database
-                    .sql_pool()
-                    .ok_or("managed usage export requires SQLite storage")?;
                 crate::usage_outbox::commit(
-                    pool,
+                    database,
                     &relay.export_id,
                     &relay.sink_id,
                     owner,
@@ -2310,11 +2318,8 @@ async fn drain_managed_usage_once(
             }
         }
         if !matches!(relay.transport, ManagedUsageTransport::BigQuery(_)) {
-            let pool = database
-                .sql_pool()
-                .ok_or("managed usage export requires SQLite storage")?;
             crate::usage_outbox::dispatch(
-                pool,
+                database,
                 &relay.export_id,
                 unix_time_ms()?,
                 |id, payload| async move { relay.send_payload(&id, payload.as_bytes()).await },
@@ -2340,11 +2345,8 @@ pub(crate) async fn retry_usage_delivery(
     allow_private: bool,
     delivery_id: &str,
 ) -> Result<crate::usage_outbox::Retry, &'static str> {
-    let pool = database
-        .sql_pool()
-        .ok_or("managed usage export requires SQLite storage")?;
     crate::usage_outbox::retry(
-        pool,
+        database,
         &record.id,
         delivery_id,
         unix_time_ms()?,

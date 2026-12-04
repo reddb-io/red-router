@@ -2,6 +2,7 @@
 //!
 //! Each process selects one database authority; connection errors never fall
 //! back. Provider credentials are accepted here only as encrypted ciphertext.
+use crate::usage_store::{transaction, Dialect, Query, Session, UsageRow};
 #[path = "payload_rules_storage.rs"]
 mod payload_rules_storage;
 #[path = "provider_models_storage.rs"]
@@ -190,6 +191,10 @@ const READ_AUDIT_SINK_CURSOR: &str = "SELECT sink_id, cursor_created_at_unix_ms,
 const ACQUIRE_AUDIT_SINK_LEASE: &str = "INSERT INTO redrouter_control_audit_sink_cursors (sink_id, cursor_created_at_unix_ms, cursor_event_id, lease_owner, lease_until_unix_ms, revision) VALUES ($1,0,'',$2,$3,$4) ON CONFLICT (sink_id) DO UPDATE SET lease_owner = $2, lease_until_unix_ms = $3, revision = $4 WHERE redrouter_control_audit_sink_cursors.lease_until_unix_ms <= $4 OR redrouter_control_audit_sink_cursors.lease_owner = $2";
 const ADVANCE_AUDIT_SINK_CURSOR: &str = "UPDATE redrouter_control_audit_sink_cursors SET cursor_created_at_unix_ms = $3, cursor_event_id = $4, revision = $5 WHERE sink_id = $1 AND lease_owner = $2 AND lease_until_unix_ms > $5 AND (cursor_created_at_unix_ms < $3 OR (cursor_created_at_unix_ms = $3 AND cursor_event_id < $4))";
 const RELEASE_AUDIT_SINK_LEASE: &str = "UPDATE redrouter_control_audit_sink_cursors SET lease_owner = '', lease_until_unix_ms = 0, revision = $3 WHERE sink_id = $1 AND lease_owner = $2";
+const INSERT_AUDIT_SINK_LEASE_REDDB: &str = "INSERT INTO redrouter_control_audit_sink_cursors (sink_id, cursor_created_at_unix_ms, cursor_event_id, lease_owner, lease_until_unix_ms, revision) VALUES ($1,0,'',$2,$3,$4) ON CONFLICT (sink_id) DO NOTHING";
+const UPDATE_AUDIT_SINK_LEASE_REDDB: &str = "UPDATE redrouter_control_audit_sink_cursors SET lease_owner = $2, lease_until_unix_ms = $3, revision = $4 WHERE sink_id = $1 AND (lease_until_unix_ms <= $4 OR lease_owner = $2)";
+const DELETE_AUDIT_SINK_CURSOR: &str =
+    "DELETE FROM redrouter_control_audit_sink_cursors WHERE sink_id = $1";
 const CREATE_CLIENT_KEY_OWNERSHIP: &str = "CREATE TABLE IF NOT EXISTS redrouter_control_client_key_ownership (key_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, created_by TEXT NOT NULL, revision BIGINT NOT NULL)";
 const LIST_CLIENT_KEY_OWNERSHIP: &str = "SELECT key_id, tenant_id, created_by, revision FROM redrouter_control_client_key_ownership ORDER BY key_id ASC";
 const UPSERT_CLIENT_KEY_OWNERSHIP: &str = "INSERT INTO redrouter_control_client_key_ownership (key_id, tenant_id, created_by, revision) VALUES ($1,$2,$3,$4) ON CONFLICT (key_id) DO UPDATE SET tenant_id = $2, created_by = $3, revision = $4";
@@ -802,9 +807,63 @@ async fn begin_client_key_update(
     unreachable!("bounded transaction acquisition")
 }
 
+pub(crate) fn audit_sink_scope(sink_id: &str) -> String {
+    format!("audit-sink:{sink_id}")
+}
+
+async fn acquire_sink_lease(
+    db: &mut Session,
+    sink_id: &str,
+    owner: &str,
+    now_unix_ms: i64,
+    lease_until_unix_ms: i64,
+) -> Result<bool, &'static str> {
+    let write = |sql| {
+        Query::new(sql)
+            .bind(sink_id)
+            .bind(owner)
+            .bind(lease_until_unix_ms)
+            .bind(now_unix_ms)
+    };
+    let statement = if db.dialect() == Dialect::Red {
+        // RedDB does not parse a predicate on the conflict update. The caller's
+        // transaction holds the sink lock across the insert and guarded update.
+        if write(INSERT_AUDIT_SINK_LEASE_REDDB).execute(db).await? == 1 {
+            return Ok(true);
+        }
+        UPDATE_AUDIT_SINK_LEASE_REDDB
+    } else {
+        ACQUIRE_AUDIT_SINK_LEASE
+    };
+    Ok(write(statement).execute(db).await? == 1)
+}
+
+pub(crate) async fn advance_sink_cursor(
+    db: &mut Session,
+    sink_id: &str,
+    owner: &str,
+    created_at_unix_ms: i64,
+    event_id: &str,
+    now_unix_ms: i64,
+) -> Result<(), &'static str> {
+    let affected = Query::new(ADVANCE_AUDIT_SINK_CURSOR)
+        .bind(sink_id)
+        .bind(owner)
+        .bind(created_at_unix_ms)
+        .bind(event_id)
+        .bind(now_unix_ms)
+        .execute(db)
+        .await
+        .map_err(|_| "cannot advance audit sink cursor")?;
+    if affected != 1 {
+        return Err("audit sink lease lost");
+    }
+    Ok(())
+}
+
 impl Database {
     pub fn supports_audit_sink_leases(&self) -> bool {
-        matches!(self, Self::Sql(_))
+        matches!(self, Self::Sql(_) | Self::Remote(_))
     }
 
     /// URL is kept private: errors never include driver messages or credentials.
@@ -1076,7 +1135,15 @@ impl Database {
                 ] {
                     db.remote_schema_query(statement).await?;
                 }
-                db.remote_schema_query(CREATE_USAGE_EXPORTS).await?;
+                for statement in [
+                    CREATE_USAGE_EXPORTS,
+                    crate::usage_outbox::CREATE_REDDB,
+                    crate::usage_outbox::CREATE_DUE_INDEX,
+                    "CREATE INDEX IF NOT EXISTS redrouter_usage_ledger_export_order ON redrouter_usage_ledger (created_at_unix_ms, event_id)",
+                    "CREATE INDEX IF NOT EXISTS redrouter_usage_export_deliveries_history ON redrouter_usage_export_deliveries (export_id, created_at_unix_ms, id)",
+                ] {
+                    db.remote_schema_query(statement).await?;
+                }
                 db.remote_schema_query(CREATE_CLIENT_KEY_OWNERSHIP).await?;
                 db.remote_schema_query(CREATE_CLIENT_KEY_QUOTAS).await?;
                 db.remote_schema_query(CREATE_COMBOS).await?;
@@ -2777,18 +2844,40 @@ impl Database {
         now_unix_ms: i64,
         lease_until_unix_ms: i64,
     ) -> Result<bool, &'static str> {
-        let Self::Sql(pool) = self else {
-            return Err("audit sink leases require SQLite or PostgreSQL");
-        };
-        let result = sqlx::query(ACQUIRE_AUDIT_SINK_LEASE)
-            .bind(sink_id)
-            .bind(owner)
-            .bind(lease_until_unix_ms)
-            .bind(now_unix_ms)
-            .execute(pool)
-            .await
-            .map_err(|_| "cannot acquire audit sink lease")?;
-        Ok(result.rows_affected() == 1)
+        if matches!(self, Self::Remote(_)) {
+            return transaction!(self, &audit_sink_scope(sink_id), async |db| {
+                acquire_sink_lease(db, sink_id, owner, now_unix_ms, lease_until_unix_ms).await
+            })
+            .await;
+        }
+        let mut db = Session::read(self).await?;
+        acquire_sink_lease(&mut db, sink_id, owner, now_unix_ms, lease_until_unix_ms).await
+    }
+
+    pub(crate) async fn acquire_managed_usage_lease(
+        &self,
+        export_id: &str,
+        revision: i64,
+        owner: &str,
+        now_unix_ms: i64,
+        lease_until_unix_ms: i64,
+    ) -> Result<bool, &'static str> {
+        let sink_id = crate::usage_outbox::managed_sink_id(export_id);
+        transaction!(self, &audit_sink_scope(&sink_id), async |db| {
+            // A worker may have read its old configuration just before deletion.
+            // Check the revision under the same lock used to delete the cursor.
+            let active = Query::new("SELECT id FROM redrouter_control_usage_exports WHERE id = $1 AND revision = $2 AND enabled = 1")
+                .bind(export_id)
+                .bind(revision)
+                .fetch_optional(db)
+                .await?
+                .is_some();
+            if !active {
+                return Ok(false);
+            }
+            acquire_sink_lease(db, &sink_id, owner, now_unix_ms, lease_until_unix_ms).await
+        })
+        .await
     }
 
     pub async fn usage_export_events(
@@ -2800,20 +2889,44 @@ impl Database {
         if !(1..=500).contains(&limit) || after_created_at_unix_ms < 0 {
             return Err("invalid usage export cursor");
         }
-        let Self::Sql(pool) = self else {
-            return Err("usage export requires SQL storage");
-        };
-        let limit = i64::try_from(limit).map_err(|_| "invalid usage export cursor")?;
-        sqlx::query("SELECT event_id,created_at_unix_ms,tenant_id,key_id,CASE WHEN key_name = '' THEN key_id ELSE key_name END AS key_name,end_user,CAST(tags_json AS TEXT) AS tags_json,provider,model,usage_kind,search_units,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,CAST(pricing_snapshot AS TEXT) AS pricing_snapshot FROM redrouter_usage_ledger WHERE created_at_unix_ms > $1 OR (created_at_unix_ms = $1 AND event_id > $2) ORDER BY created_at_unix_ms ASC,event_id ASC LIMIT $3")
+        let mut db = Session::read(self).await?;
+        let dialect = db.dialect();
+        let tags = dialect.json_column("tags_json");
+        let pricing = dialect.json_column("pricing_snapshot");
+        let projection = format!("SELECT event_id,created_at_unix_ms,tenant_id,key_id,key_name,end_user,{tags},provider,model,usage_kind,search_units,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,{pricing} FROM redrouter_usage_ledger");
+        let order = "ORDER BY created_at_unix_ms ASC,event_id ASC";
+        let limit = limit as i64;
+        let rows = if dialect == Dialect::Red {
+            // Keep each RedDB range anchored on the export order index. Equal
+            // timestamps precede every newer row, so the second fetch can stop
+            // at the remaining page size.
+            let mut rows = Query::new(format!(
+                "{projection} WHERE created_at_unix_ms = $1 AND event_id > $2 {order} LIMIT $3"
+            ))
             .bind(after_created_at_unix_ms)
             .bind(after_event_id)
             .bind(limit)
-            .fetch_all(pool)
-            .await
-            .map_err(|_| "cannot read usage export events")?
-            .iter()
-            .map(read_sql_usage_export_event)
-            .collect()
+            .fetch_all(&mut db)
+            .await?;
+            let remaining = limit - rows.len() as i64;
+            if remaining > 0 {
+                rows.extend(
+                    Query::new(format!(
+                        "{projection} WHERE created_at_unix_ms > $1 {order} LIMIT $2"
+                    ))
+                    .bind(after_created_at_unix_ms)
+                    .bind(remaining)
+                    .fetch_all(&mut db)
+                    .await?,
+                );
+            }
+            rows
+        } else {
+            Query::new(format!("{projection} WHERE created_at_unix_ms > $1 OR (created_at_unix_ms = $1 AND event_id > $2) {order} LIMIT $3"))
+                .bind(after_created_at_unix_ms).bind(after_event_id).bind(limit)
+                .fetch_all(&mut db).await?
+        };
+        rows.iter().map(read_usage_export_event).collect()
     }
 
     pub async fn usage_exports(&self) -> Result<Vec<StoredUsageExport>, &'static str> {
@@ -2877,8 +2990,12 @@ impl Database {
                 }
             }
             Self::Remote(_) => {
-                self.remote_query(UPSERT_USAGE_EXPORT, &usage_export_params(export, enabled))
+                let result = self
+                    .remote_query(UPSERT_USAGE_EXPORT, &usage_export_params(export, enabled))
                     .await?;
+                if result.affected != 1 {
+                    return Err("usage export identifier collision");
+                }
             }
             #[cfg(feature = "reddb-embedded")]
             Self::Embedded { db, .. } => {
@@ -2924,6 +3041,19 @@ impl Database {
                     return Err("usage export revision mismatch");
                 }
             }
+            Self::Remote(_) => {
+                let mut params = usage_export_params(export, enabled);
+                params.push(reddb_client::Value::Int(expected_revision));
+                if self
+                    .remote_query(UPDATE_USAGE_EXPORT, &params)
+                    .await?
+                    .affected
+                    != 1
+                {
+                    return Err("usage export revision mismatch");
+                }
+            }
+            #[cfg(feature = "reddb-embedded")]
             _ => return Err("usage export updates currently require SQL storage"),
         }
         Ok(())
@@ -2934,29 +3064,35 @@ impl Database {
         id: &str,
         expected_revision: i64,
     ) -> Result<bool, &'static str> {
-        let existed = self
-            .usage_exports()
-            .await?
-            .iter()
-            .any(|export| export.id == id);
-        if !existed {
-            return Ok(false);
-        }
-        match self {
-            Self::Sql(pool) => {
-                let result = sqlx::query(DELETE_USAGE_EXPORT)
-                    .bind(id)
-                    .bind(expected_revision)
-                    .execute(pool)
-                    .await
-                    .map_err(|_| "cannot delete usage export configuration")?;
-                if result.rows_affected() != 1 {
-                    return Err("usage export revision mismatch");
-                }
+        let sink_id = crate::usage_outbox::managed_sink_id(id);
+        transaction!(self, &audit_sink_scope(&sink_id), async |db| {
+            let affected = Query::new(DELETE_USAGE_EXPORT)
+                .bind(id)
+                .bind(expected_revision)
+                .execute(db)
+                .await
+                .map_err(|_| "cannot delete usage export configuration")?;
+            if affected == 0 {
+                let exists =
+                    Query::new("SELECT id FROM redrouter_control_usage_exports WHERE id = $1")
+                        .bind(id)
+                        .fetch_optional(db)
+                        .await?
+                        .is_some();
+                return if exists {
+                    Err("usage export revision mismatch")
+                } else {
+                    Ok(false)
+                };
             }
-            _ => return Err("usage export deletion currently requires SQL storage"),
-        }
-        Ok(true)
+            crate::usage_outbox::delete_deliveries(db, id).await?;
+            Query::new(DELETE_AUDIT_SINK_CURSOR)
+                .bind(&sink_id)
+                .execute(db)
+                .await?;
+            Ok(true)
+        })
+        .await
     }
 
     pub async fn advance_audit_sink_cursor(
@@ -2984,22 +3120,29 @@ impl Database {
         event_id: &str,
         now_unix_ms: i64,
     ) -> Result<(), &'static str> {
-        let Self::Sql(pool) = self else {
-            return Err("audit sink cursors require SQLite or PostgreSQL");
-        };
-        let result = sqlx::query(ADVANCE_AUDIT_SINK_CURSOR)
-            .bind(sink_id)
-            .bind(owner)
-            .bind(created_at_unix_ms)
-            .bind(event_id)
-            .bind(now_unix_ms)
-            .execute(pool)
-            .await
-            .map_err(|_| "cannot advance audit sink cursor")?;
-        if result.rows_affected() != 1 {
-            return Err("audit sink lease lost");
+        if matches!(self, Self::Remote(_)) {
+            return transaction!(self, &audit_sink_scope(sink_id), async |db| {
+                advance_sink_cursor(
+                    db,
+                    sink_id,
+                    owner,
+                    created_at_unix_ms,
+                    event_id,
+                    now_unix_ms,
+                )
+                .await
+            })
+            .await;
         }
-        Ok(())
+        advance_sink_cursor(
+            &mut Session::read(self).await?,
+            sink_id,
+            owner,
+            created_at_unix_ms,
+            event_id,
+            now_unix_ms,
+        )
+        .await
     }
 
     pub async fn release_audit_sink_lease(
@@ -3008,17 +3151,22 @@ impl Database {
         owner: &str,
         now_unix_ms: i64,
     ) -> Result<(), &'static str> {
-        let Self::Sql(pool) = self else {
-            return Err("audit sink leases require SQLite or PostgreSQL");
+        let release = || {
+            Query::new(RELEASE_AUDIT_SINK_LEASE)
+                .bind(sink_id)
+                .bind(owner)
+                .bind(now_unix_ms)
         };
-        sqlx::query(RELEASE_AUDIT_SINK_LEASE)
-            .bind(sink_id)
-            .bind(owner)
-            .bind(now_unix_ms)
-            .execute(pool)
+        if matches!(self, Self::Remote(_)) {
+            return transaction!(self, &audit_sink_scope(sink_id), async |db| {
+                release().execute(db).await.map(|_| ())
+            })
+            .await;
+        }
+        release()
+            .execute(&mut Session::read(self).await?)
             .await
-            .map_err(|_| "cannot release audit sink lease")?;
-        Ok(())
+            .map(|_| ())
     }
 
     pub async fn client_keys(&self) -> Result<Vec<StoredClientKey>, &'static str> {
@@ -6733,27 +6881,25 @@ fn read_sql_audit_sink_cursor(
     })
 }
 
-fn read_sql_usage_export_event(
-    row: &sqlx::any::AnyRow,
-) -> Result<StoredUsageExportEvent, &'static str> {
-    let text = |name| -> Result<String, &'static str> {
-        row.try_get(name).map_err(|_| "invalid usage export event")
+fn read_usage_export_event(row: &UsageRow) -> Result<StoredUsageExportEvent, &'static str> {
+    let text = |name| {
+        row.get::<String>(name)
+            .map_err(|_| "invalid usage export event")
     };
-    let integer = |name| -> Result<i64, &'static str> {
-        row.try_get(name).map_err(|_| "invalid usage export event")
+    let integer = |name| {
+        row.get::<i64>(name)
+            .map_err(|_| "invalid usage export event")
     };
     let pricing_known = integer("pricing_known")?;
     if !matches!(pricing_known, 0 | 1) {
         return Err("invalid usage export event");
     }
-    let pricing_snapshot: Option<String> = row
-        .try_get("pricing_snapshot")
-        .map_err(|_| "invalid usage export event")?;
+    let pricing_snapshot: Option<String> = row.get("pricing_snapshot")?;
     if (pricing_known == 1) != pricing_snapshot.is_some() {
         return Err("invalid usage export event");
     }
     let end_user: Option<String> = row
-        .try_get("end_user")
+        .get("end_user")
         .map_err(|_| "invalid usage export event")?;
     let tags = serde_json::from_str::<Vec<String>>(&text("tags_json")?)
         .map_err(|_| "invalid usage export event")?;
@@ -6765,12 +6911,18 @@ fn read_sql_usage_export_event(
     {
         return Err("invalid usage export event");
     }
+    let key_id = text("key_id")?;
+    let key_name = text("key_name")?;
     Ok(StoredUsageExportEvent {
         event_id: text("event_id")?,
         created_at_unix_ms: integer("created_at_unix_ms")?,
         tenant_id: text("tenant_id")?,
-        key_id: text("key_id")?,
-        key_name: text("key_name")?,
+        key_name: if key_name.is_empty() {
+            key_id.clone()
+        } else {
+            key_name
+        },
+        key_id,
         end_user,
         tags,
         provider: text("provider")?,

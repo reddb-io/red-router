@@ -30,7 +30,7 @@ regress = "=0.12.0"
 # Exact o200k token counts for Codex (legacy js-tiktoken in tiktokenCounter).
 tiktoken-rs = "=0.12.1"
 percent-encoding = "2"
-reddb-io-client = { version = "=1.48.3", default-features = false, features = ["redwire-tls"] }
+reddb-io-client = { version = "=1.48.4", default-features = false, features = ["redwire-tls"] }
 serde_json = { version = "1", features = ["raw_value"] }
 serde = { version = "1", features = ["derive"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "sqlite", "postgres", "any"] }

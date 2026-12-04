@@ -10463,9 +10463,10 @@ impl ControlPlane {
         tenant_id: Option<&str>,
     ) -> Result<Vec<serde_json::Value>, &'static str> {
         let keys = self.0.database.client_keys().await?;
-        let stats = match self.0.database.sql_pool() {
-            Some(pool) => crate::usage_outbox::stats(pool).await?,
-            None => HashMap::new(),
+        let stats = if self.0.database.supports_audit_sink_leases() {
+            crate::usage_outbox::stats(&self.0.database).await?
+        } else {
+            HashMap::new()
         };
         self.0
             .database
@@ -10514,10 +10515,10 @@ impl ControlPlane {
         if self.usage_export_record(id, tenant_id).await?.is_none() {
             return Ok(None);
         }
-        let Some(pool) = self.0.database.sql_pool() else {
+        if !self.0.database.supports_audit_sink_leases() {
             return Ok(Some((Vec::new(), 0)));
-        };
-        crate::usage_outbox::page(pool, id, status, limit, offset)
+        }
+        crate::usage_outbox::page(&self.0.database, id, status, limit, offset)
             .await
             .map(Some)
     }
@@ -10689,8 +10690,8 @@ impl ControlPlane {
         enabled: bool,
         current: Option<&StoredUsageExport>,
     ) -> Result<StoredUsageExport, &'static str> {
-        if self.0.database.sql_pool().is_none() {
-            return Err("managed usage exports require SQLite or PostgreSQL storage");
+        if !self.0.database.supports_audit_sink_leases() {
+            return Err("managed usage exports require SQLite, PostgreSQL or remote RedDB");
         }
         validate_id(id)?;
         validate_id(&tenant_id)?;
@@ -11243,12 +11244,13 @@ impl ControlPlane {
             return Err("usage export tenant is unavailable");
         }
         let before = usage_export_view(&current, &self.0.database.client_keys().await?)?;
-        self.0
+        if !self
+            .0
             .database
             .delete_usage_export(id, current.revision)
-            .await?;
-        if let Some(pool) = self.0.database.sql_pool() {
-            crate::usage_outbox::delete_export(pool, id).await?;
+            .await?
+        {
+            return Ok(false);
         }
         self.record_audit_event(
             AuditContext {

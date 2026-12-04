@@ -11,11 +11,17 @@
 //! failed attempt marks the delivery dead. Delivered and dead rows stay until
 //! their export is deleted, as in the legacy store.
 
+use crate::{
+    storage::Database,
+    usage_store::{transaction, Dialect, Query, Session},
+};
 use serde::Serialize;
-use sqlx::AnyPool;
 use std::collections::HashMap;
 
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_usage_export_deliveries (export_id TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, attempts BIGINT NOT NULL, next_attempt_at_unix_ms BIGINT, lease_until_unix_ms BIGINT, last_error TEXT, delivered_at_unix_ms BIGINT, created_at_unix_ms BIGINT NOT NULL, PRIMARY KEY (export_id, id))";
+// RedDB has inline primary keys. Keep the external event ID stable and encode
+// its export namespace in a separate, unambiguous internal key.
+pub(crate) const CREATE_REDDB: &str = "CREATE TABLE IF NOT EXISTS redrouter_usage_export_deliveries (delivery_key TEXT PRIMARY KEY, export_id TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, attempts BIGINT NOT NULL, next_attempt_at_unix_ms BIGINT, lease_until_unix_ms BIGINT, last_error TEXT, delivered_at_unix_ms BIGINT, created_at_unix_ms BIGINT NOT NULL)";
 pub(crate) const CREATE_DUE_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_usage_export_deliveries_due ON redrouter_usage_export_deliveries (export_id, status, next_attempt_at_unix_ms)";
 
 /// Legacy `BACKOFF_SECONDS`.
@@ -75,7 +81,7 @@ pub(crate) struct NewDelivery {
 /// while this worker still holds the export lease.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn commit(
-    pool: &AnyPool,
+    database: &Database,
     export_id: &str,
     sink_id: &str,
     owner: &str,
@@ -84,38 +90,23 @@ pub(crate) async fn commit(
     deliveries: &[NewDelivery],
     now_unix_ms: i64,
 ) -> Result<(), &'static str> {
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|_| "cannot commit usage deliveries")?;
-    for delivery in deliveries {
-        sqlx::query("INSERT INTO redrouter_usage_export_deliveries (export_id, id, payload, status, attempts, next_attempt_at_unix_ms, created_at_unix_ms) VALUES ($1, $2, $3, 'pending', 0, $4, $4) ON CONFLICT (export_id, id) DO NOTHING")
-            .bind(export_id)
-            .bind(&delivery.id)
-            .bind(&delivery.payload)
-            .bind(now_unix_ms)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|_| "cannot commit usage deliveries")?;
-    }
-    let advanced = sqlx::query("UPDATE redrouter_control_audit_sink_cursors SET cursor_created_at_unix_ms = $3, cursor_event_id = $4, revision = $5 WHERE sink_id = $1 AND lease_owner = $2 AND lease_until_unix_ms > $5 AND (cursor_created_at_unix_ms < $3 OR (cursor_created_at_unix_ms = $3 AND cursor_event_id < $4))")
-        .bind(sink_id)
-        .bind(owner)
-        .bind(cursor_created_at_unix_ms)
-        .bind(cursor_event_id)
-        .bind(now_unix_ms)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|_| "cannot commit usage deliveries")?
-        .rows_affected();
-    if advanced != 1 {
-        // Dropping the transaction rolls the deliveries back.
-        return Err("audit sink lease lost");
-    }
-    transaction
-        .commit()
-        .await
-        .map_err(|_| "cannot commit usage deliveries")
+    transaction!(database, &crate::storage::audit_sink_scope(sink_id), async |db| {
+        for delivery in deliveries {
+            let query = if db.dialect() == Dialect::Red {
+                Query::new("INSERT INTO redrouter_usage_export_deliveries (export_id, id, payload, status, attempts, next_attempt_at_unix_ms, created_at_unix_ms, delivery_key) VALUES ($1, $2, $3, 'pending', 0, $4, $4, $5) ON CONFLICT (delivery_key) DO NOTHING")
+            } else {
+                Query::new("INSERT INTO redrouter_usage_export_deliveries (export_id, id, payload, status, attempts, next_attempt_at_unix_ms, created_at_unix_ms) VALUES ($1, $2, $3, 'pending', 0, $4, $4) ON CONFLICT (export_id, id) DO NOTHING")
+            };
+            let query = query.bind(export_id).bind(&delivery.id).bind(&delivery.payload).bind(now_unix_ms);
+            let query = if db.dialect() == Dialect::Red {
+                query.bind(format!("{}:{export_id}{}", export_id.len(), delivery.id))
+            } else {
+                query
+            };
+            query.execute(db).await.map_err(|_| "cannot commit usage deliveries")?;
+        }
+        crate::storage::advance_sink_cursor(db, sink_id, owner, cursor_created_at_unix_ms, cursor_event_id, now_unix_ms).await
+    }).await
 }
 
 pub(crate) struct DueDelivery {
@@ -126,58 +117,59 @@ pub(crate) struct DueDelivery {
 /// Legacy `listDueUsageDeliveries` for one export: pending deliveries whose
 /// wait is over, and claimed ones whose lease expired, oldest first.
 pub(crate) async fn due(
-    pool: &AnyPool,
+    database: &Database,
     export_id: &str,
     now_unix_ms: i64,
 ) -> Result<Vec<DueDelivery>, &'static str> {
-    let rows: Vec<(String, String)> = sqlx::query_as("SELECT id, payload FROM redrouter_usage_export_deliveries WHERE export_id = $1 AND ((status = 'pending' AND next_attempt_at_unix_ms <= $2) OR (status = 'sending' AND lease_until_unix_ms <= $2)) ORDER BY created_at_unix_ms ASC, id ASC LIMIT $3")
+    let mut db = Session::read(database).await?;
+    let rows = Query::new("SELECT id, payload FROM redrouter_usage_export_deliveries WHERE export_id = $1 AND ((status = 'pending' AND next_attempt_at_unix_ms <= $2) OR (status = 'sending' AND lease_until_unix_ms <= $2)) ORDER BY created_at_unix_ms ASC, id ASC LIMIT $3")
         .bind(export_id)
         .bind(now_unix_ms)
         .bind(DISPATCH_LIMIT)
-        .fetch_all(pool)
-        .await
-        .map_err(|_| "cannot read usage deliveries")?;
-    Ok(rows
-        .into_iter()
-        .map(|(id, payload)| DueDelivery { id, payload })
-        .collect())
+        .fetch_all(&mut db)
+        .await?;
+    rows.iter()
+        .map(|row| {
+            Ok(DueDelivery {
+                id: row.get("id")?,
+                payload: row.get("payload")?,
+            })
+        })
+        .collect()
 }
 
 /// Legacy `claimUsageDelivery`: take the delivery for one attempt. Returns
 /// the attempt count including this one, or none when it is not due anymore.
 async fn claim(
-    pool: &AnyPool,
+    database: &Database,
     export_id: &str,
     id: &str,
     now_unix_ms: i64,
     lease_until_unix_ms: i64,
 ) -> Result<Option<i64>, &'static str> {
-    let claimed = sqlx::query("UPDATE redrouter_usage_export_deliveries SET status = 'sending', lease_until_unix_ms = $3, attempts = attempts + 1 WHERE export_id = $1 AND id = $2 AND ((status = 'pending' AND next_attempt_at_unix_ms <= $4) OR (status = 'sending' AND lease_until_unix_ms <= $4))")
-        .bind(export_id)
-        .bind(id)
-        .bind(lease_until_unix_ms)
-        .bind(now_unix_ms)
-        .execute(pool)
-        .await
-        .map_err(|_| "cannot claim usage delivery")?
-        .rows_affected();
-    if claimed != 1 {
-        return Ok(None);
-    }
-    sqlx::query_scalar::<_, i64>(
-        "SELECT attempts FROM redrouter_usage_export_deliveries WHERE export_id = $1 AND id = $2",
-    )
-    .bind(export_id)
-    .bind(id)
-    .fetch_one(pool)
-    .await
-    .map(Some)
-    .map_err(|_| "cannot claim usage delivery")
+    transaction!(database, &crate::storage::audit_sink_scope(&managed_sink_id(export_id)), async |db| {
+        let claimed = Query::new("UPDATE redrouter_usage_export_deliveries SET status = 'sending', lease_until_unix_ms = $3, attempts = attempts + 1 WHERE export_id = $1 AND id = $2 AND ((status = 'pending' AND next_attempt_at_unix_ms <= $4) OR (status = 'sending' AND lease_until_unix_ms <= $4))")
+            .bind(export_id)
+            .bind(id)
+            .bind(lease_until_unix_ms)
+            .bind(now_unix_ms)
+            .execute(db)
+            .await?;
+        if claimed != 1 {
+            return Ok(None);
+        }
+        let row = Query::new("SELECT attempts FROM redrouter_usage_export_deliveries WHERE export_id = $1 AND id = $2")
+            .bind(export_id)
+            .bind(id)
+            .fetch_one(db)
+            .await?;
+        Ok(Some(row.get("attempts")?))
+    }).await
 }
 
 /// Legacy `finishUsageDelivery`, only while this attempt still holds the lease.
 async fn record(
-    pool: &AnyPool,
+    database: &Database,
     export_id: &str,
     id: &str,
     lease_until_unix_ms: i64,
@@ -192,7 +184,8 @@ async fn record(
         } => ("pending", Some(*next_attempt_at_unix_ms), None),
         Finish::Dead => ("dead", None, None),
     };
-    sqlx::query("UPDATE redrouter_usage_export_deliveries SET status = $4, next_attempt_at_unix_ms = $5, lease_until_unix_ms = NULL, last_error = $6, delivered_at_unix_ms = $7 WHERE export_id = $1 AND id = $2 AND status = 'sending' AND lease_until_unix_ms = $3")
+    let mut db = Session::read(database).await?;
+    Query::new("UPDATE redrouter_usage_export_deliveries SET status = $4, next_attempt_at_unix_ms = $5, lease_until_unix_ms = NULL, last_error = $6, delivered_at_unix_ms = $7 WHERE export_id = $1 AND id = $2 AND status = 'sending' AND lease_until_unix_ms = $3")
         .bind(export_id)
         .bind(id)
         .bind(lease_until_unix_ms)
@@ -200,7 +193,7 @@ async fn record(
         .bind(next_attempt)
         .bind(error)
         .bind(delivered_at)
-        .execute(pool)
+        .execute(&mut db)
         .await
         .map(|_| ())
         .map_err(|_| "cannot record usage delivery")
@@ -209,7 +202,7 @@ async fn record(
 /// Legacy `dispatchUsageDeliveries` for one export: attempt every due
 /// delivery once with `send`. Returns the number of attempts made.
 pub(crate) async fn dispatch<F, Fut>(
-    pool: &AnyPool,
+    database: &Database,
     export_id: &str,
     now_unix_ms: i64,
     send: F,
@@ -219,8 +212,8 @@ where
     Fut: std::future::Future<Output = Result<(), &'static str>>,
 {
     let mut attempted = 0;
-    for delivery in due(pool, export_id, now_unix_ms).await? {
-        if attempt(pool, export_id, delivery, now_unix_ms, &send)
+    for delivery in due(database, export_id, now_unix_ms).await? {
+        if attempt(database, export_id, delivery, now_unix_ms, &send)
             .await?
             .is_some()
         {
@@ -233,7 +226,7 @@ where
 /// Legacy `attemptDelivery`: claim, send and finish one delivery. None when
 /// another worker holds it.
 async fn attempt<F, Fut>(
-    pool: &AnyPool,
+    database: &Database,
     export_id: &str,
     delivery: DueDelivery,
     now_unix_ms: i64,
@@ -244,14 +237,14 @@ where
     Fut: std::future::Future<Output = Result<(), &'static str>>,
 {
     let lease_until = now_unix_ms.saturating_add(LEASE_MS);
-    let Some(attempts) = claim(pool, export_id, &delivery.id, now_unix_ms, lease_until).await?
+    let Some(attempts) = claim(database, export_id, &delivery.id, now_unix_ms, lease_until).await?
     else {
         return Ok(None);
     };
     let outcome = send(delivery.id.clone(), delivery.payload).await;
     let state = finish(attempts, outcome, now_unix_ms);
     record(
-        pool,
+        database,
         export_id,
         &delivery.id,
         lease_until,
@@ -277,7 +270,7 @@ pub(crate) enum Retry {
 /// attempt it through the same lease as the scheduled dispatch, keeping its
 /// id so the receiver can still dedupe it.
 pub(crate) async fn retry<F, Fut>(
-    pool: &AnyPool,
+    database: &Database,
     export_id: &str,
     id: &str,
     now_unix_ms: i64,
@@ -287,28 +280,30 @@ where
     F: Fn(String, String) -> Fut,
     Fut: std::future::Future<Output = Result<(), &'static str>>,
 {
-    let current: Option<(String, String)> = sqlx::query_as(
+    let mut db = Session::read(database).await?;
+    let current = Query::new(
         "SELECT status, payload FROM redrouter_usage_export_deliveries WHERE export_id = $1 AND id = $2",
     )
     .bind(export_id)
     .bind(id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| "cannot read usage deliveries")?;
-    let Some((status, payload)) = current else {
+    .fetch_optional(&mut db)
+    .await?;
+    let Some(current) = current else {
         return Ok(Retry::NotFound);
     };
+    let status: String = current.get("status")?;
+    let payload = current.get("payload")?;
     if status == "delivered" {
         return Ok(Retry::Delivered);
     }
-    let requeued = sqlx::query("UPDATE redrouter_usage_export_deliveries SET status = 'pending', next_attempt_at_unix_ms = $3, lease_until_unix_ms = NULL, attempts = CASE WHEN status = 'dead' THEN 0 ELSE attempts END WHERE export_id = $1 AND id = $2 AND (status IN ('pending', 'dead') OR (status = 'sending' AND lease_until_unix_ms <= $3))")
+    let requeued = Query::new("UPDATE redrouter_usage_export_deliveries SET status = 'pending', next_attempt_at_unix_ms = $3, lease_until_unix_ms = NULL, attempts = CASE WHEN status = 'dead' THEN 0 ELSE attempts END WHERE export_id = $1 AND id = $2 AND (status IN ('pending', 'dead') OR (status = 'sending' AND lease_until_unix_ms <= $3))")
         .bind(export_id)
         .bind(id)
         .bind(now_unix_ms)
-        .execute(pool)
+        .execute(&mut db)
         .await
-        .map_err(|_| "cannot requeue usage delivery")?
-        .rows_affected();
+        .map_err(|_| "cannot requeue usage delivery")?;
+    drop(db);
     if requeued != 1 {
         return Ok(Retry::InFlight);
     }
@@ -317,11 +312,15 @@ where
         payload,
     };
     Ok(
-        match attempt(pool, export_id, delivery, now_unix_ms, &send).await? {
+        match attempt(database, export_id, delivery, now_unix_ms, &send).await? {
             Some(outcome) => Retry::Attempted(outcome),
             None => Retry::InFlight,
         },
     )
+}
+
+pub(crate) fn managed_sink_id(export_id: &str) -> String {
+    format!("managed-{export_id}")
 }
 
 /// Delivery counts of one export (legacy `getUsageDeliveryStats`; a claimed
@@ -333,13 +332,16 @@ pub(crate) struct Stats {
     pub(crate) dead: i64,
 }
 
-pub(crate) async fn stats(pool: &AnyPool) -> Result<HashMap<String, Stats>, &'static str> {
-    let rows: Vec<(String, String, i64)> = sqlx::query_as("SELECT export_id, status, COUNT(*) FROM redrouter_usage_export_deliveries GROUP BY export_id, status")
-        .fetch_all(pool)
-        .await
-        .map_err(|_| "cannot read usage deliveries")?;
+pub(crate) async fn stats(database: &Database) -> Result<HashMap<String, Stats>, &'static str> {
+    let mut db = Session::read(database).await?;
+    let rows = Query::new("SELECT export_id, status, COUNT(*) AS total FROM redrouter_usage_export_deliveries GROUP BY export_id, status")
+        .fetch_all(&mut db)
+        .await?;
     let mut stats = HashMap::<String, Stats>::new();
-    for (export_id, status, count) in rows {
+    for row in rows {
+        let export_id = row.get("export_id")?;
+        let status: String = row.get("status")?;
+        let count: i64 = row.get("total")?;
         let entry = stats.entry(export_id).or_default();
         match status.as_str() {
             "delivered" => entry.delivered += count,
@@ -445,7 +447,7 @@ fn view(export_id: &str, row: DeliveryRow) -> DeliveryView {
 /// Legacy `listUsageDeliveriesPage`: one page of an export's deliveries,
 /// newest first, with the total; `failed` is the dashboard name of `dead`.
 pub(crate) async fn page(
-    pool: &AnyPool,
+    database: &Database,
     export_id: &str,
     status: Option<&str>,
     limit: i64,
@@ -458,39 +460,57 @@ pub(crate) async fn page(
         ""
     };
     let total_sql = format!(
-        "SELECT COUNT(*) FROM redrouter_usage_export_deliveries WHERE export_id = $1{filter}"
+        "SELECT COUNT(*) AS total FROM redrouter_usage_export_deliveries WHERE export_id = $1{filter}"
     );
-    let mut total = sqlx::query_scalar::<_, i64>(&total_sql).bind(export_id);
-    if let Some(status) = status {
-        total = total.bind(status);
-    }
-    let total = total
-        .fetch_one(pool)
-        .await
-        .map_err(|_| "cannot read usage deliveries")?;
+    let mut db = Session::read(database).await?;
+    let total = Query::new(total_sql).bind(export_id);
+    let total = if let Some(status) = status {
+        total.bind(status)
+    } else {
+        total
+    };
+    let total = total.fetch_one(&mut db).await?.get("total")?;
     let (limit_slot, offset_slot) = if status.is_some() { (3, 4) } else { (2, 3) };
     let rows_sql = format!("SELECT id, payload, status, attempts, next_attempt_at_unix_ms, last_error, delivered_at_unix_ms, created_at_unix_ms FROM redrouter_usage_export_deliveries WHERE export_id = $1{filter} ORDER BY created_at_unix_ms DESC, id ASC LIMIT ${limit_slot} OFFSET ${offset_slot}");
-    let mut rows = sqlx::query_as::<_, DeliveryRow>(&rows_sql).bind(export_id);
-    if let Some(status) = status {
-        rows = rows.bind(status);
-    }
+    let rows = Query::new(rows_sql).bind(export_id);
+    let rows = if let Some(status) = status {
+        rows.bind(status)
+    } else {
+        rows
+    };
     let rows = rows
         .bind(limit.clamp(1, 100))
         .bind(offset.max(0))
-        .fetch_all(pool)
-        .await
-        .map_err(|_| "cannot read usage deliveries")?;
-    Ok((
-        rows.into_iter().map(|row| view(export_id, row)).collect(),
-        total,
-    ))
+        .fetch_all(&mut db)
+        .await?;
+    let views = rows
+        .iter()
+        .map(|row| {
+            Ok(view(
+                export_id,
+                (
+                    row.get("id")?,
+                    row.get("payload")?,
+                    row.get("status")?,
+                    row.get("attempts")?,
+                    row.get("next_attempt_at_unix_ms")?,
+                    row.get("last_error")?,
+                    row.get("delivered_at_unix_ms")?,
+                    row.get("created_at_unix_ms")?,
+                ),
+            ))
+        })
+        .collect::<Result<_, &'static str>>()?;
+    Ok((views, total))
 }
 
-/// Remove the deliveries of a deleted export (legacy `deleteUsageSink`).
-pub(crate) async fn delete_export(pool: &AnyPool, export_id: &str) -> Result<(), &'static str> {
-    sqlx::query("DELETE FROM redrouter_usage_export_deliveries WHERE export_id = $1")
+pub(crate) async fn delete_deliveries(
+    db: &mut Session,
+    export_id: &str,
+) -> Result<(), &'static str> {
+    Query::new("DELETE FROM redrouter_usage_export_deliveries WHERE export_id = $1")
         .bind(export_id)
-        .execute(pool)
+        .execute(db)
         .await
         .map(|_| ())
         .map_err(|_| "cannot delete usage deliveries")
@@ -499,7 +519,8 @@ pub(crate) async fn delete_export(pool: &AnyPool, export_id: &str) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::{Backend, Database};
+    use crate::storage::Backend;
+    use sqlx::AnyPool;
     use std::sync::{Arc, Mutex};
 
     #[test]
@@ -592,7 +613,7 @@ mod tests {
             .await
             .unwrap());
         commit(
-            pool,
+            &database,
             &export_id,
             &sink,
             &owner,
@@ -608,14 +629,14 @@ mod tests {
         .unwrap();
         let cursor = database.audit_sink_cursor(&sink).await.unwrap().unwrap();
         assert_eq!(cursor.cursor_event_id, event_id);
-        assert_eq!(stats(pool).await.unwrap()[&export_id].pending, 1);
+        assert_eq!(stats(&database).await.unwrap()[&export_id].pending, 1);
         assert_eq!(
-            dispatch(pool, &export_id, now + 2, |_, _| async { Ok(()) })
+            dispatch(&database, &export_id, now + 2, |_, _| async { Ok(()) })
                 .await
                 .unwrap(),
             1
         );
-        assert_eq!(stats(pool).await.unwrap()[&export_id].delivered, 1);
+        assert_eq!(stats(&database).await.unwrap()[&export_id].delivered, 1);
         database
             .release_audit_sink_lease(&sink, &owner, now + 3)
             .await
@@ -691,14 +712,14 @@ mod tests {
         )
         .await;
         assert_eq!(
-            stats(pool).await.unwrap()["export"],
+            stats(&database).await.unwrap()["export"],
             Stats {
                 pending: 1,
                 delivered: 1,
                 dead: 1
             }
         );
-        let (all, total) = page(pool, "export", None, 25, 0).await.unwrap();
+        let (all, total) = page(&database, "export", None, 25, 0).await.unwrap();
         assert_eq!(total, 3);
         // Newest first, the payload summarised.
         assert_eq!(all[0].id, "window-c");
@@ -712,31 +733,39 @@ mod tests {
         );
         assert_eq!(all[2].model.as_deref(), Some("gpt"));
         assert_eq!(all[2].created_at, "2023-11-14T22:13:20.000Z");
-        let (failed, total) = page(pool, "export", Some("failed"), 25, 0).await.unwrap();
+        let (failed, total) = page(&database, "export", Some("failed"), 25, 0)
+            .await
+            .unwrap();
         assert_eq!(
             (failed.len(), total, failed[0].id.as_str()),
             (1, 1, "event-b")
         );
-        let (second, total) = page(pool, "export", None, 1, 1).await.unwrap();
+        let (second, total) = page(&database, "export", None, 1, 1).await.unwrap();
         assert_eq!((second[0].id.as_str(), total), ("event-b", 3));
 
         let fail = |_: String, _: String| async { Err("usage webhook rejected delivery") };
         assert_eq!(
-            retry(pool, "export", "unknown", now, fail).await.unwrap(),
+            retry(&database, "export", "unknown", now, fail)
+                .await
+                .unwrap(),
             Retry::NotFound
         );
         assert_eq!(
-            retry(pool, "export", "event-a", now, fail).await.unwrap(),
+            retry(&database, "export", "event-a", now, fail)
+                .await
+                .unwrap(),
             Retry::Delivered
         );
         // A dead delivery gets a fresh budget: this failure is its first attempt.
         assert_eq!(
-            retry(pool, "export", "event-b", now + 10, fail)
+            retry(&database, "export", "event-b", now + 10, fail)
                 .await
                 .unwrap(),
             Retry::Attempted(Err("usage webhook rejected delivery"))
         );
-        let (failed, _) = page(pool, "export", Some("pending"), 25, 0).await.unwrap();
+        let (failed, _) = page(&database, "export", Some("pending"), 25, 0)
+            .await
+            .unwrap();
         let retried = failed.iter().find(|row| row.id == "event-b").unwrap();
         assert_eq!(retried.attempts, 1);
         assert_eq!(
@@ -751,13 +780,13 @@ mod tests {
             .unwrap();
         let succeed = |_: String, _: String| async { Ok(()) };
         assert_eq!(
-            retry(pool, "export", "window-c", now + 20, succeed)
+            retry(&database, "export", "window-c", now + 20, succeed)
                 .await
                 .unwrap(),
             Retry::InFlight
         );
         assert_eq!(
-            retry(pool, "export", "window-c", now + 30_000, succeed)
+            retry(&database, "export", "window-c", now + 30_000, succeed)
                 .await
                 .unwrap(),
             Retry::Attempted(Ok(()))
@@ -784,7 +813,7 @@ mod tests {
             },
         ];
         commit(
-            pool,
+            &database,
             "export",
             "managed-export",
             "worker",
@@ -811,7 +840,7 @@ mod tests {
         // Recommitting the same page keeps the stored deliveries once.
         assert_eq!(
             commit(
-                pool,
+                &database,
                 "export",
                 "managed-export",
                 "worker",
@@ -837,7 +866,7 @@ mod tests {
                 }
             }
         };
-        assert_eq!(dispatch(pool, "export", now, send).await.unwrap(), 2);
+        assert_eq!(dispatch(&database, "export", now, send).await.unwrap(), 2);
         assert_eq!(
             status(&rows(pool).await),
             [("event-a", "pending", 1), ("event-b", "dead", 1)]
@@ -852,12 +881,14 @@ mod tests {
         );
         // Nothing is due before the 30 s backoff, then a succeeds.
         assert_eq!(
-            dispatch(pool, "export", now + 29_999, send).await.unwrap(),
+            dispatch(&database, "export", now + 29_999, send)
+                .await
+                .unwrap(),
             0
         );
         let succeed = |_: String, _: String| async { Ok(()) };
         assert_eq!(
-            dispatch(pool, "export", now + 30_000, succeed)
+            dispatch(&database, "export", now + 30_000, succeed)
                 .await
                 .unwrap(),
             1
@@ -874,18 +905,20 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            dispatch(pool, "export", now + 59_999, succeed)
+            dispatch(&database, "export", now + 59_999, succeed)
                 .await
                 .unwrap(),
             0
         );
         assert_eq!(
-            dispatch(pool, "export", now + 60_000, succeed)
+            dispatch(&database, "export", now + 60_000, succeed)
                 .await
                 .unwrap(),
             1
         );
-        delete_export(pool, "export").await.unwrap();
+        delete_deliveries(&mut Session::read(&database).await.unwrap(), "export")
+            .await
+            .unwrap();
         assert!(rows(pool).await.is_empty());
     }
 }

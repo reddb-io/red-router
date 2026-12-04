@@ -1160,7 +1160,7 @@ async fn run(
         control.spawn_credential_health_sweep();
         // Legacy learnedRateLimits: learned queue caps survive a restart.
         control.spawn_learned_queue_limits();
-        if matches!(backend, Backend::Sqlite | Backend::Postgres) {
+        if db.supports_audit_sink_leases() {
             red_routerd::audit_export::spawn_persisted_usage(
                 &db,
                 encryption_key.as_str(),
