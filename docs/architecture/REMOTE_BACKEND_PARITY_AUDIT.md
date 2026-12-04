@@ -28,15 +28,19 @@ The same compiled daemon also passed the three independent HTTP fixtures for req
 
 The existing provider management endpoint and dashboard editor load and save model exclusion rules through the configured backend. The repository verifies the provider revision and tenant before accepting a rule update. The rule revision is compared within the write transaction, and provider purge removes rules, ownership and the provider row together. The existing control snapshot refresh picks up rule changes from other replicas.
 
-Direct SQL checks passed on SQLite, PostgreSQL 18.6 and RedDB 1.48.4. They covered schema setup, ownership lookup, stale revision rejection, rollback and deletion. The gateway fixture in `tests/cases/provider_rules.rs` exercises direct, alias and combo routing, replica convergence, reopening the database and a rules edit racing with provider purge. The full gateway test on the new build is pending.
+Direct SQL checks passed on SQLite, PostgreSQL 18.6 and RedDB 1.48.4. They covered schema setup, ownership lookup, stale revision rejection, rollback and deletion. The same local HTTP fixture passed on SQLite, PostgreSQL 18.6 and RedDB 1.48.4. It covered direct, alias and combo routing, replica convergence, reopening the database and a rules edit racing with provider purge.
 
 ## Files and batches
 
-`/v1/files` and `/v1/batches` are registered. Their tables and indexes are initialized in the SQLite schema block, and the repositories acquire a SQLx pool. On a fresh PostgreSQL database, there is no router-created schema for these routes. The RedWire connection cannot provide the SQLx pool required by the handlers. The legacy dashboard links `/dashboard/batch` and `/dashboard/batch/files` currently have no Rust SPA page.
+`/v1/files` and `/v1/batches` are registered. The repository now creates schemas for SQLite, PostgreSQL and RedDB. SQLite keeps its existing file and batch records, PostgreSQL stores file content as `BYTEA`, and RedDB stores each file's metadata and native `BLOB` chunks in one transaction. Batch checkpoints have a unique per-item key, and a renewable database lease lets another worker recover an abandoned batch. An interrupted item follows the existing no-replay policy after its processing checkpoint was persisted. The legacy dashboard links `/dashboard/batch` and `/dashboard/batch/files` currently have no Rust SPA page.
 
 A direct RedWire check on RedDB 1.48.4 inserted a binary parameter into a native `BLOB` and read back the exact bytes as hex. A RedDB file repository can preserve the binary column and decode that wire representation at its boundary. The PostgreSQL repository can bind the bytes to `BYTEA`. The existing SQLite schema already stores a `BLOB`.
 
-The remaining contract includes file owner visibility and content, batch validation and creation, exclusive item execution across replicas, terminal state and output/error files, cancel, cleanup and recovery after restart. Establish the headless contract across the three databases before wiring the dashboard to it.
+A follow-up RedWire check confirmed typed millisecond timestamps, owner filtering, binary readback on another connection, keyset pagination and clearing content when a file is soft-deleted. In one fixture, two files with the same timestamp matched the owner and purpose filters, and a third newer file for that owner had a different purpose. `ORDER BY uploaded_at DESC, id DESC LIMIT 1` returned the lower ID. The unbounded query and `LIMIT 2` both returned the higher ID first. Keep this fixture when porting the existing file listing, which fetches the requested page size plus one row.
+
+The local HTTP tests passed on SQLite, PostgreSQL 18.6 and RedDB 1.48.4. They covered owner-scoped upload, listing and deletion, exact download of 2 MiB + 27 bytes after reconnecting, batch output and error files, cancellation while upstream work was in flight, deletion of completed batches, and resumed execution with an expired lease and a persisted processing checkpoint. Recovery reports the interrupted line and dispatches the next line once.
+
+Direct SQL checks on PostgreSQL and RedDB covered concurrent lease acquisition and reclaim after expiration. RedDB also passed separate-session atomic publication of a multi-chunk file. For status transitions, RedDB 1.48.4 accepts bound equality comparisons joined by `OR`. The initial bound `IN` query was rejected and left a batch in `validating`. The HTTP fixture passed after the query change.
 
 ## What has passed
 

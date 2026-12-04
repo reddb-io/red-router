@@ -7,7 +7,11 @@ async fn client_keys_upload_and_read_their_own_files() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("files-api.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    exercise_files_api(Backend::Sqlite, &url).await;
+}
+
+async fn exercise_files_api(backend: Backend, url: &str) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
     let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
         .await
         .unwrap();
@@ -252,6 +256,68 @@ async fn client_keys_upload_and_read_their_own_files() {
             .status(),
         StatusCode::NOT_FOUND
     );
+
+    let binary: Vec<u8> = (0..(2 * 1024 * 1024 + 27))
+        .map(|index| (index % 251) as u8)
+        .collect();
+    let mut form = b"--file-bytes\r\nContent-Disposition: form-data; name=\"file\"; filename=\"payload.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n".to_vec();
+    form.extend_from_slice(&binary);
+    form.extend_from_slice(b"\r\n--file-bytes\r\nContent-Disposition: form-data; name=\"purpose\"\r\n\r\nuser_data\r\n--file-bytes--\r\n");
+    let response = client
+        .post(format!("{base}/v1/files"))
+        .bearer_auth(owner)
+        .header(
+            header::CONTENT_TYPE,
+            "multipart/form-data; boundary=file-bytes",
+        )
+        .body(form)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let uploaded: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(uploaded["bytes"], binary.len());
+    let binary_id = uploaded["id"].as_str().unwrap();
+    let reopened = ControlPlane::new(
+        Arc::new(Database::connect(backend, url).await.unwrap()),
+        ADMIN_KEY,
+        STORAGE_KEY,
+        false,
+    )
+    .await
+    .unwrap();
+    let (new_base, new_gateway) = gateway(reopened).await;
+    let download_url = format!("{new_base}/v1/files/{binary_id}/content");
+    let content = client
+        .get(&download_url)
+        .bearer_auth(owner)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(content.as_ref(), binary.as_slice());
+    let delete = client
+        .delete(format!("{new_base}/v1/files/{binary_id}"))
+        .bearer_auth(owner)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(delete.status(), StatusCode::OK);
+    assert_eq!(
+        client
+            .get(&download_url)
+            .bearer_auth(owner)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    new_gateway.abort();
 
     gateway_task.abort();
 }

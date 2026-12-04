@@ -13,6 +13,7 @@
 //! `BATCH_MAX_CONCURRENT` batches (default 1) run at once.
 use super::files_api::{Caller, FileRefusal};
 use super::*;
+use crate::usage_store::{Dialect, Query, Session, UsageRow};
 use axum::body::Bytes;
 use serde_json::{json, Map, Value};
 use std::sync::LazyLock;
@@ -22,6 +23,39 @@ pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_batches (i
 pub(crate) const CREATE_OWNER_INDEX: &str =
     "CREATE INDEX IF NOT EXISTS redrouter_batches_owner ON redrouter_batches (owner, created_at)";
 pub(crate) const CREATE_ITEMS: &str = "CREATE TABLE IF NOT EXISTS redrouter_batch_items (batch_id TEXT NOT NULL, line_number BIGINT NOT NULL, custom_id TEXT, status TEXT NOT NULL, result TEXT, error TEXT, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, PRIMARY KEY (batch_id, line_number))";
+
+pub(crate) const CREATE_BATCH_WORKERS: &str = "CREATE TABLE IF NOT EXISTS redrouter_batch_workers (batch_id TEXT PRIMARY KEY, holder TEXT NOT NULL, lease_until BIGINT NOT NULL)";
+pub(crate) const REDDB_SCHEMA: [&str; 5] = [
+    CREATE_BATCH_WORKERS,
+    "CREATE TABLE IF NOT EXISTS redrouter_batches (id TEXT PRIMARY KEY, owner TEXT NOT NULL, tenant_id TEXT NOT NULL, endpoint TEXT NOT NULL, completion_window TEXT NOT NULL, status TEXT NOT NULL, input_file_id TEXT NOT NULL, output_file_id TEXT, error_file_id TEXT, recorded_at BIGINT NOT NULL, in_progress_at BIGINT, expires_at BIGINT, finalizing_at BIGINT, completed_at BIGINT, failed_at BIGINT, expired_at BIGINT, cancelling_at BIGINT, cancelled_at BIGINT, total BIGINT NOT NULL, completed BIGINT NOT NULL, failed BIGINT NOT NULL, batch_metadata TEXT, errors TEXT, model TEXT, usage TEXT, output_expires_after_seconds BIGINT, output_expires_after_anchor TEXT)",
+    "CREATE INDEX IF NOT EXISTS redrouter_batches_owner ON redrouter_batches (owner, recorded_at, id)",
+    "CREATE TABLE IF NOT EXISTS redrouter_batch_items (record_id TEXT PRIMARY KEY, batch_id TEXT NOT NULL, line_number BIGINT NOT NULL, custom_id TEXT, status TEXT NOT NULL, result TEXT, error TEXT, recorded_at BIGINT NOT NULL, checkpoint_at BIGINT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS redrouter_batch_items_parent ON redrouter_batch_items (batch_id, line_number)",
+];
+
+fn batch_time(dialect: Dialect) -> &'static str {
+    if dialect == Dialect::Red {
+        "recorded_at"
+    } else {
+        "created_at"
+    }
+}
+
+fn batch_metadata(dialect: Dialect) -> &'static str {
+    if dialect == Dialect::Red {
+        "batch_metadata"
+    } else {
+        "metadata"
+    }
+}
+
+fn batch_columns(dialect: Dialect) -> &'static str {
+    if dialect == Dialect::Red {
+        r#"id, owner, tenant_id, endpoint, completion_window, status, input_file_id, output_file_id, error_file_id, recorded_at AS "created_at", in_progress_at, expires_at, finalizing_at, completed_at, failed_at, expired_at, cancelling_at, cancelled_at, total, completed, failed, batch_metadata AS "metadata", errors, model, usage, output_expires_after_seconds, output_expires_after_anchor"#
+    } else {
+        BATCH_COLUMNS
+    }
+}
 
 /// Legacy `SUPPORTED_BATCH_ENDPOINTS`.
 const LEGACY_ENDPOINTS: [&str; 7] = [
@@ -129,36 +163,35 @@ fn json_column(value: Option<String>) -> Option<Value> {
 }
 
 impl Batch {
-    fn from_row(row: &sqlx::any::AnyRow) -> Result<Self, sqlx::Error> {
-        use sqlx::Row as _;
+    fn from_row(row: &UsageRow) -> Result<Self, &'static str> {
         Ok(Self {
-            id: row.try_get("id")?,
-            owner: row.try_get("owner")?,
-            tenant_id: row.try_get("tenant_id")?,
-            endpoint: row.try_get("endpoint")?,
-            completion_window: row.try_get("completion_window")?,
-            status: row.try_get("status")?,
-            input_file_id: row.try_get("input_file_id")?,
-            output_file_id: row.try_get("output_file_id")?,
-            error_file_id: row.try_get("error_file_id")?,
-            created_at: row.try_get("created_at")?,
-            in_progress_at: row.try_get("in_progress_at")?,
-            expires_at: row.try_get("expires_at")?,
-            finalizing_at: row.try_get("finalizing_at")?,
-            completed_at: row.try_get("completed_at")?,
-            failed_at: row.try_get("failed_at")?,
-            expired_at: row.try_get("expired_at")?,
-            cancelling_at: row.try_get("cancelling_at")?,
-            cancelled_at: row.try_get("cancelled_at")?,
-            total: row.try_get("total")?,
-            completed: row.try_get("completed")?,
-            failed: row.try_get("failed")?,
-            metadata: json_column(row.try_get("metadata")?),
-            errors: json_column(row.try_get("errors")?),
-            model: row.try_get("model")?,
-            usage: json_column(row.try_get("usage")?),
-            output_expires_after_seconds: row.try_get("output_expires_after_seconds")?,
-            output_expires_after_anchor: row.try_get("output_expires_after_anchor")?,
+            id: row.get("id")?,
+            owner: row.get("owner")?,
+            tenant_id: row.get("tenant_id")?,
+            endpoint: row.get("endpoint")?,
+            completion_window: row.get("completion_window")?,
+            status: row.get("status")?,
+            input_file_id: row.get("input_file_id")?,
+            output_file_id: row.get("output_file_id")?,
+            error_file_id: row.get("error_file_id")?,
+            created_at: row.get("created_at")?,
+            in_progress_at: row.get("in_progress_at")?,
+            expires_at: row.get("expires_at")?,
+            finalizing_at: row.get("finalizing_at")?,
+            completed_at: row.get("completed_at")?,
+            failed_at: row.get("failed_at")?,
+            expired_at: row.get("expired_at")?,
+            cancelling_at: row.get("cancelling_at")?,
+            cancelled_at: row.get("cancelled_at")?,
+            total: row.get("total")?,
+            completed: row.get("completed")?,
+            failed: row.get("failed")?,
+            metadata: json_column(row.get("metadata")?),
+            errors: json_column(row.get("errors")?),
+            model: row.get("model")?,
+            usage: json_column(row.get("usage")?),
+            output_expires_after_seconds: row.get("output_expires_after_seconds")?,
+            output_expires_after_anchor: row.get("output_expires_after_anchor")?,
         })
     }
 
@@ -377,25 +410,23 @@ impl Progress {
 }
 
 impl ControlPlane {
-    fn batch_pool(&self) -> Result<&sqlx::AnyPool, FileRefusal> {
-        self.0.database.sql_pool().ok_or(FileRefusal(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Batches require SQL storage",
-        ))
+    async fn batch_session(&self) -> Result<Session, FileRefusal> {
+        Session::read(&self.0.database)
+            .await
+            .map_err(|_| unavailable())
     }
 
     pub(crate) async fn stored_batch(&self, id: &str) -> Result<Option<Batch>, FileRefusal> {
-        let pool = self.batch_pool()?;
-        let row = sqlx::query(&format!(
-            "SELECT {BATCH_COLUMNS} FROM redrouter_batches WHERE id = $1"
+        let mut db = self.batch_session().await?;
+        Query::new(format!(
+            "SELECT {} FROM redrouter_batches WHERE id=$1",
+            batch_columns(db.dialect())
         ))
         .bind(id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut db)
         .await
-        .map_err(|_| unavailable())?;
-        row.map(|row| Batch::from_row(&row))
-            .transpose()
-            .map_err(|_| unavailable())
+        .and_then(|row| row.as_ref().map(Batch::from_row).transpose())
+        .map_err(|_| unavailable())
     }
 
     async fn set_batch_fields(
@@ -403,58 +434,86 @@ impl ControlPlane {
         id: &str,
         fields: &[(&str, Value)],
     ) -> Result<(), FileRefusal> {
-        let pool = self.batch_pool()?;
-        let assignments: Vec<String> = fields
-            .iter()
-            .enumerate()
-            .map(|(index, (column, _))| format!("{column} = ${}", index + 1))
-            .collect();
-        let sql = format!(
-            "UPDATE redrouter_batches SET {} WHERE id = ${}",
-            assignments.join(", "),
-            fields.len() + 1
-        );
-        let mut query = sqlx::query(&sql);
-        for (_, value) in fields {
-            query = match value {
-                Value::Null => query.bind(None::<String>),
-                Value::Number(number) => query.bind(number.as_i64().unwrap_or_default()),
-                Value::String(text) => query.bind(text.clone()),
-                other => query.bind(other.to_string()),
-            };
+        self.update_batch_fields(id, fields, &[]).await.map(|_| ())
+    }
+
+    async fn update_batch_fields(
+        &self,
+        id: &str,
+        fields: &[(&str, Value)],
+        expected: &[&str],
+    ) -> Result<bool, FileRefusal> {
+        let mut db = self.batch_session().await?;
+        let mut query = Query::new("UPDATE redrouter_batches SET ");
+        for (index, (column, value)) in fields.iter().enumerate() {
+            if index > 0 {
+                query.push(", ");
+            }
+            query.push(column).push("=");
+            match value {
+                Value::Null => {
+                    query.push("NULL");
+                }
+                Value::Number(number) => {
+                    query.push_bind(number.as_i64().ok_or_else(unavailable)?);
+                }
+                Value::String(text) => {
+                    query.push_bind(text);
+                }
+                other => {
+                    query.push_bind(other.to_string());
+                }
+            }
+        }
+        query.push(" WHERE id=").push_bind(id);
+        if !expected.is_empty() {
+            // RedDB accepts bound equality predicates in this position.
+            query.push(" AND (");
+            for (index, status) in expected.iter().enumerate() {
+                if index > 0 {
+                    query.push(" OR ");
+                }
+                query.push("status=").push_bind(*status);
+            }
+            query.push(")");
         }
         query
-            .bind(id)
-            .execute(pool)
+            .execute(&mut db)
             .await
-            .map(|_| ())
+            .map(|rows| rows == 1)
             .map_err(|_| unavailable())
     }
 
     async fn fail_batch(&self, id: &str, reason: &str) {
         let _ = self
-            .set_batch_fields(
+            .update_batch_fields(
                 id,
                 &[
                     ("status", json!("failed")),
                     ("failed_at", json!(now_secs())),
                     ("errors", json!([{ "message": reason }]).to_string().into()),
                 ],
+                &["validating", "in_progress", "finalizing"],
             )
             .await;
     }
 
     async fn checkpoint_items(&self, batch_id: &str, items: &[Item]) -> Result<(), FileRefusal> {
-        let pool = self.batch_pool()?;
+        let mut db = self.batch_session().await?;
         let now = now_secs();
         for item in items {
-            sqlx::query("INSERT INTO redrouter_batch_items (batch_id, line_number, custom_id, status, result, error, created_at, updated_at) VALUES ($1, $2, $3, 'pending', NULL, NULL, $4, $5) ON CONFLICT (batch_id, line_number) DO NOTHING")
-                .bind(batch_id)
+            let sql = if db.dialect() == Dialect::Red {
+                Query::new("INSERT INTO redrouter_batch_items (record_id,batch_id,line_number,custom_id,status,recorded_at,checkpoint_at) VALUES ($1,$2,$3,$4,'pending',$5,$6) ON CONFLICT (record_id) DO NOTHING")
+                    .bind(format!("{batch_id}:{}", item.line_number))
+            } else {
+                Query::new("INSERT INTO redrouter_batch_items (batch_id,line_number,custom_id,status,created_at,updated_at) VALUES ($1,$2,$3,'pending',$4,$5) ON CONFLICT (batch_id,line_number) DO NOTHING")
+            };
+            sql.bind(batch_id)
                 .bind(item.line_number)
-                .bind(&item.custom_id)
+                .bind(item.custom_id.as_deref())
                 .bind(now)
                 .bind(now)
-                .execute(pool)
+                .execute(&mut db)
                 .await
                 .map_err(|_| unavailable())?;
         }
@@ -462,20 +521,29 @@ impl ControlPlane {
     }
 
     async fn item_checkpoints(&self, batch_id: &str) -> Result<Checkpoints, FileRefusal> {
-        let pool = self.batch_pool()?;
-        let rows = sqlx::query_as::<_, (i64, String, Option<String>, Option<String>)>(
-            "SELECT line_number, status, result, error FROM redrouter_batch_items WHERE batch_id = $1",
+        let mut db = self.batch_session().await?;
+        let rows = Query::new(
+            "SELECT line_number,status,result,error FROM redrouter_batch_items WHERE batch_id=$1",
         )
         .bind(batch_id)
-        .fetch_all(pool)
+        .fetch_all(&mut db)
         .await
         .map_err(|_| unavailable())?;
-        Ok(rows
-            .into_iter()
-            .map(|(line, status, result, error)| {
-                (line, (status, json_column(result), json_column(error)))
+        rows.into_iter()
+            .map(|row| {
+                let read = || {
+                    Ok((
+                        row.get("line_number")?,
+                        (
+                            row.get("status")?,
+                            json_column(row.get("result")?),
+                            json_column(row.get("error")?),
+                        ),
+                    ))
+                };
+                read().map_err(|_: &'static str| unavailable())
             })
-            .collect())
+            .collect()
     }
 
     async fn mark_item(
@@ -485,19 +553,29 @@ impl ControlPlane {
         status: &str,
         result: Option<&Value>,
         error: Option<&Value>,
-    ) -> Result<(), FileRefusal> {
-        let pool = self.batch_pool()?;
-        sqlx::query("UPDATE redrouter_batch_items SET status = $1, result = $2, error = $3, updated_at = $4 WHERE batch_id = $5 AND line_number = $6")
-            .bind(status)
-            .bind(result.map(Value::to_string))
-            .bind(error.map(Value::to_string))
-            .bind(now_secs())
-            .bind(batch_id)
-            .bind(line)
-            .execute(pool)
-            .await
-            .map(|_| ())
-            .map_err(|_| unavailable())
+    ) -> Result<bool, FileRefusal> {
+        let mut db = self.batch_session().await?;
+        let clock = if db.dialect() == Dialect::Red {
+            "checkpoint_at"
+        } else {
+            "updated_at"
+        };
+        let expected = if status == "processing" {
+            "pending"
+        } else {
+            "processing"
+        };
+        Query::new(format!(
+            "UPDATE redrouter_batch_items SET status=$1,result=$2,error=$3,{clock}=$4 WHERE batch_id=$5 AND line_number=$6 AND status=$7"
+        ))
+        .bind(status)
+        .bind(result.map(Value::to_string))
+        .bind(error.map(Value::to_string))
+        .bind(now_secs())
+        .bind(batch_id)
+        .bind(line)
+        .bind(expected)
+        .execute(&mut db).await.map(|rows| rows == 1).map_err(|_| unavailable())
     }
 
     /// Legacy `createSuccessFile` and `createErrorFile`.
@@ -538,29 +616,22 @@ impl ControlPlane {
         let Some(current) = self.stored_batch(batch_id).await? else {
             return Ok(());
         };
-        match current.status.as_str() {
-            "cancelling" => {
-                return self
-                    .set_batch_fields(
-                        batch_id,
-                        &[
-                            ("status", json!("cancelled")),
-                            ("cancelled_at", json!(now_secs())),
-                        ],
-                    )
-                    .await
-            }
-            "cancelled" => return Ok(()),
-            _ => {}
+        if current.status == "cancelling" {
+            return self.finish_cancelling_batch(batch_id).await;
         }
-        self.set_batch_fields(
-            batch_id,
-            &[
-                ("status", json!("finalizing")),
-                ("finalizing_at", json!(now_secs())),
-            ],
-        )
-        .await?;
+        if !self
+            .update_batch_fields(
+                batch_id,
+                &[
+                    ("status", json!("finalizing")),
+                    ("finalizing_at", json!(now_secs())),
+                ],
+                &["in_progress", "finalizing"],
+            )
+            .await?
+        {
+            return self.finish_cancelling_batch(batch_id).await;
+        }
         let status_of = |result: &Value| {
             result
                 .pointer("/response/status_code")
@@ -635,25 +706,50 @@ impl ControlPlane {
                 "error": {"message": error["error"], "type": "batch_process_error"},
             })
         }));
-        let error_file = self
+        let error_file = match self
             .write_output_file(&batch, "error", &error_entries)
-            .await?;
-        self.set_batch_fields(
-            batch_id,
+            .await
+        {
+            Ok(id) => id,
+            Err(error) => {
+                if let Some(id) = &output_file {
+                    let _ = self.retire_stored_file(id, Some(&batch.owner)).await;
+                }
+                return Err(error);
+            }
+        };
+        if !self
+            .update_batch_fields(
+                batch_id,
+                &[
+                    ("status", json!("completed")),
+                    ("completed_at", json!(now_secs())),
+                    ("output_file_id", json!(output_file)),
+                    ("error_file_id", json!(error_file)),
+                ],
+                &["finalizing"],
+            )
+            .await?
+        {
+            for id in [output_file, error_file].into_iter().flatten() {
+                self.retire_stored_file(&id, Some(&batch.owner)).await?;
+            }
+            return self.finish_cancelling_batch(batch_id).await;
+        }
+        Ok(())
+    }
+
+    async fn finish_cancelling_batch(&self, id: &str) -> Result<(), FileRefusal> {
+        self.update_batch_fields(
+            id,
             &[
-                ("status", json!("completed")),
-                ("completed_at", json!(now_secs())),
-                (
-                    "output_file_id",
-                    output_file.map_or(Value::Null, Value::String),
-                ),
-                (
-                    "error_file_id",
-                    error_file.map_or(Value::Null, Value::String),
-                ),
+                ("status", json!("cancelled")),
+                ("cancelled_at", json!(now_secs())),
             ],
+            &["cancelling"],
         )
         .await
+        .map(|_| ())
     }
 
     async fn batch_cancelled(&self, batch_id: &str) -> bool {
@@ -716,6 +812,80 @@ async fn dispatch(
     }
 }
 
+const BATCH_LEASE_SECS: i64 = 45;
+const BATCH_LEASE_HEARTBEAT: std::time::Duration = std::time::Duration::from_secs(10);
+
+struct BatchHeartbeat {
+    alive: Arc<std::sync::atomic::AtomicBool>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl BatchHeartbeat {
+    fn alive(&self) -> bool {
+        self.alive.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+impl Drop for BatchHeartbeat {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl ControlPlane {
+    async fn claim_batch_worker(&self, batch_id: &str, holder: &str) -> Result<bool, FileRefusal> {
+        let mut db = self.batch_session().await?;
+        let now = now_secs();
+        let inserted = Query::new("INSERT INTO redrouter_batch_workers (batch_id,holder,lease_until) VALUES ($1,$2,$3) ON CONFLICT (batch_id) DO NOTHING")
+            .bind(batch_id).bind(holder).bind(now + BATCH_LEASE_SECS)
+            .execute(&mut db).await.map_err(|_| unavailable())?;
+        if inserted == 1 {
+            return Ok(true);
+        }
+        Query::new("UPDATE redrouter_batch_workers SET holder=$1,lease_until=$2 WHERE batch_id=$3 AND lease_until<=$4")
+            .bind(holder).bind(now + BATCH_LEASE_SECS).bind(batch_id).bind(now)
+            .execute(&mut db).await.map(|rows| rows == 1).map_err(|_| unavailable())
+    }
+
+    async fn renew_batch_worker(&self, batch_id: &str, holder: &str) -> Result<bool, FileRefusal> {
+        let mut db = self.batch_session().await?;
+        let now = now_secs();
+        Query::new("UPDATE redrouter_batch_workers SET lease_until=$1 WHERE batch_id=$2 AND holder=$3 AND lease_until>$4")
+            .bind(now + BATCH_LEASE_SECS).bind(batch_id).bind(holder).bind(now)
+            .execute(&mut db).await.map(|rows| rows == 1).map_err(|_| unavailable())
+    }
+
+    async fn release_batch_worker(&self, batch_id: &str, holder: &str) {
+        if let Ok(mut db) = self.batch_session().await {
+            let _ =
+                Query::new("DELETE FROM redrouter_batch_workers WHERE batch_id=$1 AND holder=$2")
+                    .bind(batch_id)
+                    .bind(holder)
+                    .execute(&mut db)
+                    .await;
+        }
+    }
+
+    fn maintain_batch_worker(&self, batch_id: String, holder: String) -> BatchHeartbeat {
+        let alive = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let shared = alive.clone();
+        let control = self.clone();
+        let task = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(BATCH_LEASE_HEARTBEAT).await;
+                if !matches!(
+                    control.renew_batch_worker(&batch_id, &holder).await,
+                    Ok(true)
+                ) {
+                    shared.store(false, std::sync::atomic::Ordering::Release);
+                    return;
+                }
+            }
+        });
+        BatchHeartbeat { alive, task }
+    }
+}
+
 /// Run (or resume) one batch to its end (legacy `startBatch`,
 /// `processBatchItems` and `finalizeBatch`).
 pub(crate) async fn run_batch(state: ProxyState, control: ControlPlane, batch_id: String) {
@@ -729,20 +899,31 @@ pub(crate) async fn run_batch(state: ProxyState, control: ControlPlane, batch_id
     let Ok(_permit) = RUNNING.acquire().await else {
         return;
     };
-    let Ok(Some(batch)) = control.stored_batch(&batch_id).await else {
+    let Ok(holder) = random_uuid_v4() else { return };
+    if !matches!(
+        control.claim_batch_worker(&batch_id, &holder).await,
+        Ok(true)
+    ) {
+        return;
+    }
+    let worker = control.maintain_batch_worker(batch_id.clone(), holder.clone());
+    run_claimed_batch(state, &control, &batch_id, &worker).await;
+    drop(worker);
+    control.release_batch_worker(&batch_id, &holder).await;
+}
+
+async fn run_claimed_batch(
+    state: ProxyState,
+    control: &ControlPlane,
+    batch_id: &str,
+    worker: &BatchHeartbeat,
+) {
+    let Ok(Some(batch)) = control.stored_batch(batch_id).await else {
         return;
     };
     match batch.status.as_str() {
         "cancelling" => {
-            let _ = control
-                .set_batch_fields(
-                    &batch_id,
-                    &[
-                        ("status", json!("cancelled")),
-                        ("cancelled_at", json!(now_secs())),
-                    ],
-                )
-                .await;
+            let _ = control.finish_cancelling_batch(&batch_id).await;
             return;
         }
         "validating" | "in_progress" | "finalizing" => {}
@@ -774,22 +955,28 @@ pub(crate) async fn run_batch(state: ProxyState, control: ControlPlane, batch_id
             .await;
         return;
     }
-    if batch.status == "validating" {
-        let _ = control
-            .set_batch_fields(
-                &batch_id,
-                &[
-                    ("status", json!("in_progress")),
-                    ("in_progress_at", json!(now_secs())),
-                    ("total", json!(items.len() as i64)),
-                ],
-            )
-            .await;
+    if batch.status == "validating"
+        && !matches!(
+            control
+                .update_batch_fields(
+                    &batch_id,
+                    &[
+                        ("status", json!("in_progress")),
+                        ("in_progress_at", json!(now_secs())),
+                        ("total", json!(items.len() as i64)),
+                    ],
+                    &["validating"],
+                )
+                .await,
+            Ok(true)
+        )
+    {
+        let _ = control.finish_cancelling_batch(&batch_id).await;
+        return;
     }
-    let checkpoints = control
-        .item_checkpoints(&batch_id)
-        .await
-        .unwrap_or_default();
+    let Ok(checkpoints) = control.item_checkpoints(&batch_id).await else {
+        return;
+    };
     let router = crate::router(state);
     let owner: Arc<str> = Arc::from(batch.owner.as_str());
     let mut progress = Progress {
@@ -797,6 +984,9 @@ pub(crate) async fn run_batch(state: ProxyState, control: ControlPlane, batch_id
         ..Progress::default()
     };
     for item in &items {
+        if !worker.alive() {
+            return;
+        }
         if control.batch_cancelled(&batch_id).await {
             break;
         }
@@ -824,18 +1014,28 @@ pub(crate) async fn run_batch(state: ProxyState, control: ControlPlane, batch_id
                     "custom_id": item.custom_id,
                     "error": "Batch item was interrupted before its provider response was recorded; it was not replayed to avoid duplicate provider work.",
                 });
-                let _ = control
-                    .mark_item(&batch_id, item.line_number, "errored", None, Some(&error))
-                    .await;
+                if !matches!(
+                    control
+                        .mark_item(&batch_id, item.line_number, "errored", None, Some(&error))
+                        .await,
+                    Ok(true)
+                ) {
+                    return;
+                }
                 progress.errors.push(error);
                 progress.failed += 1;
                 continue;
             }
             _ => {}
         }
-        let _ = control
-            .mark_item(&batch_id, item.line_number, "processing", None, None)
-            .await;
+        if !matches!(
+            control
+                .mark_item(&batch_id, item.line_number, "processing", None, None)
+                .await,
+            Ok(true)
+        ) {
+            return;
+        }
         match dispatch(
             &router,
             &batch.endpoint,
@@ -850,23 +1050,37 @@ pub(crate) async fn run_batch(state: ProxyState, control: ControlPlane, batch_id
                     "custom_id": item.custom_id,
                     "response": {"status_code": status, "body": body},
                 });
-                let _ = control
-                    .mark_item(
-                        &batch_id,
-                        item.line_number,
-                        "completed",
-                        Some(&wrapped),
-                        None,
+                if !worker.alive()
+                    || !matches!(
+                        control
+                            .mark_item(
+                                &batch_id,
+                                item.line_number,
+                                "completed",
+                                Some(&wrapped),
+                                None
+                            )
+                            .await,
+                        Ok(true)
                     )
-                    .await;
+                {
+                    return;
+                }
                 progress.apply_result(status, &wrapped["response"]["body"]);
                 progress.results.push(wrapped);
             }
             Err(reason) => {
                 let error = json!({"custom_id": item.custom_id, "error": reason});
-                let _ = control
-                    .mark_item(&batch_id, item.line_number, "errored", None, Some(&error))
-                    .await;
+                if !worker.alive()
+                    || !matches!(
+                        control
+                            .mark_item(&batch_id, item.line_number, "errored", None, Some(&error))
+                            .await,
+                        Ok(true)
+                    )
+                {
+                    return;
+                }
                 progress.errors.push(error);
                 progress.failed += 1;
             }
@@ -894,6 +1108,9 @@ pub(crate) async fn run_batch(state: ProxyState, control: ControlPlane, batch_id
         }
         let _ = control.set_batch_fields(&batch_id, &fields).await;
     }
+    if !worker.alive() {
+        return;
+    }
     if control.finalize_batch(&batch_id, progress).await.is_err() {
         control
             .fail_batch(&batch_id, "Batch finalization failed")
@@ -907,29 +1124,36 @@ pub async fn resume_batches(state: ProxyState) {
     let Some(control) = state.control_plane.clone() else {
         return;
     };
-    let Ok(pool) = control.batch_pool() else {
-        return;
-    };
-    let Ok(ids) = sqlx::query_scalar::<_, String>(
-        "SELECT id FROM redrouter_batches WHERE status IN ('validating', 'in_progress', 'finalizing', 'cancelling') ORDER BY created_at ASC",
-    )
-    .fetch_all(pool)
-    .await
-    else {
-        return;
-    };
-    for id in ids {
-        tokio::spawn(run_batch(state.clone(), control.clone(), id));
-    }
+    resume_pending_batches(&state, &control).await;
     // One cleanup loop per process (a configuration reload calls this again).
     static CLEANUP_STARTED: std::sync::atomic::AtomicBool =
         std::sync::atomic::AtomicBool::new(false);
     if CLEANUP_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
+    let mut cleanup = tokio::time::interval(CLEANUP_INTERVAL);
+    let mut resume = tokio::time::interval(std::time::Duration::from_secs(10));
+    cleanup.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    resume.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    resume.tick().await;
     loop {
-        let _ = control.cleanup_batches().await;
-        tokio::time::sleep(CLEANUP_INTERVAL).await;
+        tokio::select! {
+            _ = cleanup.tick() => { let _ = control.cleanup_batches().await; }
+            _ = resume.tick() => resume_pending_batches(&state, &control).await,
+        }
+    }
+}
+
+async fn resume_pending_batches(state: &ProxyState, control: &ControlPlane) {
+    let Ok(mut db) = control.batch_session().await else {
+        return;
+    };
+    let time = batch_time(db.dialect());
+    let Ok(rows) = Query::new(format!(
+        "SELECT id FROM redrouter_batches WHERE status IN ('validating','in_progress','finalizing','cancelling') ORDER BY {time} ASC"
+    )).fetch_all(&mut db).await else { return };
+    for id in rows.iter().filter_map(|row| row.get::<String>("id").ok()) {
+        tokio::spawn(run_batch(state.clone(), control.clone(), id));
     }
 }
 
@@ -1051,8 +1275,8 @@ pub async fn create_batch(
         Ok(_) => return invalid("Input file not found").response(),
         Err(refusal) => return refusal.response(),
     }
-    let pool = match control.batch_pool() {
-        Ok(pool) => pool,
+    let mut db = match control.batch_session().await {
+        Ok(db) => db,
         Err(refusal) => return refusal.response(),
     };
     let batch = Batch {
@@ -1071,7 +1295,8 @@ pub async fn create_batch(
             .map(|_| "created_at".to_owned()),
         ..Batch::default()
     };
-    let inserted = sqlx::query("INSERT INTO redrouter_batches (id, owner, tenant_id, endpoint, completion_window, status, input_file_id, created_at, total, completed, failed, metadata, output_expires_after_seconds, output_expires_after_anchor) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, 0, 0, $9, $10, $11)")
+    let (time, metadata) = (batch_time(db.dialect()), batch_metadata(db.dialect()));
+    let inserted = Query::new(format!("INSERT INTO redrouter_batches (id,owner,tenant_id,endpoint,completion_window,status,input_file_id,{time},total,completed,failed,{metadata},output_expires_after_seconds,output_expires_after_anchor) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,0,0,$9,$10,$11)"))
         .bind(&batch.id)
         .bind(&batch.owner)
         .bind(&batch.tenant_id)
@@ -1082,8 +1307,8 @@ pub async fn create_batch(
         .bind(batch.created_at)
         .bind(batch.metadata.as_ref().map(Value::to_string))
         .bind(batch.output_expires_after_seconds)
-        .bind(&batch.output_expires_after_anchor)
-        .execute(pool)
+        .bind(batch.output_expires_after_anchor.as_deref())
+        .execute(&mut db)
         .await;
     if inserted.is_err() {
         return unavailable().response();
@@ -1126,10 +1351,6 @@ pub async fn list_batches(
         Ok(limit) => limit,
         Err(refusal) => return refusal.response(),
     };
-    let pool = match control.batch_pool() {
-        Ok(pool) => pool,
-        Err(refusal) => return refusal.response(),
-    };
     let owner = (!caller.instance).then_some(caller.owner.clone());
     let cursor = match first.get("after").filter(|after| !after.is_empty()) {
         Some(after) => match control.stored_batch(after).await {
@@ -1140,48 +1361,49 @@ pub async fn list_batches(
         },
         None => None,
     };
-    let mut filters = vec!["1 = 1".to_owned()];
-    let mut text_binds: Vec<String> = Vec::new();
-    if let Some(owner) = &owner {
-        text_binds.push(owner.clone());
-        filters.push(format!("owner = ${}", text_binds.len()));
-    }
-    let count_sql = format!(
-        "SELECT COUNT(*) FROM redrouter_batches WHERE {}",
-        filters.join(" AND ")
-    );
-    let mut count = sqlx::query_scalar::<_, i64>(&count_sql);
-    for bind in &text_binds {
-        count = count.bind(bind.clone());
-    }
-    let Ok(total) = count.fetch_one(pool).await else {
-        return unavailable().response();
+    let mut db = match control.batch_session().await {
+        Ok(db) => db,
+        Err(refusal) => return refusal.response(),
     };
-    if cursor.is_some() {
-        let (time, id) = (text_binds.len() + 1, text_binds.len() + 2);
-        filters.push(format!(
-            "(created_at < ${time} OR (created_at = ${time} AND id < ${id}))"
+    let dialect = db.dialect();
+    let table = |mut query: Query| {
+        query.push(" FROM redrouter_batches WHERE 1=1");
+        if let Some(owner) = &owner {
+            query.push(" AND owner=").push_bind(owner);
+        }
+        query
+    };
+    let result = async {
+        let total: i64 = table(Query::new("SELECT COUNT(*) AS total"))
+            .fetch_one(&mut db)
+            .await?
+            .get("total")?;
+        let mut list = table(Query::new(format!("SELECT {}", batch_columns(dialect))));
+        let time = batch_time(dialect);
+        if let Some(cursor) = cursor {
+            list.push(&format!(" AND ({time} < "))
+                .push_bind(cursor.created_at)
+                .push(&format!(" OR ({time} = "))
+                .push_bind(cursor.created_at)
+                .push(" AND id < ")
+                .push_bind(cursor.id)
+                .push("))");
+        }
+        list.push(&format!(
+            " ORDER BY {time} DESC,id DESC LIMIT {}",
+            limit + 1
         ));
+        let rows = list.fetch_all(&mut db).await?;
+        let batches = rows
+            .iter()
+            .map(Batch::from_row)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((batches, total))
     }
-    let list_sql = format!(
-        "SELECT {BATCH_COLUMNS} FROM redrouter_batches WHERE {} ORDER BY created_at DESC, id DESC LIMIT {}",
-        filters.join(" AND "),
-        limit + 1
-    );
-    let mut list = sqlx::query(&list_sql);
-    for bind in &text_binds {
-        list = list.bind(bind.clone());
-    }
-    if let Some(cursor) = &cursor {
-        list = list.bind(cursor.created_at).bind(cursor.id.clone());
-    }
-    let Ok(rows) = list.fetch_all(pool).await else {
+    .await;
+    let Ok((mut batches, total)): Result<_, &'static str> = result else {
         return unavailable().response();
     };
-    let mut batches: Vec<Batch> = rows
-        .iter()
-        .filter_map(|row| Batch::from_row(row).ok())
-        .collect();
     let has_more = batches.len() as u64 > limit;
     batches.truncate(limit as usize);
     Json(json!({
@@ -1247,12 +1469,13 @@ pub async fn cancel_batch(
     }
     if batch.status != "cancelling" {
         if let Err(refusal) = control
-            .set_batch_fields(
+            .update_batch_fields(
                 &id,
                 &[
                     ("status", json!("cancelling")),
                     ("cancelling_at", json!(now_secs())),
                 ],
+                &["validating", "in_progress", "finalizing"],
             )
             .await
         {
@@ -1299,56 +1522,33 @@ impl ControlPlane {
         file_id: &str,
         excluded: &[String],
     ) -> Result<bool, FileRefusal> {
-        let pool = self.batch_pool()?;
-        let ids = sqlx::query_scalar::<_, String>(
-            "SELECT id FROM redrouter_batches WHERE input_file_id = $1 OR output_file_id = $2 OR error_file_id = $3",
-        )
-        .bind(file_id)
-        .bind(file_id)
-        .bind(file_id)
-        .fetch_all(pool)
-        .await
-        .map_err(|_| unavailable())?;
+        let mut db = self.batch_session().await?;
+        let rows = Query::new("SELECT id FROM redrouter_batches WHERE input_file_id=$1 OR output_file_id=$2 OR error_file_id=$3")
+            .bind(file_id).bind(file_id).bind(file_id).fetch_all(&mut db).await.map_err(|_| unavailable())?;
+        let ids = rows
+            .iter()
+            .map(|row| row.get::<String>("id"))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| unavailable())?;
         Ok(ids.iter().any(|id| !excluded.contains(id)))
-    }
-
-    /// Soft-delete a file (legacy `deleteFile`, or `deleteFileOwnedBy` when
-    /// an owner is given); whether a row changed.
-    async fn retire_file(&self, file_id: &str, owner: Option<&str>) -> Result<bool, FileRefusal> {
-        let pool = self.batch_pool()?;
-        let result = match owner {
-            Some(owner) => sqlx::query("UPDATE redrouter_files SET deleted_at = $1, content = NULL WHERE id = $2 AND owner = $3")
-                .bind(now_secs())
-                .bind(file_id)
-                .bind(owner)
-                .execute(pool)
-                .await,
-            None => sqlx::query("UPDATE redrouter_files SET deleted_at = $1, content = NULL WHERE id = $2")
-                .bind(now_secs())
-                .bind(file_id)
-                .execute(pool)
-                .await,
-        };
-        result
-            .map(|done| done.rows_affected() > 0)
-            .map_err(|_| unavailable())
     }
 
     /// Legacy `deleteCompletedBatches` for one owner: completed batches in
     /// chunks of 200, at most 25 chunks a call; their files go with them
     /// unless another batch still names them.
     async fn delete_completed_batches(&self, owner: &str) -> Result<(i64, i64, bool), FileRefusal> {
-        let pool = self.batch_pool()?;
         let (mut batches, mut files, mut more) = (0, 0, false);
         for chunk in 0..=MAX_SWEEP_CHUNKS {
-            let ids = sqlx::query_scalar::<_, String>(
-                "SELECT id FROM redrouter_batches WHERE status = 'completed' AND owner = $1 ORDER BY created_at, id LIMIT $2",
-            )
-            .bind(owner)
-            .bind(SWEEP_CHUNK)
-            .fetch_all(pool)
-            .await
-            .map_err(|_| unavailable())?;
+            let ids = {
+                let mut db = self.batch_session().await?;
+                let time = batch_time(db.dialect());
+                let rows = Query::new(format!("SELECT id FROM redrouter_batches WHERE status='completed' AND owner=$1 ORDER BY {time},id LIMIT $2"))
+                    .bind(owner).bind(SWEEP_CHUNK).fetch_all(&mut db).await.map_err(|_| unavailable())?;
+                rows.iter()
+                    .map(|row| row.get::<String>("id"))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| unavailable())?
+            };
             if ids.is_empty() {
                 break;
             }
@@ -1373,25 +1573,27 @@ impl ControlPlane {
                     }
                 }
             }
+            for id in &ids {
+                batches += crate::usage_store::transaction!(&self.0.database, async |db| {
+                    let removed = Query::new("DELETE FROM redrouter_batches WHERE id=$1 AND owner=$2 AND status='completed'")
+                        .bind(id).bind(owner).execute(db).await?;
+                    if removed == 1 {
+                        for sql in [
+                            "DELETE FROM redrouter_batch_items WHERE batch_id=$1",
+                            "DELETE FROM redrouter_batch_workers WHERE batch_id=$1",
+                        ] {
+                            Query::new(sql).bind(id).execute(db).await?;
+                        }
+                    }
+                    Ok(removed)
+                }).await.map_err(|_| unavailable())? as i64;
+            }
             for file in &file_ids {
-                if !self.file_referenced_elsewhere(file, &ids).await?
-                    && self.retire_file(file, Some(owner)).await?
+                if !self.file_referenced_elsewhere(file, &[]).await?
+                    && self.retire_stored_file(file, Some(owner)).await?
                 {
                     files += 1;
                 }
-            }
-            for id in &ids {
-                for statement in [
-                    "DELETE FROM redrouter_batch_items WHERE batch_id = $1",
-                    "DELETE FROM redrouter_batches WHERE id = $1",
-                ] {
-                    sqlx::query(statement)
-                        .bind(id)
-                        .execute(pool)
-                        .await
-                        .map_err(|_| unavailable())?;
-                }
-                batches += 1;
             }
         }
         Ok((batches, files, more))
@@ -1402,18 +1604,17 @@ impl ControlPlane {
     /// `getBatchOutputExpiresAt`), batches still validating past their
     /// window, and `batch` files older than 30 days (the 100 oldest a run).
     pub(crate) async fn cleanup_batches(&self) -> Result<(), FileRefusal> {
-        let pool = self.batch_pool()?;
         let now = now_secs();
-        let rows = sqlx::query(&format!(
-            "SELECT {BATCH_COLUMNS} FROM redrouter_batches WHERE status IN ('completed', 'failed', 'cancelled', 'expired') ORDER BY created_at ASC"
-        ))
-        .fetch_all(pool)
-        .await
-        .map_err(|_| unavailable())?;
+        let rows = {
+            let mut db = self.batch_session().await?;
+            let dialect = db.dialect();
+            Query::new(format!(
+                "SELECT {} FROM redrouter_batches WHERE status IN ('completed','failed','cancelled','expired') ORDER BY {} ASC",
+                batch_columns(dialect), batch_time(dialect)
+            )).fetch_all(&mut db).await.map_err(|_| unavailable())?
+        };
         for row in &rows {
-            let Ok(batch) = Batch::from_row(row) else {
-                continue;
-            };
+            let batch = Batch::from_row(row).map_err(|_| unavailable())?;
             let ended = [
                 batch.completed_at,
                 batch.failed_at,
@@ -1429,7 +1630,7 @@ impl ControlPlane {
                     .file_referenced_elsewhere(&batch.input_file_id, &own)
                     .await?
             {
-                self.retire_file(&batch.input_file_id, None).await?;
+                self.retire_stored_file(&batch.input_file_id, None).await?;
             }
             if batch
                 .output_expires_at()
@@ -1440,35 +1641,32 @@ impl ControlPlane {
                     .flatten()
                 {
                     if !self.file_referenced_elsewhere(file, &own).await? {
-                        self.retire_file(file, None).await?;
+                        self.retire_stored_file(file, None).await?;
                     }
                 }
             }
         }
-        let validating = sqlx::query_as::<_, (String, String, i64)>(
-            "SELECT id, completion_window, created_at FROM redrouter_batches WHERE status = 'validating'",
-        )
-        .fetch_all(pool)
-        .await
-        .map_err(|_| unavailable())?;
-        for (id, window, created_at) in validating {
-            if now - created_at > window_seconds(&window) {
-                self.set_batch_fields(
+        let validating = {
+            let mut db = self.batch_session().await?;
+            Query::new(format!(r#"SELECT id,completion_window,{} AS "created_at" FROM redrouter_batches WHERE status='validating'"#,batch_time(db.dialect())))
+                .fetch_all(&mut db).await.map_err(|_| unavailable())?
+        };
+        for row in &validating {
+            let id: String = row.get("id").map_err(|_| unavailable())?;
+            let window: String = row.get("completion_window").map_err(|_| unavailable())?;
+            let created: i64 = row.get("created_at").map_err(|_| unavailable())?;
+            if now - created > window_seconds(&window) {
+                self.update_batch_fields(
                     &id,
                     &[("status", json!("expired")), ("expired_at", json!(now))],
+                    &["validating"],
                 )
                 .await?;
             }
         }
-        let stale = sqlx::query_as::<_, (String, String, i64)>(
-            "SELECT id, purpose, created_at FROM redrouter_files WHERE deleted_at IS NULL ORDER BY created_at ASC, id ASC LIMIT 100",
-        )
-        .fetch_all(pool)
-        .await
-        .map_err(|_| unavailable())?;
-        for (id, purpose, created_at) in stale {
-            if purpose == "batch" && now - created_at > DEFAULT_BATCH_EXPIRATION_SECONDS {
-                self.retire_file(&id, None).await?;
+        for file in self.stale_file_candidates().await? {
+            if file.purpose == "batch" && now - file.created_at > DEFAULT_BATCH_EXPIRATION_SECONDS {
+                self.retire_stored_file(&file.id, None).await?;
             }
         }
         Ok(())

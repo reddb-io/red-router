@@ -58,6 +58,7 @@ impl RemoteDatabase {
             _permit: permit,
             socket: client,
             lock: None,
+            unlocked_transaction: false,
             healthy: true,
         })
     }
@@ -68,6 +69,7 @@ pub(crate) struct RemoteSession {
     _permit: OwnedSemaphorePermit,
     socket: Socket,
     lock: Option<i64>,
+    unlocked_transaction: bool,
     healthy: bool,
 }
 
@@ -113,16 +115,19 @@ fn lock_result(reply: reddb_client::QueryResult) -> Result<bool, &'static str> {
 
 impl Drop for RemoteSession {
     fn drop(&mut self) {
-        if let Some(key) = self.lock {
+        if self.lock.is_some() || self.unlocked_transaction {
+            let key = self.lock;
             let socket = self.socket.clone();
             tokio::spawn(async move {
                 let _ = wire_query(&socket, "ROLLBACK", &[]).await;
-                let _ = wire_query(
-                    &socket,
-                    "SELECT pg_advisory_unlock($1) AS owned",
-                    &[Value::Int(key)],
-                )
-                .await;
+                if let Some(key) = key {
+                    let _ = wire_query(
+                        &socket,
+                        "SELECT pg_advisory_unlock($1) AS owned",
+                        &[Value::Int(key)],
+                    )
+                    .await;
+                }
             });
         } else if self.healthy && !self.pool.permits.is_closed() {
             self.pool
@@ -179,14 +184,16 @@ impl RemoteSession {
     async fn finish(mut self, commit: bool) -> Result<(), &'static str> {
         self.query(if commit { "COMMIT" } else { "ROLLBACK" }, &[])
             .await?;
-        let key = self.lock.ok_or("usage lock missing")?;
-        let reply = self
-            .query("SELECT pg_advisory_unlock($1) AS owned", &[Value::Int(key)])
-            .await?;
-        if !lock_result(reply)? {
-            return Err("usage lock lost");
+        if let Some(key) = self.lock {
+            let reply = self
+                .query("SELECT pg_advisory_unlock($1) AS owned", &[Value::Int(key)])
+                .await?;
+            if !lock_result(reply)? {
+                return Err("usage lock lost");
+            }
+            self.lock = None;
         }
-        self.lock = None;
+        self.unlocked_transaction = false;
         Ok(())
     }
 }
@@ -296,6 +303,19 @@ impl Session {
         }
     }
     pub(crate) async fn begin(database: &Database, scope: &str) -> Result<Self, &'static str> {
+        Self::begin_transaction(database, Some(scope)).await
+    }
+
+    // Only use without a scope when the repository needs atomic writes or
+    // read consistency and can enforce ownership in its SQL statements.
+    pub(crate) async fn begin_unlocked(database: &Database) -> Result<Self, &'static str> {
+        Self::begin_transaction(database, None).await
+    }
+
+    async fn begin_transaction(
+        database: &Database,
+        scope: Option<&str>,
+    ) -> Result<Self, &'static str> {
         let dialect = Dialect::of(database)?;
         match database {
             Database::Sql(pool) => {
@@ -308,7 +328,7 @@ impl Session {
                     .begin_with(begin)
                     .await
                     .map_err(|_| "cannot begin usage transaction")?;
-                if dialect == Dialect::Postgres {
+                if let (Dialect::Postgres, Some(scope)) = (dialect, scope) {
                     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 73635))")
                         .bind(scope)
                         .execute(&mut *db)
@@ -319,7 +339,12 @@ impl Session {
             }
             Database::Remote(pool) => {
                 let mut red = pool.acquire().await?;
-                red.begin(scope).await?;
+                if let Some(scope) = scope {
+                    red.begin(scope).await?;
+                } else {
+                    red.unlocked_transaction = true;
+                    red.query("BEGIN", &[]).await?;
+                }
                 Ok(Self::Red(red))
             }
             #[cfg(feature = "reddb-embedded")]
@@ -344,8 +369,14 @@ impl Session {
 // callback makes unrelated request futures fail Send inference on Rust 1.100.
 macro_rules! transaction {
     ($database:expr, $scope:expr, async |$connection:ident| $body:block $(,)?) => {
+        $crate::usage_store::transaction!(@run $crate::usage_store::Session::begin($database, $scope), $connection, $body)
+    };
+    ($database:expr, async |$connection:ident| $body:block $(,)?) => {
+        $crate::usage_store::transaction!(@run $crate::usage_store::Session::begin_unlocked($database), $connection, $body)
+    };
+    (@run $begin:expr, $connection:ident, $body:block) => {
         async {
-            let mut session = $crate::usage_store::Session::begin($database, $scope).await?;
+            let mut session = $begin.await?;
             let result = {
                 let $connection = &mut session;
                 async { $body }.await
@@ -361,7 +392,18 @@ pub(crate) use transaction;
 
 pub(crate) enum Param {
     Text(Option<String>),
+    Bytes(Vec<u8>),
     Int(Option<i64>),
+}
+impl From<Option<String>> for Param {
+    fn from(value: Option<String>) -> Self {
+        Self::Text(value)
+    }
+}
+impl From<&[u8]> for Param {
+    fn from(value: &[u8]) -> Self {
+        Self::Bytes(value.to_vec())
+    }
 }
 impl From<String> for Param {
     fn from(v: String) -> Self {
@@ -426,6 +468,7 @@ impl Query {
                 .map(|p| match p {
                     Param::Int(Some(v)) => Value::Int(v),
                     Param::Text(Some(v)) => Value::Text(v),
+                    Param::Bytes(v) => Value::Bytes(v),
                     _ => Value::Null,
                 })
                 .collect::<Vec<_>>();
@@ -444,6 +487,7 @@ impl Query {
         for param in self.params {
             query = match param {
                 Param::Text(v) => query.bind(v),
+                Param::Bytes(v) => query.bind(v),
                 Param::Int(v) => query.bind(v),
             };
         }
@@ -518,6 +562,14 @@ impl Field for i64 {
             Some(*n)
         } else {
             None
+        }
+    }
+}
+impl Field for Vec<u8> {
+    fn decode_red(value: &ValueOut) -> Option<Self> {
+        match value {
+            ValueOut::String(bytes) => hex::decode(bytes).ok(),
+            _ => None,
         }
     }
 }

@@ -8,6 +8,7 @@
 //! `canAccessOwnedRecord` allows. A deleted or expired file keeps its row
 //! and loses its content. The batches that read them come next.
 use super::*;
+use crate::usage_store::{transaction, Dialect, Query, Session, UsageRow};
 use axum::body::Bytes;
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use serde_json::{json, Value};
@@ -15,6 +16,50 @@ use serde_json::{json, Value};
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_files (id TEXT PRIMARY KEY, owner TEXT NOT NULL, tenant_id TEXT NOT NULL, bytes BIGINT NOT NULL, created_at BIGINT NOT NULL, filename TEXT NOT NULL, purpose TEXT NOT NULL, content BLOB, mime_type TEXT, expires_at BIGINT, deleted_at BIGINT)";
 pub(crate) const CREATE_OWNER_INDEX: &str =
     "CREATE INDEX IF NOT EXISTS redrouter_files_owner ON redrouter_files (owner, created_at)";
+
+pub(crate) const CREATE_POSTGRES: &str = "CREATE TABLE IF NOT EXISTS redrouter_files (id TEXT PRIMARY KEY, owner TEXT NOT NULL, tenant_id TEXT NOT NULL, bytes BIGINT NOT NULL, created_at BIGINT NOT NULL, filename TEXT NOT NULL, purpose TEXT NOT NULL, content BYTEA, mime_type TEXT, expires_at BIGINT, deleted_at BIGINT)";
+pub(crate) const REDDB_SCHEMA: [&str; 4] = [
+    "CREATE TABLE IF NOT EXISTS redrouter_files (id TEXT PRIMARY KEY, owner TEXT NOT NULL, tenant_id TEXT NOT NULL, bytes BIGINT NOT NULL, uploaded_at TIMESTAMP_MS NOT NULL, filename TEXT NOT NULL, purpose TEXT NOT NULL, mime_type TEXT, expires_at TIMESTAMP_MS, deleted_at TIMESTAMP_MS)",
+    "CREATE INDEX IF NOT EXISTS redrouter_files_owner ON redrouter_files (owner, uploaded_at, id)",
+    "CREATE TABLE IF NOT EXISTS redrouter_file_chunks (id TEXT PRIMARY KEY, file_id TEXT NOT NULL, chunk_bytes BLOB NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS redrouter_file_chunks_parent ON redrouter_file_chunks (file_id)",
+];
+
+// RedWire returns BLOB values as hex. Bound each request and reply even
+// when an upload reaches the public multipart limit.
+const REDDB_CHUNK_BYTES: usize = 1024 * 1024;
+
+fn created_column(dialect: Dialect) -> &'static str {
+    if dialect == Dialect::Red {
+        "uploaded_at"
+    } else {
+        "created_at"
+    }
+}
+
+fn file_columns(dialect: Dialect) -> &'static str {
+    if dialect == Dialect::Red {
+        r#"id, owner, bytes, uploaded_at AS "created_at", filename, purpose, mime_type, expires_at"#
+    } else {
+        "id, owner, bytes, created_at, filename, purpose, mime_type, expires_at"
+    }
+}
+
+fn stored_time(dialect: Dialect, seconds: i64) -> i64 {
+    if dialect == Dialect::Red {
+        seconds.saturating_mul(1000)
+    } else {
+        seconds
+    }
+}
+
+fn public_time(dialect: Dialect, value: i64) -> i64 {
+    if dialect == Dialect::Red {
+        value.div_euclid(1000)
+    } else {
+        value
+    }
+}
 
 /// Legacy `DEFAULT_BATCH_EXPIRATION_SECONDS`: batch files expire after 30 days.
 const DEFAULT_BATCH_EXPIRATION_SECONDS: i64 = 30 * 24 * 60 * 60;
@@ -88,31 +133,20 @@ pub(crate) struct StoredFile {
     pub(crate) expires_at: Option<i64>,
 }
 
-type FileRow = (
-    String,
-    String,
-    i64,
-    i64,
-    String,
-    String,
-    Option<String>,
-    Option<i64>,
-);
-
-const FILE_COLUMNS: &str = "id, owner, bytes, created_at, filename, purpose, mime_type, expires_at";
-
 impl StoredFile {
-    fn from_row(row: FileRow) -> Self {
-        Self {
-            id: row.0,
-            owner: row.1,
-            bytes: row.2,
-            created_at: row.3,
-            filename: row.4,
-            purpose: row.5,
-            mime_type: row.6,
-            expires_at: row.7,
-        }
+    fn from_row(row: UsageRow, dialect: Dialect) -> Result<Self, &'static str> {
+        Ok(Self {
+            id: row.get("id")?,
+            owner: row.get("owner")?,
+            bytes: row.get("bytes")?,
+            created_at: public_time(dialect, row.get("created_at")?),
+            filename: row.get("filename")?,
+            purpose: row.get("purpose")?,
+            mime_type: row.get("mime_type")?,
+            expires_at: row
+                .get::<Option<i64>>("expires_at")?
+                .map(|time| public_time(dialect, time)),
+        })
     }
 
     /// Legacy `formatFileResponse`.
@@ -174,11 +208,10 @@ fn sanitized_filename(name: &str) -> String {
 }
 
 impl ControlPlane {
-    fn file_pool(&self) -> Result<&sqlx::AnyPool, FileRefusal> {
-        self.0.database.sql_pool().ok_or(FileRefusal(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Files require SQL storage",
-        ))
+    async fn file_session(&self) -> Result<Session, FileRefusal> {
+        Session::read(&self.0.database)
+            .await
+            .map_err(|_| unavailable())
     }
 
     /// The client key of a request, with the legacy endpoint allowlist of
@@ -212,14 +245,19 @@ impl ControlPlane {
 
     /// Legacy `getFile`: a file that is not deleted.
     pub(crate) async fn stored_file(&self, id: &str) -> Result<Option<StoredFile>, FileRefusal> {
-        let pool = self.file_pool()?;
-        sqlx::query_as::<_, FileRow>(&format!(
-            "SELECT {FILE_COLUMNS} FROM redrouter_files WHERE id = $1 AND deleted_at IS NULL"
+        let mut db = self.file_session().await?;
+        let dialect = db.dialect();
+        Query::new(format!(
+            "SELECT {} FROM redrouter_files WHERE id=$1 AND deleted_at IS NULL",
+            file_columns(dialect)
         ))
         .bind(id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut db)
         .await
-        .map(|row| row.map(StoredFile::from_row))
+        .and_then(|row| {
+            row.map(|row| StoredFile::from_row(row, dialect))
+                .transpose()
+        })
         .map_err(|_| unavailable())
     }
 
@@ -228,15 +266,58 @@ impl ControlPlane {
         &self,
         id: &str,
     ) -> Result<Option<Vec<u8>>, FileRefusal> {
-        let pool = self.file_pool()?;
-        sqlx::query_scalar::<_, Option<Vec<u8>>>(
-            "SELECT content FROM redrouter_files WHERE id = $1 AND deleted_at IS NULL",
-        )
-        .bind(id)
-        .fetch_optional(pool)
-        .await
-        .map(|content| content.flatten().filter(|content| !content.is_empty()))
-        .map_err(|_| unavailable())
+        if matches!(
+            self.0.database.as_ref(),
+            crate::storage::Database::Remote(_)
+        ) {
+            // Read the manifest and chunks in one database transaction.
+            return transaction!(&self.0.database, async |db| {
+                let Some(row) = Query::new(
+                    "SELECT bytes FROM redrouter_files WHERE id=$1 AND deleted_at IS NULL",
+                )
+                .bind(id)
+                .fetch_optional(db)
+                .await?
+                else {
+                    return Ok(None);
+                };
+                let bytes =
+                    usize::try_from(row.get::<i64>("bytes")?).map_err(|_| "invalid file length")?;
+                if bytes == 0 {
+                    return Ok(None);
+                }
+                let mut contents = Vec::new();
+                contents
+                    .try_reserve_exact(bytes)
+                    .map_err(|_| "cannot allocate file content")?;
+                for offset in 0..bytes.div_ceil(REDDB_CHUNK_BYTES) {
+                    let chunk: Vec<u8> =
+                        Query::new("SELECT chunk_bytes FROM redrouter_file_chunks WHERE id=$1")
+                            .bind(format!("{id}:{offset}"))
+                            .fetch_one(db)
+                            .await?
+                            .get("chunk_bytes")?;
+                    if chunk.len() != REDDB_CHUNK_BYTES.min(bytes - contents.len()) {
+                        return Err("invalid file chunk length");
+                    }
+                    contents.extend(chunk);
+                }
+                Ok(Some(contents))
+            })
+            .await
+            .map_err(|_| unavailable());
+        }
+        let mut db = self.file_session().await?;
+        Query::new("SELECT content FROM redrouter_files WHERE id=$1 AND deleted_at IS NULL")
+            .bind(id)
+            .fetch_optional(&mut db)
+            .await
+            .and_then(|row| {
+                row.map(|row| row.get::<Option<Vec<u8>>>("content"))
+                    .transpose()
+            })
+            .map(|content| content.flatten().filter(|bytes| !bytes.is_empty()))
+            .map_err(|_| unavailable())
     }
 
     /// Legacy `createFile`.
@@ -250,7 +331,6 @@ impl ControlPlane {
         content: &[u8],
         expires_at: Option<i64>,
     ) -> Result<StoredFile, FileRefusal> {
-        let pool = self.file_pool()?;
         let created_at = now_secs()?;
         let id = format!(
             "file-{}",
@@ -262,20 +342,28 @@ impl ControlPlane {
             (purpose == "batch").then_some(created_at + DEFAULT_BATCH_EXPIRATION_SECONDS)
         });
         let bytes = i64::try_from(content.len()).map_err(|_| unavailable())?;
-        sqlx::query("INSERT INTO redrouter_files (id, owner, tenant_id, bytes, created_at, filename, purpose, content, mime_type, expires_at, deleted_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULL)")
-            .bind(&id)
-            .bind(&caller.owner)
-            .bind(&caller.tenant_id)
-            .bind(bytes)
-            .bind(created_at)
-            .bind(filename)
-            .bind(purpose)
-            .bind(content)
-            .bind(mime_type)
-            .bind(expires_at)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?;
+        if matches!(
+            self.0.database.as_ref(),
+            crate::storage::Database::Remote(_)
+        ) {
+            transaction!(&self.0.database, async |db| {
+                Query::new("INSERT INTO redrouter_files (id,owner,tenant_id,bytes,uploaded_at,filename,purpose,mime_type,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+                    .bind(&id).bind(&caller.owner).bind(&caller.tenant_id).bind(bytes)
+                    .bind(stored_time(Dialect::Red, created_at)).bind(filename).bind(purpose).bind(mime_type)
+                    .bind(expires_at.map(|time| stored_time(Dialect::Red, time))).execute(db).await?;
+                for (index, chunk) in content.chunks(REDDB_CHUNK_BYTES).enumerate() {
+                    Query::new("INSERT INTO redrouter_file_chunks (id,file_id,chunk_bytes) VALUES ($1,$2,$3)")
+                        .bind(format!("{id}:{index}")).bind(&id).bind(chunk).execute(db).await?;
+                }
+                Ok(())
+            }).await.map_err(|_| unavailable())?;
+        } else {
+            let mut db = self.file_session().await?;
+            Query::new("INSERT INTO redrouter_files (id,owner,tenant_id,bytes,created_at,filename,purpose,content,mime_type,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
+                .bind(&id).bind(&caller.owner).bind(&caller.tenant_id).bind(bytes)
+                .bind(created_at).bind(filename).bind(purpose).bind(content).bind(mime_type).bind(expires_at)
+                .execute(&mut db).await.map_err(|_| unavailable())?;
+        }
         Ok(StoredFile {
             id,
             owner: caller.owner.clone(),
@@ -288,74 +376,131 @@ impl ControlPlane {
         })
     }
 
-    /// Legacy `deleteFile`: the row stays, its content goes.
-    pub(crate) async fn delete_stored_file(&self, id: &str) -> Result<(), FileRefusal> {
-        let pool = self.file_pool()?;
-        sqlx::query("UPDATE redrouter_files SET deleted_at = $1, content = NULL WHERE id = $2")
-            .bind(now_secs()?)
-            .bind(id)
-            .execute(pool)
+    /// Retire a file and its bytes, optionally restricting the write to its owner.
+    pub(crate) async fn retire_stored_file(
+        &self,
+        id: &str,
+        owner: Option<&str>,
+    ) -> Result<bool, FileRefusal> {
+        let now = now_secs()?;
+        let update = |dialect| {
+            let sql = if dialect == Dialect::Red {
+                "UPDATE redrouter_files SET deleted_at=$1 WHERE id=$2 AND deleted_at IS NULL"
+            } else {
+                "UPDATE redrouter_files SET deleted_at=$1,content=NULL WHERE id=$2 AND deleted_at IS NULL"
+            };
+            let mut query = Query::new(sql).bind(stored_time(dialect, now)).bind(id);
+            if let Some(owner) = owner {
+                query.push(" AND owner=").push_bind(owner);
+            }
+            query
+        };
+        if matches!(
+            self.0.database.as_ref(),
+            crate::storage::Database::Remote(_)
+        ) {
+            return transaction!(&self.0.database, async |db| {
+                let updated = update(Dialect::Red).execute(db).await? > 0;
+                if updated {
+                    Query::new("DELETE FROM redrouter_file_chunks WHERE file_id=$1")
+                        .bind(id)
+                        .execute(db)
+                        .await?;
+                }
+                Ok(updated)
+            })
             .await
-            .map(|_| ())
+            .map_err(|_| unavailable());
+        }
+        let mut db = self.file_session().await?;
+        update(db.dialect())
+            .execute(&mut db)
+            .await
+            .map(|rows| rows > 0)
             .map_err(|_| unavailable())
     }
 
-    /// Legacy `listFiles` and `countFiles`: newest first by default, keyset
-    /// paging after a file of the same owner (a foreign cursor is ignored).
+    pub(crate) async fn delete_stored_file(&self, id: &str) -> Result<(), FileRefusal> {
+        self.retire_stored_file(id, None).await.map(|_| ())
+    }
+
+    pub(crate) async fn stale_file_candidates(&self) -> Result<Vec<StoredFile>, FileRefusal> {
+        let mut db = self.file_session().await?;
+        let dialect = db.dialect();
+        Query::new(format!(
+            "SELECT {} FROM redrouter_files WHERE deleted_at IS NULL ORDER BY {},id LIMIT 100",
+            file_columns(dialect),
+            created_column(dialect)
+        ))
+        .fetch_all(&mut db)
+        .await
+        .and_then(|rows| {
+            rows.into_iter()
+                .map(|row| StoredFile::from_row(row, dialect))
+                .collect()
+        })
+        .map_err(|_| unavailable())
+    }
+
+    /// Legacy `listFiles` and `countFiles`: a foreign cursor is ignored.
     async fn list_stored_files(
         &self,
         caller: &Caller,
         query: &ListQuery,
     ) -> Result<(Vec<StoredFile>, i64), FileRefusal> {
-        let pool = self.file_pool()?;
         let owner = (!caller.instance).then_some(caller.owner.as_str());
-        let mut filters = String::from("deleted_at IS NULL");
-        let mut binds: Vec<Value> = Vec::new();
-        if let Some(owner) = owner {
-            binds.push(json!(owner));
-            filters.push_str(&format!(" AND owner = ${}", binds.len()));
-        }
-        if let Some(purpose) = &query.purpose {
-            binds.push(json!(purpose));
-            filters.push_str(&format!(" AND purpose = ${}", binds.len()));
-        }
-        let count_sql = format!("SELECT COUNT(*) FROM redrouter_files WHERE {filters}");
-        let mut count = sqlx::query_scalar::<_, i64>(&count_sql);
-        for bind in &binds {
-            count = count.bind(bind.as_str().unwrap_or_default().to_owned());
-        }
-        let total = count.fetch_one(pool).await.map_err(|_| unavailable())?;
-        let mut list_filters = filters.clone();
-        let mut list_binds: Vec<Value> = binds.clone();
-        if let Some(after) = &query.after {
-            let cursor = self
-                .stored_file(after)
+        let cursor = if let Some(after) = &query.after {
+            self.stored_file(after)
                 .await?
-                .filter(|file| owner.is_none_or(|owner| file.owner == owner));
-            if let Some(cursor) = cursor {
-                let (time, id) = (list_binds.len() + 1, list_binds.len() + 2);
-                let operator = if query.ascending { ">" } else { "<" };
-                list_filters.push_str(&format!(
-                    " AND (created_at {operator} ${time} OR (created_at = ${time} AND id {operator} ${id}))"
-                ));
-                list_binds.push(json!(cursor.created_at));
-                list_binds.push(json!(cursor.id));
+                .filter(|file| owner.is_none_or(|owner| file.owner == owner))
+        } else {
+            None
+        };
+        let mut db = self.file_session().await?;
+        let dialect = db.dialect();
+        let filters = |mut sql: Query| {
+            sql.push(" FROM redrouter_files WHERE deleted_at IS NULL");
+            if let Some(owner) = owner {
+                sql.push(" AND owner=").push_bind(owner);
             }
+            if let Some(purpose) = &query.purpose {
+                sql.push(" AND purpose=").push_bind(purpose);
+            }
+            sql
+        };
+        let result = async {
+            let total = filters(Query::new("SELECT COUNT(*) AS total"))
+                .fetch_one(&mut db)
+                .await?
+                .get("total")?;
+            let mut list = filters(Query::new(format!("SELECT {}", file_columns(dialect))));
+            let time = created_column(dialect);
+            if let Some(cursor) = cursor {
+                let operator = if query.ascending { ">" } else { "<" };
+                let value = stored_time(dialect, cursor.created_at);
+                list.push(&format!(" AND ({time} {operator} "))
+                    .push_bind(value)
+                    .push(&format!(" OR ({time} = "))
+                    .push_bind(value)
+                    .push(&format!(" AND id {operator} "))
+                    .push_bind(cursor.id)
+                    .push("))");
+            }
+            let direction = if query.ascending { "ASC" } else { "DESC" };
+            list.push(&format!(
+                " ORDER BY {time} {direction},id {direction} LIMIT {}",
+                query.limit + 1
+            ));
+            let files = list
+                .fetch_all(&mut db)
+                .await?
+                .into_iter()
+                .map(|row| StoredFile::from_row(row, dialect))
+                .collect::<Result<_, _>>()?;
+            Ok((files, total))
         }
-        let direction = if query.ascending { "ASC" } else { "DESC" };
-        let list_sql = format!(
-            "SELECT {FILE_COLUMNS} FROM redrouter_files WHERE {list_filters} ORDER BY created_at {direction}, id {direction} LIMIT {}",
-            query.limit + 1
-        );
-        let mut list = sqlx::query_as::<_, FileRow>(&list_sql);
-        for bind in &list_binds {
-            list = match bind {
-                Value::Number(number) => list.bind(number.as_i64().unwrap_or_default()),
-                other => list.bind(other.as_str().unwrap_or_default().to_owned()),
-            };
-        }
-        let rows = list.fetch_all(pool).await.map_err(|_| unavailable())?;
-        Ok((rows.into_iter().map(StoredFile::from_row).collect(), total))
+        .await;
+        result.map_err(|_: &'static str| unavailable())
     }
 }
 

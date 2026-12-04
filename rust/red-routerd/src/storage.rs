@@ -1067,6 +1067,12 @@ impl Database {
                 db.remote_schema_query(CREATE_PROVIDER_HEADERS).await?;
                 db.remote_schema_query(provider_discovery_storage::CREATE)
                     .await?;
+                for statement in crate::control_plane::files_api::REDDB_SCHEMA {
+                    db.remote_schema_query(statement).await?;
+                }
+                for statement in crate::control_plane::batches_api::REDDB_SCHEMA {
+                    db.remote_schema_query(statement).await?;
+                }
                 db.remote_schema_query(provider_rules_storage::CREATE)
                     .await?;
                 db.remote_schema_query(provider_protocol_storage::CREATE)
@@ -1362,6 +1368,23 @@ impl Database {
                         .await
                         .map_err(|_| "cannot initialize usage database")?;
                 }
+                for statement in [
+                    if backend == Backend::Postgres {
+                        crate::control_plane::files_api::CREATE_POSTGRES
+                    } else {
+                        crate::control_plane::files_api::CREATE
+                    },
+                    crate::control_plane::batches_api::CREATE,
+                    crate::control_plane::batches_api::CREATE_OWNER_INDEX,
+                    crate::control_plane::batches_api::CREATE_ITEMS,
+                    crate::control_plane::batches_api::CREATE_BATCH_WORKERS,
+                    crate::control_plane::files_api::CREATE_OWNER_INDEX,
+                ] {
+                    sqlx::query(statement)
+                        .execute(&pool)
+                        .await
+                        .map_err(|_| "cannot initialize files")?;
+                }
                 if backend == Backend::Sqlite {
                     for statement in [
                         CREATE_MODEL_CATALOG_REFRESH_LEASE,
@@ -1370,11 +1393,6 @@ impl Database {
                         provider_models_storage::CREATE_ACTIVATION_DEFAULTS,
                         CREATE_DASHBOARD_KEY_VALUE,
                         crate::control_plane::routing_api::CREATE_PROFILES,
-                        crate::control_plane::files_api::CREATE,
-                        crate::control_plane::files_api::CREATE_OWNER_INDEX,
-                        crate::control_plane::batches_api::CREATE,
-                        crate::control_plane::batches_api::CREATE_OWNER_INDEX,
-                        crate::control_plane::batches_api::CREATE_ITEMS,
                         crate::control_plane::video_jobs::CREATE,
                         crate::control_plane::video_jobs::CREATE_OWNER_INDEX,
                         crate::control_plane::video_jobs::CREATE_UPSTREAM_INDEX,
