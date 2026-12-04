@@ -1068,6 +1068,14 @@ impl Database {
                 {
                     db.remote_schema_query(statement).await?;
                 }
+                for statement in [
+                    crate::request_log::CREATE_REDDB,
+                    crate::request_log::CREATE_TIME_INDEX,
+                    crate::request_log::CREATE_TENANT_TIME_INDEX,
+                    crate::request_log::CREATE_REQUEST_INDEX,
+                ] {
+                    db.remote_schema_query(statement).await?;
+                }
                 db.remote_schema_query(CREATE_USAGE_EXPORTS).await?;
                 db.remote_schema_query(CREATE_CLIENT_KEY_OWNERSHIP).await?;
                 db.remote_schema_query(CREATE_CLIENT_KEY_QUOTAS).await?;
@@ -1283,12 +1291,6 @@ impl Database {
                         provider_rules_storage::CREATE,
                         provider_models_storage::CREATE_ACTIVATION_DEFAULTS,
                         CREATE_DASHBOARD_KEY_VALUE,
-                        crate::usage_outbox::CREATE,
-                        crate::usage_outbox::CREATE_DUE_INDEX,
-                        crate::request_log::CREATE,
-                        crate::request_log::CREATE_TIME_INDEX,
-                        crate::request_log::CREATE_TENANT_TIME_INDEX,
-                        crate::request_log::CREATE_REQUEST_INDEX,
                         crate::control_plane::routing_api::CREATE_PROFILES,
                         crate::control_plane::files_api::CREATE,
                         crate::control_plane::files_api::CREATE_OWNER_INDEX,
@@ -1392,7 +1394,37 @@ impl Database {
                             .map_err(|_| "cannot initialize usage database")?;
                     }
                     synced_models_storage::migrate_legacy_origins(&pool).await?;
+                    // The SQLite migration below adds ttft_ms to older log tables.
+                    sqlx::query(crate::request_log::CREATE)
+                        .execute(&pool)
+                        .await
+                        .map_err(|_| "cannot initialize request log")?;
                     migrate_sqlite_usage_schema(&pool).await?;
+                }
+                for statement in [
+                    crate::usage_outbox::CREATE,
+                    crate::usage_outbox::CREATE_DUE_INDEX,
+                ] {
+                    sqlx::query(statement)
+                        .execute(&pool)
+                        .await
+                        .map_err(|_| "cannot initialize usage export deliveries")?;
+                }
+                if backend == Backend::Postgres {
+                    sqlx::query(crate::request_log::CREATE)
+                        .execute(&pool)
+                        .await
+                        .map_err(|_| "cannot initialize request log")?;
+                }
+                for statement in [
+                    crate::request_log::CREATE_TIME_INDEX,
+                    crate::request_log::CREATE_TENANT_TIME_INDEX,
+                    crate::request_log::CREATE_REQUEST_INDEX,
+                ] {
+                    sqlx::query(statement)
+                        .execute(&pool)
+                        .await
+                        .map_err(|_| "cannot initialize request log")?;
                 }
                 sqlx::query(SEED_DEFAULT_TENANT)
                     .execute(&pool)
@@ -2769,7 +2801,7 @@ impl Database {
             return Err("invalid usage export cursor");
         }
         let Self::Sql(pool) = self else {
-            return Err("usage export requires SQLite storage");
+            return Err("usage export requires SQL storage");
         };
         let limit = i64::try_from(limit).map_err(|_| "invalid usage export cursor")?;
         sqlx::query("SELECT event_id,created_at_unix_ms,tenant_id,key_id,CASE WHEN key_name = '' THEN key_id ELSE key_name END AS key_name,end_user,CAST(tags_json AS TEXT) AS tags_json,provider,model,usage_kind,search_units,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,CAST(pricing_snapshot AS TEXT) AS pricing_snapshot FROM redrouter_usage_ledger WHERE created_at_unix_ms > $1 OR (created_at_unix_ms = $1 AND event_id > $2) ORDER BY created_at_unix_ms ASC,event_id ASC LIMIT $3")
@@ -5260,7 +5292,7 @@ impl Database {
         Ok(())
     }
 
-    async fn remote_query(
+    pub(crate) async fn remote_query(
         &self,
         sql: &str,
         params: &[reddb_client::Value],

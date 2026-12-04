@@ -2905,9 +2905,9 @@ dependencies = [
 
 [[package]]
 name = "reddb-io-client"
-version = "1.48.1"
+version = "1.48.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad0ecb8e4e51a209eb81c51894520c5a0369a68e69be06c0362b32e7d91e3a41"
+checksum = "55c9a3fb23a7d21412be13d4dacb2ea2bb0b59962222b126a1fae9c86055e1ce"
 dependencies = [
  "async-trait",
  "futures-util",

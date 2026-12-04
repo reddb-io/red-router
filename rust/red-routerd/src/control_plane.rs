@@ -5055,7 +5055,7 @@ impl ControlPlane {
 
     /// Write one request log attempt in the background, off the response
     /// path (legacy `saveCallLog` is fire-and-forget too). The log lives in
-    /// SQLite with the usage ledger; other backends do not keep it.
+    /// the selected database with the usage ledger.
     pub(crate) fn record_request_attempt(&self, attempt: crate::request_log::Attempt) {
         // Every finished attempt feeds the account health the `health`
         // strategy ranks by.
@@ -5065,20 +5065,31 @@ impl ControlPlane {
         );
         let control = self.clone();
         tokio::spawn(async move {
-            if !control.0.database.is_sqlite().await {
-                return;
-            }
-            let Some(pool) = control.0.database.sql_pool() else {
-                return;
+            let written = match control.0.database.sql_pool() {
+                Some(pool) => crate::request_log::insert(pool, &attempt).await,
+                None => crate::request_log::insert_remote(&control.0.database, &attempt).await,
             };
-            if let Err(error) = crate::request_log::insert(pool, &attempt).await {
+            if let Err(error) = written {
                 eprintln!("Rust request log write failed: {error}");
             }
             if crate::request_log::prune_due() {
                 let (days, rows) = crate::request_log::retention();
-                if let Err(error) =
-                    crate::request_log::prune(pool, attempt.created_at_unix_ms, days, rows).await
-                {
+                let pruned = match control.0.database.sql_pool() {
+                    Some(pool) => {
+                        crate::request_log::prune(pool, attempt.created_at_unix_ms, days, rows)
+                            .await
+                    }
+                    None => {
+                        crate::request_log::prune_remote(
+                            &control.0.database,
+                            attempt.created_at_unix_ms,
+                            days,
+                            rows,
+                        )
+                        .await
+                    }
+                };
+                if let Err(error) = pruned {
                     eprintln!("Rust request log prune failed: {error}");
                 }
             }
@@ -5089,15 +5100,10 @@ impl ControlPlane {
         &self,
         query: &crate::request_log::Query,
     ) -> Result<crate::request_log::Page, &'static str> {
-        if !self.0.database.is_sqlite().await {
-            return Err("request log requires SQLite storage");
+        match self.0.database.sql_pool() {
+            Some(pool) => crate::request_log::list(pool, query).await,
+            None => crate::request_log::list_remote(&self.0.database, query).await,
         }
-        let pool = self
-            .0
-            .database
-            .sql_pool()
-            .ok_or("request log requires SQLite storage")?;
-        crate::request_log::list(pool, query).await
     }
 
     /// The route explanation of a logged request (legacy
@@ -5107,15 +5113,10 @@ impl ControlPlane {
         &self,
         query: &crate::request_log::Query,
     ) -> Result<crate::request_log::Summary, &'static str> {
-        if !self.0.database.is_sqlite().await {
-            return Err("request log requires SQLite storage");
+        match self.0.database.sql_pool() {
+            Some(pool) => crate::request_log::summary(pool, query).await,
+            None => crate::request_log::summary_remote(&self.0.database, query).await,
         }
-        let pool = self
-            .0
-            .database
-            .sql_pool()
-            .ok_or("request log requires SQLite storage")?;
-        crate::request_log::summary(pool, query).await
     }
 
     pub(crate) async fn request_latency_stats(
@@ -5126,15 +5127,30 @@ impl ControlPlane {
         min_samples: usize,
         max_rows: i64,
     ) -> Result<Vec<crate::request_log::LatencyStats>, &'static str> {
-        if !self.0.database.is_sqlite().await {
-            return Err("request log requires SQLite storage");
+        match self.0.database.sql_pool() {
+            Some(pool) => {
+                crate::request_log::latency_stats(
+                    pool,
+                    query,
+                    provider,
+                    model,
+                    min_samples,
+                    max_rows,
+                )
+                .await
+            }
+            None => {
+                crate::request_log::latency_stats_remote(
+                    &self.0.database,
+                    query,
+                    provider,
+                    model,
+                    min_samples,
+                    max_rows,
+                )
+                .await
+            }
         }
-        let pool = self
-            .0
-            .database
-            .sql_pool()
-            .ok_or("request log requires SQLite storage")?;
-        crate::request_log::latency_stats(pool, query, provider, model, min_samples, max_rows).await
     }
 
     pub(crate) async fn request_explanation(
@@ -10673,8 +10689,8 @@ impl ControlPlane {
         enabled: bool,
         current: Option<&StoredUsageExport>,
     ) -> Result<StoredUsageExport, &'static str> {
-        if !self.0.database.is_sqlite().await {
-            return Err("usage exports currently require SQLite storage");
+        if self.0.database.sql_pool().is_none() {
+            return Err("managed usage exports require SQLite or PostgreSQL storage");
         }
         validate_id(id)?;
         validate_id(&tenant_id)?;
@@ -20329,10 +20345,6 @@ pub async fn get_request_log(
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             response
         }
-        Err("request log requires SQLite storage") => api_error(
-            StatusCode::NOT_IMPLEMENTED,
-            "The request log requires SQLite storage",
-        ),
         Err(_) => api_error(StatusCode::SERVICE_UNAVAILABLE, "Request log unavailable"),
     }
 }
@@ -20372,10 +20384,6 @@ pub async fn get_request_explanation(
             response
         }
         Ok(None) => api_error(StatusCode::NOT_FOUND, "Request not found"),
-        Err("request log requires SQLite storage") => api_error(
-            StatusCode::NOT_IMPLEMENTED,
-            "The request log requires SQLite storage",
-        ),
         Err(_) => api_error(StatusCode::SERVICE_UNAVAILABLE, "Request log unavailable"),
     }
 }
@@ -20439,10 +20447,6 @@ pub async fn get_request_log_summary(
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             response
         }
-        Err("request log requires SQLite storage") => api_error(
-            StatusCode::NOT_IMPLEMENTED,
-            "The request log requires SQLite storage",
-        ),
         Err(_) => api_error(StatusCode::SERVICE_UNAVAILABLE, "Request log unavailable"),
     }
 }
@@ -20570,10 +20574,6 @@ pub async fn get_model_latency_stats(
         Err("invalid request log query") => {
             api_error(StatusCode::BAD_REQUEST, "Invalid request log query")
         }
-        Err("request log requires SQLite storage") => api_error(
-            StatusCode::NOT_IMPLEMENTED,
-            "The request log requires SQLite storage",
-        ),
         Err(_) => api_error(StatusCode::SERVICE_UNAVAILABLE, "Request log unavailable"),
     }
 }

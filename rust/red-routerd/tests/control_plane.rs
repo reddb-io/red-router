@@ -3100,6 +3100,49 @@ async fn exercise_native_quota_gateway(backend: Backend, url: &str) {
             .status(),
         StatusCode::UNAUTHORIZED
     );
+    // Request attempts and their settled ledger usage must be visible through
+    // the same HTTP contract on SQLite, PostgreSQL and RedDB.
+    let logged = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let response = client
+                .get(format!("{base}/api/admin/request-log?key_id=native-stream"))
+                .bearer_auth(ADMIN_KEY)
+                .send()
+                .await
+                .unwrap();
+            if response.status() != StatusCode::OK {
+                panic!(
+                    "request log returned {}: {}",
+                    response.status(),
+                    response.text().await.unwrap()
+                );
+            }
+            let page: serde_json::Value = response.json().await.unwrap();
+            if page["requests"]
+                .as_array()
+                .is_some_and(|rows| rows.len() == 1 && rows[0]["usage"]["tokens_output"] == 2)
+            {
+                break page;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("request log did not settle");
+    assert_eq!(logged["requests"][0]["stream"], true);
+    assert_eq!(logged["requests"][0]["provider_id"], "native-usage");
+    let summary = client
+        .get(format!(
+            "{base}/api/admin/request-log/summary?key_id=native-stream"
+        ))
+        .bearer_auth(ADMIN_KEY)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(summary.status(), StatusCode::OK);
+    let summary: serde_json::Value = summary.json().await.unwrap();
+    assert_eq!(summary["summary"]["requests"], 1);
+    assert_eq!(summary["summary"]["served_requests"], 1);
     if backend == Backend::Sqlite {
         let audit = sqlx::SqlitePool::connect(url).await.unwrap();
         let ledger: (i64, i64, i64) = sqlx::query_as(

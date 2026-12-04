@@ -2,11 +2,17 @@
 
 Status: first code-backed pass on `codex/remote-backend-parity`, based on the Rust router at `d37c0321` (2026-12-03). The target is one RedRouter product contract with SQLite for standalone use and PostgreSQL or RedDB for connected deployments. A backend-specific implementation may use different SQL or a native RedDB model, but must preserve the product result, ownership, isolation, durability and concurrency semantics. No durable operation may silently fall back to a local SQLite file when the selected authority is remote.
 
+## Current worktree validation (2026-12-04)
+
+The uncommitted patch in this worktree adds request-log schema, writes, retention, search, route explanations, summaries and latency statistics to PostgreSQL and RedDB, and upgrades `reddb-io-client` to 1.48.3. The same full HTTP gateway test passed locally on SQLite, disposable PostgreSQL 17.9 and disposable RedDB 1.48.3. It covers fallback attempts, JSON and streaming usage settlement, filters, pagination, summary, latency, explanation and persisted rows after reopening the control plane. The first PostgreSQL run exposed SQLx `QueryBuilder<Any>` emitting `?` placeholders that its PostgreSQL driver did not translate; numbered `$n` placeholders fixed the gateway test. A separate native-quota gateway run exposed an empty provider ID in direct-route request logs. The logger now uses the selected attempt identity; the native-quota gateway test passed with that fix on PostgreSQL 17.9 and RedDB 1.48.3, including JSON and streaming requests.
+
+The same patch creates the managed usage delivery outbox on PostgreSQL and enables its persisted worker. Its disposable PostgreSQL test passed against the real `jsonb` schema: ledger reader, lease, transactional delivery/cursor commit and dispatch. The first run caught a test fixture that bound JSON as plain text; the fixture now casts `$14::jsonb`, as the production usage writer already does by dialect. This test does not yet cover worker restart or competing replicas. RedDB managed exports remain gated: the remote ledger reader, lease and atomic delivery/cursor commit still require implementation. The restrictions listed below describe the baseline audit; the worktree patch changes the first two rows.
+
 ## What has passed
 
 The compiled router's provider, client-key and combo storage conformance tests passed with disposable PostgreSQL and RedDB servers. The usage contract and HTTP gateway test passed locally with PostgreSQL 18.7 and RedDB 1.48.1: token and spend admission, shared budgets, usage settlement, reports, Chat JSON/streaming and model token-limit CRUD. These tests prove those scenarios, not complete product parity or multi-host capacity. See [usage storage evidence](USAGE_STORAGE.md).
 
-## Confirmed application gates
+## Confirmed application gates in the baseline
 
 These are restrictions in RedRouter's Rust repositories and routes. They do **not** establish that PostgreSQL or RedDB lacks the underlying data model.
 
@@ -23,7 +29,7 @@ These are restrictions in RedRouter's Rust repositories and routes. They do **no
 
 ## SQLite-only schema initialization needing behavioral audit
 
-The `if backend == Backend::Sqlite` block in `rust/red-routerd/src/storage.rs` near lines 1278–1390 contains **106 schema statements across 35 module groups**. Some of these modules have a separate remote-capable base table; the SQLite block can add indexes, defaults or extra tables. Each statement needs a remote equivalent or an explicit explanation that the product behavior is node-local. The list identifies audit targets, not 35 proven broken routes:
+The baseline `if backend == Backend::Sqlite` block in `rust/red-routerd/src/storage.rs` near lines 1278–1390 contained **106 schema statements across 35 module groups**. The worktree patch moves request-log and usage-outbox initialization out of that block; these counts are a baseline inventory, not current counts. Some modules have a separate remote-capable base table; the SQLite block can add indexes, defaults or extra tables. Each statement needs a remote equivalent or an explicit explanation that the product behavior is node-local. The list identifies audit targets, not 35 proven broken routes:
 
 | Area | SQLite-initialized modules |
 | --- | --- |

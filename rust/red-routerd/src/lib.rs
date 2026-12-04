@@ -14308,8 +14308,8 @@ async fn proxy_attempts(
             Err(false) => {
                 if let Some(logger) = request_logger.as_ref() {
                     logger.record(
-                        target.and_then(|target| target.provider_name.as_deref()),
-                        target.and_then(|target| target.provider_id.as_deref()),
+                        attempt_provider_name,
+                        attempt_provider_id,
                         target_model,
                         502,
                         "upstream_unavailable",
@@ -14344,8 +14344,8 @@ async fn proxy_attempts(
             Err(true) => {
                 if let Some(logger) = request_logger.as_ref() {
                     logger.record(
-                        target.and_then(|target| target.provider_name.as_deref()),
-                        target.and_then(|target| target.provider_id.as_deref()),
+                        attempt_provider_name,
+                        attempt_provider_id,
                         target_model,
                         504,
                         "upstream_timeout",
@@ -14503,7 +14503,7 @@ async fn proxy_attempts(
             };
             logger.record(
                 provider_name,
-                target.and_then(|target| target.provider_id.as_deref()),
+                attempt_provider_id,
                 target_model,
                 response.status().as_u16(),
                 &error,

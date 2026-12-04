@@ -1160,15 +1160,17 @@ async fn run(
         control.spawn_credential_health_sweep();
         // Legacy learnedRateLimits: learned queue caps survive a restart.
         control.spawn_learned_queue_limits();
-        if backend == Backend::Sqlite {
-            if env::var("RED_ROUTER_MODEL_CATALOG_AUTO_REFRESH").as_deref() != Ok("0") {
-                control.spawn_model_catalog_auto_refresh();
-            }
+        if matches!(backend, Backend::Sqlite | Backend::Postgres) {
             red_routerd::audit_export::spawn_persisted_usage(
                 &db,
                 encryption_key.as_str(),
                 allow_private,
             )?;
+        }
+        if backend == Backend::Sqlite {
+            if env::var("RED_ROUTER_MODEL_CATALOG_AUTO_REFRESH").as_deref() != Ok("0") {
+                control.spawn_model_catalog_auto_refresh();
+            }
             // Legacy logExportJob: the enabled log export destinations, hourly.
             control.spawn_log_export();
             // Legacy startSubscriptionScheduler: due proxy subscriptions refresh.

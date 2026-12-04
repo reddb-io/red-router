@@ -534,6 +534,95 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    #[ignore = "requires a disposable PostgreSQL server"]
+    async fn postgres_usage_reader_and_outbox_commit() {
+        assert_eq!(
+            std::env::var("RED_ROUTER_TEST_DISPOSABLE").as_deref(),
+            Ok("1")
+        );
+        let url = std::env::var("RED_ROUTER_TEST_POSTGRES_URL")
+            .expect("provide a disposable PostgreSQL database");
+        let database = Database::connect(Backend::Postgres, &url).await.unwrap();
+        let pool = database.sql_pool().unwrap();
+        let now = 1_700_000_000_000_i64;
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let event_id = format!("pg-export-event-{nonce}");
+        sqlx::query("INSERT INTO redrouter_usage_ledger (event_id,key_id,key_name,tenant_id,provider,model,tokens_input,tokens_output,tokens_cache_read,tokens_cache_creation,tokens_reasoning,amount_microusd,pricing_known,pricing_snapshot,created_at_unix_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15)")
+            .bind(&event_id)
+            .bind("pg-key")
+            .bind("PostgreSQL key")
+            .bind("red")
+            .bind("openai")
+            .bind("gpt")
+            .bind(3_i64)
+            .bind(2_i64)
+            .bind(0_i64)
+            .bind(0_i64)
+            .bind(0_i64)
+            .bind(100_i64)
+            .bind(1_i64)
+            .bind(r#"{"source":"test"}"#)
+            .bind(now)
+            .execute(pool)
+            .await
+            .unwrap();
+        let events = database.usage_export_events(0, "", 500).await.unwrap();
+        let event = events
+            .iter()
+            .find(|event| event.event_id == event_id)
+            .unwrap();
+        assert_eq!(event.key_name, "PostgreSQL key");
+        assert_eq!(event.tokens_output, 2);
+        assert!(database
+            .usage_export_events(now, &event_id, 10)
+            .await
+            .unwrap()
+            .iter()
+            .all(|event| event.event_id != event_id));
+
+        let sink = format!("managed-pg-export-{nonce}");
+        let owner = format!("pg-export-worker-{nonce}");
+        let export_id = format!("pg-export-{nonce}");
+        assert!(database
+            .acquire_audit_sink_lease(&sink, &owner, now, now + 30_000)
+            .await
+            .unwrap());
+        commit(
+            pool,
+            &export_id,
+            &sink,
+            &owner,
+            now,
+            &event_id,
+            &[NewDelivery {
+                id: format!("pg-delivery-{nonce}"),
+                payload: r#"{"type":"usage.event"}"#.into(),
+            }],
+            now + 1,
+        )
+        .await
+        .unwrap();
+        let cursor = database.audit_sink_cursor(&sink).await.unwrap().unwrap();
+        assert_eq!(cursor.cursor_event_id, event_id);
+        assert_eq!(stats(pool).await.unwrap()[&export_id].pending, 1);
+        assert_eq!(
+            dispatch(pool, &export_id, now + 2, |_, _| async { Ok(()) })
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(stats(pool).await.unwrap()[&export_id].delivered, 1);
+        database
+            .release_audit_sink_lease(&sink, &owner, now + 3)
+            .await
+            .unwrap();
+        database.close().await.unwrap();
+    }
+
     async fn database() -> (tempfile::TempDir, Arc<Database>) {
         let folder = tempfile::TempDir::new().unwrap();
         let url = format!(

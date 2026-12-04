@@ -6,7 +6,28 @@ async fn every_attempt_of_a_request_is_logged_with_its_usage() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("request-log.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    exercise_request_log(Backend::Sqlite, &url).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_request_log_gateway() {
+    assert_eq!(
+        std::env::var("RED_ROUTER_TEST_DISPOSABLE").as_deref(),
+        Ok("1")
+    );
+    let (backend, url) = match std::env::var("RED_ROUTER_TEST_POSTGRES_URL") {
+        Ok(url) => (Backend::Postgres, url),
+        Err(_) => (
+            Backend::ReddbRemote,
+            std::env::var("RED_ROUTER_TEST_REDDB_URL").expect("provide a remote test database"),
+        ),
+    };
+    exercise_request_log(backend, &url).await;
+}
+
+async fn exercise_request_log(backend: Backend, url: &str) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
     let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
         .await
         .unwrap();
@@ -463,4 +484,23 @@ async fn every_attempt_of_a_request_is_logged_with_its_usage() {
     gateway_task.abort();
     upstream_task.abort();
     database.close().await.unwrap();
+
+    // Reconstruct the control plane and HTTP router from persisted state.
+    let reopened = Arc::new(Database::connect(backend, url).await.unwrap());
+    let control = ControlPlane::new(reopened.clone(), ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let response = client
+        .get(format!("{base}/api/admin/request-log/summary"))
+        .bearer_auth(ADMIN_KEY)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let persisted: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(persisted["summary"]["requests"], 2, "{persisted}");
+    assert_eq!(persisted["summary"]["attempts"], 4);
+    gateway_task.abort();
+    reopened.close().await.unwrap();
 }

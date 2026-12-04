@@ -7,14 +7,81 @@
 //! a `request_id`, so a fallback chain reads in order. Tokens and cost are not
 //! copied here: a row names the usage ledger event of its attempt, and the
 //! report joins the ledger, so a streamed answer settled after the headers
-//! still shows its usage. Like the usage ledger, the log lives in the SQL
-//! database only.
+//! still shows its usage. The log lives in the configured SQLite, PostgreSQL
+//! or remote RedDB database.
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::Serialize;
-use sqlx::{Any, AnyPool, QueryBuilder, Row};
+use sqlx::{AnyPool, Row};
+
+enum SqlBind {
+    Integer(i64),
+    Text(String),
+}
+
+impl From<i64> for SqlBind {
+    fn from(value: i64) -> Self {
+        Self::Integer(value)
+    }
+}
+
+impl From<String> for SqlBind {
+    fn from(value: String) -> Self {
+        Self::Text(value)
+    }
+}
+
+/// SQLx's `QueryBuilder<Any>` writes `?` for every bind, which PostgreSQL
+/// does not accept through the Any driver. Both SQL backends accept `$n`.
+struct SqlQuery {
+    sql: String,
+    binds: Vec<SqlBind>,
+}
+
+impl SqlQuery {
+    fn new(sql: &str) -> Self {
+        Self {
+            sql: sql.to_owned(),
+            binds: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, sql: impl AsRef<str>) -> &mut Self {
+        self.sql.push_str(sql.as_ref());
+        self
+    }
+
+    fn push_bind(&mut self, value: impl Into<SqlBind>) -> &mut Self {
+        self.binds.push(value.into());
+        self.sql.push_str(&format!("${}", self.binds.len()));
+        self
+    }
+
+    async fn fetch_all(&self, pool: &AnyPool) -> Result<Vec<sqlx::any::AnyRow>, sqlx::Error> {
+        let mut query = sqlx::query(&self.sql);
+        for value in &self.binds {
+            query = match value {
+                SqlBind::Integer(value) => query.bind(*value),
+                SqlBind::Text(value) => query.bind(value.clone()),
+            };
+        }
+        query.fetch_all(pool).await
+    }
+
+    async fn fetch_one(&self, pool: &AnyPool) -> Result<sqlx::any::AnyRow, sqlx::Error> {
+        let mut query = sqlx::query(&self.sql);
+        for value in &self.binds {
+            query = match value {
+                SqlBind::Integer(value) => query.bind(*value),
+                SqlBind::Text(value) => query.bind(value.clone()),
+            };
+        }
+        query.fetch_one(pool).await
+    }
+}
 
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_request_log (id TEXT PRIMARY KEY, created_at_unix_ms BIGINT NOT NULL, request_id TEXT NOT NULL, attempt BIGINT NOT NULL, tenant_id TEXT NOT NULL, key_id TEXT NOT NULL, protocol TEXT NOT NULL, requested_model TEXT NOT NULL, model TEXT NOT NULL, provider TEXT NOT NULL, provider_id TEXT NOT NULL, status BIGINT NOT NULL, error TEXT NOT NULL, duration_ms BIGINT NOT NULL, stream BIGINT NOT NULL, usage_event_id TEXT NOT NULL, ttft_ms BIGINT)";
+pub(crate) const CREATE_REDDB: &str = "CREATE TABLE IF NOT EXISTS redrouter_request_log (id TEXT PRIMARY KEY, created_at_unix_ms TIMESTAMP_MS NOT NULL, request_id TEXT NOT NULL, attempt BIGINT NOT NULL, tenant_id TEXT NOT NULL, key_id TEXT NOT NULL, protocol TEXT NOT NULL, requested_model TEXT NOT NULL, model TEXT NOT NULL, provider TEXT NOT NULL, provider_id TEXT NOT NULL, status BIGINT NOT NULL, error TEXT NOT NULL, duration_ms BIGINT NOT NULL, stream BIGINT NOT NULL, usage_event_id TEXT NOT NULL, ttft_ms BIGINT)";
 pub(crate) const CREATE_TIME_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_request_log_time ON redrouter_request_log (created_at_unix_ms, id)";
 pub(crate) const CREATE_TENANT_TIME_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_request_log_tenant_time ON redrouter_request_log (tenant_id, created_at_unix_ms, id)";
 pub(crate) const CREATE_REQUEST_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_request_log_request ON redrouter_request_log (request_id, attempt)";
@@ -81,6 +148,39 @@ pub(crate) async fn insert(pool: &AnyPool, attempt: &Attempt) -> Result<(), &'st
         .bind(bounded(&attempt.usage_event_id))
         .bind(attempt.ttft_ms.map(|value| value.max(0)))
         .execute(pool)
+        .await
+        .map(|_| ())
+        .map_err(|_| "cannot write request log")
+}
+
+pub(crate) async fn insert_remote(
+    database: &crate::storage::Database,
+    attempt: &Attempt,
+) -> Result<(), &'static str> {
+    use reddb_client::Value;
+    let values = [
+        Value::Text(bounded(&attempt.id)),
+        Value::Int(attempt.created_at_unix_ms),
+        Value::Text(bounded(&attempt.request_id)),
+        Value::Int(attempt.attempt),
+        Value::Text(bounded(&attempt.tenant_id)),
+        Value::Text(bounded(&attempt.key_id)),
+        Value::Text(attempt.protocol.to_owned()),
+        Value::Text(bounded(&attempt.requested_model)),
+        Value::Text(bounded(&attempt.model)),
+        Value::Text(bounded(&attempt.provider)),
+        Value::Text(bounded(&attempt.provider_id)),
+        Value::Int(i64::from(attempt.status)),
+        Value::Text(bounded(&attempt.error)),
+        Value::Int(attempt.duration_ms.max(0)),
+        Value::Int(i64::from(attempt.stream)),
+        Value::Text(bounded(&attempt.usage_event_id)),
+        attempt
+            .ttft_ms
+            .map_or(Value::Null, |value| Value::Int(value.max(0))),
+    ];
+    database
+        .remote_query(INSERT, &values)
         .await
         .map(|_| ())
         .map_err(|_| "cannot write request log")
@@ -324,6 +424,80 @@ pub(crate) async fn prune(
     Ok(deleted)
 }
 
+fn remote_column<'a>(row: &'a reddb_client::Row, name: &str) -> Option<&'a reddb_client::ValueOut> {
+    row.iter()
+        .find(|(column, _)| {
+            column.eq_ignore_ascii_case(name)
+                || column
+                    .rsplit_once('.')
+                    .is_some_and(|(_, suffix)| suffix.eq_ignore_ascii_case(name))
+        })
+        .map(|(_, value)| value)
+}
+
+fn remote_text(row: &reddb_client::Row, name: &str) -> Result<String, &'static str> {
+    match remote_column(row, name) {
+        Some(reddb_client::ValueOut::String(value)) => Ok(value.clone()),
+        _ => Err("invalid request log"),
+    }
+}
+
+fn remote_integer(row: &reddb_client::Row, name: &str) -> Result<i64, &'static str> {
+    match remote_column(row, name) {
+        Some(reddb_client::ValueOut::Integer(value)) => Ok(*value),
+        _ => Err("invalid request log"),
+    }
+}
+
+fn remote_optional_integer(
+    row: &reddb_client::Row,
+    name: &str,
+) -> Result<Option<i64>, &'static str> {
+    match remote_column(row, name) {
+        None | Some(reddb_client::ValueOut::Null) => Ok(None),
+        Some(reddb_client::ValueOut::Integer(value)) => Ok(Some(*value)),
+        _ => Err("invalid request log"),
+    }
+}
+
+pub(crate) async fn prune_remote(
+    database: &crate::storage::Database,
+    now_unix_ms: i64,
+    retention_days: i64,
+    max_rows: i64,
+) -> Result<u64, &'static str> {
+    use reddb_client::Value;
+    let cutoff = now_unix_ms.saturating_sub(retention_days.saturating_mul(24 * 60 * 60 * 1000));
+    let mut deleted = database
+        .remote_query(
+            "DELETE FROM redrouter_request_log WHERE created_at_unix_ms < $1",
+            &[Value::Int(cutoff)],
+        )
+        .await
+        .map_err(|_| "cannot prune request log")?
+        .affected;
+    let boundary = database
+        .remote_query(
+            "SELECT created_at_unix_ms, id FROM redrouter_request_log ORDER BY created_at_unix_ms DESC, id DESC LIMIT 1 OFFSET $1",
+            &[Value::Int(max_rows.saturating_sub(1).max(0))],
+        )
+        .await
+        .map_err(|_| "cannot prune request log")?;
+    if let Some(row) = boundary.rows.first() {
+        let timestamp = remote_integer(row, "created_at_unix_ms")?;
+        let id = remote_text(row, "id")?;
+        deleted += database
+            .remote_query(
+                "DELETE FROM redrouter_request_log WHERE created_at_unix_ms < $1 OR (created_at_unix_ms = $1 AND id < $2)",
+                &[Value::Int(timestamp), Value::Text(id)],
+            )
+            .await
+            .map_err(|_| "cannot prune request log")?
+            .affected;
+    }
+    Ok(deleted)
+}
+
 /// Filters of `GET /api/admin/request-log`.
 #[derive(Default, Debug)]
 pub(crate) struct Query {
@@ -472,7 +646,7 @@ fn percent(part: i64, whole: i64) -> f64 {
 
 /// The window and the tenant, key and account filters of a query (the
 /// request id, outcome and cursor are listing filters).
-fn push_scope(rows: &mut QueryBuilder<'_, Any>, query: &Query) {
+fn push_scope(rows: &mut SqlQuery, query: &Query) {
     rows.push(" WHERE r.created_at_unix_ms >= ")
         .push_bind(query.from_unix_ms)
         .push(" AND r.created_at_unix_ms < ")
@@ -492,37 +666,25 @@ fn push_scope(rows: &mut QueryBuilder<'_, Any>, query: &Query) {
 pub(crate) async fn summary(pool: &AnyPool, query: &Query) -> Result<Summary, &'static str> {
     validate(query)?;
     let unavailable = "request log unavailable";
-    let mut totals = QueryBuilder::<Any>::new(
-        "SELECT COUNT(*) AS requests, COALESCE(SUM(attempts), 0) AS attempts, COALESCE(SUM(served), 0) AS served, COALESCE(SUM(CASE WHEN served = 1 AND attempts > 1 THEN 1 ELSE 0 END), 0) AS fallbacks FROM (SELECT r.request_id, COUNT(*) AS attempts, MAX(CASE WHEN r.status >= 200 AND r.status < 300 AND r.error = '' THEN 1 ELSE 0 END) AS served FROM redrouter_request_log r",
+    let mut totals = SqlQuery::new(
+        "SELECT COUNT(*) AS requests, CAST(COALESCE(SUM(attempts), 0) AS BIGINT) AS attempts, COALESCE(SUM(served), 0) AS served, COALESCE(SUM(CASE WHEN served = 1 AND attempts > 1 THEN 1 ELSE 0 END), 0) AS fallbacks FROM (SELECT r.request_id, COUNT(*) AS attempts, MAX(CASE WHEN r.status >= 200 AND r.status < 300 AND r.error = '' THEN 1 ELSE 0 END) AS served FROM redrouter_request_log r",
     );
     push_scope(&mut totals, query);
     totals.push(" GROUP BY r.request_id) per_request");
-    let totals = totals
-        .build()
-        .fetch_one(pool)
-        .await
-        .map_err(|_| unavailable)?;
-    let mut latency = QueryBuilder::<Any>::new(
+    let totals = totals.fetch_one(pool).await.map_err(|_| unavailable)?;
+    let mut latency = SqlQuery::new(
         "SELECT CAST(COALESCE(ROUND(AVG(r.duration_ms)), 0) AS BIGINT) AS avg_latency, CAST(ROUND(AVG(r.ttft_ms)) AS BIGINT) AS avg_ttft FROM redrouter_request_log r",
     );
     push_scope(&mut latency, query);
-    let latency = latency
-        .build()
-        .fetch_one(pool)
-        .await
-        .map_err(|_| unavailable)?;
-    let mut errors = QueryBuilder::<Any>::new(
+    let latency = latency.fetch_one(pool).await.map_err(|_| unavailable)?;
+    let mut errors = SqlQuery::new(
         "SELECT CASE WHEN r.error = '' THEN 'http_' || CAST(r.status AS TEXT) ELSE r.error END AS label, COUNT(*) AS count FROM redrouter_request_log r",
     );
     push_scope(&mut errors, query);
     errors
         .push(" AND (r.status < 200 OR r.status >= 300 OR r.error <> '') GROUP BY label ORDER BY count DESC, label ASC LIMIT ")
         .push_bind(MAX_ERROR_LABELS);
-    let errors = errors
-        .build()
-        .fetch_all(pool)
-        .await
-        .map_err(|_| unavailable)?;
+    let errors = errors.fetch_all(pool).await.map_err(|_| unavailable)?;
     let invalid = "invalid request log";
     let integer =
         |row: &sqlx::any::AnyRow, name: &str| row.try_get::<i64, _>(name).map_err(|_| invalid);
@@ -643,7 +805,7 @@ pub(crate) async fn latency_stats(
     if !(1..=MAX_LATENCY_ROWS).contains(&max_rows) || min_samples == 0 {
         return Err("invalid request log query");
     }
-    let mut rows = QueryBuilder::<Any>::new(
+    let mut rows = SqlQuery::new(
         "SELECT r.provider, r.model, r.status, r.error, r.duration_ms, r.ttft_ms, l.tokens_output, l.tokens_reasoning FROM redrouter_request_log r LEFT JOIN redrouter_usage_ledger l ON r.usage_event_id <> '' AND l.event_id = r.usage_event_id",
     );
     push_scope(&mut rows, query);
@@ -656,7 +818,6 @@ pub(crate) async fn latency_stats(
     rows.push(" ORDER BY r.created_at_unix_ms DESC, r.id DESC LIMIT ")
         .push_bind(max_rows);
     let rows = rows
-        .build()
         .fetch_all(pool)
         .await
         .map_err(|_| "request log unavailable")?;
@@ -750,7 +911,7 @@ pub(crate) async fn latency_stats(
 pub(crate) async fn list(pool: &AnyPool, query: &Query) -> Result<Page, &'static str> {
     validate(query)?;
     let cursor = decode_cursor(query.cursor.as_deref())?;
-    let mut rows = QueryBuilder::<Any>::new(
+    let mut rows = SqlQuery::new(
         "SELECT r.id, r.created_at_unix_ms, r.request_id, r.attempt, r.tenant_id, r.key_id, r.protocol, r.requested_model, r.model, r.provider, r.provider_id, r.status, r.error, r.duration_ms, r.stream, r.ttft_ms, l.tokens_input, l.tokens_output, l.tokens_cache_read, l.tokens_cache_creation, l.tokens_reasoning, l.amount_microusd, l.pricing_known FROM redrouter_request_log r LEFT JOIN redrouter_usage_ledger l ON r.usage_event_id <> '' AND l.event_id = r.usage_event_id WHERE r.created_at_unix_ms >= ",
     );
     rows.push_bind(query.from_unix_ms)
@@ -788,7 +949,6 @@ pub(crate) async fn list(pool: &AnyPool, query: &Query) -> Result<Page, &'static
     rows.push(" ORDER BY r.created_at_unix_ms DESC, r.id DESC LIMIT ")
         .push_bind(query.limit + 1);
     let mut rows = rows
-        .build()
         .fetch_all(pool)
         .await
         .map_err(|_| "request log unavailable")?;
@@ -848,6 +1008,488 @@ pub(crate) async fn list(pool: &AnyPool, query: &Query) -> Result<Page, &'static
         requests,
         next_cursor,
     })
+}
+
+fn remote_bind(
+    sql: &mut String,
+    params: &mut Vec<reddb_client::Value>,
+    column: &str,
+    value: reddb_client::Value,
+) {
+    params.push(value);
+    sql.push_str(&format!(" AND {column} = ${}", params.len()));
+}
+
+fn remote_projection(columns: &[&str]) -> String {
+    columns
+        .iter()
+        .map(|column| format!("r.{column} AS {column}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn remote_scope(query: &Query) -> (String, Vec<reddb_client::Value>) {
+    use reddb_client::Value;
+    let mut sql = String::from(" WHERE r.created_at_unix_ms >= $1 AND r.created_at_unix_ms < $2");
+    let mut params = vec![Value::Int(query.from_unix_ms), Value::Int(query.to_unix_ms)];
+    for (column, value) in [
+        ("r.tenant_id", &query.tenant_id),
+        ("r.key_id", &query.key_id),
+        ("r.provider_id", &query.provider_id),
+    ] {
+        if let Some(value) = value {
+            remote_bind(&mut sql, &mut params, column, Value::Text(value.clone()));
+        }
+    }
+    (sql, params)
+}
+
+async fn remote_usage(
+    database: &crate::storage::Database,
+    event_ids: &[String],
+) -> Result<std::collections::HashMap<String, Usage>, &'static str> {
+    use reddb_client::Value;
+    let mut usage = std::collections::HashMap::new();
+    let mut unique = event_ids
+        .iter()
+        .filter(|id| !id.is_empty())
+        .cloned()
+        .collect::<Vec<_>>();
+    unique.sort();
+    unique.dedup();
+    for batch in unique.chunks(64) {
+        if batch.is_empty() {
+            continue;
+        }
+        // RedDB 1.48.1 parses equality placeholders, but not placeholders in
+        // IN (...); bind each id in a bounded OR expression instead.
+        let where_clause = (1..=batch.len())
+            .map(|index| format!("event_id = ${index}"))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        let sql = format!(
+            "SELECT event_id, tokens_input, tokens_output, tokens_cache_read, tokens_cache_creation, tokens_reasoning, amount_microusd, pricing_known FROM redrouter_usage_ledger WHERE {where_clause}"
+        );
+        let params = batch.iter().cloned().map(Value::Text).collect::<Vec<_>>();
+        let rows = database
+            .remote_query(&sql, &params)
+            .await
+            .map_err(|_| "request log unavailable")?;
+        for row in &rows.rows {
+            let event_id = remote_text(row, "event_id")?;
+            let priced = remote_integer(row, "pricing_known")? == 1;
+            let amount_microusd = remote_integer(row, "amount_microusd")?;
+            usage.insert(
+                event_id,
+                Usage {
+                    tokens_input: remote_integer(row, "tokens_input")?,
+                    tokens_output: remote_integer(row, "tokens_output")?,
+                    tokens_cache_read: remote_integer(row, "tokens_cache_read")?,
+                    tokens_cache_creation: remote_integer(row, "tokens_cache_creation")?,
+                    tokens_reasoning: remote_integer(row, "tokens_reasoning")?,
+                    amount_usd: priced.then_some(amount_microusd as f64 / 1_000_000.0),
+                },
+            );
+        }
+    }
+    Ok(usage)
+}
+
+pub(crate) async fn list_remote(
+    database: &crate::storage::Database,
+    query: &Query,
+) -> Result<Page, &'static str> {
+    use reddb_client::Value;
+    validate(query)?;
+    let cursor = decode_cursor(query.cursor.as_deref())?;
+    let (mut scope, mut params) = remote_scope(query);
+    if let Some(request_id) = &query.request_id {
+        remote_bind(
+            &mut scope,
+            &mut params,
+            "r.request_id",
+            Value::Text(request_id.clone()),
+        );
+    }
+    match query.outcome.as_deref() {
+        Some("ok") => scope.push_str(" AND r.status >= 200 AND r.status < 300 AND r.error = ''"),
+        Some("error") => {
+            scope.push_str(" AND (r.status < 200 OR r.status >= 300 OR r.error <> '')")
+        }
+        _ => {}
+    }
+    if let Some((timestamp, id)) = cursor {
+        params.push(Value::Int(timestamp));
+        let first = params.len();
+        params.push(Value::Int(timestamp));
+        let second = params.len();
+        params.push(Value::Text(id));
+        scope.push_str(&format!(
+            " AND (r.created_at_unix_ms < ${first} OR (r.created_at_unix_ms = ${second} AND r.id < ${}))",
+            params.len()
+        ));
+    }
+    params.push(Value::Int(query.limit + 1));
+    let projection = remote_projection(&[
+        "id",
+        "created_at_unix_ms",
+        "request_id",
+        "attempt",
+        "tenant_id",
+        "key_id",
+        "protocol",
+        "requested_model",
+        "model",
+        "provider",
+        "provider_id",
+        "status",
+        "error",
+        "duration_ms",
+        "stream",
+        "usage_event_id",
+        "ttft_ms",
+    ]);
+    let sql = format!(
+        "SELECT {projection} FROM redrouter_request_log r{scope} ORDER BY r.created_at_unix_ms DESC, r.id DESC LIMIT ${}",
+        params.len()
+    );
+    let result = database
+        .remote_query(&sql, &params)
+        .await
+        .map_err(|_| "request log unavailable")?;
+    let page_size = usize::try_from(query.limit).map_err(|_| "invalid request log query")?;
+    let has_more = result.rows.len() > page_size;
+    let mut requests = Vec::with_capacity(page_size.min(result.rows.len()));
+    let mut event_ids = Vec::new();
+    for row in result.rows.iter().take(page_size) {
+        let event_id = remote_text(row, "usage_event_id")?;
+        if !event_id.is_empty() {
+            event_ids.push(event_id.clone());
+        }
+        let error = remote_text(row, "error")?;
+        requests.push((
+            Entry {
+                id: remote_text(row, "id")?,
+                created_at_unix_ms: remote_integer(row, "created_at_unix_ms")?,
+                request_id: remote_text(row, "request_id")?,
+                attempt: remote_integer(row, "attempt")?,
+                tenant_id: remote_text(row, "tenant_id")?,
+                key_id: remote_text(row, "key_id")?,
+                protocol: remote_text(row, "protocol")?,
+                requested_model: remote_text(row, "requested_model")?,
+                model: remote_text(row, "model")?,
+                provider: remote_text(row, "provider")?,
+                provider_id: remote_text(row, "provider_id")?,
+                status: remote_integer(row, "status")?,
+                error: (!error.is_empty()).then_some(error),
+                duration_ms: remote_integer(row, "duration_ms")?,
+                ttft_ms: remote_optional_integer(row, "ttft_ms")?,
+                stream: remote_integer(row, "stream")? == 1,
+                usage: None,
+            },
+            event_id,
+        ));
+    }
+    let usage = remote_usage(database, &event_ids).await?;
+    let requests = requests
+        .into_iter()
+        .map(|(mut entry, event_id)| {
+            entry.usage = usage.get(&event_id).cloned();
+            entry
+        })
+        .collect::<Vec<_>>();
+    let next_cursor = has_more
+        .then(|| requests.last().map(encode_cursor))
+        .flatten();
+    Ok(Page {
+        requests,
+        next_cursor,
+    })
+}
+
+pub(crate) async fn summary_remote(
+    database: &crate::storage::Database,
+    query: &Query,
+) -> Result<Summary, &'static str> {
+    use reddb_client::Value;
+    validate(query)?;
+    let (scope, base_params) = remote_scope(query);
+    let mut cursor: Option<(i64, String)> = None;
+    let mut requests = std::collections::HashMap::<String, (i64, bool)>::new();
+    let mut errors = std::collections::HashMap::<String, i64>::new();
+    let (mut attempts, mut total_latency, mut ttft_count, mut total_ttft) =
+        (0_i64, 0_i64, 0_i64, 0_i64);
+    loop {
+        let projection = remote_projection(&[
+            "id",
+            "created_at_unix_ms",
+            "request_id",
+            "status",
+            "error",
+            "duration_ms",
+            "ttft_ms",
+        ]);
+        let mut sql = format!("SELECT {projection} FROM redrouter_request_log r{scope}");
+        let mut params = base_params.clone();
+        if let Some((timestamp, id)) = &cursor {
+            params.push(Value::Int(*timestamp));
+            let first = params.len();
+            params.push(Value::Int(*timestamp));
+            let second = params.len();
+            params.push(Value::Text(id.clone()));
+            sql.push_str(&format!(
+                " AND (r.created_at_unix_ms < ${first} OR (r.created_at_unix_ms = ${second} AND r.id < ${}))",
+                params.len()
+            ));
+        }
+        params.push(Value::Int(500));
+        sql.push_str(&format!(
+            " ORDER BY r.created_at_unix_ms DESC, r.id DESC LIMIT ${}",
+            params.len()
+        ));
+        let result = database
+            .remote_query(&sql, &params)
+            .await
+            .map_err(|_| "request log unavailable")?;
+        let count = result.rows.len();
+        for row in &result.rows {
+            let status = remote_integer(row, "status")?;
+            let error = remote_text(row, "error")?;
+            let served = (200..300).contains(&status) && error.is_empty();
+            let request_id = remote_text(row, "request_id")?;
+            let state = requests.entry(request_id).or_insert((0, false));
+            state.0 += 1;
+            state.1 |= served;
+            attempts += 1;
+            total_latency = total_latency.saturating_add(remote_integer(row, "duration_ms")?);
+            if let Some(ttft) = remote_optional_integer(row, "ttft_ms")? {
+                total_ttft = total_ttft.saturating_add(ttft);
+                ttft_count += 1;
+            }
+            if !served {
+                let label = if error.is_empty() {
+                    format!("http_{status}")
+                } else {
+                    error
+                };
+                *errors.entry(label).or_default() += 1;
+            }
+        }
+        cursor = result
+            .rows
+            .last()
+            .map(|row| {
+                Ok::<_, &'static str>((
+                    remote_integer(row, "created_at_unix_ms")?,
+                    remote_text(row, "id")?,
+                ))
+            })
+            .transpose()?;
+        if count < 500 {
+            break;
+        }
+    }
+    let request_count = i64::try_from(requests.len()).unwrap_or(i64::MAX);
+    let served_requests =
+        i64::try_from(requests.values().filter(|(_, served)| *served).count()).unwrap_or(i64::MAX);
+    let fallback_requests = i64::try_from(
+        requests
+            .values()
+            .filter(|(count, served)| *count > 1 && *served)
+            .count(),
+    )
+    .unwrap_or(i64::MAX);
+    let mut errors = errors
+        .into_iter()
+        .map(|(error, count)| ErrorCount { error, count })
+        .collect::<Vec<_>>();
+    errors.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.error.cmp(&b.error)));
+    errors.truncate(MAX_ERROR_LABELS as usize);
+    Ok(Summary {
+        requests: request_count,
+        attempts,
+        served_requests,
+        success_rate_pct: percent(served_requests, request_count),
+        fallback_requests,
+        fallback_rate_pct: percent(fallback_requests, request_count),
+        avg_latency_ms: if attempts > 0 {
+            (total_latency as f64 / attempts as f64).round() as i64
+        } else {
+            0
+        },
+        avg_ttft_ms: (ttft_count > 0)
+            .then(|| (total_ttft as f64 / ttft_count as f64).round() as i64),
+        errors,
+    })
+}
+
+pub(crate) async fn latency_stats_remote(
+    database: &crate::storage::Database,
+    query: &Query,
+    provider: Option<&str>,
+    model: Option<&str>,
+    min_samples: usize,
+    max_rows: i64,
+) -> Result<Vec<LatencyStats>, &'static str> {
+    use reddb_client::Value;
+    validate(query)?;
+    if !(1..=MAX_LATENCY_ROWS).contains(&max_rows) || min_samples == 0 {
+        return Err("invalid request log query");
+    }
+    let (mut scope, mut base_params) = remote_scope(query);
+    for (column, value) in [("r.provider", provider), ("r.model", model)] {
+        if let Some(value) = value {
+            remote_bind(
+                &mut scope,
+                &mut base_params,
+                column,
+                Value::Text(value.to_owned()),
+            );
+        }
+    }
+    let mut cursor: Option<(i64, String)> = None;
+    let mut remaining = max_rows;
+    let mut buckets: Vec<((String, String), LatencyBucket)> = Vec::new();
+    while remaining > 0 {
+        let projection = remote_projection(&[
+            "id",
+            "created_at_unix_ms",
+            "provider",
+            "model",
+            "status",
+            "error",
+            "duration_ms",
+            "ttft_ms",
+            "usage_event_id",
+        ]);
+        let mut sql = format!("SELECT {projection} FROM redrouter_request_log r{scope}");
+        let mut params = base_params.clone();
+        if let Some((timestamp, id)) = &cursor {
+            params.push(Value::Int(*timestamp));
+            let first = params.len();
+            params.push(Value::Int(*timestamp));
+            let second = params.len();
+            params.push(Value::Text(id.clone()));
+            sql.push_str(&format!(
+                " AND (r.created_at_unix_ms < ${first} OR (r.created_at_unix_ms = ${second} AND r.id < ${}))",
+                params.len()
+            ));
+        }
+        let batch_size = remaining.min(500);
+        params.push(Value::Int(batch_size));
+        sql.push_str(&format!(
+            " ORDER BY r.created_at_unix_ms DESC, r.id DESC LIMIT ${}",
+            params.len()
+        ));
+        let result = database
+            .remote_query(&sql, &params)
+            .await
+            .map_err(|_| "request log unavailable")?;
+        let count = result.rows.len();
+        let event_ids = result
+            .rows
+            .iter()
+            .map(|row| remote_text(row, "usage_event_id"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let usage = remote_usage(database, &event_ids).await?;
+        for row in &result.rows {
+            let provider = remote_text(row, "provider")?;
+            let model = remote_text(row, "model")?;
+            if provider.is_empty() || model.is_empty() {
+                continue;
+            }
+            let status = remote_integer(row, "status")?;
+            let success = (200..300).contains(&status) && remote_text(row, "error")?.is_empty();
+            let key = (provider, model);
+            let index = match buckets.iter().position(|(known, _)| *known == key) {
+                Some(index) => index,
+                None => {
+                    buckets.push((key, LatencyBucket::default()));
+                    buckets.len() - 1
+                }
+            };
+            let bucket = &mut buckets[index].1;
+            bucket.total += 1;
+            if success {
+                bucket.successful += 1;
+            }
+            let latency = remote_integer(row, "duration_ms")?.max(0) as f64;
+            if latency <= 0.0 {
+                continue;
+            }
+            let ttft = remote_optional_integer(row, "ttft_ms")?
+                .unwrap_or_default()
+                .max(0) as f64;
+            let event_id = remote_text(row, "usage_event_id")?;
+            let tokens = usage.get(&event_id).map_or(0.0, |value| {
+                value.tokens_output.max(value.tokens_reasoning).max(0) as f64
+            });
+            let generation = if ttft > 0.0 && ttft < latency {
+                latency - ttft
+            } else {
+                latency
+            };
+            let rate = (tokens > 0.0).then(|| tokens / (generation / 1000.0));
+            for (set, include) in [(0, true), (1, success)] {
+                if !include {
+                    continue;
+                }
+                bucket.latencies[set].push(latency);
+                if ttft > 0.0 {
+                    bucket.ttfts[set].push(ttft);
+                }
+                if let Some(rate) = rate {
+                    bucket.rates[set].push(rate);
+                }
+            }
+        }
+        cursor = result
+            .rows
+            .last()
+            .map(|row| {
+                Ok::<_, &'static str>((
+                    remote_integer(row, "created_at_unix_ms")?,
+                    remote_text(row, "id")?,
+                ))
+            })
+            .transpose()?;
+        remaining -= i64::try_from(count).unwrap_or(i64::MAX);
+        if count < usize::try_from(batch_size).unwrap_or(500) {
+            break;
+        }
+    }
+    Ok(buckets
+        .into_iter()
+        .filter_map(|((provider, model), bucket)| {
+            let set = usize::from(bucket.latencies[1].len() >= min_samples);
+            let mut sorted = bucket.latencies[set].clone();
+            if sorted.len() < min_samples {
+                return None;
+            }
+            sorted.sort_by(f64::total_cmp);
+            let average = mean(&sorted);
+            Some(LatencyStats {
+                key: format!("{provider}/{model}"),
+                provider,
+                model,
+                total_requests: bucket.total,
+                successful_requests: bucket.successful,
+                success_rate: if bucket.total > 0 {
+                    bucket.successful as f64 / bucket.total as f64
+                } else {
+                    0.0
+                },
+                avg_latency_ms: js_round(average),
+                p50_latency_ms: js_round(percentile(&sorted, 0.5)),
+                p95_latency_ms: js_round(percentile(&sorted, 0.95)),
+                p99_latency_ms: js_round(percentile(&sorted, 0.99)),
+                latency_std_dev: js_round(std_dev(&sorted, average)),
+                avg_ttft_ms: js_round(mean(&bucket.ttfts[set])),
+                avg_e2e_latency_ms: js_round(average),
+                avg_tokens_per_second: js_round(mean(&bucket.rates[set]) * 100.0) as f64 / 100.0,
+            })
+        })
+        .collect())
 }
 
 #[cfg(test)]
