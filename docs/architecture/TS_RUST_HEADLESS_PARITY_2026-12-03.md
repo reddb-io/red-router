@@ -40,7 +40,7 @@ O daemon **pode subir sem SPA**: `rust/red-routerd/src/main.rs` só chama `route
 
 **Ainda não há prova de 100% das funcionalidades por API.** As 803 rotas históricas não foram aceitas contrato a contrato, 45 URLs de UI não têm substituto, e algumas experiências da SPA não têm estado de servidor (histórico do playground em `playgroundSessions.ts`). O fato de uma tela chamar um endpoint não demonstra que ele persiste ou executa o mesmo trabalho. A documentação OpenAPI do legado não deve ser apresentada como contrato do daemon Rust sem cotejo com os 319 caminhos atuais. A regra de aceite é: para cada operação histórica, identificar o endpoint e método Rust, autenticação/escopo, payload e erro, resultado persistido, funcionamento sem SPA e teste de restart/concorrência quando houver estado.
 
-Para o requisito de bancos, o [audit de backend remoto](REMOTE_BACKEND_PARITY_AUDIT.md) registra os fluxos já validados e os bloqueios de repositório em PostgreSQL e RedDB, incluindo a validação de renovação OAuth e sincronização de catálogo, além das pendências de pools de cotas legados e proxies de saída. O objetivo do produto é manter o SQLite para uso standalone e oferecer as mesmas operações duráveis nos dois backends remotos.
+Para o requisito de bancos, o [audit de backend remoto](REMOTE_BACKEND_PARITY_AUDIT.md) registra os fluxos já validados e os bloqueios de repositório em PostgreSQL e RedDB, incluindo renovação OAuth, sincronização de catálogo e cadastro manual de proxies de saída. Pools de cotas legados e assinaturas de feeds de proxies seguem pendentes. O objetivo do produto é manter o SQLite para uso standalone e oferecer as mesmas operações duráveis nos dois backends remotos.
 
 ## Verificação do MCP
 
@@ -76,7 +76,7 @@ O fluxo da SPA foi exercitado no Edge em modo de desenvolvimento, conectado ao d
 1. Transformar o JSON de 803 rotas e as 106 telas em um ledger por **operação**: antiga rota/ação → nova rota/ação, métodos, escopos, payloads, persistência e teste. Registrar explicitamente substituição ou retirada decidida; não usar igualdade de caminhos como aceite.
 2. Fechar primeiro as funções usadas no tráfego real e sem SPA: traduções pendentes, provedores/contas, combos/cutover, quotas e observabilidade. O teste local `mixed_protocol_combos.rs` já cobre os três protocolos. A homologação de provedores requer clientes e contas reais em ambiente descartável.
 3. Dar a cada tela necessária uma operação HTTP equivalente, começando pelas 45 URLs sem destino: separar tarefas que merecem página, consolidar conscientemente as demais e remover links para funções retiradas. Testar o fluxo por HTTP puro e depois pela SPA.
-4. Levar as operações duráveis a SQLite, PostgreSQL e RedDB com o mesmo contrato observável. As próximas pendências incluem preços sincronizados, pools de cotas legados, proxies de saída e exportação do audit log.
+4. Levar as operações duráveis a SQLite, PostgreSQL e RedDB com o mesmo contrato observável. As próximas pendências incluem preços sincronizados, pools de cotas legados, assinaturas de feeds de proxies e exportação do audit log.
 5. Fechar MCP por nome de ferramenta e por backend: cada ferramenta antiga servida, retirada por decisão explícita ou recusada com razão; testar HTTP/stdio, autenticação, escopo, reinício e trilha de auditoria.
 
 Cada evidência neste documento se limita aos cenários exercitados. A homologação de provedores externos e a execução integral do cutover exigem dados e credenciais de um ambiente de teste próprio.

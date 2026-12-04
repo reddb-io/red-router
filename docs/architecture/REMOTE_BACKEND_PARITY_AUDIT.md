@@ -50,7 +50,17 @@ Manual and scheduled models.dev refreshes use one shared catalog lease. Manual r
 
 Local tests passed against SQLite, PostgreSQL 18.6 and [RedDB 1.48.5](https://github.com/reddb-io/reddb/releases/tag/v1.48.5) using HTTP fixtures. The tests cover concurrent refresh requests across two router replicas, use of the rotated token in Messages, terminal OAuth status after reconnecting, catalog lease expiry and takeover, retry and snapshot preservation after a failed refresh, and visibility of discovered models on another replica. Discovery tests also cover tenant scope, invalidation when the path changes, rejection of a superseded probe, and provider purge.
 
-The remaining remote gaps include synced pricing layers and the outgoing proxy registry. The PostgreSQL fixture used direct upstream connections because the outgoing proxy settings table is still SQLite-only. Staged legacy inventory adoption remains part of the SQLite migration path.
+Staged legacy inventory adoption remains part of the SQLite migration path. The PostgreSQL fixture in that run used direct connections, before the outbound proxy registry migration below.
+
+## Outbound proxy registry
+
+The manual registry, assignments, rotation and settings use the selected PostgreSQL or RedDB database. Provider attempts resolve account, provider and global pools through that authority. The stored cursor uses a compare-and-update so replicas share round-robin progress. Proxy credentials remain encrypted and the management responses redact them. A registry read failure blocks the account attempt. Disabling proxying and explicit account opt-outs allow direct connections.
+
+The connected schema records inactive memberships during pool replacement and stores the set of direct accounts in one settings record. On RedDB 1.48.5, local races using transactional deletion and reinsertion returned an empty set after one replacement reported success. With the revised writes, 10 concurrent pool replacements and five concurrent direct-account replacements each left one complete set in direct RedWire tests.
+
+The same HTTP fixture passed on SQLite, PostgreSQL 18.6 and RedDB 1.48.5 after a local build with two Cargo workers. The configured proxies recorded the absolute request URI and proxy authentication, two router replicas shared round-robin picks, and a direct upstream counter stayed at zero until proxying was disabled. Concurrent updates preserved one active account pool and one complete set of direct accounts. Assigned deletion protection, forced removal, the legacy SQLite import and the SQLite subscription fixture also passed.
+
+Legacy feed subscriptions and staged SQLite import are separate paths. Their SQLite regressions exercise the legacy schema.
 
 ## What has passed
 
@@ -94,7 +104,7 @@ The [v1.48.1 public surface matrix](https://github.com/reddb-io/reddb/blob/v1.48
 
 1. Define the observable contract and a three-backend test for each durable domain. Preserve tenant scope, stable ordering, encryption, idempotency, exact accounting and concurrent-write outcomes.
 2. Port request logs and managed usage exports first: they are generated on the inference path and are currently lost or unavailable remotely.
-3. Port synced pricing, outbound proxy selection and legacy quota pools with cross-replica contention tests. The OAuth and model catalog evidence is recorded above.
+3. Port synced pricing, legacy quota pools and proxy feed subscriptions with cross-replica contention tests. OAuth, model catalog and manual outbound proxy validation are recorded above.
 4. Audit the remaining 35 schema groups against actual routes; implement each domain on PostgreSQL and RedDB before calling the corresponding product feature remote-ready. Provide backend-native backup/restore and maintenance behavior where SQLite currently owns the operation.
 5. Re-run the same functional, restart, contention and performance fixtures on all three backends. A passing SQL statement or the presence of a RedDB model is not a full RedRouter feature test.
 

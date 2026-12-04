@@ -1100,6 +1100,9 @@ impl Database {
                 db.remote_schema_query(provider_node_binding_storage::CREATE)
                     .await?;
                 db.remote_schema_query(CREATE_PROVIDER_OAUTH_STATUS).await?;
+                for statement in crate::control_plane::proxy_registry::REMOTE_SCHEMA {
+                    db.remote_schema_query(statement).await?;
+                }
                 db.remote_schema_query(CREATE_OAUTH_REFRESH_LEASES).await?;
                 db.remote_schema_query(CREATE_CLIENT_KEYS).await?;
                 db.remote_schema_query(CREATE_CLIENT_KEY_PREFERENCES)
@@ -1394,6 +1397,14 @@ impl Database {
                         .execute(&pool)
                         .await
                         .map_err(|_| "cannot initialize files")?;
+                }
+                if backend == Backend::Postgres {
+                    for statement in crate::control_plane::proxy_registry::REMOTE_SCHEMA {
+                        sqlx::query(statement)
+                            .execute(&pool)
+                            .await
+                            .map_err(|_| "cannot initialize proxy registry")?;
+                    }
                 }
                 if backend == Backend::Sqlite {
                     for statement in [

@@ -38,7 +38,33 @@ async fn the_proxy_registry_routes_account_attempts_through_its_pools() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("proxies.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let sqlite_file = directory.path().join("proxies.sqlite");
+    exercise_proxy_registry(Backend::Sqlite, &url, Some(&sqlite_file)).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_proxy_registry_routes_traffic_like_sqlite() {
+    assert_eq!(
+        std::env::var("RED_ROUTER_TEST_DISPOSABLE").as_deref(),
+        Ok("1")
+    );
+    let (backend, url) = match std::env::var("RED_ROUTER_TEST_POSTGRES_URL") {
+        Ok(url) => (Backend::Postgres, url),
+        Err(_) => (
+            Backend::ReddbRemote,
+            std::env::var("RED_ROUTER_TEST_REDDB_URL").expect("provide a disposable RedDB server"),
+        ),
+    };
+    exercise_proxy_registry(backend, &url, None).await;
+}
+
+async fn exercise_proxy_registry(
+    backend: Backend,
+    url: &str,
+    sqlite_file: Option<&std::path::Path>,
+) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
     let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, true)
         .await
         .unwrap();
@@ -46,14 +72,20 @@ async fn the_proxy_registry_routes_account_attempts_through_its_pools() {
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     // The account's own upstream lists the model but refuses every chat:
     // only a proxy can answer one.
+    let direct_hits = Arc::new(AtomicUsize::new(0));
+    let direct_calls = direct_hits.clone();
     let direct_app = Router::new()
         .route(
             "/v1/chat/completions",
-            post(|| async {
-                (
-                    StatusCode::BAD_REQUEST,
-                    Json(serde_json::json!({"error":{"message":"direct"}})),
-                )
+            post(move || {
+                let direct_calls = direct_calls.clone();
+                async move {
+                    direct_calls.fetch_add(1, Ordering::SeqCst);
+                    (
+                        StatusCode::BAD_REQUEST,
+                        Json(serde_json::json!({"error":{"message":"direct"}})),
+                    )
+                }
             }),
         )
         .route(
@@ -145,10 +177,10 @@ async fn the_proxy_registry_routes_account_attempts_through_its_pools() {
     let (_, listed) = send(reqwest::Method::GET, "/api/v1/management/proxies", None).await;
     assert_eq!(listed["page"]["total"], 2);
     assert!(!listed.to_string().contains("secret"));
-    let stored = tokio::fs::read(directory.path().join("proxies.sqlite"))
-        .await
-        .unwrap();
-    assert!(!stored.windows(6).any(|window| window == b"secret"));
+    if let Some(path) = sqlite_file {
+        let stored = tokio::fs::read(path).await.unwrap();
+        assert!(!stored.windows(6).any(|window| window == b"secret"));
+    }
 
     // The account pool serves the account's attempt through proxy A, with
     // its credentials, to the account's own upstream.
@@ -224,14 +256,69 @@ async fn the_proxy_registry_routes_account_attempts_through_its_pools() {
     assert_eq!(pool["strategy"], "round-robin");
     assert_eq!(pool["members"][1]["position"], 1);
     assert!(pool["members"][0]["scopeId"].is_null());
-    for _ in 0..2 {
-        assert_eq!(
-            chat_model(&client, &base, CLIENT_KEY, "local-model")
-                .await
-                .status(),
-            StatusCode::OK
-        );
+    let follower_db = Arc::new(Database::connect(backend, url).await.unwrap());
+    let follower = ControlPlane::new(follower_db, ADMIN_KEY, STORAGE_KEY, true)
+        .await
+        .unwrap();
+    let (follower_base, follower_task) = gateway(follower).await;
+    for router in [&base, &follower_base] {
+        let response = chat_model(&client, router, CLIENT_KEY, "local-model").await;
+        let status = response.status();
+        assert_eq!(status, StatusCode::OK, "{}", response.text().await.unwrap());
     }
+    // Concurrent replacements from independent replicas leave one complete set.
+    let (first, second) = tokio::join!(
+        send(
+            reqwest::Method::PUT,
+            "/api/admin/proxy-settings",
+            Some(serde_json::json!({"directAccounts":["other-a"]})),
+        ),
+        client
+            .put(format!("{follower_base}/api/admin/proxy-settings"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&serde_json::json!({"directAccounts":["other-b"]}))
+            .send(),
+    );
+    let statuses = [first.0, second.unwrap().status()];
+    assert!(statuses.contains(&StatusCode::OK), "{statuses:?}");
+    assert!(statuses
+        .iter()
+        .all(|status| matches!(*status, StatusCode::OK | StatusCode::SERVICE_UNAVAILABLE)));
+    let (_, settings) = send(reqwest::Method::GET, "/api/admin/proxy-settings", None).await;
+    let accounts = settings["directAccounts"].as_array().unwrap();
+    assert_eq!(accounts.len(), 1, "{settings}");
+    assert!(matches!(accounts[0].as_str(), Some("other-a" | "other-b")));
+    let assignments = "/api/v1/management/proxies/assignments";
+    let replacement =
+        |id: &str| serde_json::json!({"scope":"account","scopeId":"local-fixture","proxyId":id});
+    let (first, second) = tokio::join!(
+        send(reqwest::Method::PUT, assignments, Some(replacement(&id_a))),
+        client
+            .put(format!("{follower_base}{assignments}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&replacement(&id_b))
+            .send(),
+    );
+    let statuses = [first.0, second.unwrap().status()];
+    assert!(statuses.contains(&StatusCode::OK), "{statuses:?}");
+    assert!(statuses
+        .iter()
+        .all(|status| matches!(*status, StatusCode::OK | StatusCode::SERVICE_UNAVAILABLE)));
+    let (_, assigned) = send(
+        reqwest::Method::GET,
+        "/api/settings/proxies/pool?scope=account&scopeId=local-fixture",
+        None,
+    )
+    .await;
+    assert_eq!(assigned["total"], 1, "{assigned}");
+    let (status, cleared) = send(
+        reqwest::Method::PUT,
+        assignments,
+        Some(serde_json::json!({"scope":"account","scopeId":"local-fixture","proxyId":null})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{cleared}");
+    follower_task.abort();
     assert_eq!(hits_a.lock().unwrap().len(), 2);
     assert_eq!(hits_b.lock().unwrap().len(), 1);
     let (status, strategy) = send(
@@ -265,6 +352,8 @@ async fn the_proxy_registry_routes_account_attempts_through_its_pools() {
         3
     );
 
+    assert_eq!(direct_hits.load(Ordering::SeqCst), 0);
+
     // A blank password clears it; an omitted one is kept.
     let (_, updated) = send(
         reqwest::Method::PATCH,
@@ -296,6 +385,8 @@ async fn the_proxy_registry_routes_account_attempts_through_its_pools() {
         3
     );
 
+    assert_eq!(direct_hits.load(Ordering::SeqCst), 1);
+
     let (status, deleted) = send(
         reqwest::Method::DELETE,
         &format!("/api/v1/management/proxies?id={id_b}&force=1"),
@@ -303,6 +394,13 @@ async fn the_proxy_registry_routes_account_attempts_through_its_pools() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{deleted}");
+    let (status, _) = send(
+        reqwest::Method::GET,
+        &format!("/api/v1/management/proxies?id={id_b}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let (_, audit) = send(
         reqwest::Method::GET,
         "/api/admin/audit-log?action=proxy.create",

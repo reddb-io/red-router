@@ -25,6 +25,7 @@
 use super::proxy_health::{self, MemberSignals, Outcome, ProxyEgress, RefusalKind};
 use super::routing_api::Refusal;
 use super::*;
+use crate::usage_store::{transaction, Dialect, Query as DbQuery, Session, UsageRow};
 use axum::body::Bytes;
 use serde_json::{json, Map, Value};
 use std::borrow::Cow;
@@ -37,10 +38,72 @@ pub(crate) const CREATE_SETTINGS: &str = "CREATE TABLE IF NOT EXISTS redrouter_p
 pub(crate) const CREATE_DIRECT_ACCOUNTS: &str =
     "CREATE TABLE IF NOT EXISTS redrouter_proxy_direct_accounts (account_id TEXT PRIMARY KEY)";
 
+// Remote stores use explicit keys for scope membership and rotation. RedDB
+// reserves created_at, updated_at, key and strategy in its wire SQL dialect.
+pub(crate) const REMOTE_SCHEMA: &[&str] = &[
+    "CREATE TABLE IF NOT EXISTS redrouter_proxy_registry (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, host TEXT NOT NULL, port BIGINT NOT NULL, username_ciphertext TEXT NOT NULL, password_ciphertext TEXT NOT NULL, region TEXT, notes TEXT, status TEXT NOT NULL, source TEXT NOT NULL, family TEXT NOT NULL, created_stamp TEXT NOT NULL, updated_stamp TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS redrouter_proxy_assignments (record_id TEXT PRIMARY KEY, id BIGINT NOT NULL, proxy_id TEXT NOT NULL, scope TEXT NOT NULL, scope_id TEXT NOT NULL, position BIGINT NOT NULL, created_stamp TEXT NOT NULL, updated_stamp TEXT NOT NULL, active BIGINT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS redrouter_proxy_assignments_scope ON redrouter_proxy_assignments (scope,scope_id,position)",
+    "CREATE INDEX IF NOT EXISTS redrouter_proxy_assignments_proxy ON redrouter_proxy_assignments (proxy_id)",
+    "CREATE TABLE IF NOT EXISTS redrouter_proxy_scope_rotation (record_id TEXT PRIMARY KEY, scope TEXT NOT NULL, scope_id TEXT NOT NULL, rotation_mode TEXT NOT NULL, cursor BIGINT NOT NULL, sticky_window_minutes BIGINT NOT NULL, rotated_at TEXT, updated_stamp TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS redrouter_proxy_settings (setting_name TEXT PRIMARY KEY, setting_value TEXT NOT NULL)",
+];
+
+struct ProxySwitches {
+    enabled: bool,
+    skip: Option<bool>,
+    direct_accounts: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+struct ProxyColumns {
+    created: &'static str,
+    updated: &'static str,
+    strategy: &'static str,
+    setting_name: &'static str,
+    setting_value: &'static str,
+    visible_proxy: &'static str,
+    active_member: &'static str,
+}
+
+impl ProxyColumns {
+    fn for_session(db: &Session) -> Self {
+        if db.dialect() == Dialect::Sqlite {
+            Self {
+                created: "created_at",
+                updated: "updated_at",
+                strategy: "strategy",
+                setting_name: "key",
+                setting_value: "value",
+                visible_proxy: "1 = 1",
+                active_member: "1 = 1",
+            }
+        } else {
+            Self {
+                created: "created_stamp",
+                updated: "updated_stamp",
+                strategy: "rotation_mode",
+                setting_name: "setting_name",
+                setting_value: "setting_value",
+                visible_proxy: "status <> 'archived'",
+                active_member: "active = 1",
+            }
+        }
+    }
+
+    fn registry(self) -> String {
+        format!("{REGISTRY_FIELDS}, {}, {}", self.created, self.updated)
+    }
+
+    fn assignments(self) -> String {
+        format!("{ASSIGNMENT_FIELDS}, {}, {}", self.created, self.updated)
+    }
+}
+
 /// The legacy global scope id.
 pub(crate) const GLOBAL_SCOPE_ID: &str = "__global__";
-const COLUMNS: &str = "id, name, type, host, port, username_ciphertext, password_ciphertext, region, notes, status, source, family, created_at, updated_at";
-const ASSIGNMENT_COLUMNS: &str = "id, proxy_id, scope, scope_id, position, created_at, updated_at";
+const REGISTRY_FIELDS: &str = "id, name, type, host, port, username_ciphertext, password_ciphertext, region, notes, status, source, family";
+const ASSIGNMENT_FIELDS: &str = "id, proxy_id, scope, scope_id, position";
 pub(crate) const TYPES: [&str; 3] = ["http", "https", "socks5"];
 pub(crate) const STATUSES: [&str; 3] = ["active", "inactive", "dead"];
 pub(crate) const SOURCES: [&str; 3] = ["manual", "oneproxy", "dashboard-custom"];
@@ -184,23 +247,6 @@ pub(crate) fn pick(
     }
 }
 
-type Row = (
-    String,
-    String,
-    String,
-    String,
-    i64,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-    String,
-    String,
-    String,
-    String,
-    String,
-);
-
 /// A stored registry entry, credentials still encrypted.
 #[derive(Clone, Debug)]
 pub(crate) struct StoredProxy {
@@ -221,23 +267,23 @@ pub(crate) struct StoredProxy {
 }
 
 impl StoredProxy {
-    fn from_row(row: Row) -> Self {
-        Self {
-            id: row.0,
-            name: row.1,
-            kind: row.2,
-            host: row.3,
-            port: row.4,
-            username_ciphertext: row.5,
-            password_ciphertext: row.6,
-            region: row.7,
-            notes: row.8,
-            status: row.9,
-            source: row.10,
-            family: row.11,
-            created_at: row.12,
-            updated_at: row.13,
-        }
+    fn from_row(row: UsageRow, columns: ProxyColumns) -> Result<Self, &'static str> {
+        Ok(Self {
+            id: row.get("id")?,
+            name: row.get("name")?,
+            kind: row.get("type")?,
+            host: row.get("host")?,
+            port: row.get("port")?,
+            username_ciphertext: row.get("username_ciphertext")?,
+            password_ciphertext: row.get("password_ciphertext")?,
+            region: row.get("region")?,
+            notes: row.get("notes")?,
+            status: row.get("status")?,
+            source: row.get("source")?,
+            family: row.get("family")?,
+            created_at: row.get(columns.created)?,
+            updated_at: row.get(columns.updated)?,
+        })
     }
 
     /// Legacy `redactProxySecrets` over `mapProxyRow`.
@@ -263,6 +309,145 @@ impl StoredProxy {
 }
 
 type AssignmentRow = (i64, String, String, String, i64, String, String);
+
+fn read_assignment(row: UsageRow, columns: ProxyColumns) -> Result<AssignmentRow, &'static str> {
+    Ok((
+        row.get("id")?,
+        row.get("proxy_id")?,
+        row.get("scope")?,
+        row.get("scope_id")?,
+        row.get("position")?,
+        row.get(columns.created)?,
+        row.get(columns.updated)?,
+    ))
+}
+
+async fn read_proxy(db: &mut Session, id: &str) -> Result<Option<StoredProxy>, &'static str> {
+    let columns = ProxyColumns::for_session(db);
+    DbQuery::new(format!(
+        "SELECT {} FROM redrouter_proxy_registry WHERE id = $1 AND {}",
+        columns.registry(),
+        columns.visible_proxy
+    ))
+    .bind(id)
+    .fetch_optional(db)
+    .await?
+    .map(|row| StoredProxy::from_row(row, columns))
+    .transpose()
+}
+
+async fn fence_proxy(db: &mut Session, id: &str) -> Result<bool, &'static str> {
+    let columns = ProxyColumns::for_session(db);
+    let matched = DbQuery::new(format!(
+        "UPDATE redrouter_proxy_registry SET status = status WHERE id = $1 AND {}",
+        columns.visible_proxy,
+    ))
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(matched == 1)
+}
+
+async fn insert_assignment(
+    db: &mut Session,
+    assignment: &Assignment,
+    proxy_id: &str,
+    position: i64,
+    stamp: &str,
+) -> Result<(), &'static str> {
+    let columns = ProxyColumns::for_session(db);
+    let sql = format!(
+        "INSERT INTO redrouter_proxy_assignments (proxy_id, scope, scope_id, position, {}, {}",
+        columns.created, columns.updated
+    );
+    let (sql, remote) = if db.dialect() == Dialect::Sqlite {
+        (format!("{sql}) VALUES ($1,$2,$3,$4,$5,$5) ON CONFLICT (scope, scope_id, proxy_id) DO NOTHING"), false)
+    } else {
+        (format!("{sql}, record_id, id, active) VALUES ($1,$2,$3,$4,$5,$5,$6,$7,1) ON CONFLICT (record_id) DO UPDATE SET id=$7, position=$4, created_stamp=$5, updated_stamp=$5, active=1"), true)
+    };
+    let mut query = DbQuery::new(sql)
+        .bind(proxy_id)
+        .bind(assignment.scope)
+        .bind(&assignment.scope_id)
+        .bind(position)
+        .bind(stamp);
+    if remote {
+        // Preserve the numeric public ID within the JavaScript integer range.
+        let mut nonce = [0; 8];
+        getrandom::fill(&mut nonce).map_err(|_| "cannot generate proxy assignment ID")?;
+        let id = (u64::from_le_bytes(nonce) >> 12) as i64 + 1;
+        let key = format!(
+            "{}:{}:{}:{proxy_id}",
+            assignment.scope,
+            assignment.scope_id.len(),
+            assignment.scope_id
+        );
+        query = query.bind(key).bind(id);
+    }
+    query.execute(db).await?;
+    Ok(())
+}
+
+async fn clear_scope_members(
+    db: &mut Session,
+    assignment: &Assignment,
+) -> Result<(), &'static str> {
+    let statement = if db.dialect() == Dialect::Sqlite {
+        "DELETE FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2"
+    } else {
+        // Keep the previous membership rows out of the RedDB delete path
+        // while concurrent replacements contend on the rotation row.
+        "UPDATE redrouter_proxy_assignments SET active = 0 WHERE scope = $1 AND scope_id = $2 AND active = 1"
+    };
+    DbQuery::new(statement)
+        .bind(assignment.scope)
+        .bind(&assignment.scope_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+async fn ensure_rotation(
+    db: &mut Session,
+    scope: &str,
+    scope_id: &str,
+    stamp: &str,
+) -> Result<(), &'static str> {
+    let columns = ProxyColumns::for_session(db);
+    let sql = format!("INSERT INTO redrouter_proxy_scope_rotation (scope, scope_id, {}, cursor, sticky_window_minutes, rotated_at, {}", columns.strategy, columns.updated);
+    let (sql, remote) = if db.dialect() == Dialect::Sqlite {
+        (format!("{sql}) VALUES ($1,$2,'round-robin',0,$3,NULL,$4) ON CONFLICT (scope, scope_id) DO NOTHING"), false)
+    } else {
+        (format!("{sql}, record_id) VALUES ($1,$2,'round-robin',0,$3,NULL,$4,$5) ON CONFLICT (record_id) DO NOTHING"), true)
+    };
+    let mut query = DbQuery::new(sql)
+        .bind(scope)
+        .bind(scope_id)
+        .bind(DEFAULT_STICKY_MINUTES)
+        .bind(stamp);
+    if remote {
+        query = query.bind(format!("{scope}:{scope_id}"));
+    }
+    query.execute(db).await?;
+    Ok(())
+}
+
+async fn fence_scope(
+    db: &mut Session,
+    assignment: &Assignment,
+    stamp: &str,
+) -> Result<(), &'static str> {
+    ensure_rotation(db, assignment.scope, &assignment.scope_id, stamp).await?;
+    let changed = DbQuery::new("UPDATE redrouter_proxy_scope_rotation SET cursor = cursor WHERE scope = $1 AND scope_id = $2")
+        .bind(assignment.scope)
+        .bind(&assignment.scope_id)
+        .execute(db)
+        .await?;
+    if changed != 1 {
+        return Err("cannot lock proxy pool");
+    }
+    Ok(())
+}
 
 fn assignment_view(row: &AssignmentRow) -> Value {
     json!({
@@ -732,23 +917,28 @@ fn random_u64() -> u64 {
 }
 
 impl ControlPlane {
+    // The subscription importer still uses SQLite's legacy schema.
     pub(crate) fn proxy_pool(&self) -> Result<&sqlx::AnyPool, Fail> {
-        self.0.database.sql_pool().ok_or(Fail::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "The proxy registry requires SQL storage",
-        ))
+        self.0
+            .database
+            .sql_pool()
+            .filter(|pool| pool.connect_options().database_url.scheme() == "sqlite")
+            .ok_or(Fail::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Proxy subscriptions require SQLite storage",
+            ))
+    }
+
+    async fn proxy_session(&self) -> Result<Session, Fail> {
+        Session::read(&self.0.database)
+            .await
+            .map_err(|_| unavailable())
     }
 
     async fn stored_proxy(&self, id: &str) -> Result<Option<StoredProxy>, Fail> {
-        let pool = self.proxy_pool()?;
-        sqlx::query_as::<_, Row>(&format!(
-            "SELECT {COLUMNS} FROM redrouter_proxy_registry WHERE id = $1"
-        ))
-        .bind(id)
-        .fetch_optional(pool)
-        .await
-        .map(|row| row.map(StoredProxy::from_row))
-        .map_err(|_| unavailable())
+        read_proxy(&mut self.proxy_session().await?, id)
+            .await
+            .map_err(|_| unavailable())
     }
 
     /// Legacy `listProxies`: newest first, then by name.
@@ -757,20 +947,30 @@ impl ControlPlane {
         limit: i64,
         offset: i64,
     ) -> Result<(Vec<StoredProxy>, i64), Fail> {
-        let pool = self.proxy_pool()?;
-        let rows = sqlx::query_as::<_, Row>(&format!(
-            "SELECT {COLUMNS} FROM redrouter_proxy_registry ORDER BY updated_at DESC, name ASC LIMIT $1 OFFSET $2"
+        let mut db = self.proxy_session().await?;
+        let columns = ProxyColumns::for_session(&db);
+        let rows = DbQuery::new(format!(
+            "SELECT {} FROM redrouter_proxy_registry WHERE {} ORDER BY {} DESC, name ASC LIMIT $1 OFFSET $2",
+            columns.registry(), columns.visible_proxy, columns.updated,
         ))
         .bind(limit)
         .bind(offset)
-        .fetch_all(pool)
+        .fetch_all(&mut db)
         .await
+        .map_err(|_| unavailable())?
+        .into_iter()
+        .map(|row| StoredProxy::from_row(row, columns))
+        .collect::<Result<_, _>>()
         .map_err(|_| unavailable())?;
-        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_proxy_registry")
-            .fetch_one(pool)
-            .await
-            .map_err(|_| unavailable())?;
-        Ok((rows.into_iter().map(StoredProxy::from_row).collect(), total))
+        let total = DbQuery::new(format!(
+            "SELECT COUNT(*) AS total FROM redrouter_proxy_registry WHERE {}",
+            columns.visible_proxy
+        ))
+        .fetch_one(&mut db)
+        .await
+        .and_then(|row| row.get("total"))
+        .map_err(|_| unavailable())?;
+        Ok((rows, total))
     }
 
     pub(crate) async fn encrypt_credential(&self, value: &str, aad: &str) -> Result<String, Fail> {
@@ -826,7 +1026,6 @@ impl ControlPlane {
         let (Some(name), Some(host), Some(port)) = (fields.name, fields.host, fields.port) else {
             return Err(field_error("name, host and port are required"));
         };
-        let pool = self.proxy_pool()?;
         let id = random_uuid_v4().map_err(|_| unavailable())?;
         let username = self
             .encrypt_credential(fields.username.as_deref().unwrap_or(""), &username_aad(&id))
@@ -836,28 +1035,32 @@ impl ControlPlane {
             .await?;
         let (_, stamp) = now()?;
         let _mutation = self.0.mutation.lock().await;
-        sqlx::query(&format!("INSERT INTO redrouter_proxy_registry ({COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)"))
-            .bind(&id)
-            .bind(&name)
-            .bind(fields.kind.as_deref().unwrap_or("http"))
-            .bind(&host)
-            .bind(port)
-            .bind(&username)
-            .bind(&password)
-            .bind(fields.region.flatten().filter(|value| !value.is_empty()))
-            .bind(fields.notes.flatten().filter(|value| !value.is_empty()))
-            .bind(fields.status.as_deref().unwrap_or("active"))
-            .bind(fields.source.as_deref().unwrap_or("manual"))
-            .bind(fields.family.as_deref().unwrap_or("auto"))
-            .bind(&stamp)
-            .bind(&stamp)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?;
-        let assignment = match assignment {
-            Some(assignment) => Some(self.replace_scope(pool, &assignment, &id, &stamp).await?),
-            None => None,
-        };
+        let assignment = transaction!(&self.0.database, async |db| {
+            let columns = ProxyColumns::for_session(db);
+            DbQuery::new(format!("INSERT INTO redrouter_proxy_registry ({}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)", columns.registry()))
+                .bind(&id)
+                .bind(&name)
+                .bind(fields.kind.as_deref().unwrap_or("http"))
+                .bind(&host)
+                .bind(port)
+                .bind(&username)
+                .bind(&password)
+                .bind(fields.region.flatten().filter(|value| !value.is_empty()))
+                .bind(fields.notes.flatten().filter(|value| !value.is_empty()))
+                .bind(fields.status.as_deref().unwrap_or("active"))
+                .bind(fields.source.as_deref().unwrap_or("manual"))
+                .bind(fields.family.as_deref().unwrap_or("auto"))
+                .bind(&stamp)
+                .bind(&stamp)
+                .execute(db)
+                .await?;
+            match assignment {
+                Some(assignment) => self.replace_scope(db, &assignment, &id, &stamp).await.map(Some),
+                None => Ok(None),
+            }
+        })
+        .await
+        .map_err(|_| unavailable())?;
         drop(_mutation);
         let proxy = self.stored_proxy(&id).await?.ok_or_else(unavailable)?;
         self.audit_proxy("proxy.create", actor, &id, Some(&proxy.view()))
@@ -875,7 +1078,6 @@ impl ControlPlane {
         assignment: Option<Assignment>,
         actor: &str,
     ) -> Result<Option<(StoredProxy, Option<AssignmentRow>)>, Fail> {
-        let pool = self.proxy_pool()?;
         let _mutation = self.0.mutation.lock().await;
         let Some(existing) = self.stored_proxy(id).await? else {
             return Ok(None);
@@ -894,28 +1096,38 @@ impl ControlPlane {
             }
             None => existing.password_ciphertext.clone(),
         };
-        let (_, stamp) = now()?;
-        sqlx::query("UPDATE redrouter_proxy_registry SET name = $1, type = $2, host = $3, port = $4, username_ciphertext = $5, password_ciphertext = $6, region = $7, notes = $8, status = $9, source = $10, family = $11, updated_at = $12 WHERE id = $13")
-            .bind(fields.name.unwrap_or(existing.name))
-            .bind(fields.kind.unwrap_or(existing.kind))
-            .bind(fields.host.unwrap_or(existing.host))
-            .bind(fields.port.unwrap_or(existing.port))
-            .bind(&username)
-            .bind(&password)
-            .bind(fields.region.unwrap_or(existing.region).filter(|value| !value.is_empty()))
-            .bind(fields.notes.unwrap_or(existing.notes).filter(|value| !value.is_empty()))
-            .bind(fields.status.unwrap_or(existing.status))
-            .bind(fields.source.unwrap_or(existing.source))
-            .bind(fields.family.unwrap_or(existing.family))
-            .bind(&stamp)
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?;
-        let assignment = match assignment {
-            Some(assignment) => Some(self.replace_scope(pool, &assignment, id, &stamp).await?),
-            None => None,
-        };
+        let now_ms = unix_time_ms().map_err(|_| unavailable())?;
+        let last_update = parse_ms(&existing.updated_at).unwrap_or_default();
+        let stamp = iso(now_ms.max(last_update.saturating_add(1)));
+        let assignment = transaction!(&self.0.database, async |db| {
+            let columns = ProxyColumns::for_session(db);
+            let updated = DbQuery::new(format!("UPDATE redrouter_proxy_registry SET name = $1, type = $2, host = $3, port = $4, username_ciphertext = $5, password_ciphertext = $6, region = $7, notes = $8, status = $9, source = $10, family = $11, {} = $12 WHERE id = $13 AND {} = $14 AND {}", columns.updated, columns.updated, columns.visible_proxy))
+                .bind(fields.name.unwrap_or(existing.name))
+                .bind(fields.kind.unwrap_or(existing.kind))
+                .bind(fields.host.unwrap_or(existing.host))
+                .bind(fields.port.unwrap_or(existing.port))
+                .bind(&username)
+                .bind(&password)
+                .bind(fields.region.unwrap_or(existing.region).filter(|value| !value.is_empty()))
+                .bind(fields.notes.unwrap_or(existing.notes).filter(|value| !value.is_empty()))
+                .bind(fields.status.unwrap_or(existing.status))
+                .bind(fields.source.unwrap_or(existing.source))
+                .bind(fields.family.unwrap_or(existing.family))
+                .bind(&stamp)
+                .bind(id)
+                .bind(&existing.updated_at)
+                .execute(db)
+                .await?;
+            if updated != 1 {
+                return Err("proxy changed while updating");
+            }
+            match assignment {
+                Some(assignment) => self.replace_scope(db, &assignment, id, &stamp).await.map(Some),
+                None => Ok(None),
+            }
+        })
+        .await
+        .map_err(|_| unavailable())?;
         drop(_mutation);
         let proxy = self.stored_proxy(id).await?.ok_or_else(unavailable)?;
         self.audit_proxy("proxy.update", actor, id, Some(&proxy.view()))
@@ -926,16 +1138,44 @@ impl ControlPlane {
     /// Legacy `deleteProxyById`: an assigned proxy is 409 `proxy_in_use`
     /// unless forced, which removes its assignments.
     async fn delete_proxy(&self, id: &str, force: bool, actor: &str) -> Result<bool, Fail> {
-        let pool = self.proxy_pool()?;
-        let _mutation = self.0.mutation.lock().await;
-        let used: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM redrouter_proxy_assignments WHERE proxy_id = $1",
-        )
-        .bind(id)
-        .fetch_one(pool)
+        let mutation = self.0.mutation.lock().await;
+        let deleted = transaction!(&self.0.database, async |db| {
+            if !fence_proxy(db, id).await? {
+                return Ok(Some(false));
+            }
+            let columns = ProxyColumns::for_session(db);
+            if !force
+                && DbQuery::new(format!(
+                    "SELECT proxy_id FROM redrouter_proxy_assignments WHERE proxy_id = $1 AND {} LIMIT 1",
+                    columns.active_member,
+                ))
+                .bind(id)
+                .fetch_optional(db)
+                .await?
+                .is_some()
+            {
+                return Ok(None);
+            }
+            let statements = if db.dialect() == Dialect::Sqlite {
+                [
+                    "DELETE FROM redrouter_proxy_assignments WHERE proxy_id = $1",
+                    "DELETE FROM redrouter_proxy_registry WHERE id = $1",
+                ]
+            } else {
+                [
+                    "UPDATE redrouter_proxy_assignments SET active = 0 WHERE proxy_id = $1 AND active = 1",
+                    "UPDATE redrouter_proxy_registry SET status = 'archived', username_ciphertext = '', password_ciphertext = '', region = NULL, notes = NULL WHERE id = $1",
+                ]
+            };
+            for sql in statements {
+                DbQuery::new(sql).bind(id).execute(db).await?;
+            }
+            Ok(Some(true))
+        })
         .await
         .map_err(|_| unavailable())?;
-        if used > 0 && !force {
+        drop(mutation);
+        let Some(deleted) = deleted else {
             return Err(Fail(
                 StatusCode::CONFLICT,
                 Cow::Borrowed(
@@ -943,20 +1183,7 @@ impl ControlPlane {
                 ),
                 Some("proxy_in_use"),
             ));
-        }
-        sqlx::query("DELETE FROM redrouter_proxy_assignments WHERE proxy_id = $1")
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?;
-        let deleted = sqlx::query("DELETE FROM redrouter_proxy_registry WHERE id = $1")
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?
-            .rows_affected()
-            > 0;
-        drop(_mutation);
+        };
         if deleted {
             self.audit_proxy("proxy.delete", actor, id, None).await;
         }
@@ -965,61 +1192,46 @@ impl ControlPlane {
 
     async fn assignment(
         &self,
-        pool: &sqlx::AnyPool,
+        db: &mut Session,
         scope: &str,
         scope_id: &str,
         proxy_id: &str,
-    ) -> Result<Option<AssignmentRow>, Fail> {
-        sqlx::query_as::<_, AssignmentRow>(&format!(
-            "SELECT {ASSIGNMENT_COLUMNS} FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2 AND proxy_id = $3"
+    ) -> Result<Option<AssignmentRow>, &'static str> {
+        let columns = ProxyColumns::for_session(db);
+        DbQuery::new(format!(
+            "SELECT {} FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2 AND proxy_id = $3 AND {}",
+            columns.assignments(), columns.active_member,
         ))
         .bind(scope)
         .bind(scope_id)
         .bind(proxy_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|_| unavailable())
+        .fetch_optional(db)
+        .await?
+        .map(|row| read_assignment(row, columns))
+        .transpose()
     }
 
-    /// Legacy `replaceScopeWithSingleProxy` plus the cursor reset of
-    /// `assignProxyToScope`. The caller holds the mutation lock.
+    /// Replace the scope's pool and reset the cursor within the same transaction.
     async fn replace_scope(
         &self,
-        pool: &sqlx::AnyPool,
+        db: &mut Session,
         assignment: &Assignment,
         proxy_id: &str,
         stamp: &str,
-    ) -> Result<AssignmentRow, Fail> {
-        for (statement, binds) in [
-            (
-                "DELETE FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2",
-                2,
-            ),
-            (
-                "UPDATE redrouter_proxy_scope_rotation SET cursor = 0, rotated_at = NULL, updated_at = $3 WHERE scope = $1 AND scope_id = $2",
-                3,
-            ),
-        ] {
-            let mut query = sqlx::query(statement)
-                .bind(assignment.scope)
-                .bind(&assignment.scope_id);
-            if binds == 3 {
-                query = query.bind(stamp);
-            }
-            query.execute(pool).await.map_err(|_| unavailable())?;
-        }
-        sqlx::query("INSERT INTO redrouter_proxy_assignments (proxy_id, scope, scope_id, position, created_at, updated_at) VALUES ($1, $2, $3, 0, $4, $5)")
-            .bind(proxy_id)
+    ) -> Result<AssignmentRow, &'static str> {
+        fence_scope(db, assignment, stamp).await?;
+        let columns = ProxyColumns::for_session(db);
+        clear_scope_members(db, assignment).await?;
+        DbQuery::new(format!("UPDATE redrouter_proxy_scope_rotation SET cursor = 0, rotated_at = NULL, {} = $3 WHERE scope = $1 AND scope_id = $2", columns.updated))
             .bind(assignment.scope)
             .bind(&assignment.scope_id)
             .bind(stamp)
-            .bind(stamp)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?;
-        self.assignment(pool, assignment.scope, &assignment.scope_id, proxy_id)
+            .execute(db)
+            .await?;
+        insert_assignment(db, assignment, proxy_id, 0, stamp).await?;
+        self.assignment(db, assignment.scope, &assignment.scope_id, proxy_id)
             .await?
-            .ok_or_else(unavailable)
+            .ok_or("proxy assignment missing")
     }
 
     /// Legacy `assignProxyToScope`: one proxy replaces the scope's pool, no
@@ -1030,35 +1242,38 @@ impl ControlPlane {
         proxy_id: Option<&str>,
         actor: &str,
     ) -> Result<Option<AssignmentRow>, Fail> {
-        let pool = self.proxy_pool()?;
-        let _mutation = self.0.mutation.lock().await;
-        let result = match proxy_id {
-            None => {
-                for statement in [
-                    "DELETE FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2",
-                    "DELETE FROM redrouter_proxy_scope_rotation WHERE scope = $1 AND scope_id = $2",
-                ] {
-                    sqlx::query(statement)
-                        .bind(assignment.scope)
-                        .bind(&assignment.scope_id)
-                        .execute(pool)
-                        .await
-                        .map_err(|_| unavailable())?;
+        let (_, stamp) = now()?;
+        let mutation = self.0.mutation.lock().await;
+        let result = transaction!(&self.0.database, async |db| {
+            if let Some(proxy_id) = proxy_id {
+                if !fence_proxy(db, proxy_id).await? {
+                    return Ok(None);
                 }
-                None
+                return self
+                    .replace_scope(db, assignment, proxy_id, &stamp)
+                    .await
+                    .map(Some);
             }
-            Some(proxy_id) => {
-                if self.stored_proxy(proxy_id).await?.is_none() {
-                    return Err(proxy_not_found(proxy_id));
-                }
-                let (_, stamp) = now()?;
-                Some(
-                    self.replace_scope(pool, assignment, proxy_id, &stamp)
-                        .await?,
-                )
-            }
-        };
-        drop(_mutation);
+            fence_scope(db, assignment, &stamp).await?;
+            clear_scope_members(db, assignment).await?;
+            let statement = if db.dialect() == Dialect::Sqlite {
+                "DELETE FROM redrouter_proxy_scope_rotation WHERE scope = $1 AND scope_id = $2"
+            } else {
+                "UPDATE redrouter_proxy_scope_rotation SET cursor = 0, rotation_mode = 'round-robin', sticky_window_minutes = 30, rotated_at = NULL WHERE scope = $1 AND scope_id = $2"
+            };
+            DbQuery::new(statement)
+                .bind(assignment.scope)
+                .bind(&assignment.scope_id)
+                .execute(db)
+                .await?;
+            Ok(None)
+        })
+        .await
+        .map_err(|_| unavailable())?;
+        drop(mutation);
+        if let Some(proxy_id) = proxy_id.filter(|_| result.is_none()) {
+            return Err(proxy_not_found(proxy_id));
+        }
         self.audit_proxy(
             "proxy.assign",
             actor,
@@ -1069,43 +1284,53 @@ impl ControlPlane {
         Ok(result)
     }
 
-    async fn scope_members(&self, scope: &str, scope_id: &str) -> Result<Vec<AssignmentRow>, Fail> {
-        let pool = self.proxy_pool()?;
-        sqlx::query_as::<_, AssignmentRow>(&format!(
-            "SELECT {ASSIGNMENT_COLUMNS} FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2 ORDER BY position ASC, created_at ASC, id ASC"
+    async fn scope_members(
+        &self,
+        db: &mut Session,
+        scope: &str,
+        scope_id: &str,
+    ) -> Result<Vec<AssignmentRow>, &'static str> {
+        let columns = ProxyColumns::for_session(db);
+        DbQuery::new(format!(
+            "SELECT {} FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2 AND {} ORDER BY position ASC, {} ASC, id ASC",
+            columns.assignments(), columns.active_member, columns.created,
         ))
         .bind(scope)
         .bind(scope_id)
-        .fetch_all(pool)
-        .await
-        .map_err(|_| unavailable())
+        .fetch_all(db)
+        .await?
+        .into_iter()
+        .map(|row| read_assignment(row, columns))
+        .collect()
     }
 
     async fn rotation_state(
         &self,
-        pool: &sqlx::AnyPool,
+        db: &mut Session,
         scope: &str,
         scope_id: &str,
-    ) -> Result<Option<RotationState>, sqlx::Error> {
-        let row = sqlx::query_as::<_, (String, i64, i64, Option<String>)>(
-            "SELECT strategy, cursor, sticky_window_minutes, rotated_at FROM redrouter_proxy_scope_rotation WHERE scope = $1 AND scope_id = $2",
-        )
+    ) -> Result<Option<RotationState>, &'static str> {
+        let columns = ProxyColumns::for_session(db);
+        DbQuery::new(format!(
+            "SELECT {}, cursor, sticky_window_minutes, rotated_at FROM redrouter_proxy_scope_rotation WHERE scope = $1 AND scope_id = $2",
+            columns.strategy,
+        ))
         .bind(scope)
         .bind(scope_id)
-        .fetch_optional(pool)
-        .await?;
-        Ok(
-            row.map(|(strategy, cursor, sticky, rotated_at)| RotationState {
+        .fetch_optional(db)
+        .await?
+        .map(|row| {
+            let strategy: String = row.get(columns.strategy)?;
+            let sticky = row.get("sticky_window_minutes")?;
+            let rotated_at: Option<String> = row.get("rotated_at")?;
+            Ok(RotationState {
                 strategy: normalize_strategy(&strategy).to_owned(),
-                cursor,
-                sticky_window_minutes: if sticky == 0 {
-                    DEFAULT_STICKY_MINUTES
-                } else {
-                    sticky
-                },
+                cursor: row.get("cursor")?,
+                sticky_window_minutes: if sticky == 0 { DEFAULT_STICKY_MINUTES } else { sticky },
                 rotated_at_ms: rotated_at.as_deref().and_then(parse_ms),
-            }),
-        )
+            })
+        })
+        .transpose()
     }
 
     /// Legacy `addProxyToScopePool`: appended after the highest position,
@@ -1116,35 +1341,39 @@ impl ControlPlane {
         proxy_id: &str,
         actor: &str,
     ) -> Result<Option<AssignmentRow>, Fail> {
-        let pool = self.proxy_pool()?;
-        let _mutation = self.0.mutation.lock().await;
-        if self.stored_proxy(proxy_id).await?.is_none() {
+        let (_, stamp) = now()?;
+        let mutation = self.0.mutation.lock().await;
+        let (member, inserted) = transaction!(&self.0.database, async |db| {
+            if !fence_proxy(db, proxy_id).await? {
+                return Ok((None, false));
+            }
+            fence_scope(db, assignment, &stamp).await?;
+            let scope = assignment.scope;
+            let scope_id = &assignment.scope_id;
+            if let Some(existing) = self.assignment(db, scope, scope_id, proxy_id).await? {
+                return Ok((Some(existing), false));
+            }
+            let columns = ProxyColumns::for_session(db);
+            let last: Option<i64> = DbQuery::new(format!(
+                "SELECT MAX(position) AS last_position FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2 AND {}",
+                columns.active_member,
+            ))
+            .bind(scope)
+            .bind(scope_id)
+            .fetch_one(db)
+            .await?
+            .get("last_position")?;
+            let position = last.map_or(0, |position| position.saturating_add(1));
+            insert_assignment(db, assignment, proxy_id, position, &stamp).await?;
+            Ok((self.assignment(db, scope, scope_id, proxy_id).await?, true))
+        })
+        .await
+        .map_err(|_| unavailable())?;
+        drop(mutation);
+        if member.is_none() {
             return Err(proxy_not_found(proxy_id));
         }
-        if self
-            .assignment(pool, assignment.scope, &assignment.scope_id, proxy_id)
-            .await?
-            .is_none()
-        {
-            let next: Option<i64> = sqlx::query_scalar(
-                "SELECT MAX(position) FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2",
-            )
-            .bind(assignment.scope)
-            .bind(&assignment.scope_id)
-            .fetch_one(pool)
-            .await
-            .map_err(|_| unavailable())?;
-            let (_, stamp) = now()?;
-            sqlx::query("INSERT INTO redrouter_proxy_assignments (proxy_id, scope, scope_id, position, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)")
-                .bind(proxy_id)
-                .bind(assignment.scope)
-                .bind(&assignment.scope_id)
-                .bind(next.map_or(0, |position| position + 1))
-                .bind(&stamp)
-                .bind(&stamp)
-                .execute(pool)
-                .await
-                .map_err(|_| unavailable())?;
+        if inserted {
             self.audit_proxy(
                 "proxy.pool.add",
                 actor,
@@ -1153,8 +1382,7 @@ impl ControlPlane {
             )
             .await;
         }
-        self.assignment(pool, assignment.scope, &assignment.scope_id, proxy_id)
-            .await
+        Ok(member)
     }
 
     /// Legacy `removeProxyFromScopePool`.
@@ -1164,17 +1392,19 @@ impl ControlPlane {
         proxy_id: &str,
         actor: &str,
     ) -> Result<bool, Fail> {
-        let pool = self.proxy_pool()?;
-        let removed = sqlx::query(
-            "DELETE FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2 AND proxy_id = $3",
-        )
-        .bind(assignment.scope)
-        .bind(&assignment.scope_id)
-        .bind(proxy_id)
-        .execute(pool)
-        .await
-        .map_err(|_| unavailable())?
-        .rows_affected()
+        let mut db = self.proxy_session().await?;
+        let statement = if db.dialect() == Dialect::Sqlite {
+            "DELETE FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2 AND proxy_id = $3"
+        } else {
+            "UPDATE redrouter_proxy_assignments SET active = 0 WHERE scope = $1 AND scope_id = $2 AND proxy_id = $3 AND active = 1"
+        };
+        let removed = DbQuery::new(statement)
+            .bind(assignment.scope)
+            .bind(&assignment.scope_id)
+            .bind(proxy_id)
+            .execute(&mut db)
+            .await
+            .map_err(|_| unavailable())?
             > 0;
         if removed {
             self.audit_proxy(
@@ -1196,22 +1426,25 @@ impl ControlPlane {
         sticky_window_minutes: Option<i64>,
         actor: &str,
     ) -> Result<(), Fail> {
-        let pool = self.proxy_pool()?;
         let (_, stamp) = now()?;
-        let statement = if sticky_window_minutes.is_some() {
-            "INSERT INTO redrouter_proxy_scope_rotation (scope, scope_id, strategy, cursor, sticky_window_minutes, rotated_at, updated_at) VALUES ($1, $2, $3, 0, $4, NULL, $5) ON CONFLICT (scope, scope_id) DO UPDATE SET strategy = excluded.strategy, sticky_window_minutes = excluded.sticky_window_minutes, updated_at = excluded.updated_at"
-        } else {
-            "INSERT INTO redrouter_proxy_scope_rotation (scope, scope_id, strategy, cursor, sticky_window_minutes, rotated_at, updated_at) VALUES ($1, $2, $3, 0, $4, NULL, $5) ON CONFLICT (scope, scope_id) DO UPDATE SET strategy = excluded.strategy, updated_at = excluded.updated_at"
-        };
-        sqlx::query(statement)
+        transaction!(&self.0.database, async |db| {
+            ensure_rotation(db, assignment.scope, &assignment.scope_id, &stamp).await?;
+            let columns = ProxyColumns::for_session(db);
+            DbQuery::new(format!(
+                "UPDATE redrouter_proxy_scope_rotation SET {} = $1, sticky_window_minutes = COALESCE($2, sticky_window_minutes), {} = $3 WHERE scope = $4 AND scope_id = $5",
+                columns.strategy, columns.updated,
+            ))
+            .bind(strategy)
+            .bind(sticky_window_minutes)
+            .bind(&stamp)
             .bind(assignment.scope)
             .bind(&assignment.scope_id)
-            .bind(strategy)
-            .bind(sticky_window_minutes.unwrap_or(DEFAULT_STICKY_MINUTES))
-            .bind(&stamp)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?;
+            .execute(db)
+            .await?;
+            Ok(())
+        })
+        .await
+        .map_err(|_| unavailable())?;
         self.audit_proxy(
             "proxy.pool.strategy",
             actor,
@@ -1222,33 +1455,61 @@ impl ControlPlane {
         Ok(())
     }
 
-    /// The settings view: the switch, the direct accounts and the stored
-    /// `PROXY_SKIP_RECENTLY_FAILED` override (null: the environment).
+    async fn read_proxy_switches(db: &mut Session) -> Result<ProxySwitches, &'static str> {
+        let columns = ProxyColumns::for_session(db);
+        let rows = DbQuery::new(format!(
+            "SELECT {}, {} FROM redrouter_proxy_settings",
+            columns.setting_name, columns.setting_value,
+        ))
+        .fetch_all(db)
+        .await?;
+        let mut switches = ProxySwitches {
+            enabled: true,
+            skip: None,
+            direct_accounts: Vec::new(),
+        };
+        for row in rows {
+            let name: String = row.get(columns.setting_name)?;
+            let value: String = row.get(columns.setting_value)?;
+            match name.as_str() {
+                "enabled" => switches.enabled = value != "false",
+                "skip_recently_failed" => {
+                    switches.skip = match value.as_str() {
+                        "true" => Some(true),
+                        "false" => Some(false),
+                        _ => None,
+                    }
+                }
+                "direct_accounts" if db.dialect() != Dialect::Sqlite => {
+                    switches.direct_accounts = serde_json::from_str(&value)
+                        .map_err(|_| "invalid direct proxy accounts")?;
+                }
+                _ => {}
+            }
+        }
+        Ok(switches)
+    }
+
     async fn proxy_settings(&self) -> Result<Value, Fail> {
-        let pool = self.proxy_pool()?;
-        let enabled: Option<String> =
-            sqlx::query_scalar("SELECT value FROM redrouter_proxy_settings WHERE key = 'enabled'")
-                .fetch_optional(pool)
-                .await
-                .map_err(|_| unavailable())?;
-        let skip: Option<String> = sqlx::query_scalar(
-            "SELECT value FROM redrouter_proxy_settings WHERE key = 'skip_recently_failed'",
+        let mut db = self.proxy_session().await?;
+        let mut switches = Self::read_proxy_switches(&mut db)
+            .await
+            .map_err(|_| unavailable())?;
+        if db.dialect() == Dialect::Sqlite {
+            switches.direct_accounts = DbQuery::new(
+                "SELECT account_id FROM redrouter_proxy_direct_accounts ORDER BY account_id",
+            )
+            .fetch_all(&mut db)
+            .await
+            .map_err(|_| unavailable())?
+            .into_iter()
+            .map(|row| row.get::<String>("account_id"))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| unavailable())?;
+        }
+        Ok(
+            json!({"enabled": switches.enabled, "directAccounts": switches.direct_accounts, "skipRecentlyFailed": switches.skip}),
         )
-        .fetch_optional(pool)
-        .await
-        .map_err(|_| unavailable())?;
-        let skip = skip.map(|value| value == "true");
-        let accounts: Vec<String> = sqlx::query_scalar(
-            "SELECT account_id FROM redrouter_proxy_direct_accounts ORDER BY account_id",
-        )
-        .fetch_all(pool)
-        .await
-        .map_err(|_| unavailable())?;
-        Ok(json!({
-            "enabled": enabled.as_deref() != Some("false"),
-            "directAccounts": accounts,
-            "skipRecentlyFailed": skip,
-        }))
     }
 
     async fn save_proxy_settings(
@@ -1258,47 +1519,52 @@ impl ControlPlane {
         skip: Option<Option<bool>>,
         actor: &str,
     ) -> Result<(), Fail> {
-        let pool = self.proxy_pool()?;
-        let _mutation = self.0.mutation.lock().await;
-        match skip {
-            None => {}
-            Some(None) => {
-                sqlx::query(
-                    "DELETE FROM redrouter_proxy_settings WHERE key = 'skip_recently_failed'",
-                )
-                .execute(pool)
-                .await
-                .map_err(|_| unavailable())?;
+        let mutation = self.0.mutation.lock().await;
+        transaction!(&self.0.database, async |db| {
+            let columns = ProxyColumns::for_session(db);
+            let name = columns.setting_name;
+            let value = columns.setting_value;
+            let upsert = format!("INSERT INTO redrouter_proxy_settings ({name}, {value}) VALUES ($1,$2) ON CONFLICT ({name}) DO UPDATE SET {value} = $2");
+            for (key, setting) in [("enabled", enabled.map(Some)), ("skip_recently_failed", skip)] {
+                match setting {
+                    Some(Some(flag)) => {
+                        DbQuery::new(&upsert).bind(key).bind(if flag { "true" } else { "false" }).execute(db).await?;
+                    }
+                    Some(None) if db.dialect() == Dialect::Sqlite => {
+                        DbQuery::new(format!("DELETE FROM redrouter_proxy_settings WHERE {name} = $1"))
+                            .bind(key)
+                            .execute(db)
+                            .await?;
+                    }
+                    Some(None) => {
+                        DbQuery::new(&upsert).bind(key).bind("inherit").execute(db).await?;
+                    }
+                    None => {}
+                }
             }
-            Some(Some(skip)) => {
-                sqlx::query("INSERT INTO redrouter_proxy_settings (key, value) VALUES ('skip_recently_failed', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-                    .bind(if skip { "true" } else { "false" })
-                    .execute(pool)
-                    .await
-                    .map_err(|_| unavailable())?;
+            if let Some(accounts) = &accounts {
+                if db.dialect() == Dialect::Sqlite {
+                    DbQuery::new("DELETE FROM redrouter_proxy_direct_accounts").execute(db).await?;
+                    for account in accounts {
+                        DbQuery::new("INSERT INTO redrouter_proxy_direct_accounts (account_id) VALUES ($1) ON CONFLICT (account_id) DO NOTHING")
+                            .bind(account)
+                            .execute(db)
+                            .await?;
+                    }
+                } else {
+                    // Replace the whole set with one write across replicas.
+                    let mut accounts = accounts.clone();
+                    accounts.sort_unstable();
+                    accounts.dedup();
+                    let json = serde_json::to_string(&accounts).map_err(|_| "invalid direct proxy accounts")?;
+                    DbQuery::new(&upsert).bind("direct_accounts").bind(json).execute(db).await?;
+                }
             }
-        }
-        if let Some(enabled) = enabled {
-            sqlx::query("INSERT INTO redrouter_proxy_settings (key, value) VALUES ('enabled', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-                .bind(if enabled { "true" } else { "false" })
-                .execute(pool)
-                .await
-                .map_err(|_| unavailable())?;
-        }
-        if let Some(accounts) = &accounts {
-            sqlx::query("DELETE FROM redrouter_proxy_direct_accounts")
-                .execute(pool)
-                .await
-                .map_err(|_| unavailable())?;
-            for account in accounts {
-                sqlx::query("INSERT INTO redrouter_proxy_direct_accounts (account_id) VALUES ($1) ON CONFLICT (account_id) DO NOTHING")
-                    .bind(account)
-                    .execute(pool)
-                    .await
-                    .map_err(|_| unavailable())?;
-            }
-        }
-        drop(_mutation);
+            Ok(())
+        })
+        .await
+        .map_err(|_| unavailable())?;
+        drop(mutation);
         self.audit_proxy(
             "proxy.settings",
             actor,
@@ -1307,40 +1573,6 @@ impl ControlPlane {
         )
         .await;
         Ok(())
-    }
-
-    /// The alive registry entries of a scope's pool, in pool order; the
-    /// global pool matches every global row (legacy `matchAnyScopeId`).
-    async fn alive_pool(
-        &self,
-        pool: &sqlx::AnyPool,
-        scope: &str,
-        scope_id: Option<&str>,
-    ) -> Result<(Vec<StoredProxy>, bool), sqlx::Error> {
-        let columns = COLUMNS
-            .split(", ")
-            .map(|column| format!("p.{column}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let rows = match scope_id {
-            Some(scope_id) => sqlx::query_as::<_, Row>(&format!("SELECT {columns} FROM redrouter_proxy_assignments a JOIN redrouter_proxy_registry p ON p.id = a.proxy_id WHERE a.scope = $1 AND a.scope_id = $2 ORDER BY a.position ASC, a.id ASC"))
-                .bind(scope)
-                .bind(scope_id)
-                .fetch_all(pool)
-                .await?,
-            None => sqlx::query_as::<_, Row>(&format!("SELECT {columns} FROM redrouter_proxy_assignments a JOIN redrouter_proxy_registry p ON p.id = a.proxy_id WHERE a.scope = $1 ORDER BY a.position ASC, a.id ASC"))
-                .bind(scope)
-                .fetch_all(pool)
-                .await?,
-        };
-        let assigned = !rows.is_empty();
-        Ok((
-            rows.into_iter()
-                .map(StoredProxy::from_row)
-                .filter(|proxy| alive(&proxy.status))
-                .collect(),
-            assigned,
-        ))
     }
 
     /// Legacy `proxyEgressKey` of a registry entry, cached by its client
@@ -1486,11 +1718,11 @@ impl ControlPlane {
     /// `proxy.pool.exhausted` check.
     async fn pick_pool_member(
         &self,
-        pool: &sqlx::AnyPool,
+        db: &mut Session,
         scope: &'static str,
         scope_id: &str,
         members: &[StoredProxy],
-    ) -> Result<usize, sqlx::Error> {
+    ) -> Result<usize, &'static str> {
         let now_ms = unix_time_ms().unwrap_or_default();
         let skip = proxy_health::skip_recently_failed();
         let mut signals = vec![MemberSignals::default(); members.len()];
@@ -1526,24 +1758,6 @@ impl ControlPlane {
         if members.len() <= 1 {
             return Ok(0);
         }
-        let state = match self.rotation_state(pool, scope, scope_id).await? {
-            Some(state) => state,
-            None => {
-                sqlx::query("INSERT INTO redrouter_proxy_scope_rotation (scope, scope_id, strategy, cursor, sticky_window_minutes, rotated_at, updated_at) VALUES ($1, $2, 'round-robin', 0, $3, NULL, $4) ON CONFLICT (scope, scope_id) DO NOTHING")
-                    .bind(scope)
-                    .bind(scope_id)
-                    .bind(DEFAULT_STICKY_MINUTES)
-                    .bind(iso(unix_time_ms().unwrap_or_default()))
-                    .execute(pool)
-                    .await?;
-                RotationState {
-                    strategy: "round-robin".to_owned(),
-                    cursor: 0,
-                    sticky_window_minutes: DEFAULT_STICKY_MINUTES,
-                    rotated_at_ms: None,
-                }
-            }
-        };
         {
             let probes = proxy_health::probes();
             for (signal, member) in signals.iter_mut().zip(members) {
@@ -1553,44 +1767,49 @@ impl ControlPlane {
                 ) == Some(false);
             }
         }
-        if state.strategy == "latency" {
-            let stats = proxy_health::stats();
-            let window_ms = proxy_health::latency_window_hours() * 3_600_000;
-            for (signal, member) in signals.iter_mut().zip(members) {
-                signal.latency_ms = stats
-                    .window(
-                        &proxy_health::endpoint_key(&member.host, member.port),
-                        now_ms,
-                        window_ms,
-                    )
-                    .average_latency();
-            }
-        }
-        let (index, write) = pick(&state, &signals, skip, now_ms, random_u64());
+        let columns = ProxyColumns::for_session(db);
         let stamp = iso(now_ms);
-        match write {
-            RotationWrite::None => {}
-            RotationWrite::Cursor(cursor) => {
-                sqlx::query("UPDATE redrouter_proxy_scope_rotation SET cursor = $1, updated_at = $2 WHERE scope = $3 AND scope_id = $4")
-                    .bind(cursor)
-                    .bind(&stamp)
-                    .bind(scope)
-                    .bind(scope_id)
-                    .execute(pool)
-                    .await?;
+        for _ in 0..8 {
+            let Some(state) = self.rotation_state(db, scope, scope_id).await? else {
+                ensure_rotation(db, scope, scope_id, &stamp).await?;
+                continue;
+            };
+            if state.strategy == "latency" {
+                let stats = proxy_health::stats();
+                let window_ms = proxy_health::latency_window_hours() * 3_600_000;
+                for (signal, member) in signals.iter_mut().zip(members) {
+                    signal.latency_ms = stats
+                        .window(
+                            &proxy_health::endpoint_key(&member.host, member.port),
+                            now_ms,
+                            window_ms,
+                        )
+                        .average_latency();
+                }
             }
-            RotationWrite::CursorAndRotated(cursor) => {
-                sqlx::query("UPDATE redrouter_proxy_scope_rotation SET cursor = $1, rotated_at = $2, updated_at = $3 WHERE scope = $4 AND scope_id = $5")
-                    .bind(cursor)
-                    .bind(&stamp)
-                    .bind(&stamp)
-                    .bind(scope)
-                    .bind(scope_id)
-                    .execute(pool)
-                    .await?;
+            let (index, write) = pick(&state, &signals, skip, now_ms, random_u64());
+            let (cursor, rotated) = match write {
+                RotationWrite::None => return Ok(index),
+                RotationWrite::Cursor(cursor) => (cursor, false),
+                RotationWrite::CursorAndRotated(cursor) => (cursor, true),
+            };
+            let rotated_at = if rotated { "rotated_at = $2, " } else { "" };
+            let written = DbQuery::new(format!(
+                "UPDATE redrouter_proxy_scope_rotation SET {rotated_at}cursor = $1, {} = $2 WHERE scope = $3 AND scope_id = $4 AND cursor = $5",
+                columns.updated,
+            ))
+            .bind(cursor)
+            .bind(&stamp)
+            .bind(scope)
+            .bind(scope_id)
+            .bind(state.cursor)
+            .execute(db)
+            .await?;
+            if written == 1 {
+                return Ok(index);
             }
         }
-        Ok(index)
+        Err("proxy pool rotation busy")
     }
 
     /// The registry entry an account's attempt goes through (legacy
@@ -1600,58 +1819,79 @@ impl ControlPlane {
         &self,
         account: &str,
         provider: Option<&str>,
-    ) -> Result<Resolution, sqlx::Error> {
-        let Some(pool) = self.0.database.sql_pool() else {
-            return Ok(Resolution::Direct);
-        };
-        let settings: Vec<(String, String)> = sqlx::query_as(
-            "SELECT key, value FROM redrouter_proxy_settings WHERE key IN ('enabled', 'skip_recently_failed')",
-        )
-        .fetch_all(pool)
-        .await?;
-        let setting = |name: &str| {
-            settings
-                .iter()
-                .find(|(key, _)| key == name)
-                .map(|(_, value)| value.as_str())
-        };
-        proxy_health::set_skip_override(
-            setting("skip_recently_failed").map(|value| value == "true"),
-        );
-        if setting("enabled") == Some("false") {
+    ) -> Result<Resolution, &'static str> {
+        #[cfg(feature = "reddb-embedded")]
+        if matches!(
+            self.0.database.as_ref(),
+            crate::storage::Database::Embedded { .. }
+        ) {
             return Ok(Resolution::Direct);
         }
-        let direct: Option<String> = sqlx::query_scalar(
-            "SELECT account_id FROM redrouter_proxy_direct_accounts WHERE account_id = $1",
-        )
-        .bind(account)
-        .fetch_optional(pool)
-        .await?;
-        if direct.is_some() {
+        let mut db = Session::read(&self.0.database).await?;
+        let switches = Self::read_proxy_switches(&mut db).await?;
+        proxy_health::set_skip_override(switches.skip);
+        if !switches.enabled {
             return Ok(Resolution::Direct);
+        }
+        let direct = if db.dialect() == Dialect::Sqlite {
+            DbQuery::new(
+                "SELECT account_id FROM redrouter_proxy_direct_accounts WHERE account_id = $1",
+            )
+            .bind(account)
+            .fetch_optional(&mut db)
+            .await?
+            .is_some()
+        } else {
+            switches.direct_accounts.iter().any(|id| id == account)
+        };
+        if direct {
+            return Ok(Resolution::Direct);
+        }
+        let columns = ProxyColumns::for_session(&db);
+        let rows = DbQuery::new(format!(
+            "SELECT proxy_id, scope FROM redrouter_proxy_assignments WHERE {} AND (scope = 'global' OR (scope = 'account' AND scope_id = $1) OR (scope = 'provider' AND scope_id = $2)) ORDER BY position ASC, id ASC",
+            columns.active_member,
+        ))
+        .bind(account)
+        .bind(provider.unwrap_or_default())
+        .fetch_all(&mut db)
+        .await?;
+        let mut pools: HashMap<String, Vec<String>> = HashMap::new();
+        for row in rows {
+            pools
+                .entry(row.get("scope")?)
+                .or_default()
+                .push(row.get("proxy_id")?);
         }
         let mut blocked = false;
-        let mut scopes: Vec<(&'static str, Option<String>)> =
-            vec![("account", Some(account.to_owned()))];
-        if let Some(provider) = provider.filter(|provider| !provider.is_empty()) {
-            scopes.push(("provider", Some(provider.to_owned())));
-        }
-        scopes.push(("global", None));
-        for (scope, scope_id) in scopes {
-            let (members, assigned) = self.alive_pool(pool, scope, scope_id.as_deref()).await?;
-            if members.is_empty() {
-                blocked |= assigned;
+        for (scope, scope_id) in [
+            ("account", Some(account)),
+            ("provider", provider),
+            ("global", Some(GLOBAL_SCOPE_ID)),
+        ] {
+            let (Some(scope_id), Some(ids)) = (scope_id, pools.remove(scope)) else {
                 continue;
+            };
+            let mut members = Vec::new();
+            for id in ids {
+                if let Some(proxy) = read_proxy(&mut db, &id).await? {
+                    if alive(&proxy.status) {
+                        members.push(proxy);
+                    } else {
+                        blocked = true;
+                    }
+                }
             }
-            let rotation_id = scope_id.unwrap_or_else(|| GLOBAL_SCOPE_ID.to_owned());
-            let index = self
-                .pick_pool_member(pool, scope, &rotation_id, &members)
-                .await?;
-            let proxy = members
-                .into_iter()
-                .nth(index)
-                .ok_or(sqlx::Error::RowNotFound)?;
-            return Ok(Resolution::Via(Box::new(proxy), scope, rotation_id));
+            if !members.is_empty() {
+                let index = self
+                    .pick_pool_member(&mut db, scope, scope_id, &members)
+                    .await?;
+                let proxy = members
+                    .into_iter()
+                    .nth(index)
+                    .ok_or("proxy pool member missing")?;
+                return Ok(Resolution::Via(Box::new(proxy), scope, scope_id.to_owned()));
+            }
         }
         Ok(if blocked {
             Resolution::Blocked
@@ -1660,8 +1900,7 @@ impl ControlPlane {
         })
     }
 
-    /// How an account's upstream attempt leaves the daemon. A storage
-    /// failure goes direct, like the legacy `safeResolveProxy`.
+    /// Resolve the configured egress before sending any upstream traffic.
     pub(crate) async fn account_proxy(
         &self,
         account: &str,
@@ -1671,8 +1910,8 @@ impl ControlPlane {
             Ok(Resolution::Via(proxy, _, _)) => *proxy,
             Ok(Resolution::Direct) => return AccountProxy::Direct,
             Err(error) => {
-                eprintln!("Outbound proxy resolution failed; the attempt goes direct: {error}");
-                return AccountProxy::Direct;
+                eprintln!("Outbound proxy resolution failed; the account was skipped: {error}");
+                return AccountProxy::Blocked;
             }
             Ok(Resolution::Blocked) => return AccountProxy::Blocked,
         };
@@ -1768,22 +2007,27 @@ pub async fn health(
     } else {
         requested.clamp(1.0, proxy_health::MAX_WINDOW_HOURS as f64)
     };
-    let pool = match control.proxy_pool() {
-        Ok(pool) => pool,
+    let mut db = match control.proxy_session().await {
+        Ok(db) => db,
         Err(fail) => return fail.response(),
     };
-    let proxies = match sqlx::query_as::<_, Row>(&format!(
-        "SELECT {COLUMNS} FROM redrouter_proxy_registry ORDER BY name ASC, id ASC"
+    let columns = ProxyColumns::for_session(&db);
+    let proxies = match DbQuery::new(format!(
+        "SELECT {} FROM redrouter_proxy_registry WHERE {} ORDER BY name ASC, id ASC",
+        columns.registry(),
+        columns.visible_proxy,
     ))
-    .fetch_all(pool)
+    .fetch_all(&mut db)
     .await
-    {
-        Ok(rows) => rows
-            .into_iter()
-            .map(StoredProxy::from_row)
-            .collect::<Vec<_>>(),
+    .and_then(|rows| {
+        rows.into_iter()
+            .map(|row| StoredProxy::from_row(row, columns))
+            .collect::<Result<Vec<_>, _>>()
+    }) {
+        Ok(proxies) => proxies,
         Err(_) => return unavailable().response(),
     };
+    drop(db);
     let mut keys = Vec::with_capacity(proxies.len());
     for proxy in &proxies {
         keys.push(control.egress_key(proxy).await);
@@ -1901,13 +2145,16 @@ pub async fn list(
         if let Some(id) = params.get("id").filter(|id| !id.is_empty()) {
             let where_used = params.get("where_used").or_else(|| params.get("whereUsed"));
             if where_used.map(String::as_str) == Some("1") {
-                let pool = control.proxy_pool()?;
-                let rows = sqlx::query_as::<_, AssignmentRow>(&format!(
-                    "SELECT {ASSIGNMENT_COLUMNS} FROM redrouter_proxy_assignments WHERE proxy_id = $1 ORDER BY scope, scope_id"
+                let mut db = control.proxy_session().await?;
+                let columns = ProxyColumns::for_session(&db);
+                let rows = DbQuery::new(format!(
+                    "SELECT {} FROM redrouter_proxy_assignments WHERE proxy_id = $1 AND {} ORDER BY scope, scope_id",
+                    columns.assignments(), columns.active_member,
                 ))
                 .bind(id)
-                .fetch_all(pool)
+                .fetch_all(&mut db)
                 .await
+                .and_then(|rows| rows.into_iter().map(|row| read_assignment(row, columns)).collect::<Result<Vec<_>, _>>())
                 .map_err(|_| unavailable())?;
                 return Ok(json!({
                     "count": rows.len(),
@@ -2050,12 +2297,15 @@ pub async fn list_assignments(
                 }
             });
         }
-        let pool = control.proxy_pool()?;
-        let mut rows = sqlx::query_as::<_, AssignmentRow>(&format!(
-            "SELECT {ASSIGNMENT_COLUMNS} FROM redrouter_proxy_assignments ORDER BY scope, scope_id"
+        let mut db = control.proxy_session().await?;
+        let columns = ProxyColumns::for_session(&db);
+        let mut rows = DbQuery::new(format!(
+            "SELECT {} FROM redrouter_proxy_assignments WHERE {} ORDER BY scope, scope_id",
+            columns.assignments(), columns.active_member,
         ))
-        .fetch_all(pool)
+        .fetch_all(&mut db)
         .await
+        .and_then(|rows| rows.into_iter().map(|row| read_assignment(row, columns)).collect::<Result<Vec<_>, _>>())
         .map_err(|_| unavailable())?;
         if let Some(proxy_id) = params.get("proxy_id").filter(|id| !id.is_empty()) {
             rows.retain(|row| &row.1 == proxy_id);
@@ -2245,12 +2495,13 @@ pub async fn get_pool(
         Err(fail) => return fail.response(),
     };
     let result = async {
+        let mut db = control.proxy_session().await?;
         let members = control
-            .scope_members(assignment.scope, &assignment.scope_id)
-            .await?;
-        let pool = control.proxy_pool()?;
+            .scope_members(&mut db, assignment.scope, &assignment.scope_id)
+            .await
+            .map_err(|_| unavailable())?;
         let strategy = control
-            .rotation_state(pool, assignment.scope, &assignment.scope_id)
+            .rotation_state(&mut db, assignment.scope, &assignment.scope_id)
             .await
             .map_err(|_| unavailable())?
             .map_or_else(|| "round-robin".to_owned(), |state| state.strategy);
