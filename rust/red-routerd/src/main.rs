@@ -1167,10 +1167,12 @@ async fn run(
                 allow_private,
             )?;
         }
+        if db.supports_coordinated_refresh()
+            && env::var("RED_ROUTER_MODEL_CATALOG_AUTO_REFRESH").as_deref() != Ok("0")
+        {
+            control.spawn_model_catalog_auto_refresh();
+        }
         if backend == Backend::Sqlite {
-            if env::var("RED_ROUTER_MODEL_CATALOG_AUTO_REFRESH").as_deref() != Ok("0") {
-                control.spawn_model_catalog_auto_refresh();
-            }
             // Legacy logExportJob: the enabled log export destinations, hourly.
             control.spawn_log_export();
             // Legacy startSubscriptionScheduler: due proxy subscriptions refresh.

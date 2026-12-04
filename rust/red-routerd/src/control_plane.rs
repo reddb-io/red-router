@@ -2897,12 +2897,14 @@ impl ControlPlane {
         plane.spawn_model_catalog_sync(catalog_poll_interval);
         plane.spawn_client_policy_sync(CLIENT_POLICY_SYNC_INTERVAL);
         plane.spawn_control_snapshot_sync(snapshot_cadence);
-        if sqlite {
+        if plane.0.database.supports_coordinated_refresh() {
             plane.spawn_oauth_refresh_sync(oauth_refresh_cadence);
+            plane.spawn_model_auto_sync();
+        }
+        if sqlite {
             plane.spawn_provider_quota_sync(quota_cadence);
             plane.spawn_usage_maintenance(USAGE_MAINTENANCE_INTERVAL);
             plane.spawn_memory_cleanup();
-            plane.spawn_model_auto_sync();
         }
         // Restored availability and breaker state feeds the webhook alerts too.
         plane.watch_restored().await;
@@ -4731,7 +4733,7 @@ impl ControlPlane {
     }
 
     pub async fn refresh_model_catalog(&self) -> Result<CatalogRefreshView, &'static str> {
-        if self.0.database.is_sqlite().await {
+        if self.0.database.supports_coordinated_refresh() {
             return self
                 .refresh_model_catalog_coordinated(false)
                 .await?
@@ -9334,7 +9336,7 @@ impl ControlPlane {
 
         self.0.database.delete_provider_header(id).await?;
         self.0.database.delete_provider_discovery(id).await?;
-        if self.0.database.is_sqlite().await {
+        if self.0.database.supports_coordinated_refresh() {
             self.0.database.delete_synced_models(id).await?;
         }
         self.0.database.delete_provider_auth(id).await?;
@@ -12046,7 +12048,7 @@ impl ControlPlane {
     /// Update only connection inventories. Existing routes, quota state and
     /// initialized provider clients stay intact, including in-flight setup.
     async fn refresh_synced_model_pools(&self) -> Result<(), &'static str> {
-        if !self.0.database.is_sqlite().await {
+        if !self.0.database.supports_coordinated_refresh() {
             return Ok(());
         }
         let snapshot = self.0.routes.read().await.clone();
@@ -12467,7 +12469,7 @@ impl ControlPlane {
         let mut ordered: Vec<_> = providers.iter().collect();
         ordered.sort_by(|a, b| model_aliases::compare_accounts(a, b));
         let mut direct_pools: DirectPools = HashMap::new();
-        let supports_synced_models = self.0.database.is_sqlite().await;
+        let supports_synced_models = self.0.database.supports_coordinated_refresh();
         let now = unix_time_ms()?;
         // A definition without active accounts must remain distinguishable
         // from an unknown model prefix; it must never fall through to a

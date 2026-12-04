@@ -2311,9 +2311,28 @@ async fn scheduled_catalog_refresh_is_shared_retries_failures_and_preserves_snap
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("catalog-schedule.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    exercise_scheduled_catalog_refresh(Backend::Sqlite, &url).await;
+}
+
+async fn reset_catalog_cooldown(database: &Database) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    assert!(database
+        .acquire_model_catalog_manual_lease("test-reset", now, now + 10_000)
+        .await
+        .unwrap());
+    assert!(database
+        .finish_model_catalog_refresh_lease("test-reset", 0)
+        .await
+        .unwrap());
+}
+
+async fn exercise_scheduled_catalog_refresh(backend: Backend, url: &str) {
     let (source, requests, mode, source_task) = models_dev_catalog_server().await;
-    let first_db = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
-    let second_db = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let first_db = Arc::new(Database::connect(backend, url).await.unwrap());
+    let second_db = Arc::new(Database::connect(backend, url).await.unwrap());
     let first = ControlPlane::new_with_model_catalog_source(
         first_db.clone(),
         ADMIN_KEY,
@@ -2373,13 +2392,7 @@ async fn scheduled_catalog_refresh_is_shared_retries_failures_and_preserves_snap
     first.refresh_model_catalog().await.unwrap();
     assert_eq!(requests.load(Ordering::SeqCst), 2);
     let saved = first_db.model_catalog_snapshot().await.unwrap().unwrap();
-    let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
-    sqlx::query(
-        "UPDATE redrouter_model_catalog_refresh_lease SET next_allowed_unix_ms=0 WHERE id=1",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    reset_catalog_cooldown(&first_db).await;
     mode.store(1, Ordering::SeqCst);
     assert!(first.refresh_model_catalog_if_due().await.is_err());
     assert_eq!(requests.load(Ordering::SeqCst), 3);
@@ -2391,19 +2404,11 @@ async fn scheduled_catalog_refresh_is_shared_retries_failures_and_preserves_snap
         !second.refresh_model_catalog_if_due().await.unwrap(),
         "failed refreshes must be backed off across instances"
     );
-    sqlx::query(
-        "UPDATE redrouter_model_catalog_refresh_lease SET next_allowed_unix_ms=0 WHERE id=1",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    reset_catalog_cooldown(&first_db).await;
     mode.store(0, Ordering::SeqCst);
     assert!(second.refresh_model_catalog_if_due().await.unwrap());
     assert_eq!(requests.load(Ordering::SeqCst), 4);
-    sqlx::query("DELETE FROM redrouter_model_catalog_refresh_lease WHERE id=1")
-        .execute(&pool)
-        .await
-        .unwrap();
+    reset_catalog_cooldown(&first_db).await;
     assert!(first_db
         .acquire_model_catalog_refresh_lease("old", 100, 200)
         .await
@@ -2445,7 +2450,6 @@ async fn scheduled_catalog_refresh_is_shared_retries_failures_and_preserves_snap
         5,
         "replicas must share the automatic schedule"
     );
-    pool.close().await;
     gateway_task.abort();
     let _ = gateway_task.await;
     drop(first);
@@ -9673,7 +9677,11 @@ async fn rust_oauth_refresh_is_leased_across_replicas_and_persists_terminal_stat
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("provider-refresh.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    exercise_oauth_refresh_across_replicas(Backend::Sqlite, &url).await;
+}
+
+async fn exercise_oauth_refresh_across_replicas(backend: Backend, url: &str) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
     let (token_endpoint, token_requests, token_mode, observed_refresh_tokens, token_task) =
         claude_oauth_refresh_server().await;
     let (upstream, upstream_requests, provider_task) = recording_anthropic_bearer_provider().await;
@@ -9740,7 +9748,7 @@ async fn rust_oauth_refresh_is_leased_across_replicas_and_persists_terminal_stat
         StatusCode::OK
     );
 
-    let second_database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let second_database = Arc::new(Database::connect(backend, url).await.unwrap());
     let second = ControlPlane::new_with_oauth_refresh_endpoints(
         second_database,
         ADMIN_KEY,
@@ -9975,10 +9983,35 @@ async fn rust_oauth_refresh_is_leased_across_replicas_and_persists_terminal_stat
     assert_eq!(listed["providers"][0]["oauth_error_code"], "invalid_grant");
     assert!(!listed.to_string().contains("revoked-refresh-token"));
 
+    let reopened = Database::connect(backend, url).await.unwrap();
+    let statuses = reopened.provider_oauth_status().await.unwrap();
+    assert_eq!(statuses.len(), 1);
+    assert_eq!(statuses[0].error_code, "invalid_grant");
+    reopened.close().await.unwrap();
+
     first_task.abort();
     second_task.abort();
     token_task.abort();
     provider_task.abort();
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_oauth_and_catalog_match_sqlite() {
+    assert_eq!(std::env::var("RED_ROUTER_TEST_DISPOSABLE").as_deref(), Ok("1"));
+    let (backend, url) = match std::env::var("RED_ROUTER_TEST_POSTGRES_URL") {
+        Ok(url) => (Backend::Postgres, url),
+        Err(_) => (
+            Backend::ReddbRemote,
+            std::env::var("RED_ROUTER_TEST_REDDB_URL").expect("provide a disposable RedDB server"),
+        ),
+    };
+    eprintln!("OAuth refresh and rotation");
+    exercise_oauth_refresh_across_replicas(backend, &url).await;
+    eprintln!("Global catalog scheduling");
+    exercise_scheduled_catalog_refresh(backend, &url).await;
+    eprintln!("Connection model discovery and replica synchronization");
+    exercise_provider_model_discovery(backend, &url).await;
 }
 
 #[tokio::test]

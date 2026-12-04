@@ -1005,7 +1005,7 @@ impl ControlPlane {
                     .iter()
                     .any(|row| row.provider_id == id);
             let copilot = oauth && provider.provider == "github";
-            let ticket = if provider.enabled && self.0.database.is_sqlite().await {
+            let ticket = if provider.enabled && self.0.database.supports_coordinated_refresh() {
                 let ticket = self
                     .0
                     .database

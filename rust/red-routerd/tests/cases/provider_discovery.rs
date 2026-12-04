@@ -3,7 +3,11 @@ async fn provider_model_discovery_uses_saved_credentials_paths_and_network_bound
     let dir = TempDir::new().unwrap();
     let file = Url::from_file_path(dir.path().join("discovery.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let db = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    exercise_provider_model_discovery(Backend::Sqlite, &url).await;
+}
+
+async fn exercise_provider_model_discovery(backend: Backend, url: &str) {
+    let db = Arc::new(Database::connect(backend, url).await.unwrap());
     let control = ControlPlane::new(db.clone(), ADMIN_KEY, STORAGE_KEY, true).await.unwrap();
     let (base, gateway_task) = gateway(control).await;
     let seen = Arc::new(Mutex::new(Vec::<(HeaderMap, String)>::new()));
@@ -115,14 +119,17 @@ async fn provider_model_discovery_uses_saved_credentials_paths_and_network_bound
     let listed: serde_json::Value = client.get(format!("{base}/v1/models")).bearer_auth(catalog_key).send().await.unwrap().json().await.unwrap();
     assert!(listed["data"].as_array().unwrap().is_empty());
     // A fresh connection/control plane reads the durable configuration without a hot-path cache.
-    let db2 = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let db2 = Arc::new(Database::connect(backend, url).await.unwrap());
     let control2 = ControlPlane::new(db2, ADMIN_KEY, STORAGE_KEY, true).await.unwrap();
     let (base2, gateway2_task) = gateway(control2).await;
+    let old = db.begin_synced_model_probe("discovery-fixture", "red").await.unwrap().unwrap();
     let endpoint2 = format!("{base2}/api/admin/providers/discovery-fixture/discovery");
     let view: serde_json::Value = client.get(&endpoint2).bearer_auth(ADMIN_KEY).send().await.unwrap().json().await.unwrap();
     assert_eq!(view["models_path"], "/custom/models?version=2");
     assert_eq!(client.post(&endpoint2).bearer_auth(ADMIN_KEY).send().await.unwrap().status(), StatusCode::OK);
     assert_eq!(seen.lock().unwrap().last().unwrap().1, "/custom/models?version=2");
+    assert!(!db.synced_model_probe_current(&old).await.unwrap());
+    assert!(!db.publish_synced_models(&old, "[]", now).await.unwrap());
     assert!(db.synced_models("discovery-fixture", "red", now + 5_000, 60_000).await.unwrap().is_some());
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {

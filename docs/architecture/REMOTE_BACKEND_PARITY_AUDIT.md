@@ -42,6 +42,16 @@ The local HTTP tests passed on SQLite, PostgreSQL 18.6 and RedDB 1.48.4. They co
 
 Direct SQL checks on PostgreSQL and RedDB covered concurrent lease acquisition and reclaim after expiration. RedDB also passed separate-session atomic publication of a multi-chunk file. For status transitions, RedDB 1.48.4 accepts bound equality comparisons joined by `OR`. The initial bound `IN` query was rejected and left a batch in `validating`. The HTTP fixture passed after the query change.
 
+## OAuth renewal and model catalog synchronization
+
+SQLite, PostgreSQL and remote RedDB share the provider OAuth refresh lease. Rotation compares the provider revision and OAuth generation, then commits the encrypted access token, encrypted refresh token, expiry and status in one transaction. A reauthentication status is tied to that same generation.
+
+Manual and scheduled models.dev refreshes use one shared catalog lease. Manual refresh can bypass the scheduled cooldown while respecting an active owner. Connection discovery stores a generation and the provider, discovery path, header and reusable node revisions used for that probe. Both publication and inventory reads check those revisions. Replicas pick up a published inventory through the control snapshot refresh.
+
+Local tests passed against SQLite, PostgreSQL 18.6 and [RedDB 1.48.5](https://github.com/reddb-io/reddb/releases/tag/v1.48.5) using HTTP fixtures. The tests cover concurrent refresh requests across two router replicas, use of the rotated token in Messages, terminal OAuth status after reconnecting, catalog lease expiry and takeover, retry and snapshot preservation after a failed refresh, and visibility of discovered models on another replica. Discovery tests also cover tenant scope, invalidation when the path changes, rejection of a superseded probe, and provider purge.
+
+The remaining remote gaps include synced pricing layers and the outgoing proxy registry. The PostgreSQL fixture used direct upstream connections because the outgoing proxy settings table is still SQLite-only. Staged legacy inventory adoption remains part of the SQLite migration path.
+
 ## What has passed
 
 The compiled router's provider, client-key and combo storage conformance tests passed with disposable PostgreSQL and RedDB servers. The usage contract and HTTP gateway test passed locally with PostgreSQL 18.7 and RedDB 1.48.1: token and spend admission, shared budgets, usage settlement, reports, Chat JSON/streaming and model token-limit CRUD. These tests prove those scenarios, not complete product parity or multi-host capacity. See [usage storage evidence](USAGE_STORAGE.md).
@@ -84,7 +94,7 @@ The [v1.48.1 public surface matrix](https://github.com/reddb-io/reddb/blob/v1.48
 
 1. Define the observable contract and a three-backend test for each durable domain. Preserve tenant scope, stable ordering, encryption, idempotency, exact accounting and concurrent-write outcomes.
 2. Port request logs and managed usage exports first: they are generated on the inference path and are currently lost or unavailable remotely.
-3. Port OAuth rotation, catalog leases/inventory/pricing, outbound proxy selection and legacy quota pools with cross-replica contention tests. A missing schema or error must remain visible until the complete path is available.
+3. Port synced pricing, outbound proxy selection and legacy quota pools with cross-replica contention tests. The OAuth and model catalog evidence is recorded above.
 4. Audit the remaining 35 schema groups against actual routes; implement each domain on PostgreSQL and RedDB before calling the corresponding product feature remote-ready. Provide backend-native backup/restore and maintenance behavior where SQLite currently owns the operation.
 5. Re-run the same functional, restart, contention and performance fixtures on all three backends. A passing SQL statement or the presence of a RedDB model is not a full RedRouter feature test.
 

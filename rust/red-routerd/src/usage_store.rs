@@ -303,26 +303,31 @@ impl Session {
         }
     }
     pub(crate) async fn begin(database: &Database, scope: &str) -> Result<Self, &'static str> {
-        Self::begin_transaction(database, Some(scope)).await
+        Self::begin_transaction(database, Some(scope), false).await
     }
 
     // Only use without a scope when the repository needs atomic writes or
     // read consistency and can enforce ownership in its SQL statements.
     pub(crate) async fn begin_unlocked(database: &Database) -> Result<Self, &'static str> {
-        Self::begin_transaction(database, None).await
+        Self::begin_transaction(database, None, false).await
+    }
+
+    pub(crate) async fn snapshot(database: &Database) -> Result<Self, &'static str> {
+        Self::begin_transaction(database, None, true).await
     }
 
     async fn begin_transaction(
         database: &Database,
         scope: Option<&str>,
+        snapshot: bool,
     ) -> Result<Self, &'static str> {
         let dialect = Dialect::of(database)?;
         match database {
             Database::Sql(pool) => {
-                let begin = if dialect == Dialect::Sqlite {
-                    "BEGIN IMMEDIATE"
-                } else {
-                    "BEGIN"
+                let begin = match (dialect, snapshot) {
+                    (Dialect::Sqlite, false) => "BEGIN IMMEDIATE",
+                    (Dialect::Postgres, true) => "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+                    _ => "BEGIN",
                 };
                 let mut db = pool
                     .begin_with(begin)

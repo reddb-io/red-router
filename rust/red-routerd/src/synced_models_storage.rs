@@ -1,4 +1,4 @@
-//! SQLite persistence for connection-scoped model discovery snapshots.
+//! Durable persistence for connection-scoped model discovery snapshots.
 //!
 //! A ticket binds a probe to one connection generation and its discovery,
 //! headers and reusable-node revisions. Publication is conditional on both
@@ -78,6 +78,91 @@ fn binding(row: &sqlx::any::AnyRow) -> Result<SyncedModelBinding, &'static str> 
     })
 }
 
+fn stored_binding(row: &UsageRow) -> Result<SyncedModelBinding, &'static str> {
+    Ok(SyncedModelBinding {
+        provider_revision: row.get("provider_revision")?,
+        discovery_revision: row.get("discovery_revision")?,
+        headers_revision: row.get("headers_revision")?,
+        node_revision: row.get("node_revision")?,
+    })
+}
+
+async fn connection_binding(
+    db: &mut Session,
+    provider_id: &str,
+    tenant_id: &str,
+) -> Result<Option<SyncedModelBinding>, &'static str> {
+    if db.dialect() != Dialect::Red {
+        return Query::new(BINDING)
+            .bind(provider_id)
+            .bind(tenant_id)
+            .fetch_optional(db)
+            .await?
+            .as_ref()
+            .map(stored_binding)
+            .transpose();
+    }
+
+    // Resolve the reusable node's revision-qualified key in Rust because the
+    // RedDB wire SQL dialect does not support concatenation in the join.
+    let Some(provider) = Query::new("SELECT revision FROM redrouter_control_providers WHERE id=$1 AND enabled=1")
+        .bind(provider_id)
+        .fetch_optional(db)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let provider_revision = provider.get::<i64>("revision")?;
+    let ownership = Query::new("SELECT tenant_id,revision FROM redrouter_control_provider_ownership WHERE provider_id=$1")
+        .bind(provider_id)
+        .fetch_optional(db)
+        .await?;
+    match ownership {
+        Some(owner) => {
+            if owner.get::<String>("tenant_id")? != tenant_id
+                || owner.get::<i64>("revision")? != provider_revision
+            {
+                return Ok(None);
+            }
+        }
+        None if tenant_id != "red" => return Ok(None),
+        None => {}
+    }
+    let node = Query::new("SELECT node_id FROM redrouter_control_provider_node_bindings WHERE record_id=$1")
+        .bind(format!("{provider_id}:{provider_revision}"))
+        .fetch_optional(db)
+        .await?;
+    let node_revision = match node {
+        Some(node) => {
+            let Some(row) = Query::new("SELECT revision FROM redrouter_control_provider_nodes WHERE id=$1 AND tenant_id=$2")
+                .bind(node.get::<String>("node_id")?)
+                .bind(tenant_id)
+                .fetch_optional(db)
+                .await?
+            else {
+                return Ok(None);
+            };
+            row.get("revision")?
+        }
+        None => 0,
+    };
+    let mut revisions = [0, 0];
+    for (revision, select) in revisions.iter_mut().zip([
+        "SELECT revision FROM redrouter_control_provider_discovery WHERE provider_id=$1",
+        "SELECT revision FROM redrouter_control_provider_headers WHERE provider_id=$1",
+    ]) {
+        if let Some(row) = Query::new(select).bind(provider_id).fetch_optional(db).await? {
+            *revision = row.get("revision")?;
+        }
+    }
+    Ok(Some(SyncedModelBinding {
+        provider_revision,
+        discovery_revision: revisions[0],
+        headers_revision: revisions[1],
+        node_revision,
+    }))
+}
+
 // Before provenance existed, an adopted inventory and a first native probe
 // had the same shape. On upgrade, conservatively mark first-generation rows
 // from staged migrated accounts as unknown; a real probe clears the marker.
@@ -105,21 +190,10 @@ impl Database {
         provider_id: &str,
         tenant_id: &str,
     ) -> Result<Option<SyncedModelBinding>, &'static str> {
-        if !self.is_sqlite().await {
-            return Err("synced model inventory requires SQLite");
-        }
-        let pool = self
-            .sql_pool()
-            .ok_or("synced model inventory requires SQLite")?;
-        sqlx::query(BINDING)
-            .bind(provider_id)
-            .bind(tenant_id)
-            .fetch_optional(pool)
-            .await
-            .map_err(|_| "cannot read discovery binding")?
-            .as_ref()
-            .map(binding)
-            .transpose()
+        let mut snapshot = Session::snapshot(self).await?;
+        let binding = connection_binding(&mut snapshot, provider_id, tenant_id).await?;
+        snapshot.finish(true).await?;
+        Ok(binding)
     }
 
     /// Adopt only when no native discovery has started or published. The
@@ -184,35 +258,31 @@ impl Database {
             .map_err(|_| "cannot commit legacy inventory adoption")?;
         Ok(inserted)
     }
-    pub(crate) async fn synced_model_markers(
-        &self,
-    ) -> Result<Vec<SyncedModelMarker>, &'static str> {
-        if !self.is_sqlite().await {
+    pub(crate) async fn synced_model_markers(&self) -> Result<Vec<SyncedModelMarker>, &'static str> {
+        if !self.supports_coordinated_refresh() {
             return Ok(Vec::new());
         }
-        let pool = self
-            .sql_pool()
-            .ok_or("synced model inventory requires SQLite")?;
-        let rows = sqlx::query("SELECT 'path' AS kind,provider_id,revision,0 AS observed_at_unix_ms FROM redrouter_control_provider_discovery UNION ALL SELECT 'snapshot',provider_id,COALESCE(published_generation,0),COALESCE(observed_at_unix_ms,0) FROM redrouter_synced_models UNION ALL SELECT 'legacy-origin',provider_id,published_generation,0 FROM redrouter_synced_model_legacy_origin WHERE provider_id<>'' ORDER BY kind,provider_id")
-            .fetch_all(pool).await.map_err(|_| "cannot read synced model markers")?;
-        rows.iter()
-            .map(|row| {
-                Ok(SyncedModelMarker {
-                    kind: row
-                        .try_get("kind")
-                        .map_err(|_| "invalid synced model marker")?,
-                    provider_id: row
-                        .try_get("provider_id")
-                        .map_err(|_| "invalid synced model marker")?,
-                    revision: row
-                        .try_get("revision")
-                        .map_err(|_| "invalid synced model marker")?,
-                    observed_at_unix_ms: row
-                        .try_get("observed_at_unix_ms")
-                        .map_err(|_| "invalid synced model marker")?,
-                })
-            })
-            .collect()
+        let mut db = Session::read(self).await?;
+        let mut markers = Vec::new();
+        for (kind, select) in [
+            ("legacy-origin", "SELECT provider_id,published_generation AS revision FROM redrouter_synced_model_legacy_origin WHERE provider_id<>'' ORDER BY provider_id"),
+            ("path", "SELECT provider_id,revision FROM redrouter_control_provider_discovery ORDER BY provider_id"),
+            ("snapshot", "SELECT provider_id,published_generation AS revision,observed_at_unix_ms FROM redrouter_synced_models WHERE published_generation IS NOT NULL ORDER BY provider_id"),
+        ] {
+            for row in Query::new(select).fetch_all(&mut db).await? {
+                markers.push(SyncedModelMarker {
+                    kind: kind.to_owned(),
+                    provider_id: row.get("provider_id")?,
+                    revision: row.get("revision")?,
+                    observed_at_unix_ms: if kind == "snapshot" {
+                        row.get("observed_at_unix_ms")?
+                    } else {
+                        0
+                    },
+                });
+            }
+        }
+        Ok(markers)
     }
 
     /// Confirm that a probe still describes the current account and is the
@@ -221,31 +291,16 @@ impl Database {
         &self,
         ticket: &SyncedModelTicket,
     ) -> Result<bool, &'static str> {
-        if !self.is_sqlite().await {
-            return Err("synced model inventory requires SQLite");
-        }
-        let pool = self
-            .sql_pool()
-            .ok_or("synced model inventory requires SQLite")?;
-        let mut transaction = pool
-            .begin()
-            .await
-            .map_err(|_| "cannot read discovery binding")?;
-        let row = sqlx::query(BINDING)
+        let mut db = Session::snapshot(self).await?;
+        let current = connection_binding(&mut db, &ticket.provider_id, &ticket.tenant_id).await?;
+        let probe = Query::new("SELECT generation FROM redrouter_synced_models WHERE provider_id=$1 AND generation=$2 AND probe_token=$3")
             .bind(&ticket.provider_id)
-            .bind(&ticket.tenant_id)
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(|_| "cannot read discovery binding")?;
-        let current = row.as_ref().map(binding).transpose()?;
-        let matches: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_synced_models WHERE provider_id=$1 AND generation=$2 AND probe_token=$3")
-            .bind(&ticket.provider_id).bind(ticket.generation).bind(&ticket.probe_token)
-            .fetch_one(&mut *transaction).await.map_err(|_| "cannot read discovery generation")?;
-        transaction
-            .commit()
-            .await
-            .map_err(|_| "cannot close discovery snapshot")?;
-        Ok(current.as_ref() == Some(&ticket.binding) && matches == 1)
+            .bind(ticket.generation)
+            .bind(&ticket.probe_token)
+            .fetch_optional(&mut db)
+            .await?;
+        db.finish(true).await?;
+        Ok(current.as_ref() == Some(&ticket.binding) && probe.is_some())
     }
 
     /// Start a probe with a monotonically increasing, durable generation.
@@ -254,43 +309,46 @@ impl Database {
         provider_id: &str,
         tenant_id: &str,
     ) -> Result<Option<SyncedModelTicket>, &'static str> {
-        if !self.is_sqlite().await {
-            return Err("synced model inventory requires SQLite");
-        }
-        let pool = self
-            .sql_pool()
-            .ok_or("synced model inventory requires SQLite")?;
-        let mut transaction = begin_client_key_update(pool).await?;
-        let row = sqlx::query(BINDING)
-            .bind(provider_id)
-            .bind(tenant_id)
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(|_| "cannot read discovery binding")?;
-        let Some(row) = row else {
-            transaction
-                .rollback()
-                .await
-                .map_err(|_| "cannot close discovery transaction")?;
-            return Ok(None);
-        };
-        let binding = binding(&row)?;
-        let mut random = [0_u8; 16];
-        getrandom::fill(&mut random).map_err(|_| "cannot initialize discovery generation")?;
-        let probe_token = hex::encode(random);
-        let generation: i64 = sqlx::query_scalar("INSERT INTO redrouter_synced_models (provider_id,generation,probe_token) VALUES ($1,1,$2) ON CONFLICT (provider_id) DO UPDATE SET generation=generation+1,probe_token=$2 WHERE generation < 9223372036854775807 RETURNING generation")
-            .bind(provider_id).bind(&probe_token).fetch_one(&mut *transaction).await.map_err(|_| "cannot start discovery generation")?;
-        transaction
-            .commit()
-            .await
-            .map_err(|_| "cannot commit discovery generation")?;
-        Ok(Some(SyncedModelTicket {
-            provider_id: provider_id.to_owned(),
-            tenant_id: tenant_id.to_owned(),
-            generation,
-            probe_token,
-            binding,
-        }))
+        transaction!(self, async |db| {
+            let Some(binding) = connection_binding(db, provider_id, tenant_id).await? else {
+                return Ok(None);
+            };
+            let mut random = [0_u8; 16];
+            getrandom::fill(&mut random).map_err(|_| "cannot initialize discovery generation")?;
+            let probe_token = hex::encode(random);
+            let inserted = Query::new("INSERT INTO redrouter_synced_models (provider_id,generation,probe_token) VALUES ($1,1,$2) ON CONFLICT (provider_id) DO NOTHING")
+                .bind(provider_id)
+                .bind(&probe_token)
+                .execute(db)
+                .await?;
+            let generation = if inserted == 1 {
+                1
+            } else {
+                let updated = Query::new("UPDATE redrouter_synced_models SET generation=generation+1,probe_token=$1 WHERE provider_id=$2 AND generation < $3")
+                    .bind(&probe_token)
+                    .bind(provider_id)
+                    .bind(i64::MAX)
+                    .execute(db)
+                    .await?;
+                if updated != 1 {
+                    return Err("cannot advance discovery generation");
+                }
+                Query::new("SELECT generation FROM redrouter_synced_models WHERE provider_id=$1 AND probe_token=$2")
+                    .bind(provider_id)
+                    .bind(&probe_token)
+                    .fetch_one(db)
+                    .await?
+                    .get("generation")?
+            };
+            Ok(Some(SyncedModelTicket {
+                provider_id: provider_id.to_owned(),
+                tenant_id: tenant_id.to_owned(),
+                generation,
+                probe_token,
+                binding,
+            }))
+        })
+        .await
     }
 
     /// Publish only if the account binding and probe generation are unchanged.
@@ -300,9 +358,6 @@ impl Database {
         models_json: &str,
         observed_at_unix_ms: i64,
     ) -> Result<bool, &'static str> {
-        if !self.is_sqlite().await {
-            return Err("synced model inventory requires SQLite");
-        }
         if models_json.len() > MAX_SNAPSHOT_BYTES || observed_at_unix_ms < 0 {
             return Err("invalid synced model inventory");
         }
@@ -314,40 +369,25 @@ impl Database {
         {
             return Err("invalid synced model inventory");
         }
-        let pool = self
-            .sql_pool()
-            .ok_or("synced model inventory requires SQLite")?;
-        let mut transaction = begin_client_key_update(pool).await?;
-        let row = sqlx::query(BINDING)
-            .bind(&ticket.provider_id)
-            .bind(&ticket.tenant_id)
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(|_| "cannot read discovery binding")?;
-        if row.as_ref().map(binding).transpose()?.as_ref() != Some(&ticket.binding) {
-            transaction
-                .rollback()
-                .await
-                .map_err(|_| "cannot close discovery transaction")?;
-            return Ok(false);
-        }
-        let written = sqlx::query("UPDATE redrouter_synced_models SET tenant_id=$1, provider_revision=$2, discovery_revision=$3, headers_revision=$4, node_revision=$5, models_json=$6, observed_at_unix_ms=$7, published_generation=$8 WHERE provider_id=$9 AND generation=$8 AND probe_token=$10")
-            .bind(&ticket.tenant_id).bind(ticket.binding.provider_revision).bind(ticket.binding.discovery_revision)
-            .bind(ticket.binding.headers_revision).bind(ticket.binding.node_revision).bind(models_json)
-            .bind(observed_at_unix_ms).bind(ticket.generation).bind(&ticket.provider_id).bind(&ticket.probe_token)
-            .execute(&mut *transaction).await.map_err(|_| "cannot publish synced models")?.rows_affected() == 1;
-        if written {
-            sqlx::query("DELETE FROM redrouter_synced_model_legacy_origin WHERE provider_id=$1")
-                .bind(&ticket.provider_id)
-                .execute(&mut *transaction)
-                .await
-                .map_err(|_| "cannot update synced model origin")?;
-        }
-        transaction
-            .commit()
-            .await
-            .map_err(|_| "cannot commit synced models")?;
-        Ok(written)
+        transaction!(self, async |db| {
+            let current = connection_binding(db, &ticket.provider_id, &ticket.tenant_id).await?;
+            if current.as_ref() != Some(&ticket.binding) {
+                return Ok(false);
+            }
+            let written = Query::new("UPDATE redrouter_synced_models SET tenant_id=$1, provider_revision=$2, discovery_revision=$3, headers_revision=$4, node_revision=$5, models_json=$6, observed_at_unix_ms=$7, published_generation=$8 WHERE provider_id=$9 AND generation=$8 AND probe_token=$10")
+                .bind(&ticket.tenant_id).bind(ticket.binding.provider_revision).bind(ticket.binding.discovery_revision)
+                .bind(ticket.binding.headers_revision).bind(ticket.binding.node_revision).bind(models_json)
+                .bind(observed_at_unix_ms).bind(ticket.generation).bind(&ticket.provider_id).bind(&ticket.probe_token)
+                .execute(db).await? == 1;
+            if written {
+                Query::new("DELETE FROM redrouter_synced_model_legacy_origin WHERE provider_id=$1")
+                    .bind(&ticket.provider_id)
+                    .execute(db)
+                    .await?;
+            }
+            Ok(written)
+        })
+        .await
     }
 
     /// Return only a fresh snapshot still bound to the current connection.
@@ -358,104 +398,69 @@ impl Database {
         now_unix_ms: i64,
         max_age_ms: i64,
     ) -> Result<Option<SyncedModelSnapshot>, &'static str> {
-        if !self.is_sqlite().await {
-            return Err("synced model inventory requires SQLite");
-        }
         if now_unix_ms < 0 || max_age_ms < 0 {
             return Err("invalid synced model age");
         }
-        let pool = self
-            .sql_pool()
-            .ok_or("synced model inventory requires SQLite")?;
-        let mut transaction = pool
-            .begin()
-            .await
-            .map_err(|_| "cannot read synced models")?;
-        let current = sqlx::query(BINDING)
-            .bind(provider_id)
-            .bind(tenant_id)
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(|_| "cannot read discovery binding")?;
-        let Some(current) = current else {
-            transaction
-                .commit()
-                .await
-                .map_err(|_| "cannot close synced model snapshot")?;
-            return Ok(None);
-        };
-        let current = binding(&current)?;
-        let row = sqlx::query("SELECT s.tenant_id,s.provider_revision,s.discovery_revision,s.headers_revision,s.node_revision,s.models_json,s.observed_at_unix_ms,s.published_generation, CASE WHEN EXISTS (SELECT 1 FROM redrouter_synced_model_legacy_origin o WHERE o.provider_id=s.provider_id AND o.published_generation=s.published_generation) THEN 0 ELSE 1 END AS source_verified FROM redrouter_synced_models s WHERE s.provider_id=$1 AND s.models_json IS NOT NULL")
-            .bind(provider_id).fetch_optional(&mut *transaction).await.map_err(|_| "cannot read synced models")?;
-        let Some(row) = row else {
-            transaction
-                .commit()
-                .await
-                .map_err(|_| "cannot close synced model snapshot")?;
-            return Ok(None);
-        };
-        let owner: String = row
-            .try_get("tenant_id")
-            .map_err(|_| "invalid synced model inventory")?;
-        let saved = binding(&row)?;
-        let observed: i64 = row
-            .try_get("observed_at_unix_ms")
-            .map_err(|_| "invalid synced model inventory")?;
-        if owner != tenant_id
-            || saved != current
-            || observed < now_unix_ms.saturating_sub(max_age_ms)
-            || observed > now_unix_ms.saturating_add(MAX_FUTURE_CLOCK_SKEW_MS)
-        {
-            transaction
-                .commit()
-                .await
-                .map_err(|_| "cannot close synced model snapshot")?;
-            return Ok(None);
-        }
-        let models_json: String = row
-            .try_get("models_json")
-            .map_err(|_| "invalid synced model inventory")?;
-        let generation: i64 = row
-            .try_get("published_generation")
-            .map_err(|_| "invalid synced model inventory")?;
-        let source_verified: i64 = row
-            .try_get("source_verified")
-            .map_err(|_| "invalid synced model origin")?;
-        transaction
-            .commit()
-            .await
-            .map_err(|_| "cannot close synced model snapshot")?;
-        Ok(Some(SyncedModelSnapshot {
-            models_json,
-            observed_at_unix_ms: observed,
-            generation,
-            binding: saved,
-            source_verified: source_verified == 1,
-        }))
+        let mut db = Session::snapshot(self).await?;
+        let inventory = read_snapshot(&mut db, provider_id, tenant_id, now_unix_ms, max_age_ms).await?;
+        db.finish(true).await?;
+        Ok(inventory)
     }
 
     pub async fn delete_synced_models(&self, provider_id: &str) -> Result<(), &'static str> {
-        if !self.is_sqlite().await {
-            return Err("synced model inventory requires SQLite");
-        }
-        let pool = self
-            .sql_pool()
-            .ok_or("synced model inventory requires SQLite")?;
-        let mut transaction = begin_client_key_update(pool).await?;
-        sqlx::query("DELETE FROM redrouter_synced_models WHERE provider_id=$1")
-            .bind(provider_id)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|_| "cannot delete synced models")?;
-        sqlx::query("DELETE FROM redrouter_synced_model_legacy_origin WHERE provider_id=$1")
-            .bind(provider_id)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|_| "cannot delete synced model origin")?;
-        transaction
-            .commit()
-            .await
-            .map_err(|_| "cannot delete synced models")?;
-        Ok(())
+        transaction!(self, async |db| {
+            Query::new("DELETE FROM redrouter_synced_models WHERE provider_id=$1")
+                .bind(provider_id)
+                .execute(db)
+                .await?;
+            Query::new("DELETE FROM redrouter_synced_model_legacy_origin WHERE provider_id=$1")
+                .bind(provider_id)
+                .execute(db)
+                .await?;
+            Ok(())
+        })
+        .await
     }
+}
+
+async fn read_snapshot(
+    db: &mut Session,
+    provider_id: &str,
+    tenant_id: &str,
+    now_unix_ms: i64,
+    max_age_ms: i64,
+) -> Result<Option<SyncedModelSnapshot>, &'static str> {
+    let Some(current) = connection_binding(db, provider_id, tenant_id).await? else {
+        return Ok(None);
+    };
+    let Some(row) = Query::new("SELECT tenant_id,provider_revision,discovery_revision,headers_revision,node_revision,models_json,observed_at_unix_ms,published_generation FROM redrouter_synced_models WHERE provider_id=$1 AND models_json IS NOT NULL")
+        .bind(provider_id)
+        .fetch_optional(db)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let owner: String = row.get("tenant_id")?;
+    let saved = stored_binding(&row)?;
+    let observed: i64 = row.get("observed_at_unix_ms")?;
+    if owner != tenant_id
+        || saved != current
+        || observed < now_unix_ms.saturating_sub(max_age_ms)
+        || observed > now_unix_ms.saturating_add(MAX_FUTURE_CLOCK_SKEW_MS)
+    {
+        return Ok(None);
+    }
+    let generation = row.get::<i64>("published_generation")?;
+    let legacy_origin = Query::new("SELECT published_generation FROM redrouter_synced_model_legacy_origin WHERE provider_id=$1 AND published_generation=$2")
+        .bind(provider_id)
+        .bind(generation)
+        .fetch_optional(db)
+        .await?;
+    Ok(Some(SyncedModelSnapshot {
+        models_json: row.get("models_json")?,
+        observed_at_unix_ms: observed,
+        generation,
+        binding: saved,
+        source_verified: legacy_origin.is_none(),
+    }))
 }

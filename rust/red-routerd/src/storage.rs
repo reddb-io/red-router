@@ -316,7 +316,7 @@ const READ_OIDC_BROWSER: &str = "SELECT public_origin, client_id, client_secret_
 const UPSERT_OIDC_BROWSER: &str = "INSERT INTO redrouter_control_oidc_browser (id, public_origin, client_id, client_secret_ciphertext, authorization_endpoint, token_endpoint, scopes_json, revision) VALUES (1,$1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO UPDATE SET public_origin = $1, client_id = $2, client_secret_ciphertext = $3, authorization_endpoint = $4, token_endpoint = $5, scopes_json = $6, revision = $7";
 const DELETE_OIDC_BROWSER: &str = "DELETE FROM redrouter_control_oidc_browser WHERE id = 1";
 const CREATE_MODEL_CATALOG: &str = "CREATE TABLE IF NOT EXISTS redrouter_model_catalog_snapshot (id INTEGER PRIMARY KEY, snapshot_json TEXT NOT NULL, revision BIGINT NOT NULL)";
-const CREATE_MODEL_CATALOG_REFRESH_LEASE: &str = "CREATE TABLE IF NOT EXISTS redrouter_model_catalog_refresh_lease (id INTEGER PRIMARY KEY CHECK (id = 1), owner TEXT NOT NULL, lease_until_unix_ms BIGINT NOT NULL, next_allowed_unix_ms BIGINT NOT NULL)";
+const CREATE_MODEL_CATALOG_REFRESH_LEASE: &str = "CREATE TABLE IF NOT EXISTS redrouter_model_catalog_refresh_lease (id INTEGER PRIMARY KEY, owner TEXT NOT NULL, lease_until_unix_ms BIGINT NOT NULL, next_allowed_unix_ms BIGINT NOT NULL)";
 const READ_MODEL_CATALOG: &str =
     "SELECT snapshot_json, revision FROM redrouter_model_catalog_snapshot WHERE id = 1";
 const READ_MODEL_CATALOG_REVISION: &str =
@@ -1184,7 +1184,14 @@ impl Database {
                 db.remote_schema_query(runtime_reddb::CREATE).await?;
                 db.remote_schema_query(CREATE_OIDC).await?;
                 db.remote_schema_query(CREATE_OIDC_BROWSER).await?;
-                db.remote_schema_query(CREATE_MODEL_CATALOG).await?;
+                for statement in [
+                    CREATE_MODEL_CATALOG,
+                    CREATE_MODEL_CATALOG_REFRESH_LEASE,
+                    synced_models_storage::CREATE,
+                    synced_models_storage::CREATE_LEGACY_ORIGIN,
+                ] {
+                    db.remote_schema_query(statement).await?;
+                }
                 db.remote_schema_query(CREATE_THOUGHT_SIGNATURES).await?;
                 db.remote_schema_query(CREATE_THOUGHT_SIGNATURE_EXPIRY_INDEX)
                     .await?;
@@ -1319,6 +1326,9 @@ impl Database {
                     CREATE_OIDC,
                     CREATE_OIDC_BROWSER,
                     CREATE_MODEL_CATALOG,
+                    CREATE_MODEL_CATALOG_REFRESH_LEASE,
+                    synced_models_storage::CREATE,
+                    synced_models_storage::CREATE_LEGACY_ORIGIN,
                     CREATE_THOUGHT_SIGNATURES,
                     CREATE_THOUGHT_SIGNATURE_EXPIRY_INDEX,
                 ] {
@@ -1387,9 +1397,6 @@ impl Database {
                 }
                 if backend == Backend::Sqlite {
                     for statement in [
-                        CREATE_MODEL_CATALOG_REFRESH_LEASE,
-                        synced_models_storage::CREATE,
-                        synced_models_storage::CREATE_LEGACY_ORIGIN,
                         provider_models_storage::CREATE_ACTIVATION_DEFAULTS,
                         CREATE_DASHBOARD_KEY_VALUE,
                         crate::control_plane::routing_api::CREATE_PROFILES,
@@ -2241,23 +2248,29 @@ impl Database {
         &self,
         status: &StoredProviderOAuthStatus,
     ) -> Result<bool, &'static str> {
-        if !self.is_sqlite().await {
-            return Err("provider OAuth refresh requires SQLite");
-        }
-        let pool = self
-            .sql_pool()
-            .ok_or("provider OAuth refresh requires SQLite")?;
-        let result = sqlx::query("INSERT INTO redrouter_control_provider_oauth_status (provider_id, revision, generation, refresh_state, error_code, observed_at_unix) SELECT $1,$2,$3,$4,$5,$6 WHERE EXISTS (SELECT 1 FROM redrouter_control_provider_oauth WHERE provider_id = $1 AND revision = $2 AND generation = $3) ON CONFLICT (provider_id) DO UPDATE SET revision = $2, generation = $3, refresh_state = $4, error_code = $5, observed_at_unix = $6")
-            .bind(&status.provider_id)
-            .bind(status.revision)
-            .bind(status.generation)
-            .bind(&status.refresh_state)
-            .bind(&status.error_code)
-            .bind(status.observed_at_unix)
-            .execute(pool)
-            .await
-            .map_err(|_| "cannot write provider OAuth refresh status")?;
-        Ok(result.rows_affected() == 1)
+        transaction!(self, async |db| {
+            // Fence this status against a concurrent credential rotation.
+            let current = Query::new("UPDATE redrouter_control_provider_oauth SET generation = $1 WHERE provider_id = $2 AND revision = $3 AND generation = $1")
+                .bind(status.generation)
+                .bind(&status.provider_id)
+                .bind(status.revision)
+                .execute(db)
+                .await?;
+            if current == 0 {
+                return Ok(false);
+            }
+            Query::new(UPSERT_PROVIDER_OAUTH_STATUS)
+                .bind(&status.provider_id)
+                .bind(status.revision)
+                .bind(status.generation)
+                .bind(&status.refresh_state)
+                .bind(&status.error_code)
+                .bind(status.observed_at_unix)
+                .execute(db)
+                .await?;
+            Ok(true)
+        })
+        .await
     }
 
     pub async fn delete_provider_oauth_status(
@@ -2294,40 +2307,35 @@ impl Database {
         now_unix_ms: i64,
         lease_until_unix_ms: i64,
     ) -> Result<bool, &'static str> {
-        if !self.is_sqlite().await {
-            return Err("provider OAuth refresh requires SQLite");
-        }
-        let pool = self
-            .sql_pool()
-            .ok_or("provider OAuth refresh requires SQLite")?;
-        let result = sqlx::query("INSERT INTO redrouter_control_oauth_refresh_leases (rotation_group, owner, lease_until_unix_ms, next_allowed_unix_ms) VALUES ($1,$2,$3,0) ON CONFLICT (rotation_group) DO UPDATE SET owner = $2, lease_until_unix_ms = $3 WHERE redrouter_control_oauth_refresh_leases.lease_until_unix_ms <= $4 AND redrouter_control_oauth_refresh_leases.next_allowed_unix_ms <= $4")
+        let mut db = Session::read(self).await?;
+        let inserted = Query::new("INSERT INTO redrouter_control_oauth_refresh_leases (rotation_group, owner, lease_until_unix_ms, next_allowed_unix_ms) VALUES ($1,$2,$3,0) ON CONFLICT (rotation_group) DO NOTHING")
             .bind(rotation_group)
             .bind(owner)
             .bind(lease_until_unix_ms)
+            .execute(&mut db)
+            .await?;
+        if inserted == 1 {
+            return Ok(true);
+        }
+        let claimed = Query::new("UPDATE redrouter_control_oauth_refresh_leases SET owner=$1,lease_until_unix_ms=$2 WHERE rotation_group=$3 AND lease_until_unix_ms <= $4 AND next_allowed_unix_ms <= $4")
+            .bind(owner)
+            .bind(lease_until_unix_ms)
+            .bind(rotation_group)
             .bind(now_unix_ms)
-            .execute(pool)
-            .await
-            .map_err(|_| "cannot acquire provider OAuth refresh lease")?;
-        Ok(result.rows_affected() == 1)
+            .execute(&mut db)
+            .await?;
+        Ok(claimed == 1)
     }
 
-    /// SQLite coordinates the daily models.dev update across proxy instances.
+    /// Coordinate the daily models.dev update across proxy instances.
     pub async fn acquire_model_catalog_refresh_lease(
         &self,
         owner: &str,
         now_unix_ms: i64,
         lease_until_unix_ms: i64,
     ) -> Result<bool, &'static str> {
-        if !self.is_sqlite().await {
-            return Err("catalog refresh coordination requires SQLite");
-        }
-        let pool = self
-            .sql_pool()
-            .ok_or("catalog refresh coordination requires SQLite")?;
-        let result = sqlx::query("INSERT INTO redrouter_model_catalog_refresh_lease (id,owner,lease_until_unix_ms,next_allowed_unix_ms) VALUES (1,$1,$2,0) ON CONFLICT (id) DO UPDATE SET owner=$1,lease_until_unix_ms=$2 WHERE redrouter_model_catalog_refresh_lease.lease_until_unix_ms <= $3 AND redrouter_model_catalog_refresh_lease.next_allowed_unix_ms <= $3")
-            .bind(owner).bind(lease_until_unix_ms).bind(now_unix_ms).execute(pool).await
-            .map_err(|_| "cannot acquire catalog refresh lease")?;
-        Ok(result.rows_affected() == 1)
+        self.acquire_model_catalog_lease(owner, now_unix_ms, lease_until_unix_ms, now_unix_ms)
+            .await
     }
 
     /// Manual refreshes may bypass the daily schedule, but never an active lease.
@@ -2337,16 +2345,34 @@ impl Database {
         now_unix_ms: i64,
         lease_until_unix_ms: i64,
     ) -> Result<bool, &'static str> {
-        if !self.is_sqlite().await {
-            return Err("catalog refresh coordination requires SQLite");
+        self.acquire_model_catalog_lease(owner, now_unix_ms, lease_until_unix_ms, i64::MAX)
+            .await
+    }
+
+    async fn acquire_model_catalog_lease(
+        &self,
+        owner: &str,
+        now_unix_ms: i64,
+        lease_until_unix_ms: i64,
+        max_next_allowed_unix_ms: i64,
+    ) -> Result<bool, &'static str> {
+        let mut db = Session::read(self).await?;
+        let inserted = Query::new("INSERT INTO redrouter_model_catalog_refresh_lease (id,owner,lease_until_unix_ms,next_allowed_unix_ms) VALUES (1,$1,$2,0) ON CONFLICT (id) DO NOTHING")
+            .bind(owner)
+            .bind(lease_until_unix_ms)
+            .execute(&mut db)
+            .await?;
+        if inserted == 1 {
+            return Ok(true);
         }
-        let pool = self
-            .sql_pool()
-            .ok_or("catalog refresh coordination requires SQLite")?;
-        let result = sqlx::query("INSERT INTO redrouter_model_catalog_refresh_lease (id,owner,lease_until_unix_ms,next_allowed_unix_ms) VALUES (1,$1,$2,0) ON CONFLICT (id) DO UPDATE SET owner=$1,lease_until_unix_ms=$2 WHERE redrouter_model_catalog_refresh_lease.lease_until_unix_ms <= $3")
-            .bind(owner).bind(lease_until_unix_ms).bind(now_unix_ms).execute(pool).await
-            .map_err(|_| "cannot acquire catalog refresh lease")?;
-        Ok(result.rows_affected() == 1)
+        let claimed = Query::new("UPDATE redrouter_model_catalog_refresh_lease SET owner=$1,lease_until_unix_ms=$2 WHERE id=1 AND lease_until_unix_ms <= $3 AND next_allowed_unix_ms <= $4")
+            .bind(owner)
+            .bind(lease_until_unix_ms)
+            .bind(now_unix_ms)
+            .bind(max_next_allowed_unix_ms)
+            .execute(&mut db)
+            .await?;
+        Ok(claimed == 1)
     }
 
     pub async fn finish_model_catalog_refresh_lease(
@@ -2354,13 +2380,13 @@ impl Database {
         owner: &str,
         next_allowed_unix_ms: i64,
     ) -> Result<bool, &'static str> {
-        let pool = self
-            .sql_pool()
-            .ok_or("catalog refresh coordination requires SQLite")?;
-        let result = sqlx::query("UPDATE redrouter_model_catalog_refresh_lease SET lease_until_unix_ms=0,next_allowed_unix_ms=$1 WHERE id=1 AND owner=$2")
-            .bind(next_allowed_unix_ms).bind(owner).execute(pool).await
-            .map_err(|_| "cannot finish catalog refresh lease")?;
-        Ok(result.rows_affected() == 1)
+        let mut db = Session::read(self).await?;
+        let finished = Query::new("UPDATE redrouter_model_catalog_refresh_lease SET lease_until_unix_ms=0,next_allowed_unix_ms=$1 WHERE id=1 AND owner=$2")
+            .bind(next_allowed_unix_ms)
+            .bind(owner)
+            .execute(&mut db)
+            .await?;
+        Ok(finished == 1)
     }
 
     pub async fn release_oauth_refresh_lease(
@@ -2369,22 +2395,18 @@ impl Database {
         owner: &str,
         next_allowed_unix_ms: i64,
     ) -> Result<(), &'static str> {
-        let pool = self
-            .sql_pool()
-            .ok_or("provider OAuth refresh requires SQLite")?;
-        sqlx::query("UPDATE redrouter_control_oauth_refresh_leases SET lease_until_unix_ms = 0, next_allowed_unix_ms = $1 WHERE rotation_group = $2 AND owner = $3")
+        let mut db = Session::read(self).await?;
+        Query::new("UPDATE redrouter_control_oauth_refresh_leases SET lease_until_unix_ms = 0, next_allowed_unix_ms = $1 WHERE rotation_group = $2 AND owner = $3")
             .bind(next_allowed_unix_ms)
             .bind(rotation_group)
             .bind(owner)
-            .execute(pool)
-            .await
-            .map_err(|_| "cannot release provider OAuth refresh lease")?;
+            .execute(&mut db)
+            .await?;
         Ok(())
     }
 
     /// Atomically replace a rotating OAuth token pair if the caller still owns
-    /// the generation it read. SQLite is the current production authority for
-    /// this path; other backends fail closed until they provide equivalent CAS.
+    /// the generation it read.
     pub async fn rotate_provider_oauth_credentials(
         &self,
         provider_id: &str,
@@ -2394,77 +2416,50 @@ impl Database {
         refresh_token_ciphertext: &str,
         expires_at_unix: i64,
     ) -> Result<bool, &'static str> {
-        if !self.is_sqlite().await {
-            return Err("provider OAuth rotation requires SQLite");
-        }
-        let pool = self
-            .sql_pool()
-            .ok_or("provider OAuth rotation requires SQLite")?;
-        let mut connection = pool
-            .acquire()
-            .await
-            .map_err(|_| "cannot rotate provider OAuth credential")?;
-        sqlx::query("BEGIN IMMEDIATE")
-            .execute(&mut *connection)
-            .await
-            .map_err(|_| "cannot rotate provider OAuth credential")?;
-        let result = async {
+        transaction!(self, async |db| {
             let next_generation = expected_generation
                 .checked_add(1)
                 .ok_or("provider OAuth generation is invalid")?;
-            let oauth = sqlx::query("UPDATE redrouter_control_provider_oauth SET refresh_token_ciphertext = $1, generation = $2 WHERE provider_id = $3 AND revision = $4 AND generation = $5")
+            let oauth = Query::new("UPDATE redrouter_control_provider_oauth SET refresh_token_ciphertext = $1, generation = $2 WHERE provider_id = $3 AND revision = $4 AND generation = $5")
                 .bind(refresh_token_ciphertext)
                 .bind(next_generation)
                 .bind(provider_id)
                 .bind(revision)
                 .bind(expected_generation)
-                .execute(&mut *connection)
+                .execute(db)
                 .await
                 .map_err(|_| "cannot rotate provider OAuth credential")?;
-            if oauth.rows_affected() == 0 {
+            if oauth == 0 {
                 return Ok(false);
             }
-            if oauth.rows_affected() != 1 {
+            if oauth != 1 {
                 return Err("invalid provider OAuth rotation state");
             }
-            let provider = sqlx::query("UPDATE redrouter_control_providers SET credential_ciphertext = $1 WHERE id = $2 AND revision = $3")
+            let provider = Query::new("UPDATE redrouter_control_providers SET credential_ciphertext = $1 WHERE id = $2 AND revision = $3")
                 .bind(access_token_ciphertext)
                 .bind(provider_id)
                 .bind(revision)
-                .execute(&mut *connection)
+                .execute(db)
                 .await
                 .map_err(|_| "cannot rotate provider OAuth credential")?;
-            let auth = sqlx::query("UPDATE redrouter_control_provider_auth SET expires_at_unix = $1 WHERE provider_id = $2 AND revision = $3")
+            let auth = Query::new("UPDATE redrouter_control_provider_auth SET expires_at_unix = $1 WHERE provider_id = $2 AND revision = $3")
                 .bind(expires_at_unix)
                 .bind(provider_id)
                 .bind(revision)
-                .execute(&mut *connection)
+                .execute(db)
                 .await
                 .map_err(|_| "cannot rotate provider OAuth credential")?;
-            if provider.rows_affected() != 1 || auth.rows_affected() != 1 {
+            if provider != 1 || auth != 1 {
                 return Err("provider OAuth revision mismatch");
             }
-            sqlx::query("DELETE FROM redrouter_control_provider_oauth_status WHERE provider_id = $1")
+            Query::new("DELETE FROM redrouter_control_provider_oauth_status WHERE provider_id = $1")
                 .bind(provider_id)
-                .execute(&mut *connection)
+                .execute(db)
                 .await
                 .map_err(|_| "cannot clear provider OAuth refresh status")?;
             Ok(true)
-        }
-        .await;
-        match result {
-            Ok(value) => {
-                sqlx::query("COMMIT")
-                    .execute(&mut *connection)
-                    .await
-                    .map_err(|_| "cannot rotate provider OAuth credential")?;
-                Ok(value)
-            }
-            Err(error) => {
-                let _ = sqlx::query("ROLLBACK").execute(&mut *connection).await;
-                Err(error)
-            }
-        }
+        })
+        .await
     }
 
     pub async fn tenants(&self) -> Result<Vec<StoredTenant>, &'static str> {
@@ -3846,6 +3841,10 @@ impl Database {
             Self::Sql(pool) => Some(pool),
             _ => None,
         }
+    }
+
+    pub fn supports_coordinated_refresh(&self) -> bool {
+        matches!(self, Self::Sql(_) | Self::Remote(_))
     }
 
     pub(crate) async fn is_sqlite(&self) -> bool {
