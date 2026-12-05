@@ -62,6 +62,14 @@ The same HTTP fixture passed on SQLite, PostgreSQL 18.6 and RedDB 1.48.5 after a
 
 Legacy feed subscriptions and staged SQLite import are separate paths. Their SQLite regressions exercise the legacy schema.
 
+## RedDB 1.48.10 compatibility (2026-12-05)
+
+The Rust daemon pins `reddb-io-client` 1.48.10. The local Windows fixture uses the matching server from the [RedDB 1.48.10 release](https://github.com/reddb-io/reddb/releases/tag/v1.48.10), verified against its SHA-256 manifest.
+
+A disposable database file created on 1.48.5 reopened on 1.48.10. The fixture read the original row, inserted a second row and verified both after another restart on 1.48.10.
+
+The Windows build used `cargo test --locked -j 2`. Local tests passed for reconnecting, authenticated RedWire TLS and rejection of a wrong password, outbound proxies, OAuth and catalog sync, files and batches, token and spending quotas, request logs, managed usage exports, MCP audit and provider model exclusions. SQLite restart and rejection of an unavailable or mismatched database also passed. The cold start of the TLS fixture with the production vault hit the router schema initialization timeout on this PC. The same storage test passed after reopening that fixture and on a separate fixture with a manifest-provisioned administrator.
+
 ## What has passed
 
 The compiled router's provider, client-key and combo storage conformance tests passed with disposable PostgreSQL and RedDB servers. The usage contract and HTTP gateway test passed locally with PostgreSQL 18.7 and RedDB 1.48.1: token and spend admission, shared budgets, usage settlement, reports, Chat JSON/streaming and model token-limit CRUD. These tests prove those scenarios, not complete product parity or multi-host capacity. See [usage storage evidence](USAGE_STORAGE.md).
