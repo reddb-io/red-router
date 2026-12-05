@@ -1173,11 +1173,12 @@ async fn run(
         {
             control.spawn_model_catalog_auto_refresh();
         }
+        if db.supports_coordinated_refresh() {
+            control.spawn_proxy_subscriptions();
+        }
         if backend == Backend::Sqlite {
             // Legacy logExportJob: the enabled log export destinations, hourly.
             control.spawn_log_export();
-            // Legacy startSubscriptionScheduler: due proxy subscriptions refresh.
-            control.spawn_proxy_subscriptions();
             // Legacy A2A cleanupExpired: unfinished tasks fail, history is purged.
             control.spawn_a2a_task_sweep();
             // Legacy initConductorBridge: mirror the Conductor hub tasks.

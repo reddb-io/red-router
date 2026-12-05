@@ -64,7 +64,13 @@ The connected schema records inactive memberships during pool replacement and st
 
 The same HTTP fixture passed on SQLite, PostgreSQL 18.6 and RedDB 1.48.5 after a local build with two Cargo workers. The configured proxies recorded the absolute request URI and proxy authentication, two router replicas shared round-robin picks, and a direct upstream counter stayed at zero until proxying was disabled. Concurrent updates preserved one active account pool and one complete set of direct accounts. Assigned deletion protection, forced removal, the legacy SQLite import and the SQLite subscription fixture also passed.
 
-Legacy feed subscriptions and staged SQLite import are separate paths. Their SQLite regressions exercise the legacy schema.
+## Outbound proxy feed subscriptions
+
+The management API at `/api/v1/management/proxy-subscriptions` lists and creates feeds. The item, `/refresh` and `/nodes` routes edit, delete, refresh and inspect the feed. SQLite, PostgreSQL and remote RedDB persist the feed configuration, refresh outcome, proxy ownership and pool membership. A feed can populate the global pool or selected provider pools. A fetch or parse failure preserves the previous usable pool. Feed URLs and node credentials are encrypted.
+
+Each refresh claims a database lease before fetching. Another replica skips a scheduled refresh for that feed or returns HTTP 409 for an overlapping manual refresh. An edit that changes the URL, enablement or targets invalidates a fetch in progress. The fetch runs outside the transaction. Its result updates the registry, pools and feed status in one transaction only while it still owns the claim.
+
+The same HTTP scenario passed locally on SQLite, PostgreSQL 18.6 and RedDB 1.48.10 after a build with two Cargo workers. It uses two router replicas and a local fake proxy and checks that traffic follows a changed feed, a malformed response preserves the previous pool, switching to provider scope detaches the global membership, and a stale refresh cannot restore memberships after disable. It also verifies that disabling or deleting the feed preserves a manual proxy. The SQLite regression for the offline importer passed against the legacy schema. Nodes that require a local proxy core and Clash selector control remain outside the supported feed contract.
 
 ## RedDB 1.48.10 compatibility (2026-12-05)
 
@@ -144,7 +150,7 @@ The [v1.48.1 public surface matrix](https://github.com/reddb-io/reddb/blob/v1.48
 
 1. Define the observable contract and a three-backend test for each durable domain. Preserve tenant scope, stable ordering, encryption, idempotency, exact accounting and concurrent-write outcomes.
 2. Port request logs and managed usage exports first: they are generated on the inference path and are currently lost or unavailable remotely.
-3. Port proxy feed subscriptions with cross-replica contention tests. OAuth, model catalog, manual outbound proxies, legacy quota pools and synced pricing are recorded above.
+3. Validate remaining SQLite-only operations on PostgreSQL and RedDB. The completed slices above include OAuth, model catalog, outbound proxies and feeds, legacy quota pools and synced pricing.
 4. Audit the remaining 35 schema groups against actual routes; implement each domain on PostgreSQL and RedDB before calling the corresponding product feature remote-ready. Provide backend-native backup/restore and maintenance behavior where SQLite currently owns the operation.
 5. Re-run the same functional, restart, contention and performance fixtures on all three backends. A passing SQL statement or the presence of a RedDB model is not a full RedRouter feature test.
 

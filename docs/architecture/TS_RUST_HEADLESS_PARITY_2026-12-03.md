@@ -40,7 +40,7 @@ O daemon **pode subir sem SPA**: `rust/red-routerd/src/main.rs` só chama `route
 
 **A comprovação de paridade por API segue em aberto.** As 803 rotas históricas exigem aceite contrato a contrato e 43 URLs de UI seguem sem destino. O aceite coteja cada operação histórica com o endpoint e método Rust, autenticação e escopo, payload e erro, resultado persistido, funcionamento headless e teste de restart ou concorrência quando houver estado.
 
-Para o requisito de bancos, a [auditoria de backend remoto](REMOTE_BACKEND_PARITY_AUDIT.md) registra os fluxos já validados e os bloqueios em PostgreSQL e RedDB, incluindo renovação OAuth, sincronização de catálogo, cadastro manual de proxies de saída e pools de cotas legados. Assinaturas de feeds de proxies seguem pendentes. O objetivo do produto é manter o SQLite para uso standalone e oferecer as mesmas operações duráveis nos dois backends remotos.
+Para o requisito de bancos, a [auditoria de backend remoto](REMOTE_BACKEND_PARITY_AUDIT.md) registra os fluxos já validados e os bloqueios em PostgreSQL e RedDB, incluindo renovação OAuth, sincronização de catálogo, cadastro manual de proxies de saída e pools de cotas legados. O Rust também serve as assinaturas de feeds de proxies por API nos três bancos, com atualização coordenada entre réplicas. O objetivo do produto é manter o SQLite para uso standalone e oferecer as mesmas operações duráveis nos dois backends remotos.
 
 ## Verificação do MCP
 
@@ -79,7 +79,7 @@ O fluxo da SPA foi exercitado no Edge em modo de desenvolvimento, conectado ao d
 1. Transformar o JSON de 803 rotas e as 106 telas em um ledger por **operação**: antiga rota/ação → nova rota/ação, métodos, escopos, payloads, persistência e teste. Registrar explicitamente substituição ou retirada decidida; não usar igualdade de caminhos como aceite.
 2. Fechar primeiro as funções usadas no tráfego real e sem SPA: traduções pendentes, provedores/contas, combos/cutover, quotas e observabilidade. O teste local `mixed_protocol_combos.rs` já cobre os três protocolos. A homologação de provedores requer clientes e contas reais em ambiente descartável.
 3. Dar a cada tela necessária uma operação HTTP equivalente, começando pelas 43 URLs sem destino. Identificar as tarefas que merecem página, consolidar as demais e remover links para funções retiradas. Testar o fluxo por HTTP puro e depois pela SPA.
-4. Levar as operações duráveis a SQLite, PostgreSQL e RedDB com o mesmo contrato observável. As próximas pendências incluem assinaturas de feeds de proxies e exportação do audit log.
+4. Levar as operações duráveis a SQLite, PostgreSQL e RedDB com o mesmo contrato observável. A exportação do audit log continua entre as próximas pendências.
 5. Fechar MCP por nome de ferramenta e por backend: cada ferramenta antiga servida, retirada por decisão explícita ou recusada com razão; testar HTTP/stdio, autenticação, escopo, reinício e trilha de auditoria.
 
 Cada evidência neste documento se limita aos cenários exercitados. A homologação de provedores externos e a execução integral do cutover exigem dados e credenciais de um ambiente de teste próprio.

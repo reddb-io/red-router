@@ -625,13 +625,42 @@ async fn proxy_subscriptions_sync_their_nodes_into_the_registry() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("subscriptions.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
-    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, true)
+    exercise_proxy_subscriptions(Backend::Sqlite, &url).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_proxy_subscriptions_share_refreshes() {
+    assert_eq!(
+        std::env::var("RED_ROUTER_TEST_DISPOSABLE").as_deref(),
+        Ok("1")
+    );
+    let (backend, url) = match std::env::var("RED_ROUTER_TEST_POSTGRES_URL") {
+        Ok(url) => (Backend::Postgres, url),
+        Err(_) => (
+            Backend::ReddbRemote,
+            std::env::var("RED_ROUTER_TEST_REDDB_URL").expect("provide a disposable RedDB server"),
+        ),
+    };
+    exercise_proxy_subscriptions(backend, &url).await;
+}
+
+async fn exercise_proxy_subscriptions(backend: Backend, url: &str) {
+    type FeedGate = (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
+    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, true)
         .await
         .unwrap();
     let (base, gateway_task) = gateway(control).await;
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
+    let follower = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, true)
+        .await
+        .unwrap();
+    let (other_base, other_task) = gateway(follower).await;
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let feed = Arc::new(Mutex::new(String::new()));
+    let gate = Arc::new(Mutex::new(None::<FeedGate>));
+    let fetch_count = Arc::new(AtomicUsize::new(0));
     let app = Router::new()
         .route(
             "/v1/chat/completions",
@@ -650,32 +679,44 @@ async fn proxy_subscriptions_sync_their_nodes_into_the_registry() {
             "/sub",
             get({
                 let feed = feed.clone();
+                let gate = gate.clone();
+                let fetch_count = fetch_count.clone();
                 move || {
-                    let feed = feed.clone();
-                    async move { feed.lock().unwrap().clone() }
+                    let body = feed.lock().unwrap().clone();
+                    let pause = gate.lock().unwrap().take();
+                    fetch_count.fetch_add(1, Ordering::SeqCst);
+                    async move {
+                        if let Some((entered, release)) = pause {
+                            entered.notify_one();
+                            release.notified().await;
+                        }
+                        body
+                    }
                 }
             }),
         );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let app_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let send = |method: reqwest::Method, path: &str, body: Option<serde_json::Value>| {
-        let mut request = client
-            .request(method, format!("{base}{path}"))
-            .bearer_auth(ADMIN_KEY);
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-        async move {
-            let response = request.send().await.unwrap();
-            let status = response.status();
-            let text = response.text().await.unwrap();
-            (
-                status,
-                serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default(),
-            )
-        }
-    };
+    let send_at =
+        |base: &str, method: reqwest::Method, path: &str, body: Option<serde_json::Value>| {
+            let mut request = client
+                .request(method, format!("{base}{path}"))
+                .bearer_auth(ADMIN_KEY);
+            if let Some(body) = body {
+                request = request.json(&body);
+            }
+            async move {
+                let response = request.send().await.unwrap();
+                let status = response.status();
+                let text = response.text().await.unwrap();
+                (
+                    status,
+                    serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default(),
+                )
+            }
+        };
+    let send = |method, path: &str, body| send_at(&base, method, path, body);
     let (status, _) = send(
         reqwest::Method::PUT,
         "/api/admin/providers/local-fixture",
@@ -740,6 +781,15 @@ async fn proxy_subscriptions_sync_their_nodes_into_the_registry() {
     assert_eq!(created["lastNodes"][0]["name"], "Sub B");
     assert_eq!(created["lastNodes"][1]["detail"], "trojan://t.example:443");
     let id = created["id"].as_str().unwrap().to_owned();
+    let (status, feeds) = send_at(
+        &other_base,
+        reqwest::Method::GET,
+        "/api/v1/management/proxy-subscriptions",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(feeds["items"][0], created);
     let (_, listed) = send(reqwest::Method::GET, "/api/v1/management/proxies", None).await;
     assert_eq!(listed["items"][0]["name"], "Sub B");
     assert_eq!(listed["items"][0]["source"], "subscription");
@@ -760,13 +810,14 @@ async fn proxy_subscriptions_sync_their_nodes_into_the_registry() {
 
     // A refresh replaces the dropped node.
     *feed.lock().unwrap() = format!("http://127.0.0.1:{port_c}#Sub%20C");
-    let (status, synced) = send(
+    let (status, synced) = send_at(
+        &other_base,
         reqwest::Method::POST,
         &format!("/api/v1/management/proxy-subscriptions/{id}/refresh"),
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::OK, "{synced}");
     assert_eq!(
         synced,
         serde_json::json!({"subscriptionId": id, "nodes": 1, "needsCore": 0, "boundProxies": 1, "status": "ok", "error": null, "applied": true})
@@ -839,6 +890,93 @@ async fn proxy_subscriptions_sync_their_nodes_into_the_registry() {
     let (_, settings) = send(reqwest::Method::GET, "/api/admin/proxy-settings", None).await;
     assert_eq!(settings["enabled"], false);
 
+    // Move the feed to a provider pool and leave the global pool empty.
+    let sub_path = format!("/api/v1/management/proxy-subscriptions/{id}");
+    let refresh_path = format!("{sub_path}/refresh");
+    *feed.lock().unwrap() = format!("http://127.0.0.1:{port_c}#Sub%20C");
+    let (status, rule) = send(
+        reqwest::Method::PATCH,
+        &sub_path,
+        Some(serde_json::json!({"enabled":true,"url":format!("http://{address}/sub"),"mode":"rule","ruleProviders":["local-fixture"]})),
+    ).await;
+    assert_eq!(status, StatusCode::OK, "{rule}");
+    assert_eq!(rule["mode"], "rule");
+    assert_eq!(rule["status"], "ok");
+    let (_, pool) = send_at(
+        &other_base,
+        reqwest::Method::GET,
+        "/api/settings/proxies/pool?scope=provider&scopeId=local-fixture",
+        None,
+    )
+    .await;
+    assert_eq!(pool["total"], 1, "{pool}");
+    let (_, pool) = send_at(
+        &other_base,
+        reqwest::Method::GET,
+        "/api/settings/proxies/pool?scope=global",
+        None,
+    )
+    .await;
+    assert_eq!(pool["total"], 0, "{pool}");
+
+    let (status, manual) = send(
+        reqwest::Method::POST,
+        "/api/v1/management/proxies",
+        Some(serde_json::json!({"name":"Manual proxy","host":"127.0.0.1","port":address.port(),"type":"http","assignment":{"scope":"global"}})),
+    ).await;
+    assert_eq!(status, StatusCode::CREATED, "{manual}");
+
+    // A simultaneous manual refresh from another replica sees the claim.
+    // Changing state during the outbound fetch invalidates its old result.
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    *gate.lock().unwrap() = Some((entered.clone(), release.clone()));
+    *feed.lock().unwrap() = format!("http://127.0.0.1:{port_b}#Stale");
+    let before = fetch_count.load(Ordering::SeqCst);
+    let first = send(reqwest::Method::POST, &refresh_path, None);
+    let racing = async {
+        tokio::time::timeout(Duration::from_secs(5), entered.notified())
+            .await
+            .unwrap();
+        let (status, conflict) =
+            send_at(&other_base, reqwest::Method::POST, &refresh_path, None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{conflict}");
+        assert_eq!(fetch_count.load(Ordering::SeqCst), before + 1);
+        let (status, disabled) = send_at(
+            &other_base,
+            reqwest::Method::PATCH,
+            &sub_path,
+            Some(serde_json::json!({"enabled":false})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{disabled}");
+        assert_eq!(disabled["enabled"], false);
+        release.notify_one();
+    };
+    let ((status, conflict), ()) = tokio::join!(first, racing);
+    assert_eq!(status, StatusCode::CONFLICT, "{conflict}");
+    let (_, pool) = send(
+        reqwest::Method::GET,
+        "/api/settings/proxies/pool?scope=provider&scopeId=local-fixture",
+        None,
+    )
+    .await;
+    assert_eq!(pool["total"], 0, "{pool}");
+    let (_, listed) = send(reqwest::Method::GET, "/api/v1/management/proxies", None).await;
+    assert_eq!(listed["page"]["total"], 2, "{listed}");
+    assert!(listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["name"] == "Sub C"));
+    assert!(listed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|item| item["name"] != "Stale"));
+    let (_, settings) = send(reqwest::Method::GET, "/api/admin/proxy-settings", None).await;
+    assert_eq!(settings["enabled"], true);
+
     let (status, deleted) = send(
         reqwest::Method::DELETE,
         &format!("/api/v1/management/proxy-subscriptions/{id}"),
@@ -848,7 +986,8 @@ async fn proxy_subscriptions_sync_their_nodes_into_the_registry() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(deleted["deleted"], true);
     let (_, listed) = send(reqwest::Method::GET, "/api/v1/management/proxies", None).await;
-    assert_eq!(listed["page"]["total"], 0);
+    assert_eq!(listed["page"]["total"], 1, "{listed}");
+    assert_eq!(listed["items"][0]["id"], manual["id"]);
     let (status, _) = send(
         reqwest::Method::GET,
         &format!("/api/v1/management/proxy-subscriptions/{id}"),
@@ -856,6 +995,7 @@ async fn proxy_subscriptions_sync_their_nodes_into_the_registry() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    other_task.abort();
     gateway_task.abort();
     app_task.abort();
     task_b.abort();

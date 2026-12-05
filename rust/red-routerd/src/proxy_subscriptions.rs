@@ -15,9 +15,11 @@
 //! Clash `proxies:`/`outbounds:` lists (block and flow mappings of scalars),
 //! not the whole YAML language. The URL is stored encrypted.
 use super::proxy_registry::{
-    admin, iso, password_aad, unavailable, username_aad, Fail, GLOBAL_SCOPE_ID,
+    admin, detach_proxy, fence_proxy, fence_scope, insert_assignment, iso, password_aad,
+    retire_proxy, unavailable, username_aad, Assignment, Fail, ProxyColumns, GLOBAL_SCOPE_ID,
 };
 use super::*;
+use crate::usage_store::{transaction, Dialect, Query as DbQuery, Session, UsageRow};
 use ::base64::Engine as _;
 use axum::body::Bytes;
 use serde_json::{json, Map, Value};
@@ -27,7 +29,22 @@ pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_proxy_subs
 /// Which registry entries a subscription owns (legacy
 /// `proxy_registry.subscription_id`).
 pub(crate) const CREATE_MEMBERS: &str = "CREATE TABLE IF NOT EXISTS redrouter_proxy_subscription_members (proxy_id TEXT PRIMARY KEY, subscription_id TEXT NOT NULL)";
-const COLUMNS: &str = "id, name, url_ciphertext, enabled, mode, rule_providers, update_interval_minutes, last_fetched_at, status, error, last_nodes, last_error_at, consecutive_failures, created_at, updated_at";
+const REMOTE_CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_proxy_subscriptions (id TEXT PRIMARY KEY, name TEXT NOT NULL, url_ciphertext TEXT NOT NULL, enabled BIGINT NOT NULL, feed_mode TEXT NOT NULL, rule_providers TEXT, update_interval_minutes BIGINT NOT NULL, last_fetched_at TEXT, status TEXT NOT NULL, feed_error TEXT, last_nodes TEXT, last_error_at TEXT, consecutive_failures BIGINT NOT NULL, created_stamp TEXT NOT NULL, updated_stamp TEXT NOT NULL)";
+pub(crate) const CREATE_MEMBERS_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_proxy_feed_members_by_subscription ON redrouter_proxy_subscription_members(subscription_id)";
+pub(crate) const CREATE_LEASES: &str = "CREATE TABLE IF NOT EXISTS redrouter_proxy_feed_refresh (subscription_id TEXT PRIMARY KEY, claim_tag TEXT NOT NULL, lease_until_ms BIGINT NOT NULL)";
+pub(crate) const REMOTE_SCHEMA: &[&str] = &[
+    REMOTE_CREATE,
+    CREATE_MEMBERS,
+    CREATE_MEMBERS_INDEX,
+    CREATE_LEASES,
+];
+
+const REFRESH_SCOPE: &str = "proxy-subscriptions";
+// Each attempt can make two requests (one redirect). Bound the entire
+// network operation, including DNS, and reserve time to commit the result.
+const REFRESH_FETCH_BUDGET: Duration = Duration::from_secs(100);
+const REFRESH_LEASE_MS: i64 = 120_000;
+const STORAGE_ERROR: &str = "proxy subscription storage unavailable";
 const FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_BODY_BYTES: usize = 5 * 1024 * 1024;
 const DIRECT_TYPES: [&str; 3] = ["http", "https", "socks5"];
@@ -687,7 +704,7 @@ async fn fetch_once(url: &reqwest::Url, allow_local: bool) -> Result<String, Str
             .header(header::USER_AGENT, "OmniRoute-ProxySubscription")
             .send()
             .await
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| error.without_url().to_string())?;
         let status = response.status();
         if status.is_redirection() {
             if hop == 1 {
@@ -710,7 +727,11 @@ async fn fetch_once(url: &reqwest::Url, allow_local: bool) -> Result<String, Str
             ));
         }
         let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|error| error.without_url().to_string())?
+        {
             if body.len() + chunk.len() > MAX_BODY_BYTES {
                 return Err("Subscription fetch failed: body too large".to_owned());
             }
@@ -757,29 +778,40 @@ async fn fetch(url: &str, allow_local: bool) -> Result<String, String> {
     Err(last)
 }
 
-type SubscriptionRow = (
-    String,
-    String,
-    String,
-    i64,
-    String,
-    Option<String>,
-    i64,
-    Option<String>,
-    String,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    i64,
-    String,
-    String,
-);
+#[derive(Clone, Copy)]
+struct SubscriptionColumns {
+    mode: &'static str,
+    error: &'static str,
+    created: &'static str,
+    updated: &'static str,
+}
 
-/// A stored subscription with its URL decrypted.
+impl SubscriptionColumns {
+    fn for_session(db: &Session) -> Self {
+        let proxy = ProxyColumns::for_session(db);
+        let (mode, error) = if db.dialect() == Dialect::Sqlite {
+            ("mode", "error")
+        } else {
+            ("feed_mode", "feed_error")
+        };
+        Self {
+            mode,
+            error,
+            created: proxy.created,
+            updated: proxy.updated,
+        }
+    }
+
+    fn select(self) -> String {
+        format!("SELECT id, name, url_ciphertext, enabled, {}, rule_providers, update_interval_minutes, last_fetched_at, status, {}, last_nodes, last_error_at, consecutive_failures, {}, {} FROM redrouter_proxy_subscriptions", self.mode, self.error, self.created, self.updated)
+    }
+}
+
+/// A stored subscription. Decrypt its URL only when fetching or displaying it.
 struct Subscription {
     id: String,
     name: String,
-    url: String,
+    url_ciphertext: String,
     enabled: bool,
     mode: String,
     rule_providers: Option<Vec<String>>,
@@ -796,7 +828,7 @@ struct Subscription {
 
 impl Subscription {
     /// Legacy `ProxySubscriptionRecord` with the URL redacted.
-    fn view(&self) -> Value {
+    fn view(&self, url: &str) -> Value {
         let interval = if self.interval_minutes == 0 {
             60
         } else {
@@ -805,7 +837,7 @@ impl Subscription {
         json!({
             "id": self.id,
             "name": self.name,
-            "url": redact_url(&self.url),
+            "url": redact_url(url),
             "enabled": self.enabled,
             "mode": self.mode,
             "ruleProviders": self.rule_providers,
@@ -960,94 +992,238 @@ fn update_payload(body: &[u8]) -> Result<Payload, &'static str> {
     })
 }
 
-fn sync_lock() -> &'static tokio::sync::Mutex<()> {
-    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+enum RefreshClaim {
+    Missing,
+    Skip,
+    Busy,
+    Granted(Zeroizing<String>),
+}
+
+async fn read_subscription(
+    db: &mut Session,
+    id: &str,
+) -> Result<Option<Subscription>, &'static str> {
+    let columns = SubscriptionColumns::for_session(db);
+    DbQuery::new(format!("{} WHERE id = $1", columns.select()))
+        .bind(id)
+        .fetch_optional(db)
+        .await?
+        .map(|row| decode_subscription(&row, columns))
+        .transpose()
+}
+
+fn decode_subscription(
+    row: &UsageRow,
+    columns: SubscriptionColumns,
+) -> Result<Subscription, &'static str> {
+    Ok(Subscription {
+        id: row.get("id")?,
+        name: row.get("name")?,
+        url_ciphertext: row.get("url_ciphertext")?,
+        enabled: row.get::<i64>("enabled")? != 0,
+        mode: if row.get::<String>(columns.mode)? == "rule" {
+            "rule"
+        } else {
+            "global"
+        }
+        .to_owned(),
+        rule_providers: row
+            .get::<Option<String>>("rule_providers")?
+            .as_deref()
+            .and_then(|text| serde_json::from_str(text).ok()),
+        interval_minutes: row.get("update_interval_minutes")?,
+        last_fetched_at: row.get("last_fetched_at")?,
+        status: row.get("status")?,
+        error: row.get(columns.error)?,
+        last_nodes: row
+            .get::<Option<String>>("last_nodes")?
+            .as_deref()
+            .and_then(|text| serde_json::from_str::<Value>(text).ok())
+            .filter(Value::is_array),
+        last_error_at: row.get("last_error_at")?,
+        consecutive_failures: row.get("consecutive_failures")?,
+        created_at: row.get(columns.created)?,
+        updated_at: row.get(columns.updated)?,
+    })
+}
+
+async fn invalidate_refresh(db: &mut Session, id: &str) -> Result<(), &'static str> {
+    DbQuery::new("UPDATE redrouter_proxy_feed_refresh SET claim_tag = '', lease_until_ms = 0 WHERE subscription_id = $1")
+        .bind(id).execute(db).await?;
+    Ok(())
+}
+
+async fn set_subscription_status(
+    db: &mut Session,
+    id: &str,
+    status: &str,
+    error: Option<&str>,
+    nodes: Option<&Value>,
+    failures: i64,
+    stamp: &str,
+) -> Result<(), &'static str> {
+    let columns = SubscriptionColumns::for_session(db);
+    DbQuery::new(format!("UPDATE redrouter_proxy_subscriptions SET status = $1, {} = $2, last_nodes = $3, last_fetched_at = $4, last_error_at = $5, consecutive_failures = $6, {} = $4 WHERE id = $7", columns.error, columns.updated))
+        .bind(status)
+        .bind(error)
+        .bind(nodes.map(Value::to_string))
+        .bind(stamp)
+        .bind((failures > 0).then_some(stamp))
+        .bind(failures)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+async fn owned_proxies(db: &mut Session, id: &str) -> Result<Vec<String>, &'static str> {
+    DbQuery::new("SELECT proxy_id FROM redrouter_proxy_subscription_members WHERE subscription_id = $1 ORDER BY proxy_id")
+        .bind(id).fetch_all(db).await?.iter().map(|row| row.get("proxy_id")).collect()
+}
+
+async fn drop_subscription_proxy(db: &mut Session, id: &str) -> Result<(), &'static str> {
+    if fence_proxy(db, id).await? {
+        retire_proxy(db, id).await?;
+    }
+    DbQuery::new("DELETE FROM redrouter_proxy_subscription_members WHERE proxy_id = $1")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+async fn set_proxy_switch(db: &mut Session, enabled: bool) -> Result<(), &'static str> {
+    let ProxyColumns {
+        setting_name: name,
+        setting_value: value,
+        ..
+    } = ProxyColumns::for_session(db);
+    DbQuery::new(format!("INSERT INTO redrouter_proxy_settings ({name}, {value}) VALUES ('enabled', $1) ON CONFLICT ({name}) DO UPDATE SET {value} = $1"))
+        .bind(if enabled { "true" } else { "false" }).execute(db).await?;
+    Ok(())
+}
+
+async fn apply_subscription(
+    db: &mut Session,
+    subscription: &Subscription,
+    ids: &[String],
+    stamp: &str,
+) -> Result<(), &'static str> {
+    let active = ProxyColumns::for_session(db).active_member;
+    let mut targets = subscription.targets();
+    targets.sort();
+    targets.dedup();
+    for (scope, scope_id) in targets {
+        let assignment = Assignment { scope, scope_id };
+        fence_scope(db, &assignment, stamp).await?;
+        let members = DbQuery::new(format!("SELECT proxy_id, position FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2 AND {active} ORDER BY position DESC"))
+            .bind(scope).bind(&assignment.scope_id).fetch_all(db).await?;
+        let present = members
+            .iter()
+            .map(|row| row.get::<String>("proxy_id"))
+            .collect::<Result<std::collections::HashSet<_>, _>>()?;
+        let mut next = match members.first() {
+            Some(row) => row.get::<i64>("position")?.saturating_add(1),
+            None => 0,
+        };
+        for id in ids {
+            if !present.contains(id) {
+                insert_assignment(db, &assignment, id, next, stamp).await?;
+                next = next.saturating_add(1);
+            }
+        }
+    }
+    set_proxy_switch(db, true).await
+}
+
+async fn recompute_proxy_switch(db: &mut Session) -> Result<(), &'static str> {
+    let active = ProxyColumns::for_session(db).active_member;
+    let assigned = DbQuery::new(format!(
+        "SELECT scope, proxy_id FROM redrouter_proxy_assignments WHERE {active}"
+    ))
+    .fetch_all(db)
+    .await?;
+    if assigned.is_empty() {
+        return set_proxy_switch(db, false).await;
+    }
+
+    // RedWire does not consistently return rows from filtered outer or
+    // multi-table joins on this schema. Read the two small ownership sets
+    // inside the same transaction.
+    let owners =
+        DbQuery::new("SELECT proxy_id, subscription_id FROM redrouter_proxy_subscription_members")
+            .fetch_all(db)
+            .await?
+            .iter()
+            .map(|row| {
+                Ok((
+                    row.get::<String>("proxy_id")?,
+                    row.get::<String>("subscription_id")?,
+                ))
+            })
+            .collect::<Result<std::collections::HashMap<_, _>, &'static str>>()?;
+    let enabled = DbQuery::new("SELECT id FROM redrouter_proxy_subscriptions WHERE enabled = 1")
+        .fetch_all(db)
+        .await?
+        .iter()
+        .map(|row| row.get::<String>("id"))
+        .collect::<Result<std::collections::HashSet<_>, _>>()?;
+    for row in assigned {
+        let proxy_id: String = row.get("proxy_id")?;
+        match owners.get(&proxy_id) {
+            Some(id) if enabled.contains(id) => return set_proxy_switch(db, true).await,
+            None if row.get::<String>("scope")? == "global" => {
+                return set_proxy_switch(db, true).await
+            }
+            _ => {}
+        }
+    }
+    set_proxy_switch(db, false).await
+}
+
+async fn unapply_subscription(db: &mut Session, id: &str) -> Result<(), &'static str> {
+    for proxy_id in owned_proxies(db, id).await? {
+        if fence_proxy(db, &proxy_id).await? {
+            detach_proxy(db, &proxy_id).await?;
+        }
+    }
+    recompute_proxy_switch(db).await
 }
 
 impl ControlPlane {
-    async fn subscriptions(&self, id: Option<&str>) -> Result<Vec<Subscription>, Fail> {
-        let pool = self.proxy_pool()?;
-        let rows = match id {
-            Some(id) => sqlx::query_as::<_, SubscriptionRow>(&format!(
-                "SELECT {COLUMNS} FROM redrouter_proxy_subscriptions WHERE id = $1"
-            ))
-            .bind(id)
-            .fetch_all(pool)
-            .await,
-            None => sqlx::query_as::<_, SubscriptionRow>(&format!(
-                "SELECT {COLUMNS} FROM redrouter_proxy_subscriptions ORDER BY updated_at DESC, name ASC"
-            ))
-            .fetch_all(pool)
-            .await,
-        }
-        .map_err(|_| unavailable())?;
-        let mut subscriptions = Vec::with_capacity(rows.len());
-        for row in rows {
-            let url = self
-                .decrypt_credential(&row.2, &url_aad(&row.0))
-                .await
-                .map_err(|()| unavailable())?;
-            subscriptions.push(Subscription {
-                url: url.to_string(),
-                name: row.1,
-                enabled: row.3 != 0,
-                mode: if row.4 == "rule" {
-                    "rule".to_owned()
-                } else {
-                    "global".to_owned()
-                },
-                rule_providers: row
-                    .5
-                    .as_deref()
-                    .and_then(|text| serde_json::from_str::<Vec<String>>(text).ok()),
-                interval_minutes: row.6,
-                last_fetched_at: row.7,
-                status: row.8,
-                error: row.9,
-                last_nodes: row
-                    .10
-                    .as_deref()
-                    .and_then(|text| serde_json::from_str::<Value>(text).ok())
-                    .filter(Value::is_array),
-                last_error_at: row.11,
-                consecutive_failures: row.12,
-                created_at: row.13,
-                updated_at: row.14,
-                id: row.0,
-            });
-        }
-        Ok(subscriptions)
+    async fn subscriptions(&self) -> Result<Vec<Subscription>, Fail> {
+        let mut db = self.proxy_session().await?;
+        let columns = SubscriptionColumns::for_session(&db);
+        DbQuery::new(format!(
+            "{} ORDER BY {} DESC, name ASC",
+            columns.select(),
+            columns.updated
+        ))
+        .fetch_all(&mut db)
+        .await
+        .map_err(|_| unavailable())?
+        .iter()
+        .map(|row| decode_subscription(row, columns).map_err(|_| unavailable()))
+        .collect()
     }
 
     async fn subscription(&self, id: &str) -> Result<Option<Subscription>, Fail> {
-        Ok(self.subscriptions(Some(id)).await?.into_iter().next())
+        read_subscription(&mut self.proxy_session().await?, id)
+            .await
+            .map_err(|_| unavailable())
     }
 
-    async fn set_subscription_status(
+    async fn subscription_url(
         &self,
-        id: &str,
-        status: &str,
-        error: Option<&str>,
-        nodes: Option<&Value>,
-        failed: bool,
-        failures: i64,
-    ) -> Result<(), Fail> {
-        let pool = self.proxy_pool()?;
-        let stamp = iso(unix_time_ms().unwrap_or_default());
-        sqlx::query("UPDATE redrouter_proxy_subscriptions SET status = $1, error = $2, last_nodes = $3, last_fetched_at = $4, last_error_at = $5, consecutive_failures = $6, updated_at = $7 WHERE id = $8")
-            .bind(status)
-            .bind(error)
-            .bind(nodes.map(Value::to_string))
-            .bind(&stamp)
-            .bind(failed.then_some(stamp.as_str()))
-            .bind(failures)
-            .bind(&stamp)
-            .bind(id)
-            .execute(pool)
+        subscription: &Subscription,
+    ) -> Result<Zeroizing<String>, Fail> {
+        self.decrypt_credential(&subscription.url_ciphertext, &url_aad(&subscription.id))
             .await
-            .map_err(|_| unavailable())?;
-        Ok(())
+            .map_err(|_| unavailable())
+    }
+
+    async fn subscription_view(&self, subscription: &Subscription) -> Result<Value, Fail> {
+        Ok(subscription.view(&self.subscription_url(subscription).await?))
     }
 
     /// Legacy `upsertProxy` with `claimOwnership: false`: the entry with the
@@ -1056,25 +1232,25 @@ impl ControlPlane {
     /// owner holds it.
     async fn upsert_subscription_node(
         &self,
-        pool: &sqlx::AnyPool,
+        db: &mut Session,
         subscription: &Subscription,
         node: &Node,
         stamp: &str,
-    ) -> Result<Option<String>, Fail> {
+    ) -> Result<Option<String>, &'static str> {
         let host = node.host.trim();
         let username = node.username.as_deref().unwrap_or_default().trim();
-        let candidates: Vec<(String, String, String, Option<String>)> = sqlx::query_as("SELECT r.id, r.username_ciphertext, r.status, m.subscription_id FROM redrouter_proxy_registry r LEFT JOIN redrouter_proxy_subscription_members m ON m.proxy_id = r.id WHERE r.host = $1 AND r.port = $2")
-            .bind(host)
-            .bind(node.port)
-            .fetch_all(pool)
-            .await
-            .map_err(|_| unavailable())?;
+        let columns = ProxyColumns::for_session(db);
+        let candidates = DbQuery::new(format!("SELECT id, username_ciphertext, status FROM redrouter_proxy_registry WHERE host = $1 AND port = $2 AND {}", columns.visible_proxy))
+            .bind(host).bind(node.port).fetch_all(db).await?;
         let name = if node.name.is_empty() {
             format!("{} ({}:{})", subscription.name, node.host, node.port)
         } else {
             node.name.clone()
         };
-        for (id, ciphertext, status, owner) in candidates {
+        for candidate in candidates {
+            let id: String = candidate.get("id")?;
+            let ciphertext: String = candidate.get("username_ciphertext")?;
+            let status: String = candidate.get("status")?;
             let Ok(stored) = self
                 .decrypt_credential(&ciphertext, &username_aad(&id))
                 .await
@@ -1084,7 +1260,10 @@ impl ControlPlane {
             if stored.as_str() != username {
                 continue;
             }
-            if owner.as_deref() != Some(subscription.id.as_str()) {
+            let owner = DbQuery::new("SELECT subscription_id FROM redrouter_proxy_subscription_members WHERE proxy_id = $1")
+                .bind(&id).fetch_optional(db).await?
+                .map(|row| row.get::<String>("subscription_id")).transpose()?;
+            if owner.as_deref() != Some(subscription.id.as_str()) || !fence_proxy(db, &id).await? {
                 return Ok(None);
             }
             let status = if status == "error" {
@@ -1092,41 +1271,42 @@ impl ControlPlane {
             } else {
                 status
             };
-            sqlx::query("UPDATE redrouter_proxy_registry SET name = $1, type = $2, status = $3, updated_at = $4 WHERE id = $5")
+            DbQuery::new(format!("UPDATE redrouter_proxy_registry SET name = $1, type = $2, status = $3, {} = $4 WHERE id = $5", columns.updated))
                 .bind(&name)
                 .bind(&node.kind)
                 .bind(&status)
                 .bind(stamp)
                 .bind(&id)
-                .execute(pool)
-                .await
-                .map_err(|_| unavailable())?;
+                .execute(db)
+                .await?;
             if let Some(password) = &node.password {
                 let sealed = self
                     .encrypt_credential(password, &password_aad(&id))
-                    .await?;
-                sqlx::query(
+                    .await
+                    .map_err(|_| STORAGE_ERROR)?;
+                DbQuery::new(
                     "UPDATE redrouter_proxy_registry SET password_ciphertext = $1 WHERE id = $2",
                 )
                 .bind(&sealed)
                 .bind(&id)
-                .execute(pool)
-                .await
-                .map_err(|_| unavailable())?;
+                .execute(db)
+                .await?;
             }
             return Ok(Some(id));
         }
-        let id = random_uuid_v4().map_err(|_| unavailable())?;
+        let id = random_uuid_v4().map_err(|_| STORAGE_ERROR)?;
         let username = self
             .encrypt_credential(username, &username_aad(&id))
-            .await?;
+            .await
+            .map_err(|_| STORAGE_ERROR)?;
         let password = self
             .encrypt_credential(
                 node.password.as_deref().unwrap_or_default(),
                 &password_aad(&id),
             )
-            .await?;
-        sqlx::query("INSERT INTO redrouter_proxy_registry (id, name, type, host, port, username_ciphertext, password_ciphertext, region, notes, status, source, family, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, NULL, 'active', 'subscription', 'auto', $8, $9)")
+            .await
+            .map_err(|_| STORAGE_ERROR)?;
+        DbQuery::new(format!("INSERT INTO redrouter_proxy_registry (id, name, type, host, port, username_ciphertext, password_ciphertext, region, notes, status, source, family, {}, {}) VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, NULL, 'active', 'subscription', 'auto', $8, $8)", columns.created, columns.updated))
             .bind(&id)
             .bind(&name)
             .bind(&node.kind)
@@ -1135,175 +1315,131 @@ impl ControlPlane {
             .bind(&username)
             .bind(&password)
             .bind(stamp)
-            .bind(stamp)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?;
-        sqlx::query("INSERT INTO redrouter_proxy_subscription_members (proxy_id, subscription_id) VALUES ($1, $2)")
+            .execute(db)
+            .await?;
+        DbQuery::new("INSERT INTO redrouter_proxy_subscription_members (proxy_id, subscription_id) VALUES ($1, $2)")
             .bind(&id)
             .bind(&subscription.id)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?;
+            .execute(db)
+            .await?;
         Ok(Some(id))
     }
 
-    async fn owned_proxies(&self, pool: &sqlx::AnyPool, id: &str) -> Result<Vec<String>, Fail> {
-        sqlx::query_scalar(
-            "SELECT proxy_id FROM redrouter_proxy_subscription_members WHERE subscription_id = $1 ORDER BY proxy_id",
-        )
-        .bind(id)
-        .fetch_all(pool)
-        .await
-        .map_err(|_| unavailable())
-    }
-
-    /// Legacy `deleteProxyById(id, { force: true })` for an owned entry.
-    async fn drop_subscription_proxy(&self, pool: &sqlx::AnyPool, id: &str) -> Result<(), Fail> {
-        for statement in [
-            "DELETE FROM redrouter_proxy_assignments WHERE proxy_id = $1",
-            "DELETE FROM redrouter_proxy_registry WHERE id = $1",
-            "DELETE FROM redrouter_proxy_subscription_members WHERE proxy_id = $1",
-        ] {
-            sqlx::query(statement)
-                .bind(id)
-                .execute(pool)
-                .await
-                .map_err(|_| unavailable())?;
-        }
-        Ok(())
-    }
-
-    async fn set_proxy_switch(&self, pool: &sqlx::AnyPool, enabled: bool) -> Result<(), Fail> {
-        sqlx::query("INSERT INTO redrouter_proxy_settings (key, value) VALUES ('enabled', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-            .bind(if enabled { "true" } else { "false" })
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?;
-        Ok(())
-    }
-
-    /// Legacy `applySubscription`: the owned entries not in `error` join the
-    /// target pools (appended, idempotent) and proxying is switched on.
-    async fn apply_subscription(
+    /// Claim before fetching so only one replica refreshes a feed at a time.
+    /// The transaction is released before contacting the feed.
+    async fn claim_subscription(
         &self,
-        pool: &sqlx::AnyPool,
-        subscription: &Subscription,
-    ) -> Result<(), Fail> {
-        let ids: Vec<String> = sqlx::query_scalar("SELECT r.id FROM redrouter_proxy_registry r JOIN redrouter_proxy_subscription_members m ON m.proxy_id = r.id WHERE m.subscription_id = $1 AND r.status <> 'error' ORDER BY r.id")
-            .bind(&subscription.id)
-            .fetch_all(pool)
-            .await
-            .map_err(|_| unavailable())?;
-        if ids.is_empty() {
-            return Ok(());
-        }
-        let stamp = iso(unix_time_ms().unwrap_or_default());
-        for (scope, scope_id) in subscription.targets() {
-            for id in &ids {
-                let present: Option<i64> = sqlx::query_scalar("SELECT id FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2 AND proxy_id = $3")
-                    .bind(scope)
-                    .bind(&scope_id)
-                    .bind(id)
-                    .fetch_optional(pool)
-                    .await
-                    .map_err(|_| unavailable())?;
-                if present.is_some() {
-                    continue;
-                }
-                let last: Option<i64> = sqlx::query_scalar("SELECT MAX(position) FROM redrouter_proxy_assignments WHERE scope = $1 AND scope_id = $2")
-                    .bind(scope)
-                    .bind(&scope_id)
-                    .fetch_one(pool)
-                    .await
-                    .map_err(|_| unavailable())?;
-                sqlx::query("INSERT INTO redrouter_proxy_assignments (proxy_id, scope, scope_id, position, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)")
-                    .bind(id)
-                    .bind(scope)
-                    .bind(&scope_id)
-                    .bind(last.map_or(0, |position| position + 1))
-                    .bind(&stamp)
-                    .bind(&stamp)
-                    .execute(pool)
-                    .await
-                    .map_err(|_| unavailable())?;
+        id: &str,
+        token: &str,
+        scheduled: bool,
+    ) -> Result<RefreshClaim, Fail> {
+        transaction!(&self.0.database, REFRESH_SCOPE, async |db| {
+            let Some(subscription) = read_subscription(db, id).await? else {
+                return Ok(RefreshClaim::Missing);
+            };
+            let now = unix_time_ms().unwrap_or_default();
+            if scheduled && !is_due(
+                subscription.enabled, subscription.last_fetched_at.as_deref(),
+                subscription.interval_minutes, now,
+            ) {
+                return Ok(RefreshClaim::Skip);
             }
-        }
-        self.set_proxy_switch(pool, true).await
+            let claim = DbQuery::new("SELECT subscription_id FROM redrouter_proxy_feed_refresh WHERE subscription_id = $1 AND lease_until_ms > $2")
+                .bind(id).bind(now).fetch_optional(db).await?;
+            if claim.is_some() {
+                return Ok(if scheduled { RefreshClaim::Skip } else { RefreshClaim::Busy });
+            }
+            let url = self.subscription_url(&subscription).await.map_err(|_| STORAGE_ERROR)?;
+            DbQuery::new("INSERT INTO redrouter_proxy_feed_refresh (subscription_id, claim_tag, lease_until_ms) VALUES ($1, $2, $3) ON CONFLICT (subscription_id) DO UPDATE SET claim_tag = $2, lease_until_ms = $3")
+                .bind(id).bind(token).bind(now.saturating_add(REFRESH_LEASE_MS))
+                .execute(db).await?;
+            Ok(RefreshClaim::Granted(url))
+        }).await.map_err(|_| unavailable())
     }
 
-    /// Legacy `unapplySubscription` and `recomputeProxyEnabled`: the owned
-    /// entries leave every pool, and proxying stays on only while an enabled
-    /// subscription has a bound entry or a global pool holds another entry.
-    async fn unapply_subscription(&self, pool: &sqlx::AnyPool, id: &str) -> Result<(), Fail> {
-        sqlx::query("DELETE FROM redrouter_proxy_assignments WHERE proxy_id IN (SELECT proxy_id FROM redrouter_proxy_subscription_members WHERE subscription_id = $1)")
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?;
-        let bound: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_proxy_subscriptions s JOIN redrouter_proxy_subscription_members m ON m.subscription_id = s.id JOIN redrouter_proxy_assignments a ON a.proxy_id = m.proxy_id WHERE s.enabled = 1")
-            .fetch_one(pool)
-            .await
-            .map_err(|_| unavailable())?;
-        let manual_global: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_proxy_assignments a WHERE a.scope = 'global' AND a.proxy_id NOT IN (SELECT proxy_id FROM redrouter_proxy_subscription_members)")
-            .fetch_one(pool)
-            .await
-            .map_err(|_| unavailable())?;
-        self.set_proxy_switch(pool, bound > 0 || manual_global > 0)
-            .await
-    }
-
-    /// Legacy `syncSubscription`: fetch, parse, keep the owned nodes, drop
-    /// the stale ones, record the outcome and, while enabled, bind the pool.
-    pub(crate) async fn sync_subscription(&self, id: &str) -> Result<Value, Fail> {
-        let _sync = sync_lock().lock().await;
+    async fn sync_subscription(&self, id: &str, scheduled: bool) -> Result<Value, Fail> {
         let result = |status: &str, error: Option<&str>| json!({"subscriptionId": id, "nodes": 0, "needsCore": 0, "boundProxies": 0, "status": status, "error": error, "applied": false});
-        let Some(subscription) = self.subscription(id).await? else {
-            return Ok(result("error", Some("not found")));
-        };
-        let failures = subscription.consecutive_failures + 1;
-        let body = match fetch(&subscription.url, self.0.allow_private).await {
-            Ok(body) => body,
-            Err(error) => {
-                self.set_subscription_status(
-                    id,
-                    "error",
-                    Some(format!("Fetch failed: {error}").as_str()),
-                    subscription.last_nodes.as_ref(),
-                    true,
-                    failures,
-                )
-                .await?;
-                return Ok(result("error", Some(error.as_str())));
+        let token = random_uuid_v4().map_err(|_| unavailable())?;
+        let url = match self.claim_subscription(id, &token, scheduled).await? {
+            RefreshClaim::Missing => return Ok(result("error", Some("not found"))),
+            RefreshClaim::Skip => return Ok(Value::Null),
+            RefreshClaim::Busy => {
+                return Err(Fail::new(
+                    StatusCode::CONFLICT,
+                    "Proxy subscription is already refreshing",
+                ))
             }
+            RefreshClaim::Granted(url) => url,
         };
-        let parsed = parse(&body);
-        if parsed.format == "unknown" {
-            let error = error_code("NO_USABLE_NODES", None);
-            self.set_subscription_status(
-                id,
-                "error",
-                Some(error.as_str()),
-                subscription.last_nodes.as_ref(),
-                true,
-                failures,
-            )
-            .await?;
-            return Ok(result("error", Some(error.as_str())));
-        }
-        let pool = self.proxy_pool()?;
+        let fetched = tokio::time::timeout(REFRESH_FETCH_BUDGET, fetch(&url, self.0.allow_private))
+            .await
+            .unwrap_or_else(|_| Err("Subscription fetch timed out".to_owned()));
+        let parsed = fetched.as_ref().ok().map(|body| parse(body));
         let _mutation = self.0.mutation.lock().await;
-        let stamp = iso(unix_time_ms().unwrap_or_default());
+        let completed = transaction!(&self.0.database, REFRESH_SCOPE, async |db| {
+            let now = unix_time_ms().unwrap_or_default();
+            let owns_claim = DbQuery::new("SELECT subscription_id FROM redrouter_proxy_feed_refresh WHERE subscription_id = $1 AND claim_tag = $2 AND lease_until_ms > $3")
+                .bind(id).bind(&token).bind(now).fetch_optional(db).await?.is_some();
+            if !owns_claim {
+                return Ok(None);
+            }
+            let Some(subscription) = read_subscription(db, id).await? else {
+                return Ok(None);
+            };
+            let stamp = iso(now);
+            let result = match (&fetched, &parsed) {
+                (Err(error), _) => {
+                    let detail = format!("Fetch failed: {error}");
+                    set_subscription_status(db, id, "error", Some(&detail), subscription.last_nodes.as_ref(), subscription.consecutive_failures.saturating_add(1), &stamp).await?;
+                    result("error", Some(error))
+                }
+                (_, Some(parsed)) if parsed.format != "unknown" => {
+                    self.store_subscription_nodes(db, &subscription, parsed, &stamp).await?
+                }
+                _ => {
+                    let error = error_code("NO_USABLE_NODES", None);
+                    set_subscription_status(db, id, "error", Some(&error), subscription.last_nodes.as_ref(), subscription.consecutive_failures.saturating_add(1), &stamp).await?;
+                    result("error", Some(&error))
+                }
+            };
+            invalidate_refresh(db, id).await?;
+            Ok(Some(result))
+        }).await.map_err(|_| unavailable())?;
+        match completed {
+            Some(value) => Ok(value),
+            None if scheduled => Ok(Value::Null),
+            None => Err(Fail::new(
+                StatusCode::CONFLICT,
+                "Proxy subscription changed during refresh",
+            )),
+        }
+    }
+
+    async fn store_subscription_nodes(
+        &self,
+        db: &mut Session,
+        subscription: &Subscription,
+        parsed: &Parsed,
+        stamp: &str,
+    ) -> Result<Value, &'static str> {
         let mut kept = Vec::new();
         for node in &parsed.nodes {
-            if !(1..=65_535).contains(&node.port) {
-                continue;
+            if (1..=65_535).contains(&node.port) {
+                if let Some(id) = self
+                    .upsert_subscription_node(db, subscription, node, stamp)
+                    .await?
+                {
+                    kept.push(id);
+                }
             }
-            if let Some(id) = self
-                .upsert_subscription_node(pool, &subscription, node, &stamp)
-                .await?
-            {
-                kept.push(id);
+        }
+        kept.sort();
+        kept.dedup();
+        let mut removed = false;
+        for owned in owned_proxies(db, &subscription.id).await? {
+            if kept.binary_search(&owned).is_err() {
+                drop_subscription_proxy(db, &owned).await?;
+                removed = true;
             }
         }
         let warning = (!parsed.needs_core.is_empty()).then(|| {
@@ -1322,40 +1458,38 @@ impl ControlPlane {
                 .join(", ");
             error_code("NEEDS_CORE_NOT_CONFIGURED", Some(&nodes))
         });
-        for owned in self.owned_proxies(pool, id).await? {
-            if !kept.contains(&owned) {
-                self.drop_subscription_proxy(pool, &owned).await?;
-            }
-        }
         let (status, error) = if kept.is_empty() {
             (
                 "error",
                 Some(warning.unwrap_or_else(|| error_code("NO_USABLE_NODES", None))),
             )
-        } else if warning.is_some() {
-            ("ok", warning)
-        } else if parsed.nodes.is_empty() && parsed.needs_core.is_empty() {
-            ("empty", None)
         } else {
-            ("ok", None)
+            ("ok", warning)
         };
-        let failed = status == "error";
+        let failures = if status == "error" {
+            subscription.consecutive_failures.saturating_add(1)
+        } else {
+            0
+        };
         let nodes = Value::Array(parsed.summary());
-        self.set_subscription_status(
-            id,
+        set_subscription_status(
+            db,
+            &subscription.id,
             status,
             error.as_deref(),
             Some(&nodes),
-            failed,
-            if failed { failures } else { 0 },
+            failures,
+            stamp,
         )
         .await?;
         let applied = subscription.enabled && !kept.is_empty();
         if applied {
-            self.apply_subscription(pool, &subscription).await?;
+            apply_subscription(db, subscription, &kept, stamp).await?;
+        } else if removed {
+            recompute_proxy_switch(db).await?;
         }
         Ok(json!({
-            "subscriptionId": id,
+            "subscriptionId": subscription.id,
             "nodes": parsed.nodes.len(),
             "needsCore": parsed.needs_core.len(),
             "boundProxies": if applied { kept.len() } else { 0 },
@@ -1365,108 +1499,115 @@ impl ControlPlane {
         }))
     }
 
+    async fn refresh_after_edit(&self, id: &str) -> Result<(), Fail> {
+        // If another replica already claimed the latest configuration, let that
+        // refresh finish. A racing update or delete also takes precedence.
+        match self.sync_subscription(id, false).await {
+            Err(error) if error.is_conflict() => Ok(()),
+            result => result.map(|_| ()),
+        }
+    }
+
     async fn create_subscription(&self, payload: Payload, actor: &str) -> Result<Value, Fail> {
-        let pool = self.proxy_pool()?;
         let id = random_uuid_v4().map_err(|_| unavailable())?;
         let url = self
             .encrypt_credential(payload.url.as_deref().unwrap_or_default(), &url_aad(&id))
             .await?;
         let stamp = iso(unix_time_ms().unwrap_or_default());
         let enabled = payload.enabled == Some(true);
-        sqlx::query("INSERT INTO redrouter_proxy_subscriptions (id, name, url_ciphertext, enabled, mode, rule_providers, update_interval_minutes, last_fetched_at, status, error, last_nodes, last_error_at, consecutive_failures, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, 'empty', NULL, NULL, NULL, 0, $8, $9)")
-            .bind(&id)
-            .bind(payload.name.as_deref().unwrap_or_default())
-            .bind(&url)
-            .bind(i64::from(enabled))
-            .bind(payload.mode.unwrap_or("global"))
-            .bind(payload.rule_providers.as_ref().map(|providers| json!(providers).to_string()))
-            .bind(payload.interval_minutes.unwrap_or(60))
-            .bind(&stamp)
-            .bind(&stamp)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?;
+        {
+            let mut db = self.proxy_session().await?;
+            let columns = SubscriptionColumns::for_session(&db);
+            DbQuery::new(format!("INSERT INTO redrouter_proxy_subscriptions (id, name, url_ciphertext, enabled, {}, rule_providers, update_interval_minutes, last_fetched_at, status, {}, last_nodes, last_error_at, consecutive_failures, {}, {}) VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, 'empty', NULL, NULL, NULL, 0, $8, $8)", columns.mode, columns.error, columns.created, columns.updated))
+                .bind(&id).bind(payload.name.as_deref().unwrap_or_default())
+                .bind(&url).bind(i64::from(enabled)).bind(payload.mode.unwrap_or("global"))
+                .bind(payload.rule_providers.as_ref().map(|providers| json!(providers).to_string()))
+                .bind(payload.interval_minutes.unwrap_or(60)).bind(&stamp)
+                .execute(&mut db).await.map_err(|_| unavailable())?;
+        }
         self.audit_proxy("proxy.subscription.create", actor, &id, None)
             .await;
         if enabled {
-            self.sync_subscription(&id).await?;
+            self.refresh_after_edit(&id).await?;
         }
-        self.subscription(&id)
-            .await?
-            .map(|subscription| subscription.view())
-            .ok_or_else(unavailable)
+        let subscription = self.subscription(&id).await?.ok_or_else(unavailable)?;
+        self.subscription_view(&subscription).await
     }
 
-    /// Legacy `updateSubscription` with `refreshAfterUpdate`.
     async fn update_subscription(
         &self,
         id: &str,
         payload: Payload,
         actor: &str,
     ) -> Result<Option<Value>, Fail> {
-        let Some(existing) = self.subscription(id).await? else {
+        let new_url = match &payload.url {
+            Some(url) => Some(self.encrypt_credential(url, &url_aad(id)).await?),
+            None => None,
+        };
+        let mutation = self.0.mutation.lock().await;
+        let updated = transaction!(&self.0.database, REFRESH_SCOPE, async |db| {
+            let Some(existing) = read_subscription(db, id).await? else {
+                return Ok(None);
+            };
+            let enabled = payload.enabled.unwrap_or(existing.enabled);
+            let targets_changed = payload.mode.is_some() || payload.rule_providers.is_some();
+            let refresh = new_url.is_some() || enabled != existing.enabled || targets_changed;
+            let rule_providers = payload.rule_providers.as_ref().or(existing.rule_providers.as_ref());
+            let columns = SubscriptionColumns::for_session(db);
+            DbQuery::new(format!("UPDATE redrouter_proxy_subscriptions SET name = $1, url_ciphertext = $2, enabled = $3, {} = $4, rule_providers = $5, update_interval_minutes = $6, {} = $7 WHERE id = $8", columns.mode, columns.updated))
+                .bind(payload.name.as_deref().unwrap_or(&existing.name))
+                .bind(new_url.as_ref().unwrap_or(&existing.url_ciphertext))
+                .bind(i64::from(enabled)).bind(payload.mode.unwrap_or(existing.mode.as_str()))
+                .bind(rule_providers.map(|providers| json!(providers).to_string()))
+                .bind(payload.interval_minutes.unwrap_or(existing.interval_minutes))
+                .bind(iso(unix_time_ms().unwrap_or_default())).bind(id)
+                .execute(db).await?;
+            if refresh {
+                invalidate_refresh(db, id).await?;
+            }
+            if !enabled || targets_changed {
+                unapply_subscription(db, id).await?;
+            }
+            Ok(Some(enabled && refresh))
+        }).await.map_err(|_| unavailable())?;
+        drop(mutation);
+        let Some(refresh) = updated else {
             return Ok(None);
         };
-        let pool = self.proxy_pool()?;
-        let url = match &payload.url {
-            Some(url) => self.encrypt_credential(url, &url_aad(id)).await?,
-            None => self.encrypt_credential(&existing.url, &url_aad(id)).await?,
-        };
-        let enabled = payload.enabled.unwrap_or(existing.enabled);
-        let rule_providers = payload
-            .rule_providers
-            .clone()
-            .or_else(|| existing.rule_providers.clone());
-        sqlx::query("UPDATE redrouter_proxy_subscriptions SET name = $1, url_ciphertext = $2, enabled = $3, mode = $4, rule_providers = $5, update_interval_minutes = $6, updated_at = $7 WHERE id = $8")
-            .bind(payload.name.as_deref().unwrap_or(&existing.name))
-            .bind(&url)
-            .bind(i64::from(enabled))
-            .bind(payload.mode.unwrap_or(existing.mode.as_str()))
-            .bind(rule_providers.as_ref().map(|providers| json!(providers).to_string()))
-            .bind(payload.interval_minutes.unwrap_or(existing.interval_minutes))
-            .bind(iso(unix_time_ms().unwrap_or_default()))
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?;
         self.audit_proxy("proxy.subscription.update", actor, id, None)
             .await;
-        if enabled {
-            if payload.mode.is_some() || payload.rule_providers.is_some() {
-                {
-                    let _mutation = self.0.mutation.lock().await;
-                    self.unapply_subscription(pool, id).await?;
-                }
-                self.sync_subscription(id).await?;
-            } else if enabled != existing.enabled || payload.url.is_some() {
-                self.sync_subscription(id).await?;
-            }
-        } else {
-            let _mutation = self.0.mutation.lock().await;
-            self.unapply_subscription(pool, id).await?;
+        if refresh {
+            self.refresh_after_edit(id).await?;
         }
-        Ok(self
-            .subscription(id)
-            .await?
-            .map(|subscription| subscription.view()))
+        match self.subscription(id).await? {
+            Some(subscription) => Ok(Some(self.subscription_view(&subscription).await?)),
+            None => Ok(None),
+        }
     }
 
-    /// Legacy `deleteSubscription`: unbound, its entries dropped.
     async fn delete_subscription(&self, id: &str, actor: &str) -> Result<bool, Fail> {
-        let pool = self.proxy_pool()?;
-        let _mutation = self.0.mutation.lock().await;
-        for owned in self.owned_proxies(pool, id).await? {
-            self.drop_subscription_proxy(pool, &owned).await?;
-        }
-        let deleted = sqlx::query("DELETE FROM redrouter_proxy_subscriptions WHERE id = $1")
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(|_| unavailable())?
-            .rows_affected()
-            > 0;
-        self.unapply_subscription(pool, id).await?;
-        drop(_mutation);
+        let mutation = self.0.mutation.lock().await;
+        let deleted = transaction!(&self.0.database, REFRESH_SCOPE, async |db| {
+            if read_subscription(db, id).await?.is_none() {
+                return Ok(false);
+            }
+            for owned in owned_proxies(db, id).await? {
+                drop_subscription_proxy(db, &owned).await?;
+            }
+            DbQuery::new("DELETE FROM redrouter_proxy_subscriptions WHERE id = $1")
+                .bind(id)
+                .execute(db)
+                .await?;
+            DbQuery::new("DELETE FROM redrouter_proxy_feed_refresh WHERE subscription_id = $1")
+                .bind(id)
+                .execute(db)
+                .await?;
+            recompute_proxy_switch(db).await?;
+            Ok(true)
+        })
+        .await
+        .map_err(|_| unavailable())?;
+        drop(mutation);
         if deleted {
             self.audit_proxy("proxy.subscription.delete", actor, id, None)
                 .await;
@@ -1474,8 +1615,7 @@ impl ControlPlane {
         Ok(deleted)
     }
 
-    /// Legacy `startSubscriptionScheduler`: every minute, each enabled
-    /// subscription refreshes once its interval elapsed.
+    /// Refresh due subscriptions once per interval, across all replicas.
     pub fn spawn_proxy_subscriptions(&self) {
         let weak = Arc::downgrade(&self.0);
         tokio::spawn(async move {
@@ -1485,7 +1625,7 @@ impl ControlPlane {
                     return;
                 };
                 let plane = ControlPlane(inner);
-                let Ok(subscriptions) = plane.subscriptions(None).await else {
+                let Ok(subscriptions) = plane.subscriptions().await else {
                     continue;
                 };
                 let now = unix_time_ms().unwrap_or_default();
@@ -1495,7 +1635,10 @@ impl ControlPlane {
                         subscription.last_fetched_at.as_deref(),
                         subscription.interval_minutes,
                         now,
-                    ) && plane.sync_subscription(&subscription.id).await.is_err()
+                    ) && plane
+                        .sync_subscription(&subscription.id, true)
+                        .await
+                        .is_err()
                     {
                         eprintln!(
                             "Proxy subscription refresh failed for {}: storage unavailable",
@@ -1514,11 +1657,17 @@ pub async fn list(State(state): State<ProxyState>, headers: HeaderMap) -> Respon
         Ok(found) => found,
         Err(fail) => return fail.response(),
     };
-    match control.subscriptions(None).await {
-        Ok(items) => Json(json!({
-            "items": items.iter().map(Subscription::view).collect::<Vec<_>>()
-        }))
-        .into_response(),
+    match control.subscriptions().await {
+        Ok(items) => {
+            let mut views = Vec::with_capacity(items.len());
+            for item in items {
+                match control.subscription_view(&item).await {
+                    Ok(view) => views.push(view),
+                    Err(fail) => return fail.response(),
+                }
+            }
+            Json(json!({"items": views})).into_response()
+        }
         Err(fail) => fail.response(),
     }
 }
@@ -1550,7 +1699,10 @@ pub async fn get_one(
         Err(fail) => return fail.response(),
     };
     match control.subscription(&id).await {
-        Ok(Some(subscription)) => Json(subscription.view()).into_response(),
+        Ok(Some(subscription)) => match control.subscription_view(&subscription).await {
+            Ok(view) => Json(view).into_response(),
+            Err(fail) => fail.response(),
+        },
         Ok(None) => not_found(),
         Err(fail) => fail.response(),
     }
@@ -1605,7 +1757,7 @@ pub async fn refresh(
         Ok(found) => found,
         Err(fail) => return fail.response(),
     };
-    match control.sync_subscription(&id).await {
+    match control.sync_subscription(&id, false).await {
         Ok(result) => Json(result).into_response(),
         Err(fail) => fail.response(),
     }

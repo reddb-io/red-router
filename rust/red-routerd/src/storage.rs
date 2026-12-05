@@ -1107,7 +1107,11 @@ impl Database {
                     db.remote_schema_query(statement).await?;
                 }
                 crate::control_plane::quota_pools::seed_remote(&db).await?;
-                for statement in crate::control_plane::proxy_registry::REMOTE_SCHEMA {
+                for statement in crate::control_plane::proxy_registry::REMOTE_SCHEMA
+                    .iter()
+                    .chain(crate::control_plane::proxy_subscriptions::REMOTE_SCHEMA)
+                    .copied()
+                {
                     db.remote_schema_query(statement).await?;
                 }
                 db.remote_schema_query(CREATE_OAUTH_REFRESH_LEASES).await?;
@@ -1425,7 +1429,11 @@ impl Database {
                         .await?;
                 }
                 if backend == Backend::Postgres {
-                    for statement in crate::control_plane::proxy_registry::REMOTE_SCHEMA {
+                    for statement in crate::control_plane::proxy_registry::REMOTE_SCHEMA
+                        .iter()
+                        .chain(crate::control_plane::proxy_subscriptions::REMOTE_SCHEMA)
+                        .copied()
+                    {
                         sqlx::query(statement)
                             .execute(&pool)
                             .await
@@ -1457,6 +1465,8 @@ impl Database {
                         crate::control_plane::proxy_registry::CREATE_DIRECT_ACCOUNTS,
                         crate::control_plane::proxy_subscriptions::CREATE,
                         crate::control_plane::proxy_subscriptions::CREATE_MEMBERS,
+                        crate::control_plane::proxy_subscriptions::CREATE_MEMBERS_INDEX,
+                        crate::control_plane::proxy_subscriptions::CREATE_LEASES,
                         crate::control_plane::tenant_users::CREATE,
                         crate::control_plane::tenant_users::CREATE_TENANT_INDEX,
                         crate::control_plane::tenant_users::CREATE_INVITES,

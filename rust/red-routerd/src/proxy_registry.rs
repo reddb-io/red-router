@@ -56,18 +56,18 @@ struct ProxySwitches {
 }
 
 #[derive(Clone, Copy)]
-struct ProxyColumns {
-    created: &'static str,
-    updated: &'static str,
+pub(super) struct ProxyColumns {
+    pub(super) created: &'static str,
+    pub(super) updated: &'static str,
     strategy: &'static str,
-    setting_name: &'static str,
-    setting_value: &'static str,
-    visible_proxy: &'static str,
-    active_member: &'static str,
+    pub(super) setting_name: &'static str,
+    pub(super) setting_value: &'static str,
+    pub(super) visible_proxy: &'static str,
+    pub(super) active_member: &'static str,
 }
 
 impl ProxyColumns {
-    fn for_session(db: &Session) -> Self {
+    pub(super) fn for_session(db: &Session) -> Self {
         if db.dialect() == Dialect::Sqlite {
             Self {
                 created: "created_at",
@@ -336,7 +336,7 @@ async fn read_proxy(db: &mut Session, id: &str) -> Result<Option<StoredProxy>, &
     .transpose()
 }
 
-async fn fence_proxy(db: &mut Session, id: &str) -> Result<bool, &'static str> {
+pub(super) async fn fence_proxy(db: &mut Session, id: &str) -> Result<bool, &'static str> {
     let columns = ProxyColumns::for_session(db);
     let matched = DbQuery::new(format!(
         "UPDATE redrouter_proxy_registry SET status = status WHERE id = $1 AND {}",
@@ -348,7 +348,28 @@ async fn fence_proxy(db: &mut Session, id: &str) -> Result<bool, &'static str> {
     Ok(matched == 1)
 }
 
-async fn insert_assignment(
+pub(super) async fn detach_proxy(db: &mut Session, id: &str) -> Result<(), &'static str> {
+    let sql = if db.dialect() == Dialect::Sqlite {
+        "DELETE FROM redrouter_proxy_assignments WHERE proxy_id = $1"
+    } else {
+        "UPDATE redrouter_proxy_assignments SET active = 0 WHERE proxy_id = $1 AND active = 1"
+    };
+    DbQuery::new(sql).bind(id).execute(db).await?;
+    Ok(())
+}
+
+pub(super) async fn retire_proxy(db: &mut Session, id: &str) -> Result<(), &'static str> {
+    detach_proxy(db, id).await?;
+    let sql = if db.dialect() == Dialect::Sqlite {
+        "DELETE FROM redrouter_proxy_registry WHERE id = $1"
+    } else {
+        "UPDATE redrouter_proxy_registry SET status = 'archived', username_ciphertext = '', password_ciphertext = '', region = NULL, notes = NULL WHERE id = $1"
+    };
+    DbQuery::new(sql).bind(id).execute(db).await?;
+    Ok(())
+}
+
+pub(super) async fn insert_assignment(
     db: &mut Session,
     assignment: &Assignment,
     proxy_id: &str,
@@ -432,7 +453,7 @@ async fn ensure_rotation(
     Ok(())
 }
 
-async fn fence_scope(
+pub(super) async fn fence_scope(
     db: &mut Session,
     assignment: &Assignment,
     stamp: &str,
@@ -466,8 +487,12 @@ fn assignment_view(row: &AssignmentRow) -> Value {
 pub(crate) struct Fail(StatusCode, Cow<'static, str>, Option<&'static str>);
 
 impl Fail {
-    fn new(status: StatusCode, message: &'static str) -> Self {
+    pub(super) fn new(status: StatusCode, message: &'static str) -> Self {
         Self(status, Cow::Borrowed(message), None)
+    }
+
+    pub(super) fn is_conflict(&self) -> bool {
+        self.0 == StatusCode::CONFLICT
     }
 
     pub(crate) fn response(&self) -> Response {
@@ -540,9 +565,9 @@ struct Fields {
     family: Option<String>,
 }
 
-struct Assignment {
-    scope: &'static str,
-    scope_id: String,
+pub(super) struct Assignment {
+    pub(super) scope: &'static str,
+    pub(super) scope_id: String,
 }
 
 fn field_error(message: &'static str) -> Fail {
@@ -917,19 +942,7 @@ fn random_u64() -> u64 {
 }
 
 impl ControlPlane {
-    // The subscription importer still uses SQLite's legacy schema.
-    pub(crate) fn proxy_pool(&self) -> Result<&sqlx::AnyPool, Fail> {
-        self.0
-            .database
-            .sql_pool()
-            .filter(|pool| pool.connect_options().database_url.scheme() == "sqlite")
-            .ok_or(Fail::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Proxy subscriptions require SQLite storage",
-            ))
-    }
-
-    async fn proxy_session(&self) -> Result<Session, Fail> {
+    pub(super) async fn proxy_session(&self) -> Result<Session, Fail> {
         Session::read(&self.0.database)
             .await
             .map_err(|_| unavailable())
@@ -1156,20 +1169,7 @@ impl ControlPlane {
             {
                 return Ok(None);
             }
-            let statements = if db.dialect() == Dialect::Sqlite {
-                [
-                    "DELETE FROM redrouter_proxy_assignments WHERE proxy_id = $1",
-                    "DELETE FROM redrouter_proxy_registry WHERE id = $1",
-                ]
-            } else {
-                [
-                    "UPDATE redrouter_proxy_assignments SET active = 0 WHERE proxy_id = $1 AND active = 1",
-                    "UPDATE redrouter_proxy_registry SET status = 'archived', username_ciphertext = '', password_ciphertext = '', region = NULL, notes = NULL WHERE id = $1",
-                ]
-            };
-            for sql in statements {
-                DbQuery::new(sql).bind(id).execute(db).await?;
-            }
+            retire_proxy(db, id).await?;
             Ok(Some(true))
         })
         .await
