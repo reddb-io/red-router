@@ -1125,6 +1125,7 @@ impl Database {
                 db.remote_schema_query(global_settings_storage::CREATE)
                     .await?;
                 db.remote_schema_query(pricing_storage::CREATE).await?;
+                db.remote_schema_query(pricing_storage::CREATE_SYNC).await?;
                 db.remote_schema_query(CREATE_TENANTS).await?;
                 db.remote_schema_query(CREATE_IDENTITY_BINDINGS).await?;
                 db.remote_schema_query(CREATE_AUDIT_EVENTS).await?;
@@ -1305,6 +1306,7 @@ impl Database {
                     banned_signals_storage::CREATE,
                     global_settings_storage::CREATE,
                     pricing_storage::CREATE,
+                    pricing_storage::CREATE_SYNC,
                     CREATE_TENANTS,
                     CREATE_IDENTITY_BINDINGS,
                     CREATE_AUDIT_EVENTS,
@@ -1410,7 +1412,8 @@ impl Database {
                             .await
                             .map_err(|_| "cannot initialize quota pools")?;
                     }
-                    crate::control_plane::quota_pools::seed_remote(&Self::Sql(pool.clone())).await?;
+                    crate::control_plane::quota_pools::seed_remote(&Self::Sql(pool.clone()))
+                        .await?;
                 }
                 if backend == Backend::Postgres {
                     for statement in crate::control_plane::proxy_registry::REMOTE_SCHEMA {

@@ -400,6 +400,7 @@ pub struct TokenPrices {
     pub cache_read: f64,
     pub cache_creation: f64,
     pub reasoning: f64,
+    pub(crate) source: &'static str,
 }
 
 impl TokenPrices {
@@ -425,6 +426,7 @@ impl TokenPrices {
             cache_read: read("cached")?.unwrap_or(input),
             cache_creation: read("cache_creation")?.unwrap_or(input),
             reasoning: read("reasoning")?.unwrap_or(output),
+            source: "models.dev",
         })
     }
 

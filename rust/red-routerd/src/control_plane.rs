@@ -360,6 +360,8 @@ struct Inner {
     catalog_refresh: tokio::sync::Mutex<()>,
     catalog_client: reqwest::Client,
     catalog_source: reqwest::Url,
+    pricing_source: reqwest::Url,
+    pricing_sync_cache: pricing::PricingSyncCache,
     oauth_refresh_client: reqwest::Client,
     oauth_refresh: OAuthRefreshConfig,
     /// Legacy Antigravity project bootstrap memory (per token, process lifetime).
@@ -2182,11 +2184,20 @@ fn default_oidc_scopes() -> Vec<String> {
 }
 
 fn validate_catalog_source(value: &str, allow_private: bool) -> Result<reqwest::Url, &'static str> {
-    let url = reqwest::Url::parse(value).map_err(|_| "invalid models.dev source URL")?;
+    validate_public_feed_source(value, crate::catalog::EXPECTED_SOURCE, allow_private)
+        .map_err(|_| "invalid models.dev source URL")
+}
+
+fn validate_public_feed_source(
+    value: &str,
+    expected: &str,
+    allow_private: bool,
+) -> Result<reqwest::Url, &'static str> {
+    let url = reqwest::Url::parse(value).map_err(|_| "invalid feed source URL")?;
     if !url.username().is_empty()
         || url.password().is_some()
         || url.fragment().is_some()
-        || (value != crate::catalog::EXPECTED_SOURCE
+        || (value != expected
             && !(allow_private
                 && url.scheme() == "http"
                 && url
@@ -2194,7 +2205,7 @@ fn validate_catalog_source(value: &str, allow_private: bool) -> Result<reqwest::
                     .and_then(|host| host.parse::<std::net::IpAddr>().ok())
                     .is_some_and(|address| address.is_loopback())))
     {
-        return Err("invalid models.dev source URL");
+        return Err("invalid feed source URL");
     }
     Ok(url)
 }
@@ -2560,12 +2571,34 @@ impl ControlPlane {
         catalog_source: &str,
         catalog_poll_interval: Duration,
     ) -> Result<Self, &'static str> {
-        Self::new_with_runtime_options(
+        Self::new_with_pricing_sources(
             database,
             admin_key,
             encryption_key,
             allow_private,
             catalog_source,
+            pricing::PRICING_SOURCE,
+            catalog_poll_interval,
+        )
+        .await
+    }
+
+    #[doc(hidden)]
+    pub async fn new_with_pricing_sources(
+        database: Arc<crate::storage::Database>,
+        admin_key: &str,
+        encryption_key: &str,
+        allow_private: bool,
+        catalog_source: &str,
+        pricing_source: &str,
+        catalog_poll_interval: Duration,
+    ) -> Result<Self, &'static str> {
+        Self::new_with_runtime_options(
+            database,
+            admin_key,
+            encryption_key,
+            allow_private,
+            (catalog_source, pricing_source),
             catalog_poll_interval,
             OAuthRefreshRuntime {
                 cadence: OAUTH_REFRESH_INTERVAL,
@@ -2604,7 +2637,7 @@ impl ControlPlane {
             admin_key,
             encryption_key,
             allow_private,
-            crate::catalog::EXPECTED_SOURCE,
+            (crate::catalog::EXPECTED_SOURCE, pricing::PRICING_SOURCE),
             MODEL_CATALOG_SYNC_INTERVAL,
             OAuthRefreshRuntime {
                 cadence: Duration::from_secs(3_600),
@@ -2621,7 +2654,7 @@ impl ControlPlane {
         admin_key: &str,
         encryption_key: &str,
         allow_private: bool,
-        catalog_source: &str,
+        sources: (&str, &str),
         catalog_poll_interval: Duration,
         oauth_refresh: OAuthRefreshRuntime,
     ) -> Result<Self, &'static str> {
@@ -2782,7 +2815,10 @@ impl ControlPlane {
                 }
                 None => (bundled_catalog, "bundled", None, None, None),
             };
-        let catalog_source = validate_catalog_source(catalog_source, allow_private)?;
+        let catalog_source = validate_catalog_source(sources.0, allow_private)?;
+        let pricing_source =
+            validate_public_feed_source(sources.1, pricing::PRICING_SOURCE, allow_private)
+                .map_err(|_| "invalid LiteLLM pricing URL")?;
         let catalog_client = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -2865,6 +2901,8 @@ impl ControlPlane {
             catalog_refresh: tokio::sync::Mutex::new(()),
             catalog_client,
             catalog_source,
+            pricing_source,
+            pricing_sync_cache: pricing::PricingSyncCache::default(),
             oauth_refresh_client,
             oauth_refresh: oauth_refresh_config,
             agy_bootstrap: antigravity_bootstrap::Bootstrap::default(),
@@ -5526,33 +5564,7 @@ impl ControlPlane {
         provider: &str,
         model: &str,
     ) -> Result<Option<crate::accounting::TokenPrices>, &'static str> {
-        let mut record = serde_json::Map::new();
-        if let Some(cost) = self
-            .effective_model(tenant, provider, model)
-            .await?
-            .and_then(|metadata| metadata.cost)
-        {
-            for (field, price) in [
-                ("input", cost.input),
-                ("output", cost.output),
-                ("cached", cost.cache_read),
-                ("cache_creation", cost.cache_write),
-                ("reasoning", cost.reasoning),
-            ] {
-                if let Some(price) = price {
-                    record.insert(field.to_owned(), serde_json::json!(price));
-                }
-            }
-        }
-        // Legacy pricing precedence: the operator's override record wins
-        // field by field over the synchronized catalog price.
-        if let Some(overrides) = self.operator_model_pricing(provider, model).await? {
-            record.extend(pricing::token_fields(&overrides));
-        }
-        if !record.contains_key("input") || !record.contains_key("output") {
-            return Ok(None);
-        }
-        crate::accounting::TokenPrices::from_record(&serde_json::Value::Object(record)).map(Some)
+        self.token_prices(tenant, provider, model).await
     }
 
     /// Legacy calculateModalCost: the provider's pricing record for the model
@@ -5580,72 +5592,7 @@ impl ControlPlane {
             UsageKind::Tokens => return Err("token usage has no unit price"),
             UsageKind::Search => return Err("search usage is priced by the search registry"),
         };
-        if !self.0.database.is_sqlite().await {
-            let record = self.operator_model_pricing(provider, model).await?;
-            let value = record.as_ref().and_then(|record| {
-                fields
-                    .iter()
-                    .filter_map(|field| record.get(*field))
-                    .find(|v| !v.is_null())
-            });
-            return value
-                .map(|v| {
-                    v.as_f64()
-                        .filter(|price| price.is_finite() && *price >= 0.0)
-                        .map(|per_unit| crate::native_usage::UnitPrice {
-                            per_unit,
-                            source: "dashboard-user",
-                        })
-                        .ok_or("invalid unit pricing")
-                })
-                .transpose();
-        }
-        let normalized = model.rsplit('/').next().unwrap_or(model);
-        let pool = self
-            .0
-            .database
-            .sql_pool()
-            .ok_or("native unit pricing requires SQLite storage")?;
-        let rows = sqlx::query("SELECT namespace,value FROM key_value WHERE namespace IN ('pricing','models_dev_pricing','pricing_synced') AND lower(key) = lower($1) ORDER BY CASE namespace WHEN 'pricing' THEN 1 WHEN 'models_dev_pricing' THEN 2 ELSE 3 END")
-            .bind(provider)
-            .fetch_all(pool)
-            .await
-            .map_err(|_| "unit pricing unavailable")?;
-        for row in rows {
-            let namespace: String = row
-                .try_get("namespace")
-                .map_err(|_| "invalid unit pricing")?;
-            let raw: String = row.try_get("value").map_err(|_| "invalid unit pricing")?;
-            let Ok(models) = serde_json::from_str::<serde_json::Value>(&raw) else {
-                continue;
-            };
-            let Some(record) = models
-                .get(model)
-                .or_else(|| models.get(normalized))
-                .and_then(serde_json::Value::as_object)
-            else {
-                continue;
-            };
-            let value = fields
-                .iter()
-                .filter_map(|field| record.get(*field))
-                .find(|value| !value.is_null());
-            let Some(value) = value else {
-                continue;
-            };
-            let per_unit = value
-                .as_f64()
-                .filter(|price| price.is_finite() && *price >= 0.0)
-                .ok_or("invalid unit pricing")?;
-            let source = match namespace.as_str() {
-                "pricing" => "dashboard-user",
-                "models_dev_pricing" => "models.dev",
-                "pricing_synced" => "litellm",
-                _ => return Err("invalid unit pricing"),
-            };
-            return Ok(Some(crate::native_usage::UnitPrice { per_unit, source }));
-        }
-        Ok(None)
+        self.lookup_unit_price(provider, model, fields).await
     }
 
     pub(crate) async fn routes(

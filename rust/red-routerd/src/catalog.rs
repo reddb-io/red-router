@@ -354,6 +354,21 @@ impl ModelCatalog {
         }))
     }
 
+    /// Visit prices in their original commercial provider namespaces.
+    pub(crate) fn for_each_price(
+        &self,
+        mut visit: impl FnMut(&str, &str, &CatalogCost),
+    ) -> Result<(), &'static str> {
+        for (id, provider) in &self.providers {
+            for (model, metadata) in &provider.parsed()?.models {
+                if let Some(cost) = &metadata.cost {
+                    visit(id, model, cost);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Descriptive model inventory for an already configured provider. A
     /// catalog entry does not create an account or grant inference access.
     pub(crate) fn models_for_provider<'a>(

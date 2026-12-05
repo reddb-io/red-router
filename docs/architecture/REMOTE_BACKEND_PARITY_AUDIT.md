@@ -78,6 +78,16 @@ Router replicas share settled consumption. PostgreSQL and RedDB increment the st
 
 The local build used two Cargo workers. All 16 targeted unit tests passed, including the SQLite import of quota-exclusive keys. The same HTTP scenario passed on standalone SQLite, PostgreSQL 18.6 and RedDB 1.48.10. Two router replicas with independent connections concurrently settled two Chat requests in the same counter. The usage snapshot and log both returned exactly two. A further request and a second key allocated to the exhausted pool received HTTP 429 without reaching the upstream fixture. The connected-backend tests also checked that a blackout set on one replica blocked traffic on the other and covered group protection, exclusive virtual models and pool removal. The webhook subscription assertion ran on SQLite.
 
+## Synced pricing
+
+The pricing API on SQLite, PostgreSQL and RedDB shares each published LiteLLM snapshot with its status in one record. An update compares the stored generation, so an in-flight refresh cannot undo a newer publication or clear. Invalid or empty feeds leave the previous snapshot active. The models.dev price layer uses the existing persisted catalog revision.
+
+The pricing API merges LiteLLM, synchronized models.dev and operator prices by field, with operator prices taking priority. Token accounting also uses bundled model prices as a fallback and honors explicit tenant model prices above the synchronized prices. LiteLLM media prices keep their USD per-unit amounts. The legacy SQLite pricing namespaces remain readable for standalone imports.
+
+Administrators can refresh, preview with `dryRun`, read status and clear the LiteLLM layer through `/api/pricing/sync` or its admin alias. Scheduled LiteLLM refresh is opt-in via `PRICING_SYNC_ENABLED=true`, with a default interval of 86400 seconds configurable through `PRICING_SYNC_INTERVAL`. The models.dev schedule remains under the catalog settings.
+
+The local build used two Cargo workers. The pricing scenario passed over HTTP on SQLite, PostgreSQL 18.6 and RedDB 1.48.10 with local feed fixtures. A 3-input-token and 2-output-token Chat request cost 5 micro-USD at the bundled price, 70 after the LiteLLM sync, 130 after models.dev supplied a new input price, and 288 after an operator set the output price. Image generation settled 40,000 micro-USD and recorded LiteLLM as its source. Independent router replicas observed pricing and status after reconnecting, preserved prices after a malformed feed and returned HTTP 409 for a stale sync that finished after another replica cleared the layer.
+
 ## What has passed
 
 The compiled router's provider, client-key and combo storage conformance tests passed with disposable PostgreSQL and RedDB servers. The usage contract and HTTP gateway test passed locally with PostgreSQL 18.7 and RedDB 1.48.1: token and spend admission, shared budgets, usage settlement, reports, Chat JSON/streaming and model token-limit CRUD. These tests prove those scenarios, not complete product parity or multi-host capacity. See [usage storage evidence](USAGE_STORAGE.md).
@@ -120,7 +130,7 @@ The [v1.48.1 public surface matrix](https://github.com/reddb-io/reddb/blob/v1.48
 
 1. Define the observable contract and a three-backend test for each durable domain. Preserve tenant scope, stable ordering, encryption, idempotency, exact accounting and concurrent-write outcomes.
 2. Port request logs and managed usage exports first: they are generated on the inference path and are currently lost or unavailable remotely.
-3. Port synced pricing and proxy feed subscriptions with cross-replica contention tests. OAuth, model catalog, manual outbound proxies and legacy quota pools are recorded above.
+3. Port proxy feed subscriptions with cross-replica contention tests. OAuth, model catalog, manual outbound proxies, legacy quota pools and synced pricing are recorded above.
 4. Audit the remaining 35 schema groups against actual routes; implement each domain on PostgreSQL and RedDB before calling the corresponding product feature remote-ready. Provide backend-native backup/restore and maintenance behavior where SQLite currently owns the operation.
 5. Re-run the same functional, restart, contention and performance fixtures on all three backends. A passing SQL statement or the presence of a RedDB model is not a full RedRouter feature test.
 

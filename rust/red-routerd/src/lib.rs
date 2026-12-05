@@ -4454,6 +4454,18 @@ pub fn router(state: ProxyState) -> Router {
                 .delete(control_plane::pricing::delete_pricing),
         )
         .route(
+            "/api/pricing/sync",
+            get(control_plane::pricing::get_sync)
+                .post(control_plane::pricing::post_sync)
+                .delete(control_plane::pricing::delete_sync),
+        )
+        .route(
+            "/api/admin/pricing/sync",
+            get(control_plane::pricing::get_sync)
+                .post(control_plane::pricing::post_sync)
+                .delete(control_plane::pricing::delete_sync),
+        )
+        .route(
             "/api/context/analytics/engine",
             get(control_plane::compression_analytics::get_engine_analytics),
         )

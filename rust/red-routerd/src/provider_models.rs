@@ -591,21 +591,23 @@ impl ModelOverrides {
         id: &str,
     ) -> Result<Option<ModelMetadata>, &'static str> {
         let base = catalog.model(provider, id)?;
-        Ok(
-            match self
-                .tenants
-                .get(tenant)
-                .and_then(|providers| providers.get(provider))
-                .and_then(|models| models.get(id))
-            {
-                Some(patch) => {
-                    let merged = overlay(base, patch);
-                    validate_metadata(&merged)?;
-                    Some(merged)
-                }
-                None => base,
-            },
-        )
+        Ok(match self.configured_model(tenant, provider, id) {
+            Some(patch) => {
+                let merged = overlay(base, patch);
+                validate_metadata(&merged)?;
+                Some(merged)
+            }
+            None => base,
+        })
+    }
+
+    pub(crate) fn configured_model(
+        &self,
+        tenant: &str,
+        provider: &str,
+        id: &str,
+    ) -> Option<&ModelMetadata> {
+        self.tenants.get(tenant)?.get(provider)?.get(id)
     }
 }
 

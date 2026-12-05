@@ -12,15 +12,12 @@
 //! record}}` into the overrides, replacing each named model's record, and
 //! answers the overrides; `DELETE /pricing` resets one model
 //! (`?provider=&model=`), one provider (`?provider=`) or every override and
-//! answers the merged pricing. Deliberate differences: the legacy bundled
-//! models.dev seed and default tables are not layered into the answer (the
-//! daemon's models.dev catalog keeps its own prices, listed with each
-//! model), and the LiteLLM sync route is not ported.
+//! answers the merged pricing. The pricing API lists the live catalog,
+//! synchronized and operator layers. Bundled catalog prices are used as an
+//! accounting fallback and listed separately in the model catalog.
 //!
-//! Token accounting reads an override's `input`, `output`, `cached`,
-//! `cache_creation` and `reasoning` over the catalog price of the model
-//! (legacy `getPricingForModel`: the provider matched without case, the
-//! model exactly), and the unit price lookup reads the media fields.
+//! Accounting merges prices by field, keeping the tenant model's explicit
+//! prices and operator prices above the synchronized layers.
 use super::*;
 use serde_json::{Map, Value};
 
@@ -48,8 +45,7 @@ const NUMERIC_FIELDS: &[&str] = &[
     "ocr_cost_per_page",
 ];
 /// The token price fields accounting reads.
-pub(crate) const TOKEN_FIELDS: &[&str] =
-    &["input", "output", "cached", "cache_creation", "reasoning"];
+const TOKEN_FIELDS: &[&str] = &["input", "output", "cached", "cache_creation", "reasoning"];
 const MAX_NAME_BYTES: usize = 512;
 const MAX_MODELS_PER_PROVIDER: usize = 10_000;
 const MAX_PROVIDER_JSON_BYTES: usize = 16 * 1024 * 1024;
@@ -168,7 +164,7 @@ fn validate_patch(body: Value) -> Result<Pricing, String> {
 }
 
 /// The override record's token prices, if it holds any.
-pub(crate) fn token_fields(record: &Map<String, Value>) -> Map<String, Value> {
+fn token_fields(record: &Map<String, Value>) -> Map<String, Value> {
     TOKEN_FIELDS
         .iter()
         .filter_map(|field| {
@@ -180,40 +176,97 @@ pub(crate) fn token_fields(record: &Map<String, Value>) -> Map<String, Value> {
         .collect()
 }
 
+fn catalog_cost(cost: &crate::catalog::CatalogCost) -> Map<String, Value> {
+    [
+        ("input", cost.input),
+        ("output", cost.output),
+        ("cached", cost.cache_read),
+        ("cache_creation", cost.cache_write),
+        ("reasoning", cost.reasoning),
+    ]
+    .into_iter()
+    .filter_map(|(field, value)| value.map(|value| (field.to_owned(), Value::from(value))))
+    .collect()
+}
+
+fn model_record<'a>(
+    models: &'a Map<String, Value>,
+    model: &str,
+    normalized: Option<&str>,
+) -> Option<&'a Map<String, Value>> {
+    models
+        .get(model)
+        .or_else(|| models.get(normalized?))?
+        .as_object()
+}
+
+fn provider_models<'a>(prices: &'a Pricing, provider: &str) -> Option<&'a Map<String, Value>> {
+    prices.get(provider).or_else(|| {
+        prices
+            .iter()
+            .find_map(|(name, models)| name.eq_ignore_ascii_case(provider).then_some(models))
+    })
+}
+
 impl ControlPlane {
-    async fn synced_pricing_layer(&self, namespace: &str) -> Result<Pricing, &'static str> {
-        let Some(pool) = self.0.database.sql_pool() else {
-            return Ok(Pricing::new());
-        };
-        if !self.0.database.is_sqlite().await {
-            return Ok(Pricing::new());
-        }
-        let rows = sqlx::query(
-            "SELECT key, value FROM key_value WHERE namespace = $1 AND value IS NOT NULL",
-        )
-        .bind(namespace)
-        .fetch_all(pool)
-        .await
-        .map_err(|_| "cannot read pricing")?
-        .iter()
-        .map(|row| {
-            Ok((
-                row.try_get("key").map_err(|_| "invalid pricing row")?,
-                row.try_get("value").map_err(|_| "invalid pricing row")?,
-            ))
-        })
-        .collect::<Result<Vec<(String, String)>, &'static str>>()?;
-        Ok(parse_layer(rows))
+    async fn legacy_models_dev_pricing(
+        &self,
+        provider: Option<&str>,
+    ) -> Result<Pricing, &'static str> {
+        Ok(parse_layer(
+            self.0
+                .database
+                .legacy_pricing_layer("models_dev_pricing", provider)
+                .await?,
+        ))
     }
 
     async fn operator_pricing_layer(&self) -> Result<Pricing, &'static str> {
         Ok(parse_layer(self.0.database.operator_pricing().await?))
     }
 
+    async fn live_pricing_catalog(&self) -> Option<Arc<crate::catalog::ModelCatalog>> {
+        let active = self.0.catalog.read().await;
+        (active.source == "persisted").then(|| active.catalog.clone())
+    }
+
     async fn merged_pricing(&self, sources: bool) -> Result<Value, &'static str> {
-        let litellm = self.synced_pricing_layer("pricing_synced").await?;
-        let models_dev = self.synced_pricing_layer("models_dev_pricing").await?;
+        let litellm = self.litellm_pricing(None).await?;
+        let legacy = self.legacy_models_dev_pricing(None).await?;
         let user = self.operator_pricing_layer().await?;
+        let mut live = Pricing::new();
+        if let Some(catalog) = self.live_pricing_catalog().await {
+            catalog.for_each_price(|provider, model, cost| {
+                let fields = catalog_cost(cost);
+                if !fields.is_empty() {
+                    live.entry(provider.to_owned())
+                        .or_default()
+                        .insert(model.to_owned(), Value::Object(fields));
+                }
+            })?;
+            // Existing pricing keys may be native routing aliases, while the
+            // public catalog uses the upstream names. Resolve with the same
+            // mapping the gateway uses.
+            let providers: std::collections::BTreeSet<_> = litellm
+                .keys()
+                .chain(legacy.keys())
+                .chain(user.keys())
+                .collect();
+            for provider in providers {
+                let models = catalog.models_for_provider(provider)?;
+                for (model, metadata) in models {
+                    if let Some(cost) = &metadata.cost {
+                        let fields = catalog_cost(cost);
+                        if !fields.is_empty() {
+                            live.entry(provider.clone())
+                                .or_default()
+                                .insert(model.to_owned(), Value::Object(fields));
+                        }
+                    }
+                }
+            }
+        }
+        let models_dev = merge_layers(&[&legacy, &live]);
         let pricing = serde_json::to_value(merge_layers(&[&litellm, &models_dev, &user]))
             .map_err(|_| "invalid pricing")?;
         Ok(if sources {
@@ -226,28 +279,113 @@ impl ControlPlane {
         })
     }
 
-    /// The operator's price record for a model (legacy `getPricingForModel`
-    /// over the override layer: the provider without case, the model as is).
-    pub(crate) async fn operator_model_pricing(
+    async fn operator_prices_for_provider(
+        &self,
+        provider: &str,
+    ) -> Result<Option<Map<String, Value>>, &'static str> {
+        let rows = self.0.database.operator_pricing().await?;
+        let Some((_, raw)) = rows.iter().find(|(name, _)| name == provider).or_else(|| {
+            rows.iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(provider))
+        }) else {
+            return Ok(None);
+        };
+        Ok(serde_json::from_str(raw).ok())
+    }
+
+    pub(super) async fn token_prices(
+        &self,
+        tenant: &str,
+        provider: &str,
+        model: &str,
+    ) -> Result<Option<crate::accounting::TokenPrices>, &'static str> {
+        let bundled = crate::catalog::bundled_catalog()?;
+        let mut result = bundled
+            .model(provider, model)?
+            .and_then(|model| model.cost)
+            .as_ref()
+            .map_or_else(Map::new, catalog_cost);
+        let mut source = "models.dev";
+        let mut apply = |fields: Map<String, Value>, layer| {
+            if !fields.is_empty() {
+                result.extend(fields);
+                source = layer;
+            }
+        };
+        let litellm = self.litellm_pricing(Some(provider)).await?;
+        let legacy = self.legacy_models_dev_pricing(Some(provider)).await?;
+        for (layer, name) in [(&*litellm, "litellm"), (&legacy, "models.dev")] {
+            if let Some(record) = provider_models(layer, provider)
+                .and_then(|models| model_record(models, model, None))
+            {
+                apply(token_fields(record), name);
+            }
+        }
+        if let Some(catalog) = self.live_pricing_catalog().await {
+            if let Some(cost) = catalog.model(provider, model)?.and_then(|model| model.cost) {
+                apply(catalog_cost(&cost), "models.dev");
+            }
+        }
+        if let Some(cost) = self
+            .provider_model_overrides()
+            .await?
+            .configured_model(tenant, provider, model)
+            .and_then(|model| model.cost.as_ref())
+        {
+            apply(catalog_cost(cost), "provider-model");
+        }
+        if let Some(record) = self
+            .operator_prices_for_provider(provider)
+            .await?
+            .as_ref()
+            .and_then(|models| model_record(models, model, None))
+        {
+            apply(token_fields(record), "dashboard-user");
+        }
+        if !result.contains_key("input") || !result.contains_key("output") {
+            return Ok(None);
+        }
+        let mut prices = crate::accounting::TokenPrices::from_record(&Value::Object(result))?;
+        prices.source = source;
+        Ok(Some(prices))
+    }
+
+    pub(super) async fn lookup_unit_price(
         &self,
         provider: &str,
         model: &str,
-    ) -> Result<Option<Map<String, Value>>, &'static str> {
-        let rows = self.0.database.operator_pricing().await?;
-        let lower = provider.to_lowercase();
-        let Some((_, raw)) = rows
-            .into_iter()
-            .find(|(candidate, _)| candidate.to_lowercase() == lower)
-        else {
-            return Ok(None);
+        fields: [&str; 2],
+    ) -> Result<Option<crate::native_usage::UnitPrice>, &'static str> {
+        let normalized = model.rsplit_once('/').map(|(_, name)| name);
+        let price = |models: Option<&Map<String, Value>>, source| {
+            let value = models
+                .and_then(|models| model_record(models, model, normalized))
+                .and_then(|record| {
+                    fields
+                        .iter()
+                        .filter_map(|field| record.get(*field))
+                        .find(|value| !value.is_null())
+                });
+            value
+                .map(|value| {
+                    value
+                        .as_f64()
+                        .filter(|price| price.is_finite() && *price >= 0.0)
+                        .map(|per_unit| crate::native_usage::UnitPrice { per_unit, source })
+                        .ok_or("invalid unit pricing")
+                })
+                .transpose()
         };
-        Ok(match serde_json::from_str::<Value>(&raw) {
-            Ok(Value::Object(mut models)) => match models.remove(model) {
-                Some(Value::Object(record)) => Some(record),
-                _ => None,
-            },
-            _ => None,
-        })
+        let user = self.operator_prices_for_provider(provider).await?;
+        if let Some(price) = price(user.as_ref(), "dashboard-user")? {
+            return Ok(Some(price));
+        }
+        let legacy = self.legacy_models_dev_pricing(Some(provider)).await?;
+        if let Some(price) = price(provider_models(&legacy, provider), "models.dev")? {
+            return Ok(Some(price));
+        }
+        let litellm = self.litellm_pricing(Some(provider)).await?;
+        price(provider_models(&litellm, provider), "litellm")
     }
 
     async fn update_pricing(&self, patch: Pricing, actor: &str) -> Result<Value, &'static str> {
@@ -354,6 +492,11 @@ macro_rules! pricing_admin {
         (control, actor)
     }};
 }
+
+#[path = "pricing_sync.rs"]
+mod sync;
+pub use sync::{delete_sync, get_sync, post_sync};
+pub(super) use sync::{PricingSyncCache, SOURCE as PRICING_SOURCE};
 
 fn failure(status: StatusCode, message: &str) -> Response {
     (status, Json(serde_json::json!({ "error": message }))).into_response()

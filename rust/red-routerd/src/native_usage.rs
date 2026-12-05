@@ -1792,7 +1792,7 @@ fn native_pricing_snapshot(
             serde_json::json!({
                 "currency": "USD",
                 "unit": "million-tokens",
-                "source": "models.dev",
+                "source": prices.source,
                 "capturedAtUnixMs": captured_at_unix_ms,
                 "input": prices.input,
                 "output": prices.output,
@@ -1967,6 +1967,7 @@ mod tests {
             reasoning: 0,
         };
         let prices = TokenPrices {
+            source: "models.dev",
             input: 2.0,
             output: 4.0,
             cache_read: 1.0,
@@ -2943,6 +2944,7 @@ mod tests {
             cache_creation: 0,
         };
         let prices = TokenPrices {
+            source: "models.dev",
             input: 2.0,
             output: 4.0,
             cache_read: 1.0,
@@ -3107,6 +3109,7 @@ mod tests {
             cache_creation: 0,
         };
         let prices = TokenPrices {
+            source: "models.dev",
             input: 20.0,
             output: 0.0,
             cache_read: 0.0,
