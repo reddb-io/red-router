@@ -15,9 +15,11 @@
 
 use super::quota_pools::{QuotaUnit, QuotaWindow};
 use super::*;
-use sqlx::AnyPool;
+use crate::storage::Database;
+use crate::usage_store::{Dialect, Query as DbQuery, Session, UsageRow};
 
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_quota_schedules (id TEXT PRIMARY KEY, pool_id TEXT NOT NULL, label TEXT, days TEXT NOT NULL, start_minute BIGINT NOT NULL, end_minute BIGINT NOT NULL, timezone TEXT, mode TEXT NOT NULL, reserves TEXT, budget_value REAL, budget_unit TEXT, budget_window TEXT NOT NULL, priority BIGINT NOT NULL, enabled BIGINT NOT NULL, created_at TEXT NOT NULL)";
+pub(crate) const CREATE_REMOTE: &str = "CREATE TABLE IF NOT EXISTS redrouter_quota_schedules (id TEXT PRIMARY KEY, pool_id TEXT NOT NULL, label TEXT, days TEXT NOT NULL, start_minute BIGINT NOT NULL, end_minute BIGINT NOT NULL, timezone TEXT, schedule_mode TEXT NOT NULL, reserves TEXT, budget_value REAL, budget_unit TEXT, budget_window TEXT NOT NULL, schedule_priority BIGINT NOT NULL, enabled BIGINT NOT NULL, created_stamp TEXT NOT NULL, active BIGINT NOT NULL)";
 pub(crate) const CREATE_POOL_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_quota_schedules_pool ON redrouter_quota_schedules (pool_id, enabled)";
 
 const STORAGE: &str = "quota schedule storage unavailable";
@@ -467,10 +469,10 @@ fn serialize_reserves(reserves: &[ReserveRule]) -> Option<String> {
 }
 
 /// Legacy `rowToSchedule`.
-fn decode(row: &sqlx::any::AnyRow) -> Result<Schedule, &'static str> {
-    let text = |name| row.try_get::<String, _>(name).map_err(|_| STORAGE);
-    let optional = |name| row.try_get::<Option<String>, _>(name).map_err(|_| STORAGE);
-    let budget_value: Option<f64> = row.try_get("budget_value").map_err(|_| STORAGE)?;
+fn decode(row: &UsageRow) -> Result<Schedule, &'static str> {
+    let text = |name| row.get::<String>(name).map_err(|_| STORAGE);
+    let optional = |name| row.get::<Option<String>>(name).map_err(|_| STORAGE);
+    let budget_value: Option<f64> = row.get("budget_value").map_err(|_| STORAGE)?;
     let budget_unit = optional("budget_unit")?.and_then(|unit| match unit.as_str() {
         "requests" => Some(QuotaUnit::Requests),
         "tokens" => Some(QuotaUnit::Tokens),
@@ -486,10 +488,10 @@ fn decode(row: &sqlx::any::AnyRow) -> Result<Schedule, &'static str> {
         pool_id: text("pool_id")?,
         label: optional("label")?,
         days: parse_days(&text("days")?),
-        start_minute: row.try_get("start_minute").map_err(|_| STORAGE)?,
-        end_minute: row.try_get("end_minute").map_err(|_| STORAGE)?,
+        start_minute: row.get("start_minute").map_err(|_| STORAGE)?,
+        end_minute: row.get("end_minute").map_err(|_| STORAGE)?,
         timezone: optional("timezone")?,
-        mode: if text("mode")? == "allow" {
+        mode: if text("schedule_mode")? == "allow" {
             ScheduleMode::Allow
         } else {
             ScheduleMode::Block
@@ -498,20 +500,40 @@ fn decode(row: &sqlx::any::AnyRow) -> Result<Schedule, &'static str> {
         budget_value,
         budget_unit,
         budget_window: QuotaWindow::parse(&text("budget_window")?).unwrap_or(QuotaWindow::Daily),
-        priority: row.try_get("priority").map_err(|_| STORAGE)?,
-        enabled: row.try_get::<i64, _>("enabled").map_err(|_| STORAGE)? == 1,
+        priority: row.get("schedule_priority").map_err(|_| STORAGE)?,
+        enabled: row.get::<i64>("enabled").map_err(|_| STORAGE)? == 1,
     })
 }
 
 const COLUMNS: &str = "id, pool_id, label, days, start_minute, end_minute, timezone, mode, reserves, budget_value, budget_unit, budget_window, priority, enabled";
 
 /// Legacy `listSchedules`: priority first, then id.
-pub(crate) async fn list(pool: &AnyPool, pool_id: &str) -> Result<Vec<Schedule>, &'static str> {
-    sqlx::query(&format!(
-        "SELECT {COLUMNS} FROM redrouter_quota_schedules WHERE pool_id = $1 ORDER BY priority DESC, id ASC"
+pub(crate) async fn list(pool: &Database, pool_id: &str) -> Result<Vec<Schedule>, &'static str> {
+    let mut db = Session::read(pool).await?;
+    let active = if db.dialect() == Dialect::Sqlite {
+        "1 = 1"
+    } else {
+        "active = 1"
+    };
+    let mode = if db.dialect() == Dialect::Sqlite {
+        "mode AS schedule_mode"
+    } else {
+        "schedule_mode"
+    };
+    let priority = if db.dialect() == Dialect::Sqlite {
+        "priority"
+    } else {
+        "schedule_priority"
+    };
+    let columns = COLUMNS.replace(", mode,", &format!(", {mode},")).replace(
+        ", priority,",
+        &format!(", {priority} AS schedule_priority,"),
+    );
+    DbQuery::new(format!(
+        "SELECT {columns} FROM redrouter_quota_schedules WHERE pool_id = $1 AND {active} ORDER BY {priority} DESC, id ASC"
     ))
     .bind(pool_id)
-    .fetch_all(pool)
+    .fetch_all(&mut db)
     .await
     .map_err(|_| STORAGE)?
     .iter()
@@ -521,7 +543,7 @@ pub(crate) async fn list(pool: &AnyPool, pool_id: &str) -> Result<Vec<Schedule>,
 
 /// Legacy `listEnabledSchedules`.
 pub(crate) async fn list_enabled(
-    pool: &AnyPool,
+    pool: &Database,
     pool_id: &str,
 ) -> Result<Vec<Schedule>, &'static str> {
     Ok(list(pool, pool_id)
@@ -552,33 +574,47 @@ fn new_id(now_ms: i64) -> Result<String, &'static str> {
     Ok(format!("sched-{time}-{suffix}"))
 }
 
-pub(crate) async fn insert_all(
-    connection: &mut sqlx::AnyConnection,
+async fn insert_all(
+    db: &mut Session,
     schedules: &[Schedule],
     created_at: &str,
 ) -> Result<(), &'static str> {
     for schedule in schedules {
         let budget = schedule.budget();
-        sqlx::query(&format!("INSERT INTO redrouter_quota_schedules ({COLUMNS}, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)"))
-            .bind(&schedule.id)
-            .bind(&schedule.pool_id)
-            .bind(schedule.label.as_deref())
-            .bind(serialize_days(&schedule.days))
-            .bind(schedule.start_minute)
-            .bind(schedule.end_minute)
-            .bind(schedule.timezone.as_deref())
-            .bind(match schedule.mode {
-                ScheduleMode::Allow => "allow",
-                ScheduleMode::Block => "block",
-            })
-            .bind(serialize_reserves(&schedule.reserves))
-            .bind(budget.map(|(value, _)| value))
-            .bind(budget.map(|(_, unit)| unit.as_str()))
-            .bind(schedule.budget_window.as_str())
-            .bind(schedule.priority)
-            .bind(i64::from(schedule.enabled))
-            .bind(created_at)
-            .execute(&mut *connection)
+        let bind = |sql: String| {
+            DbQuery::new(sql)
+                .bind(&schedule.id)
+                .bind(&schedule.pool_id)
+                .bind(schedule.label.as_deref())
+                .bind(serialize_days(&schedule.days))
+                .bind(schedule.start_minute)
+                .bind(schedule.end_minute)
+                .bind(schedule.timezone.as_deref())
+                .bind(match schedule.mode {
+                    ScheduleMode::Allow => "allow",
+                    ScheduleMode::Block => "block",
+                })
+                .bind(serialize_reserves(&schedule.reserves))
+                .bind(budget.map(|(value, _)| value))
+                .bind(budget.map(|(_, unit)| unit.as_str()))
+                .bind(schedule.budget_window.as_str())
+                .bind(schedule.priority)
+                .bind(i64::from(schedule.enabled))
+                .bind(created_at)
+        };
+        let sql = if db.dialect() == Dialect::Sqlite {
+            format!("INSERT INTO redrouter_quota_schedules ({COLUMNS},created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)")
+        } else {
+            let revived = bind("UPDATE redrouter_quota_schedules SET label=$3,days=$4,start_minute=$5,end_minute=$6,timezone=$7,schedule_mode=$8,reserves=$9,budget_value=$10,budget_unit=$11,budget_window=$12,schedule_priority=$13,enabled=$14,created_stamp=$15,active=1 WHERE id=$1 AND pool_id=$2 AND active=0".to_owned())
+                .execute(db)
+                .await?;
+            if revived == 1 {
+                continue;
+            }
+            format!("INSERT INTO redrouter_quota_schedules ({},created_stamp,active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,1)", COLUMNS.replace(", mode,", ", schedule_mode,").replace(", priority,", ", schedule_priority,"))
+        };
+        bind(sql)
+            .execute(db)
             .await
             .map_err(|_| "quota schedule already exists")?;
     }
@@ -587,7 +623,7 @@ pub(crate) async fn insert_all(
 
 /// Legacy `replaceSchedules`: the pool's schedules, replaced at once.
 pub(crate) async fn replace(
-    pool: &AnyPool,
+    pool: &Database,
     pool_id: &str,
     mut schedules: Vec<Schedule>,
     now_ms: i64,
@@ -598,29 +634,30 @@ pub(crate) async fn replace(
         }
     }
     let mut transaction = super::quota_pools::begin(pool).await?;
-    sqlx::query("DELETE FROM redrouter_quota_schedules WHERE pool_id = $1")
-        .bind(pool_id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|_| STORAGE)?;
+    if !super::quota_pools::fence_pool(&mut transaction, pool_id).await? {
+        return Err(STORAGE);
+    }
+    delete_for_pool(&mut transaction, pool_id).await?;
     insert_all(
         &mut transaction,
         &schedules,
         &webhooks::iso_timestamp(now_ms),
     )
     .await?;
-    transaction.commit().await.map_err(|_| STORAGE)?;
+    transaction.finish(true).await.map_err(|_| STORAGE)?;
     list(pool, pool_id).await
 }
 
 /// Legacy `deleteSchedulesForPool`.
-pub(crate) async fn delete_for_pool(
-    connection: &mut sqlx::AnyConnection,
-    pool_id: &str,
-) -> Result<(), &'static str> {
-    sqlx::query("DELETE FROM redrouter_quota_schedules WHERE pool_id = $1")
+pub(crate) async fn delete_for_pool(db: &mut Session, pool_id: &str) -> Result<(), &'static str> {
+    let sql = if db.dialect() == Dialect::Sqlite {
+        "DELETE FROM redrouter_quota_schedules WHERE pool_id=$1"
+    } else {
+        "UPDATE redrouter_quota_schedules SET active=0 WHERE pool_id=$1 AND active=1"
+    };
+    DbQuery::new(sql)
         .bind(pool_id)
-        .execute(connection)
+        .execute(db)
         .await
         .map_err(|_| STORAGE)?;
     Ok(())

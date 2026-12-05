@@ -399,6 +399,7 @@ pub(crate) enum Param {
     Text(Option<String>),
     Bytes(Vec<u8>),
     Int(Option<i64>),
+    Float(Option<f64>),
 }
 impl From<Option<String>> for Param {
     fn from(value: Option<String>) -> Self {
@@ -441,6 +442,18 @@ impl From<Option<i64>> for Param {
     }
 }
 
+impl From<f64> for Param {
+    fn from(value: f64) -> Self {
+        Self::Float(Some(value))
+    }
+}
+
+impl From<Option<f64>> for Param {
+    fn from(value: Option<f64>) -> Self {
+        Self::Float(value)
+    }
+}
+
 pub(crate) struct Query {
     sql: String,
     params: Vec<Param>,
@@ -472,6 +485,7 @@ impl Query {
                 .into_iter()
                 .map(|p| match p {
                     Param::Int(Some(v)) => Value::Int(v),
+                    Param::Float(Some(v)) => Value::Float(v),
                     Param::Text(Some(v)) => Value::Text(v),
                     Param::Bytes(v) => Value::Bytes(v),
                     _ => Value::Null,
@@ -494,6 +508,7 @@ impl Query {
                 Param::Text(v) => query.bind(v),
                 Param::Bytes(v) => query.bind(v),
                 Param::Int(v) => query.bind(v),
+                Param::Float(v) => query.bind(v),
             };
         }
         if read {
@@ -567,6 +582,15 @@ impl Field for i64 {
             Some(*n)
         } else {
             None
+        }
+    }
+}
+impl Field for f64 {
+    fn decode_red(value: &ValueOut) -> Option<Self> {
+        match value {
+            ValueOut::Float(value) => Some(*value),
+            ValueOut::Integer(value) => Some(*value as f64),
+            _ => None,
         }
     }
 }

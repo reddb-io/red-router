@@ -1100,6 +1100,10 @@ impl Database {
                 db.remote_schema_query(provider_node_binding_storage::CREATE)
                     .await?;
                 db.remote_schema_query(CREATE_PROVIDER_OAUTH_STATUS).await?;
+                for statement in crate::control_plane::quota_pools::REMOTE_SCHEMA {
+                    db.remote_schema_query(statement).await?;
+                }
+                crate::control_plane::quota_pools::seed_remote(&db).await?;
                 for statement in crate::control_plane::proxy_registry::REMOTE_SCHEMA {
                     db.remote_schema_query(statement).await?;
                 }
@@ -1397,6 +1401,16 @@ impl Database {
                         .execute(&pool)
                         .await
                         .map_err(|_| "cannot initialize files")?;
+                }
+                if backend == Backend::Postgres {
+                    for statement in crate::control_plane::quota_pools::REMOTE_SCHEMA {
+                        let sql = statement.replace(" REAL", " DOUBLE PRECISION");
+                        sqlx::query(&sql)
+                            .execute(&pool)
+                            .await
+                            .map_err(|_| "cannot initialize quota pools")?;
+                    }
+                    crate::control_plane::quota_pools::seed_remote(&Self::Sql(pool.clone())).await?;
                 }
                 if backend == Backend::Postgres {
                     for statement in crate::control_plane::proxy_registry::REMOTE_SCHEMA {

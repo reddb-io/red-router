@@ -32,7 +32,8 @@
 use super::quota_schedules;
 use super::quota_share;
 use super::*;
-use sqlx::AnyPool;
+use crate::storage::Database;
+use crate::usage_store::{Dialect, Query as DbQuery, Session, UsageRow};
 
 pub(crate) const CREATE_GROUPS: &str = "CREATE TABLE IF NOT EXISTS redrouter_quota_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL)";
 /// Legacy migration 088 seeds the default group every pool falls back to.
@@ -48,6 +49,61 @@ pub(crate) const CREATE_CONSUMPTION_TIME_INDEX: &str = "CREATE INDEX IF NOT EXIS
 pub(crate) const CREATE_MODEL_CAPS: &str = "CREATE TABLE IF NOT EXISTS redrouter_quota_model_caps (pool_id TEXT NOT NULL, api_key_id TEXT NOT NULL, model TEXT NOT NULL, cap_value REAL NOT NULL, cap_unit TEXT NOT NULL, PRIMARY KEY (pool_id, api_key_id, model))";
 
 /// Legacy default group (`group-demo`), protected from deletion.
+// RedDB reserves created_at/updated_at and uses a single primary key.
+// Keep the original SQLite schema readable by the legacy cutover import.
+pub(crate) const REMOTE_SCHEMA: &[&str] = &[
+    "CREATE TABLE IF NOT EXISTS redrouter_quota_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_stamp TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS redrouter_quota_pools (id TEXT PRIMARY KEY, connection_id TEXT NOT NULL, name TEXT NOT NULL, group_id TEXT NOT NULL, created_stamp TEXT NOT NULL, active BIGINT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS redrouter_quota_pool_connections (record_id TEXT PRIMARY KEY, pool_id TEXT NOT NULL, connection_id TEXT NOT NULL, position BIGINT NOT NULL, active BIGINT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS redrouter_quota_pool_connections_scope ON redrouter_quota_pool_connections (pool_id,active,position)",
+    "CREATE TABLE IF NOT EXISTS redrouter_quota_allocations (record_id TEXT PRIMARY KEY, pool_id TEXT NOT NULL, api_key_id TEXT NOT NULL, allocation_weight REAL NOT NULL, cap_value REAL, cap_unit TEXT, allocation_policy TEXT NOT NULL, position BIGINT NOT NULL, assigned_stamp TEXT NOT NULL, active BIGINT NOT NULL)",
+    CREATE_ALLOCATIONS_KEY_INDEX,
+    "CREATE INDEX IF NOT EXISTS redrouter_quota_allocations_pool ON redrouter_quota_allocations (pool_id,active,position)",
+    "CREATE TABLE IF NOT EXISTS redrouter_quota_plans (connection_id TEXT PRIMARY KEY, provider TEXT NOT NULL, dimensions_json TEXT NOT NULL, source TEXT NOT NULL, updated_stamp TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS redrouter_quota_consumption (record_id TEXT PRIMARY KEY, pool_id TEXT NOT NULL, api_key_id TEXT NOT NULL, dimension_key TEXT NOT NULL, bucket_index BIGINT NOT NULL, consumed REAL NOT NULL, updated_at_unix_ms BIGINT NOT NULL)",
+    CREATE_CONSUMPTION_DIMENSION_INDEX,
+    CREATE_CONSUMPTION_TIME_INDEX,
+    "CREATE INDEX IF NOT EXISTS redrouter_quota_consumption_log ON redrouter_quota_consumption (pool_id,updated_at_unix_ms)",
+    "CREATE TABLE IF NOT EXISTS redrouter_quota_model_caps (record_id TEXT PRIMARY KEY, pool_id TEXT NOT NULL, api_key_id TEXT NOT NULL, model TEXT NOT NULL, cap_value REAL NOT NULL, cap_unit TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS redrouter_quota_model_caps_scope ON redrouter_quota_model_caps (pool_id,api_key_id,model)",
+    quota_schedules::CREATE_REMOTE,
+    quota_schedules::CREATE_POOL_INDEX,
+    quota_share::CREATE_KEY_SCOPES,
+];
+
+pub(crate) async fn seed_remote(db: &Database) -> Result<(), &'static str> {
+    let mut session = Session::read(db).await?;
+    DbQuery::new("INSERT INTO redrouter_quota_groups (id,name,created_stamp) VALUES ('group-demo','GroupDemo',$1) ON CONFLICT (id) DO NOTHING")
+        .bind(now_iso()?)
+        .execute(&mut session)
+        .await?;
+    Ok(())
+}
+
+fn created_column(dialect: Dialect) -> &'static str {
+    if dialect == Dialect::Sqlite {
+        "created_at"
+    } else {
+        "created_stamp"
+    }
+}
+
+fn active_filter(dialect: Dialect) -> &'static str {
+    if dialect == Dialect::Sqlite {
+        "1 = 1"
+    } else {
+        "active = 1"
+    }
+}
+
+fn stable_key(parts: &[&str]) -> String {
+    parts
+        .iter()
+        .map(|part| format!("{}:{part}", part.len()))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 pub(crate) const DEFAULT_GROUP: &str = "group-demo";
 const STORAGE: &str = "quota pool storage unavailable";
 const MAX_NAME_CHARS: usize = 120;
@@ -659,43 +715,64 @@ pub(crate) fn parse_update(body: &[u8]) -> Result<PoolUpdate, ()> {
 // Store
 // ---------------------------------------------------------------------------
 
-fn decode_allocation(row: &sqlx::any::AnyRow) -> Result<(String, Allocation), &'static str> {
-    let text = |name| row.try_get::<String, _>(name).map_err(|_| STORAGE);
-    let cap_value: Option<f64> = row.try_get("cap_value").map_err(|_| STORAGE)?;
-    let cap_unit: Option<String> = row.try_get("cap_unit").map_err(|_| STORAGE)?;
+fn decode_allocation(row: &UsageRow) -> Result<(String, Allocation), &'static str> {
+    let text = |name| row.get::<String>(name).map_err(|_| STORAGE);
+    let cap_value: Option<f64> = row.get("cap_value").map_err(|_| STORAGE)?;
+    let cap_unit: Option<String> = row.get("cap_unit").map_err(|_| STORAGE)?;
     Ok((
         text("pool_id")?,
         Allocation {
             api_key_id: text("api_key_id")?,
-            weight: row.try_get("weight").map_err(|_| STORAGE)?,
+            weight: row.get("allocation_weight").map_err(|_| STORAGE)?,
             cap_value,
             cap_unit: cap_unit.as_deref().and_then(QuotaUnit::parse),
-            policy: Policy::parse_or_hard(&text("policy")?),
+            policy: Policy::parse_or_hard(&text("allocation_policy")?),
         },
     ))
 }
 
-const POOL_COLUMNS: &str = "id, connection_id, name, group_id, created_at";
+const POOL_COLUMNS: &str = "id, connection_id, name, group_id";
 
 /// Legacy `batchBuildPools`.
-async fn build_pools(
-    pool: &AnyPool,
-    rows: Vec<sqlx::any::AnyRow>,
-) -> Result<Vec<PoolView>, &'static str> {
+async fn build_pools(pool: &Database, rows: Vec<UsageRow>) -> Result<Vec<PoolView>, &'static str> {
     let mut views = Vec::with_capacity(rows.len());
     for row in rows {
-        let text = |name| row.try_get::<String, _>(name).map_err(|_| STORAGE);
+        let text = |name| row.get::<String>(name).map_err(|_| STORAGE);
         let id = text("id")?;
         let connection_id = text("connection_id")?;
         let group_id = text("group_id")?;
-        let connections: Vec<String> = sqlx::query_scalar("SELECT connection_id FROM redrouter_quota_pool_connections WHERE pool_id = $1 ORDER BY position, rowid")
+        let dialect = Dialect::of(pool)?;
+        let active = active_filter(dialect);
+        let member_tie = if dialect == Dialect::Sqlite {
+            "rowid"
+        } else {
+            "connection_id"
+        };
+        let connections = DbQuery::new(format!("SELECT connection_id FROM redrouter_quota_pool_connections WHERE pool_id = $1 AND {active} ORDER BY position, {member_tie}"))
             .bind(&id)
-            .fetch_all(pool)
-            .await
-            .map_err(|_| STORAGE)?;
-        let allocations = sqlx::query("SELECT pool_id, api_key_id, weight, cap_value, cap_unit, policy FROM redrouter_quota_allocations WHERE pool_id = $1 ORDER BY rowid")
+            .fetch_all(&mut Session::read(pool).await?)
+            .await?
+            .iter()
+            .map(|row| row.get::<String>("connection_id"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let order = if dialect == Dialect::Sqlite {
+            "rowid"
+        } else {
+            "position, api_key_id"
+        };
+        let policy = if dialect == Dialect::Sqlite {
+            "policy AS allocation_policy"
+        } else {
+            "allocation_policy"
+        };
+        let weight = if dialect == Dialect::Sqlite {
+            "weight AS allocation_weight"
+        } else {
+            "allocation_weight"
+        };
+        let allocations = DbQuery::new(format!("SELECT pool_id, api_key_id, {weight}, cap_value, cap_unit, {policy} FROM redrouter_quota_allocations WHERE pool_id = $1 AND {active} ORDER BY {order}"))
             .bind(&id)
-            .fetch_all(pool)
+            .fetch_all(&mut Session::read(pool).await?)
             .await
             .map_err(|_| STORAGE)?
             .iter()
@@ -723,82 +800,131 @@ async fn build_pools(
 }
 
 pub(crate) async fn list_pools(
-    pool: &AnyPool,
+    pool: &Database,
     limit: Option<i64>,
     offset: i64,
 ) -> Result<(Vec<PoolView>, i64), &'static str> {
+    let dialect = Dialect::of(pool)?;
+    let created = created_column(dialect);
+    let active = active_filter(dialect);
+    let tie = if dialect == Dialect::Sqlite {
+        "rowid"
+    } else {
+        "id"
+    };
+    let select = format!("SELECT {POOL_COLUMNS}, {created} AS created_at FROM redrouter_quota_pools WHERE {active} ORDER BY {created}, {tie}");
     let rows = match limit {
-        Some(limit) => sqlx::query(&format!("SELECT {POOL_COLUMNS} FROM redrouter_quota_pools ORDER BY created_at, rowid LIMIT $1 OFFSET $2"))
-            .bind(limit)
-            .bind(offset.max(0))
-            .fetch_all(pool)
-            .await,
-        None => sqlx::query(&format!("SELECT {POOL_COLUMNS} FROM redrouter_quota_pools ORDER BY created_at, rowid"))
-            .fetch_all(pool)
-            .await,
+        Some(limit) => {
+            DbQuery::new(format!("{select} LIMIT $1 OFFSET $2"))
+                .bind(limit)
+                .bind(offset.max(0))
+                .fetch_all(&mut Session::read(pool).await?)
+                .await
+        }
+        None => {
+            DbQuery::new(select)
+                .fetch_all(&mut Session::read(pool).await?)
+                .await
+        }
     }
     .map_err(|_| STORAGE)?;
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_quota_pools")
-        .fetch_one(pool)
-        .await
-        .map_err(|_| STORAGE)?;
+    let total = DbQuery::new(format!(
+        "SELECT COUNT(*) AS total FROM redrouter_quota_pools WHERE {active}"
+    ))
+    .fetch_one(&mut Session::read(pool).await?)
+    .await?
+    .get("total")?;
     Ok((build_pools(pool, rows).await?, total))
 }
 
-pub(crate) async fn get_pool(pool: &AnyPool, id: &str) -> Result<Option<PoolView>, &'static str> {
-    let rows = sqlx::query(&format!(
-        "SELECT {POOL_COLUMNS} FROM redrouter_quota_pools WHERE id = $1"
+pub(crate) async fn get_pool(pool: &Database, id: &str) -> Result<Option<PoolView>, &'static str> {
+    let dialect = Dialect::of(pool)?;
+    let rows = DbQuery::new(format!(
+        "SELECT {POOL_COLUMNS}, {} AS created_at FROM redrouter_quota_pools WHERE id = $1 AND {}",
+        created_column(dialect),
+        active_filter(dialect),
     ))
     .bind(id)
-    .fetch_all(pool)
+    .fetch_all(&mut Session::read(pool).await?)
     .await
     .map_err(|_| STORAGE)?;
     Ok(build_pools(pool, rows).await?.into_iter().next())
 }
 
 async fn write_members(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Any>,
+    db: &mut Session,
     pool_id: &str,
     members: &[String],
 ) -> Result<(), &'static str> {
     for (position, connection_id) in members.iter().enumerate() {
-        sqlx::query("INSERT INTO redrouter_quota_pool_connections (pool_id, connection_id, position) VALUES ($1, $2, $3) ON CONFLICT (pool_id, connection_id) DO NOTHING")
-            .bind(pool_id)
-            .bind(connection_id)
-            .bind(i64::try_from(position).map_err(|_| STORAGE)?)
-            .execute(&mut **transaction)
-            .await
-            .map_err(|_| STORAGE)?;
+        let position = i64::try_from(position).map_err(|_| STORAGE)?;
+        if db.dialect() == Dialect::Sqlite {
+            DbQuery::new("INSERT INTO redrouter_quota_pool_connections (pool_id,connection_id,position) VALUES ($1,$2,$3) ON CONFLICT (pool_id,connection_id) DO NOTHING")
+                .bind(pool_id).bind(connection_id).bind(position).execute(db).await?;
+        } else {
+            DbQuery::new("INSERT INTO redrouter_quota_pool_connections (record_id,pool_id,connection_id,position,active) VALUES ($1,$2,$3,$4,1) ON CONFLICT (record_id) DO UPDATE SET position=$4,active=1")
+                .bind(stable_key(&[pool_id,connection_id])).bind(pool_id).bind(connection_id).bind(position).execute(db).await?;
+        }
     }
     Ok(())
 }
 
 async fn write_allocations(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Any>,
+    db: &mut Session,
     pool_id: &str,
     allocations: &[Allocation],
+    stamp: &str,
 ) -> Result<(), &'static str> {
-    for allocation in allocations {
-        sqlx::query("INSERT INTO redrouter_quota_allocations (pool_id, api_key_id, weight, cap_value, cap_unit, policy) VALUES ($1, $2, $3, $4, $5, $6)")
-            .bind(pool_id)
-            .bind(&allocation.api_key_id)
-            .bind(allocation.weight)
-            .bind(allocation.cap_value)
-            .bind(allocation.cap_unit.map(QuotaUnit::as_str))
-            .bind(allocation.policy.as_str())
-            .execute(&mut **transaction)
-            .await
-            .map_err(|_| STORAGE)?;
+    for (position, allocation) in allocations.iter().enumerate() {
+        let base = |sql| {
+            DbQuery::new(sql)
+                .bind(pool_id)
+                .bind(&allocation.api_key_id)
+                .bind(allocation.weight)
+                .bind(allocation.cap_value)
+                .bind(allocation.cap_unit.map(QuotaUnit::as_str))
+                .bind(allocation.policy.as_str())
+        };
+        let query = if db.dialect() == Dialect::Sqlite {
+            base("INSERT INTO redrouter_quota_allocations (pool_id,api_key_id,weight,cap_value,cap_unit,policy) VALUES ($1,$2,$3,$4,$5,$6)")
+        } else {
+            base("INSERT INTO redrouter_quota_allocations (pool_id,api_key_id,allocation_weight,cap_value,cap_unit,allocation_policy,record_id,position,assigned_stamp,active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,1) ON CONFLICT (record_id) DO UPDATE SET allocation_weight=$3,cap_value=$4,cap_unit=$5,allocation_policy=$6,position=$8,assigned_stamp=$9,active=1")
+                .bind(stable_key(&[pool_id,&allocation.api_key_id]))
+                .bind(i64::try_from(position).map_err(|_| STORAGE)?)
+                .bind(stamp)
+        };
+        query.execute(db).await?;
     }
     Ok(())
 }
 
-pub(crate) async fn begin(
-    pool: &AnyPool,
-) -> Result<sqlx::Transaction<'static, sqlx::Any>, &'static str> {
-    pool.begin_with("BEGIN IMMEDIATE")
-        .await
-        .map_err(|_| STORAGE)
+pub(crate) async fn begin(pool: &Database) -> Result<Session, &'static str> {
+    Session::begin_unlocked(pool).await.map_err(|_| STORAGE)
+}
+
+pub(crate) async fn fence_pool(db: &mut Session, id: &str) -> Result<bool, &'static str> {
+    let filter = active_filter(db.dialect());
+    let matched = DbQuery::new(format!(
+        "UPDATE redrouter_quota_pools SET name=name WHERE id=$1 AND {filter}"
+    ))
+    .bind(id)
+    .execute(db)
+    .await?;
+    Ok(matched == 1)
+}
+
+async fn clear_rows(
+    db: &mut Session,
+    table: &'static str,
+    pool_id: &str,
+) -> Result<(), &'static str> {
+    let sql = if db.dialect() == Dialect::Sqlite {
+        format!("DELETE FROM {table} WHERE pool_id=$1")
+    } else {
+        format!("UPDATE {table} SET active=0 WHERE pool_id=$1 AND active=1")
+    };
+    DbQuery::new(sql).bind(pool_id).execute(db).await?;
+    Ok(())
 }
 
 /// A pool write the caller may answer as a client error.
@@ -844,7 +970,7 @@ fn assert_single_provider(
 
 /// Legacy `createPool`: the first member is the primary connection.
 pub(crate) async fn create_pool(
-    pool: &AnyPool,
+    pool: &Database,
     input: &PoolCreate,
     providers: &HashMap<String, String>,
     id: &str,
@@ -867,77 +993,99 @@ pub(crate) async fn create_pool(
         .filter(|group| !group.is_empty())
         .unwrap_or_else(|| DEFAULT_GROUP.to_owned());
     let mut transaction = begin(pool).await?;
-    sqlx::query("INSERT INTO redrouter_quota_pools (id, connection_id, name, group_id, created_at) VALUES ($1, $2, $3, $4, $5)")
+    let sql = if transaction.dialect() == Dialect::Sqlite {
+        "INSERT INTO redrouter_quota_pools (id,connection_id,name,group_id,created_at) VALUES ($1,$2,$3,$4,$5)"
+    } else {
+        "INSERT INTO redrouter_quota_pools (id,connection_id,name,group_id,created_stamp,active) VALUES ($1,$2,$3,$4,$5,1)"
+    };
+    DbQuery::new(sql)
         .bind(id)
         .bind(&members[0])
         .bind(&input.name)
         .bind(&group_id)
         .bind(created_at)
-        .execute(&mut *transaction)
+        .execute(&mut transaction)
         .await
         .map_err(|_| STORAGE)?;
     write_members(&mut transaction, id, &members).await?;
-    write_allocations(&mut transaction, id, &input.allocations).await?;
-    transaction.commit().await.map_err(|_| STORAGE)?;
+    write_allocations(&mut transaction, id, &input.allocations, created_at).await?;
+    transaction.finish(true).await.map_err(|_| STORAGE)?;
     get_pool(pool, id).await?.ok_or(PoolError::Storage(STORAGE))
 }
 
 /// Legacy `updatePool`: present fields replace the stored ones; new members
 /// replace the membership and move the primary to the first of them.
 pub(crate) async fn update_pool(
-    pool: &AnyPool,
+    pool: &Database,
     id: &str,
     input: &PoolUpdate,
     providers: &HashMap<String, String>,
 ) -> Result<PoolView, PoolError> {
-    if get_pool(pool, id).await?.is_none() {
-        return Err(PoolError::NotFound);
-    }
     if let Some(members) = input.connection_ids.as_ref().filter(|ids| ids.len() > 1) {
         assert_single_provider(members, providers)?;
     }
     let mut transaction = begin(pool).await?;
+    if !fence_pool(&mut transaction, id).await? {
+        return Err(PoolError::NotFound);
+    }
+    let previous = if input.exclusive.is_some() {
+        let active = active_filter(transaction.dialect());
+        DbQuery::new(format!(
+            "SELECT api_key_id FROM redrouter_quota_allocations WHERE pool_id=$1 AND {active}"
+        ))
+        .bind(id)
+        .fetch_all(&mut transaction)
+        .await?
+        .iter()
+        .map(|row| row.get::<String>("api_key_id"))
+        .collect::<Result<Vec<_>, _>>()?
+    } else {
+        Vec::new()
+    };
     if let Some(name) = &input.name {
-        sqlx::query("UPDATE redrouter_quota_pools SET name = $1 WHERE id = $2")
+        DbQuery::new("UPDATE redrouter_quota_pools SET name = $1 WHERE id = $2")
             .bind(name)
             .bind(id)
-            .execute(&mut *transaction)
+            .execute(&mut transaction)
             .await
             .map_err(|_| STORAGE)?;
     }
     if let Some(group_id) = &input.group_id {
-        sqlx::query("UPDATE redrouter_quota_pools SET group_id = $1 WHERE id = $2")
+        DbQuery::new("UPDATE redrouter_quota_pools SET group_id = $1 WHERE id = $2")
             .bind(group_id)
             .bind(id)
-            .execute(&mut *transaction)
+            .execute(&mut transaction)
             .await
             .map_err(|_| STORAGE)?;
     }
     if let Some(members) = input.connection_ids.as_ref().filter(|ids| !ids.is_empty()) {
-        sqlx::query("DELETE FROM redrouter_quota_pool_connections WHERE pool_id = $1")
-            .bind(id)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|_| STORAGE)?;
+        clear_rows(&mut transaction, "redrouter_quota_pool_connections", id).await?;
         // Legacy `updatePool`: new members drop the pool's schedules.
         quota_schedules::delete_for_pool(&mut transaction, id).await?;
         write_members(&mut transaction, id, members).await?;
-        sqlx::query("UPDATE redrouter_quota_pools SET connection_id = $1 WHERE id = $2")
+        DbQuery::new("UPDATE redrouter_quota_pools SET connection_id = $1 WHERE id = $2")
             .bind(&members[0])
             .bind(id)
-            .execute(&mut *transaction)
+            .execute(&mut transaction)
             .await
             .map_err(|_| STORAGE)?;
     }
     if let Some(allocations) = &input.allocations {
-        sqlx::query("DELETE FROM redrouter_quota_allocations WHERE pool_id = $1")
-            .bind(id)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|_| STORAGE)?;
-        write_allocations(&mut transaction, id, allocations).await?;
+        clear_rows(&mut transaction, "redrouter_quota_allocations", id).await?;
+        write_allocations(&mut transaction, id, allocations, &now_iso()?).await?;
     }
-    transaction.commit().await.map_err(|_| STORAGE)?;
+    if let Some(exclusive) = input.exclusive {
+        let next: Vec<String> = input
+            .allocations
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(|allocation| allocation.api_key_id.clone())
+            .collect();
+        quota_share::reconcile_exclusivity(&mut transaction, id, &previous, &next, exclusive)
+            .await?;
+    }
+    transaction.finish(true).await.map_err(|_| STORAGE)?;
     get_pool(pool, id).await?.ok_or(PoolError::NotFound)
 }
 
@@ -952,7 +1100,7 @@ fn allocation_fingerprint(allocations: &[Allocation]) -> Vec<Allocation> {
 /// brought to the given members and allocations. Answers the pool and
 /// whether it was created or updated.
 pub(crate) async fn ensure_pool(
-    pool: &AnyPool,
+    pool: &Database,
     input: &PoolCreate,
     providers: &HashMap<String, String>,
     id: &str,
@@ -999,40 +1147,60 @@ pub(crate) async fn ensure_pool(
 }
 
 /// Legacy `deletePool`: the pool, its members and its allocations.
-pub(crate) async fn delete_pool(pool: &AnyPool, id: &str) -> Result<bool, &'static str> {
+pub(crate) async fn delete_pool(pool: &Database, id: &str) -> Result<bool, &'static str> {
     let mut transaction = begin(pool).await?;
-    for statement in [
-        "DELETE FROM redrouter_quota_pool_connections WHERE pool_id = $1",
-        "DELETE FROM redrouter_quota_allocations WHERE pool_id = $1",
-        "DELETE FROM redrouter_quota_model_caps WHERE pool_id = $1",
-        "DELETE FROM redrouter_quota_schedules WHERE pool_id = $1",
-    ] {
-        sqlx::query(statement)
-            .bind(id)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|_| STORAGE)?;
+    if !fence_pool(&mut transaction, id).await? {
+        transaction.finish(true).await?;
+        return Ok(false);
     }
-    // Legacy: the pool leaves every key's `allowed_quotas`.
+    for table in [
+        "redrouter_quota_pool_connections",
+        "redrouter_quota_allocations",
+    ] {
+        clear_rows(&mut transaction, table, id).await?;
+    }
+    quota_schedules::delete_for_pool(&mut transaction, id).await?;
     quota_share::prune_pool(&mut transaction, id).await?;
-    let deleted = sqlx::query("DELETE FROM redrouter_quota_pools WHERE id = $1")
-        .bind(id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|_| STORAGE)?
-        .rows_affected();
-    transaction.commit().await.map_err(|_| STORAGE)?;
+    let sql = if transaction.dialect() == Dialect::Sqlite {
+        DbQuery::new("DELETE FROM redrouter_quota_model_caps WHERE pool_id=$1")
+            .bind(id)
+            .execute(&mut transaction)
+            .await?;
+        "DELETE FROM redrouter_quota_pools WHERE id=$1"
+    } else {
+        // The archived pool id is never reused. Histories remain queryable.
+        "UPDATE redrouter_quota_pools SET active=0 WHERE id=$1 AND active=1"
+    };
+    let deleted = DbQuery::new(sql).bind(id).execute(&mut transaction).await?;
+    transaction.finish(true).await?;
     Ok(deleted == 1)
 }
 
 /// Legacy `listAllocationsForApiKey`.
 pub(crate) async fn allocations_for_key(
-    pool: &AnyPool,
+    pool: &Database,
     api_key_id: &str,
 ) -> Result<Vec<(String, Allocation)>, &'static str> {
-    sqlx::query("SELECT pool_id, api_key_id, weight, cap_value, cap_unit, policy FROM redrouter_quota_allocations WHERE api_key_id = $1 ORDER BY rowid")
+    let dialect = Dialect::of(pool)?;
+    let filter = active_filter(dialect);
+    let order = if dialect == Dialect::Sqlite {
+        "rowid"
+    } else {
+        "assigned_stamp, pool_id"
+    };
+    let policy = if dialect == Dialect::Sqlite {
+        "policy AS allocation_policy"
+    } else {
+        "allocation_policy"
+    };
+    let weight = if dialect == Dialect::Sqlite {
+        "weight AS allocation_weight"
+    } else {
+        "allocation_weight"
+    };
+    DbQuery::new(format!("SELECT pool_id, api_key_id, {weight}, cap_value, cap_unit, {policy} FROM redrouter_quota_allocations WHERE api_key_id = $1 AND {filter} ORDER BY {order}"))
         .bind(api_key_id)
-        .fetch_all(pool)
+        .fetch_all(&mut Session::read(pool).await?)
         .await
         .map_err(|_| STORAGE)?
         .iter()
@@ -1042,8 +1210,8 @@ pub(crate) async fn allocations_for_key(
 
 // Groups (legacy `db/quotaGroups.ts`).
 
-fn decode_group(row: &sqlx::any::AnyRow) -> Result<GroupView, &'static str> {
-    let text = |name| row.try_get::<String, _>(name).map_err(|_| STORAGE);
+fn decode_group(row: &UsageRow) -> Result<GroupView, &'static str> {
+    let text = |name| row.get::<String>(name).map_err(|_| STORAGE);
     Ok(GroupView {
         id: text("id")?,
         name: text("name")?,
@@ -1051,11 +1219,16 @@ fn decode_group(row: &sqlx::any::AnyRow) -> Result<GroupView, &'static str> {
     })
 }
 
-pub(crate) async fn list_groups(pool: &AnyPool) -> Result<Vec<GroupView>, &'static str> {
-    sqlx::query(
-        "SELECT id, name, created_at FROM redrouter_quota_groups ORDER BY created_at, rowid",
-    )
-    .fetch_all(pool)
+pub(crate) async fn list_groups(pool: &Database) -> Result<Vec<GroupView>, &'static str> {
+    let dialect = Dialect::of(pool)?;
+    let created = created_column(dialect);
+    let tie = if dialect == Dialect::Sqlite {
+        "rowid"
+    } else {
+        "id"
+    };
+    DbQuery::new(format!("SELECT id, name, {created} AS created_at FROM redrouter_quota_groups ORDER BY {created}, {tie}"))
+    .fetch_all(&mut Session::read(pool).await?)
     .await
     .map_err(|_| STORAGE)?
     .iter()
@@ -1063,30 +1236,39 @@ pub(crate) async fn list_groups(pool: &AnyPool) -> Result<Vec<GroupView>, &'stat
     .collect()
 }
 
-pub(crate) async fn get_group(pool: &AnyPool, id: &str) -> Result<Option<GroupView>, &'static str> {
-    sqlx::query("SELECT id, name, created_at FROM redrouter_quota_groups WHERE id = $1")
-        .bind(id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|_| STORAGE)?
-        .as_ref()
-        .map(decode_group)
-        .transpose()
+pub(crate) async fn get_group(
+    pool: &Database,
+    id: &str,
+) -> Result<Option<GroupView>, &'static str> {
+    DbQuery::new(format!(
+        "SELECT id, name, {} AS created_at FROM redrouter_quota_groups WHERE id = $1",
+        created_column(Dialect::of(pool)?)
+    ))
+    .bind(id)
+    .fetch_optional(&mut Session::read(pool).await?)
+    .await
+    .map_err(|_| STORAGE)?
+    .as_ref()
+    .map(decode_group)
+    .transpose()
 }
 
 pub(crate) async fn create_group(
-    pool: &AnyPool,
+    pool: &Database,
     id: &str,
     name: &str,
     created_at: &str,
 ) -> Result<GroupView, &'static str> {
-    sqlx::query("INSERT INTO redrouter_quota_groups (id, name, created_at) VALUES ($1, $2, $3)")
-        .bind(id)
-        .bind(name)
-        .bind(created_at)
-        .execute(pool)
-        .await
-        .map_err(|_| STORAGE)?;
+    DbQuery::new(format!(
+        "INSERT INTO redrouter_quota_groups (id, name, {}) VALUES ($1, $2, $3)",
+        created_column(Dialect::of(pool)?)
+    ))
+    .bind(id)
+    .bind(name)
+    .bind(created_at)
+    .execute(&mut Session::read(pool).await?)
+    .await
+    .map_err(|_| STORAGE)?;
     Ok(GroupView {
         id: id.to_owned(),
         name: name.to_owned(),
@@ -1095,18 +1277,17 @@ pub(crate) async fn create_group(
 }
 
 pub(crate) async fn rename_group(
-    pool: &AnyPool,
+    pool: &Database,
     id: &str,
     name: &str,
 ) -> Result<bool, &'static str> {
     Ok(
-        sqlx::query("UPDATE redrouter_quota_groups SET name = $1 WHERE id = $2")
+        DbQuery::new("UPDATE redrouter_quota_groups SET name = $1 WHERE id = $2")
             .bind(name)
             .bind(id)
-            .execute(pool)
+            .execute(&mut Session::read(pool).await?)
             .await
             .map_err(|_| STORAGE)?
-            .rows_affected()
             > 0,
     )
 }
@@ -1120,27 +1301,28 @@ pub(crate) enum GroupDelete {
 }
 
 /// Legacy `deleteGroup`.
-pub(crate) async fn delete_group(pool: &AnyPool, id: &str) -> Result<GroupDelete, &'static str> {
+pub(crate) async fn delete_group(pool: &Database, id: &str) -> Result<GroupDelete, &'static str> {
     if id == DEFAULT_GROUP {
         return Ok(GroupDelete::Conflict("Cannot delete the protected seed group 'group-demo'. Reassign its pools to another group first.".to_owned()));
     }
-    let pools: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM redrouter_quota_pools WHERE group_id = $1")
-            .bind(id)
-            .fetch_one(pool)
-            .await
-            .map_err(|_| STORAGE)?;
+    let pools: i64 = DbQuery::new(format!(
+        "SELECT COUNT(*) AS total FROM redrouter_quota_pools WHERE group_id = $1 AND {}",
+        active_filter(Dialect::of(pool)?),
+    ))
+    .bind(id)
+    .fetch_one(&mut Session::read(pool).await?)
+    .await?
+    .get("total")?;
     if pools > 0 {
         return Ok(GroupDelete::Conflict(format!(
             "Group '{id}' has pools; reassign or delete them first."
         )));
     }
-    let deleted = sqlx::query("DELETE FROM redrouter_quota_groups WHERE id = $1")
+    let deleted = DbQuery::new("DELETE FROM redrouter_quota_groups WHERE id = $1")
         .bind(id)
-        .execute(pool)
+        .execute(&mut Session::read(pool).await?)
         .await
-        .map_err(|_| STORAGE)?
-        .rows_affected();
+        .map_err(|_| STORAGE)?;
     Ok(if deleted > 0 {
         GroupDelete::Deleted
     } else {
@@ -1150,8 +1332,8 @@ pub(crate) async fn delete_group(pool: &AnyPool, id: &str) -> Result<GroupDelete
 
 // Plans (legacy `db/providerPlans.ts`).
 
-fn decode_plan(row: &sqlx::any::AnyRow) -> Result<PlanView, &'static str> {
-    let text = |name| row.try_get::<String, _>(name).map_err(|_| STORAGE);
+fn decode_plan(row: &UsageRow) -> Result<PlanView, &'static str> {
+    let text = |name| row.get::<String>(name).map_err(|_| STORAGE);
     Ok(PlanView {
         connection_id: Some(text("connection_id")?),
         provider: text("provider")?,
@@ -1165,12 +1347,12 @@ fn decode_plan(row: &sqlx::any::AnyRow) -> Result<PlanView, &'static str> {
 }
 
 pub(crate) async fn get_plan(
-    pool: &AnyPool,
+    pool: &Database,
     connection_id: &str,
 ) -> Result<Option<PlanView>, &'static str> {
-    sqlx::query("SELECT connection_id, provider, dimensions_json, source FROM redrouter_quota_plans WHERE connection_id = $1")
+    DbQuery::new("SELECT connection_id, provider, dimensions_json, source FROM redrouter_quota_plans WHERE connection_id = $1")
         .bind(connection_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut Session::read(pool).await?)
         .await
         .map_err(|_| STORAGE)?
         .as_ref()
@@ -1178,9 +1360,9 @@ pub(crate) async fn get_plan(
         .transpose()
 }
 
-pub(crate) async fn list_plans(pool: &AnyPool) -> Result<Vec<PlanView>, &'static str> {
-    sqlx::query("SELECT connection_id, provider, dimensions_json, source FROM redrouter_quota_plans ORDER BY provider, connection_id")
-        .fetch_all(pool)
+pub(crate) async fn list_plans(pool: &Database) -> Result<Vec<PlanView>, &'static str> {
+    DbQuery::new("SELECT connection_id, provider, dimensions_json, source FROM redrouter_quota_plans ORDER BY provider, connection_id")
+        .fetch_all(&mut Session::read(pool).await?)
         .await
         .map_err(|_| STORAGE)?
         .iter()
@@ -1189,28 +1371,33 @@ pub(crate) async fn list_plans(pool: &AnyPool) -> Result<Vec<PlanView>, &'static
 }
 
 pub(crate) async fn upsert_plan(
-    pool: &AnyPool,
+    pool: &Database,
     connection_id: &str,
     provider: &str,
     dimensions: &[Dimension],
     updated_at: &str,
 ) -> Result<(), &'static str> {
     let json = serde_json::to_string(dimensions).map_err(|_| STORAGE)?;
-    sqlx::query("INSERT INTO redrouter_quota_plans (connection_id, provider, dimensions_json, source, updated_at) VALUES ($1, $2, $3, 'manual', $4) ON CONFLICT (connection_id) DO UPDATE SET provider = $2, dimensions_json = $3, source = 'manual', updated_at = $4")
+    let updated = if Dialect::of(pool)? == Dialect::Sqlite {
+        "updated_at"
+    } else {
+        "updated_stamp"
+    };
+    DbQuery::new(format!("INSERT INTO redrouter_quota_plans (connection_id,provider,dimensions_json,source,{updated}) VALUES ($1,$2,$3,'manual',$4) ON CONFLICT (connection_id) DO UPDATE SET provider=$2,dimensions_json=$3,source='manual',{updated}=$4"))
         .bind(connection_id)
         .bind(provider)
         .bind(json)
         .bind(updated_at)
-        .execute(pool)
+        .execute(&mut Session::read(pool).await?)
         .await
         .map_err(|_| STORAGE)?;
     Ok(())
 }
 
-pub(crate) async fn delete_plan(pool: &AnyPool, connection_id: &str) -> Result<(), &'static str> {
-    sqlx::query("DELETE FROM redrouter_quota_plans WHERE connection_id = $1")
+pub(crate) async fn delete_plan(pool: &Database, connection_id: &str) -> Result<(), &'static str> {
+    DbQuery::new("DELETE FROM redrouter_quota_plans WHERE connection_id = $1")
         .bind(connection_id)
-        .execute(pool)
+        .execute(&mut Session::read(pool).await?)
         .await
         .map_err(|_| STORAGE)?;
     Ok(())
@@ -1246,41 +1433,42 @@ pub(crate) fn merge_plans(stored: Vec<PlanView>) -> Vec<PlanView> {
 /// The current and previous bucket of one counter, for one key or (without
 /// a key) summed over the pool.
 async fn bucket_pair(
-    pool: &AnyPool,
+    pool: &Database,
     api_key_id: Option<&str>,
     dimension: &str,
     bucket: i64,
 ) -> Result<(f64, f64), &'static str> {
-    let select = "SELECT COALESCE(SUM(CASE WHEN bucket_index = $1 THEN consumed ELSE 0.0 END), 0.0) AS current_total, COALESCE(SUM(CASE WHEN bucket_index = $2 THEN consumed ELSE 0.0 END), 0.0) AS previous_total FROM redrouter_quota_consumption WHERE dimension_key = $3 AND bucket_index IN ($1, $2)";
-    let row = match api_key_id {
-        Some(key) => {
-            sqlx::query(&format!("{select} AND api_key_id = $4"))
-                .bind(bucket)
-                .bind(bucket - 1)
-                .bind(dimension)
-                .bind(key)
-                .fetch_one(pool)
-                .await
-        }
-        None => {
-            sqlx::query(select)
-                .bind(bucket)
-                .bind(bucket - 1)
-                .bind(dimension)
-                .fetch_one(pool)
-                .await
+    let filter = if api_key_id.is_some() {
+        " AND api_key_id = $4"
+    } else {
+        ""
+    };
+    let mut query = DbQuery::new(format!(
+        "SELECT bucket_index,SUM(consumed) AS total FROM redrouter_quota_consumption WHERE dimension_key=$1 AND (bucket_index=$2 OR bucket_index=$3){filter} GROUP BY bucket_index"
+    ))
+    .bind(dimension)
+    .bind(bucket)
+    .bind(bucket.saturating_sub(1));
+    if let Some(key) = api_key_id {
+        query = query.bind(key);
+    }
+    let rows = query.fetch_all(&mut Session::read(pool).await?).await?;
+    let mut pair = (0.0, 0.0);
+    for row in rows {
+        // RedDB's typed aggregate path can return the expression name.
+        let total: f64 = row.get("total").or_else(|_| row.get("SUM(consumed)"))?;
+        if row.get::<i64>("bucket_index")? == bucket {
+            pair.0 = total;
+        } else {
+            pair.1 = total;
         }
     }
-    .map_err(|_| STORAGE)?;
-    Ok((
-        row.try_get("current_total").map_err(|_| STORAGE)?,
-        row.try_get("previous_total").map_err(|_| STORAGE)?,
-    ))
+    Ok(pair)
 }
 
 /// Legacy `peek`: this key's sliding-window consumption.
 pub(crate) async fn peek(
-    pool: &AnyPool,
+    pool: &Database,
     api_key_id: &str,
     dimension: &str,
     window: QuotaWindow,
@@ -1300,7 +1488,7 @@ pub(crate) async fn peek(
 /// Legacy `poolConsumedTotal`: every key's consumption, one sliding window
 /// over the summed buckets.
 pub(crate) async fn pool_total(
-    pool: &AnyPool,
+    pool: &Database,
     dimension: &str,
     window: QuotaWindow,
     now_ms: i64,
@@ -1313,8 +1501,9 @@ pub(crate) async fn pool_total(
 
 /// Legacy `consume`: add to the current bucket. Buckets older than the
 /// previous one no longer count and are pruned.
-pub(crate) async fn consume(
-    pool: &AnyPool,
+async fn consume(
+    pool: &Database,
+    pool_id: &str,
     api_key_id: &str,
     dimension: &str,
     window: QuotaWindow,
@@ -1322,22 +1511,26 @@ pub(crate) async fn consume(
     now_ms: i64,
 ) -> Result<(), &'static str> {
     let bucket = now_ms.div_euclid(window.millis());
-    sqlx::query("INSERT INTO redrouter_quota_consumption (api_key_id, dimension_key, bucket_index, consumed, updated_at_unix_ms) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (api_key_id, dimension_key, bucket_index) DO UPDATE SET consumed = redrouter_quota_consumption.consumed + $4, updated_at_unix_ms = $5")
-        .bind(api_key_id)
-        .bind(dimension)
-        .bind(bucket)
-        .bind(cost)
-        .bind(now_ms)
-        .execute(pool)
-        .await
-        .map_err(|_| STORAGE)?;
-    sqlx::query("DELETE FROM redrouter_quota_consumption WHERE api_key_id = $1 AND dimension_key = $2 AND bucket_index < $3")
-        .bind(api_key_id)
-        .bind(dimension)
-        .bind(bucket - 1)
-        .execute(pool)
-        .await
-        .map_err(|_| STORAGE)?;
+    let mut db = Session::read(pool).await?;
+    if db.dialect() == Dialect::Sqlite {
+        DbQuery::new("INSERT INTO redrouter_quota_consumption (api_key_id, dimension_key, bucket_index, consumed, updated_at_unix_ms) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (api_key_id, dimension_key, bucket_index) DO UPDATE SET consumed = redrouter_quota_consumption.consumed + $4, updated_at_unix_ms = $5")
+            .bind(api_key_id).bind(dimension).bind(bucket).bind(cost).bind(now_ms).execute(&mut db).await?;
+    } else {
+        let key = stable_key(&[api_key_id, dimension, &bucket.to_string()]);
+        let inserted = DbQuery::new("INSERT INTO redrouter_quota_consumption (record_id,pool_id,api_key_id,dimension_key,bucket_index,consumed,updated_at_unix_ms) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (record_id) DO NOTHING")
+            .bind(&key).bind(pool_id).bind(api_key_id).bind(dimension).bind(bucket).bind(cost).bind(now_ms).execute(&mut db).await?;
+        if inserted == 0 {
+            // The database increments the current value. Concurrent replicas
+            // never read, add and overwrite the same counter in Rust.
+            let updated = DbQuery::new("UPDATE redrouter_quota_consumption SET consumed=consumed+$2,updated_at_unix_ms=$3 WHERE record_id=$1")
+                .bind(key).bind(cost).bind(now_ms).execute(&mut db).await?;
+            if updated != 1 {
+                return Err(STORAGE);
+            }
+        }
+    }
+    DbQuery::new("DELETE FROM redrouter_quota_consumption WHERE api_key_id = $1 AND dimension_key = $2 AND bucket_index < $3")
+        .bind(api_key_id).bind(dimension).bind(bucket.saturating_sub(1)).execute(&mut db).await?;
     Ok(())
 }
 
@@ -1356,39 +1549,44 @@ pub struct ConsumptionEvent {
 /// Legacy `listConsumptionForPool`: the newest counters under the pool's
 /// dimension keys.
 pub(crate) async fn pool_log(
-    pool: &AnyPool,
+    pool: &Database,
     pool_id: &str,
     limit: i64,
 ) -> Result<Vec<ConsumptionEvent>, &'static str> {
-    let mut prefix = String::with_capacity(pool_id.len() + 2);
-    for character in pool_id.chars() {
-        if matches!(character, '%' | '_' | '\\') {
-            prefix.push('\\');
+    let mut db = Session::read(pool).await?;
+    let (predicate, bound) = if db.dialect() == Dialect::Sqlite {
+        let mut prefix = String::with_capacity(pool_id.len() + 2);
+        for character in pool_id.chars() {
+            if matches!(character, '%' | '_' | '\\') {
+                prefix.push('\\');
+            }
+            prefix.push(character);
         }
-        prefix.push(character);
-    }
-    prefix.push_str(":%");
-    let rows = sqlx::query("SELECT api_key_id, dimension_key, bucket_index, consumed, updated_at_unix_ms FROM redrouter_quota_consumption WHERE dimension_key LIKE $1 ESCAPE '\\' ORDER BY updated_at_unix_ms DESC LIMIT $2")
-        .bind(prefix)
+        prefix.push_str(":%");
+        ("dimension_key LIKE $1 ESCAPE '\\'", prefix)
+    } else {
+        ("pool_id = $1", pool_id.to_owned())
+    };
+    let rows = DbQuery::new(format!("SELECT api_key_id,dimension_key,bucket_index,consumed,updated_at_unix_ms FROM redrouter_quota_consumption WHERE {predicate} ORDER BY updated_at_unix_ms DESC LIMIT $2"))
+        .bind(bound)
         .bind(limit.clamp(1, 500))
-        .fetch_all(pool)
-        .await
-        .map_err(|_| STORAGE)?;
+        .fetch_all(&mut db)
+        .await?;
     rows.iter()
         .map(|row| {
-            let dimension_key: String = row.try_get("dimension_key").map_err(|_| STORAGE)?;
+            let dimension_key: String = row.get("dimension_key").map_err(|_| STORAGE)?;
             let parts: Vec<&str> = dimension_key.split(':').collect();
             Ok(ConsumptionEvent {
-                api_key_id: row.try_get("api_key_id").map_err(|_| STORAGE)?,
+                api_key_id: row.get("api_key_id").map_err(|_| STORAGE)?,
                 unit: parts.get(1).copied().unwrap_or_default().to_owned(),
                 window: parts
                     .get(2..)
                     .map(|rest| rest.join(":"))
                     .unwrap_or_default(),
                 dimension_key,
-                bucket_index: row.try_get("bucket_index").map_err(|_| STORAGE)?,
-                consumed: row.try_get("consumed").map_err(|_| STORAGE)?,
-                updated_at: row.try_get("updated_at_unix_ms").map_err(|_| STORAGE)?,
+                bucket_index: row.get("bucket_index").map_err(|_| STORAGE)?,
+                consumed: row.get("consumed").map_err(|_| STORAGE)?,
+                updated_at: row.get("updated_at_unix_ms").map_err(|_| STORAGE)?,
             })
         })
         .collect()
@@ -1451,7 +1649,7 @@ fn burn_rate(consumed_total: f64, window_ms: i64, remaining: f64, now_ms: i64) -
 }
 
 pub(crate) async fn pool_usage(
-    pool: &AnyPool,
+    pool: &Database,
     view: &PoolView,
     dimensions: &[Dimension],
     now_ms: i64,
@@ -1636,24 +1834,24 @@ pub(crate) struct ModelCap {
 }
 
 pub(crate) async fn get_model_cap(
-    pool: &AnyPool,
+    pool: &Database,
     pool_id: &str,
     api_key_id: &str,
     model: &str,
 ) -> Result<Option<ModelCap>, &'static str> {
-    let Some(row) = sqlx::query("SELECT cap_value, cap_unit FROM redrouter_quota_model_caps WHERE pool_id = $1 AND api_key_id = $2 AND model = $3")
+    let Some(row) = DbQuery::new("SELECT cap_value, cap_unit FROM redrouter_quota_model_caps WHERE pool_id = $1 AND api_key_id = $2 AND model = $3")
         .bind(pool_id)
         .bind(api_key_id)
         .bind(model)
-        .fetch_optional(pool)
+        .fetch_optional(&mut Session::read(pool).await?)
         .await
         .map_err(|_| STORAGE)?
     else {
         return Ok(None);
     };
-    let unit: String = row.try_get("cap_unit").map_err(|_| STORAGE)?;
+    let unit: String = row.get("cap_unit").map_err(|_| STORAGE)?;
     Ok(QuotaUnit::parse(&unit).map(|unit| ModelCap {
-        value: row.try_get("cap_value").unwrap_or(0.0),
+        value: row.get("cap_value").unwrap_or(0.0),
         unit,
     }))
 }
@@ -1690,7 +1888,7 @@ impl PoolCost {
 /// The key's pool that has this connection as a member, with the key's
 /// allocation (legacy: the first allocation whose pool matches).
 async fn matching_pool(
-    pool: &AnyPool,
+    pool: &Database,
     api_key_id: &str,
     connection_id: &str,
 ) -> Result<Option<(PoolView, Allocation)>, &'static str> {
@@ -1706,7 +1904,7 @@ async fn matching_pool(
 
 /// Legacy `enforceQuotaShare` for one attempt.
 pub(crate) async fn check(
-    pool: &AnyPool,
+    pool: &Database,
     attempt: Attempt<'_>,
     account: AccountSaturation,
     now_ms: i64,
@@ -1897,7 +2095,7 @@ pub(crate) async fn check(
 /// Legacy `recordConsumption`: every plan dimension of the key's pool for
 /// this connection.
 pub(crate) async fn record(
-    pool: &AnyPool,
+    pool: &Database,
     attempt: Attempt<'_>,
     cost: PoolCost,
     now_ms: i64,
@@ -1916,7 +2114,16 @@ pub(crate) async fn record(
         let amount = cost.for_unit(dimension.unit);
         if amount > 0.0 {
             let key = dimension_key(&view.id, dimension.unit, dimension.window);
-            consume(pool, api_key_id, &key, dimension.window, amount, now_ms).await?;
+            consume(
+                pool,
+                &view.id,
+                api_key_id,
+                &key,
+                dimension.window,
+                amount,
+                now_ms,
+            )
+            .await?;
         }
     }
     // The per-model counter is kept only while a cap exists.
@@ -1928,7 +2135,16 @@ pub(crate) async fn record(
             let amount = cost.for_unit(cap.unit);
             if amount > 0.0 {
                 let key = model_bucket(&view.id, model, cap.unit);
-                consume(pool, api_key_id, &key, QuotaWindow::Hourly, amount, now_ms).await?;
+                consume(
+                    pool,
+                    &view.id,
+                    api_key_id,
+                    &key,
+                    QuotaWindow::Hourly,
+                    amount,
+                    now_ms,
+                )
+                .await?;
             }
         }
     }
@@ -1947,6 +2163,7 @@ pub(crate) async fn record(
                 );
                 consume(
                     pool,
+                    &view.id,
                     api_key_id,
                     &key,
                     schedule.budget_window,
@@ -1965,11 +2182,12 @@ pub(crate) async fn record(
 // ---------------------------------------------------------------------------
 
 impl ControlPlane {
-    async fn quota_pool_store(&self) -> Result<&AnyPool, &'static str> {
+    async fn quota_pool_store(&self) -> Result<&Database, &'static str> {
         if self.0.native_usage.read().await.is_none() {
             return Err(STORAGE);
         }
-        self.0.database.sql_pool().ok_or(STORAGE)
+        Dialect::of(&self.0.database).map_err(|_| STORAGE)?;
+        Ok(&self.0.database)
     }
 
     /// Connection id → provider, for the single-provider guard and plans.
@@ -2039,7 +2257,9 @@ impl ControlPlane {
         let Ok(now_ms) = unix_time_ms() else {
             return;
         };
-        let _ = record(pool, attempt, cost, now_ms).await;
+        if let Err(error) = record(pool, attempt, cost, now_ms).await {
+            eprintln!("Quota pool settlement failed: {error}");
+        }
     }
 }
 
@@ -2294,8 +2514,7 @@ pub async fn get_pool_route(
     }
 }
 
-/// `PATCH /api/quota/pools/{id}`. `exclusive` is accepted; quota-exclusive
-/// keys are not ported yet.
+/// `PATCH /api/quota/pools/{id}`: update the pool and its exclusive keys.
 pub async fn update_pool_route(
     State(state): State<ProxyState>,
     Path(id): Path<String>,
@@ -2309,35 +2528,8 @@ pub async fn update_pool_route(
     let Ok(providers) = control.quota_pool_providers().await else {
         return storage_error();
     };
-    // Legacy: the keys allocated before the update, for the exclusivity.
-    let previous: Vec<String> = match (input.exclusive, get_pool(store, &id).await) {
-        (Some(_), Ok(Some(existing))) => existing
-            .allocations
-            .into_iter()
-            .map(|allocation| allocation.api_key_id)
-            .collect(),
-        (Some(_), Err(_)) => return storage_error(),
-        _ => Vec::new(),
-    };
     match update_pool(store, &id, &input, &providers).await {
         Ok(pool) => {
-            if let Some(exclusive) = input.exclusive {
-                // Legacy `reconcilePoolExclusivity` reads the submitted
-                // allocations (none when the update carries none).
-                let next: Vec<String> = input
-                    .allocations
-                    .as_deref()
-                    .unwrap_or_default()
-                    .iter()
-                    .map(|allocation| allocation.api_key_id.clone())
-                    .collect();
-                if quota_share::reconcile_exclusivity(store, &id, &previous, &next, exclusive)
-                    .await
-                    .is_err()
-                {
-                    return storage_error();
-                }
-            }
             control
                 .quota_audit("quota.pool.updated", &actor, &id, Some(&pool))
                 .await;
@@ -2923,7 +3115,7 @@ mod tests {
     async fn strict_mode_and_model_caps_gate_like_the_legacy() {
         let folder = TempDir::new().unwrap();
         let database = store(&folder).await;
-        let pool = database.sql_pool().unwrap();
+        let pool = database.as_ref();
         let providers = HashMap::from([("acct".to_owned(), "codex".to_owned())]);
         let input = parse_create(br#"{"connectionId":"acct","name":"Codex","allocations":[{"apiKeyId":"hard","weight":20,"policy":"hard"},{"apiKeyId":"soft","weight":20,"policy":"soft"},{"apiKeyId":"burst","weight":60,"policy":"burst"}]}"#).unwrap();
         create_pool(pool, &input, &providers, "p1", "t")
@@ -2985,7 +3177,7 @@ mod tests {
         );
         // A per-model cap blocks only that model, counted while it exists.
         sqlx::query("INSERT INTO redrouter_quota_model_caps (pool_id, api_key_id, model, cap_value, cap_unit) VALUES ('p1', 'burst', 'gpt-5', 2, 'requests')")
-            .execute(pool)
+            .execute(pool.sql_pool().unwrap())
             .await
             .unwrap();
         for _ in 0..2 {
@@ -3019,7 +3211,7 @@ mod tests {
     async fn schedules_close_the_pool_and_count_their_budget() {
         let folder = TempDir::new().unwrap();
         let database = store(&folder).await;
-        let pool = database.sql_pool().unwrap();
+        let pool = database.as_ref();
         let providers = HashMap::from([("acct".to_owned(), "codex".to_owned())]);
         let input = parse_create(br#"{"connectionId":"acct","name":"Codex","allocations":[{"apiKeyId":"k","weight":100,"policy":"burst"}]}"#).unwrap();
         create_pool(pool, &input, &providers, "p1", "t")
@@ -3130,7 +3322,7 @@ mod tests {
     }
 
     async fn gate(
-        pool: &AnyPool,
+        pool: &Database,
         api_key_id: &str,
         connection_id: &str,
         provider: &str,
@@ -3152,7 +3344,7 @@ mod tests {
     }
 
     async fn spend(
-        pool: &AnyPool,
+        pool: &Database,
         api_key_id: &str,
         connection_id: &str,
         provider: &str,
@@ -3172,7 +3364,7 @@ mod tests {
     async fn a_hard_key_stops_when_the_pool_window_is_spent() {
         let folder = TempDir::new().unwrap();
         let database = store(&folder).await;
-        let pool = database.sql_pool().unwrap();
+        let pool = database.as_ref();
         let providers = HashMap::from([
             ("conn-a".to_owned(), "kimi".to_owned()),
             ("conn-b".to_owned(), "kimi".to_owned()),
@@ -3264,7 +3456,7 @@ mod tests {
     async fn groups_and_ensure_follow_the_legacy_rules() {
         let folder = TempDir::new().unwrap();
         let database = store(&folder).await;
-        let pool = database.sql_pool().unwrap();
+        let pool = database.as_ref();
         assert_eq!(list_groups(pool).await.unwrap()[0].id, DEFAULT_GROUP);
         assert!(matches!(
             delete_group(pool, DEFAULT_GROUP).await.unwrap(),

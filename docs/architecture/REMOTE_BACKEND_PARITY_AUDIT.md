@@ -70,6 +70,14 @@ A disposable database file created on 1.48.5 reopened on 1.48.10. The fixture re
 
 The Windows build used `cargo test --locked -j 2`. Local tests passed for reconnecting, authenticated RedWire TLS and rejection of a wrong password, outbound proxies, OAuth and catalog sync, files and batches, token and spending quotas, request logs, managed usage exports, MCP audit and provider model exclusions. SQLite restart and rejection of an unavailable or mismatched database also passed. The cold start of the TLS fixture with the production vault hit the router schema initialization timeout on this PC. The same storage test passed after reopening that fixture and on a separate fixture with a manifest-provisioned administrator.
 
+## Legacy quota pools
+
+The quota management API and gateway use the selected database for groups, provider plans, pool membership, allocations, schedules, quota-exclusive keys and consumption counters. PostgreSQL uses double precision for fractional allocations and consumption. RedDB uses its `REAL` type, a primary key per counter and an index on the pool ID for consumption history. On the connected backends, pool edits update configuration and key bindings in one transaction. Archiving a pool removes its active bindings and keeps its consumption history.
+
+Router replicas share settled consumption. PostgreSQL and RedDB increment the stored counter in the database so concurrent settlements do not overwrite each other. Legacy admission checks previously settled consumption before dispatch. Requests already in flight can finish after the pool reaches its limit.
+
+The local build used two Cargo workers. All 16 targeted unit tests passed, including the SQLite import of quota-exclusive keys. The same HTTP scenario passed on standalone SQLite, PostgreSQL 18.6 and RedDB 1.48.10. Two router replicas with independent connections concurrently settled two Chat requests in the same counter. The usage snapshot and log both returned exactly two. A further request and a second key allocated to the exhausted pool received HTTP 429 without reaching the upstream fixture. The connected-backend tests also checked that a blackout set on one replica blocked traffic on the other and covered group protection, exclusive virtual models and pool removal. The webhook subscription assertion ran on SQLite.
+
 ## What has passed
 
 The compiled router's provider, client-key and combo storage conformance tests passed with disposable PostgreSQL and RedDB servers. The usage contract and HTTP gateway test passed locally with PostgreSQL 18.7 and RedDB 1.48.1: token and spend admission, shared budgets, usage settlement, reports, Chat JSON/streaming and model token-limit CRUD. These tests prove those scenarios, not complete product parity or multi-host capacity. See [usage storage evidence](USAGE_STORAGE.md).
@@ -112,7 +120,7 @@ The [v1.48.1 public surface matrix](https://github.com/reddb-io/reddb/blob/v1.48
 
 1. Define the observable contract and a three-backend test for each durable domain. Preserve tenant scope, stable ordering, encryption, idempotency, exact accounting and concurrent-write outcomes.
 2. Port request logs and managed usage exports first: they are generated on the inference path and are currently lost or unavailable remotely.
-3. Port synced pricing, legacy quota pools and proxy feed subscriptions with cross-replica contention tests. OAuth, model catalog and manual outbound proxy validation are recorded above.
+3. Port synced pricing and proxy feed subscriptions with cross-replica contention tests. OAuth, model catalog, manual outbound proxies and legacy quota pools are recorded above.
 4. Audit the remaining 35 schema groups against actual routes; implement each domain on PostgreSQL and RedDB before calling the corresponding product feature remote-ready. Provide backend-native backup/restore and maintenance behavior where SQLite currently owns the operation.
 5. Re-run the same functional, restart, contention and performance fixtures on all three backends. A passing SQL statement or the presence of a RedDB model is not a full RedRouter feature test.
 

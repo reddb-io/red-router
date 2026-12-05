@@ -609,14 +609,13 @@ mod tests {
         let database = Database::connect(Backend::Sqlite, &url).await.unwrap();
         let report = import(&source, &destination).await.unwrap();
         assert_eq!((report.pools, report.exclusive_keys), (1, 1));
-        let pool = database.sql_pool().unwrap();
         assert_eq!(
-            quota_share::allowed_quotas(pool, "exclusive")
+            quota_share::allowed_quotas(&database, "exclusive")
                 .await
                 .unwrap(),
             ["pool-1"]
         );
-        assert!(quota_share::allowed_quotas(pool, "gone-only")
+        assert!(quota_share::allowed_quotas(&database, "gone-only")
             .await
             .unwrap()
             .is_empty());

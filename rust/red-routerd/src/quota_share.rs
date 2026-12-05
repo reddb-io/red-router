@@ -23,7 +23,8 @@
 
 use super::quota_pools::{get_group, get_pool, list_pools, PoolView};
 use super::*;
-use sqlx::AnyPool;
+use crate::storage::Database;
+use crate::usage_store::{Dialect, Query as DbQuery, Session};
 
 pub(crate) const CREATE_KEY_SCOPES: &str = "CREATE TABLE IF NOT EXISTS redrouter_quota_key_scopes (api_key_id TEXT PRIMARY KEY, pool_ids_json TEXT NOT NULL)";
 
@@ -79,28 +80,46 @@ pub(crate) fn quota_model_name(slug: &str, provider: &str, model: &str) -> Strin
 // ---------------------------------------------------------------------------
 
 pub(crate) async fn allowed_quotas(
-    pool: &AnyPool,
+    pool: &Database,
     api_key_id: &str,
 ) -> Result<Vec<String>, &'static str> {
-    let raw: Option<String> = sqlx::query_scalar(
-        "SELECT pool_ids_json FROM redrouter_quota_key_scopes WHERE api_key_id = $1",
-    )
-    .bind(api_key_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|_| STORAGE)?;
-    Ok(raw
-        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
-        .unwrap_or_default())
+    read_scope(&mut Session::read(pool).await?, api_key_id).await
+}
+
+async fn read_scope(db: &mut Session, api_key_id: &str) -> Result<Vec<String>, &'static str> {
+    let row =
+        DbQuery::new("SELECT pool_ids_json FROM redrouter_quota_key_scopes WHERE api_key_id=$1")
+            .bind(api_key_id)
+            .fetch_optional(db)
+            .await?;
+    let Some(row) = row else {
+        return Ok(Vec::new());
+    };
+    let raw: String = row.get("pool_ids_json")?;
+    serde_json::from_str(&raw).map_err(|_| STORAGE)
+}
+
+async fn lock_scope(db: &mut Session, api_key_id: &str) -> Result<(), &'static str> {
+    if db.dialect() != Dialect::Sqlite {
+        DbQuery::new("INSERT INTO redrouter_quota_key_scopes (api_key_id,pool_ids_json) VALUES ($1,'[]') ON CONFLICT (api_key_id) DO NOTHING")
+            .bind(api_key_id).execute(db).await?;
+        DbQuery::new(
+            "UPDATE redrouter_quota_key_scopes SET pool_ids_json=pool_ids_json WHERE api_key_id=$1",
+        )
+        .bind(api_key_id)
+        .execute(db)
+        .await?;
+    }
+    Ok(())
 }
 
 pub(crate) async fn set_allowed_quotas(
-    connection: &mut sqlx::AnyConnection,
+    connection: &mut Session,
     api_key_id: &str,
     pool_ids: &[String],
 ) -> Result<(), &'static str> {
-    if pool_ids.is_empty() {
-        sqlx::query("DELETE FROM redrouter_quota_key_scopes WHERE api_key_id = $1")
+    if pool_ids.is_empty() && connection.dialect() == Dialect::Sqlite {
+        DbQuery::new("DELETE FROM redrouter_quota_key_scopes WHERE api_key_id = $1")
             .bind(api_key_id)
             .execute(connection)
             .await
@@ -108,7 +127,7 @@ pub(crate) async fn set_allowed_quotas(
         return Ok(());
     }
     let json = serde_json::to_string(pool_ids).map_err(|_| STORAGE)?;
-    sqlx::query("INSERT INTO redrouter_quota_key_scopes (api_key_id, pool_ids_json) VALUES ($1, $2) ON CONFLICT (api_key_id) DO UPDATE SET pool_ids_json = $2")
+    DbQuery::new("INSERT INTO redrouter_quota_key_scopes (api_key_id, pool_ids_json) VALUES ($1, $2) ON CONFLICT (api_key_id) DO UPDATE SET pool_ids_json = $2")
         .bind(api_key_id)
         .bind(json)
         .execute(connection)
@@ -118,38 +137,45 @@ pub(crate) async fn set_allowed_quotas(
 }
 
 pub(crate) async fn list_scopes(
-    pool: &AnyPool,
+    pool: &Database,
 ) -> Result<Vec<(String, Vec<String>)>, &'static str> {
-    let rows = sqlx::query(
+    let rows = DbQuery::new(
         "SELECT api_key_id, pool_ids_json FROM redrouter_quota_key_scopes ORDER BY api_key_id",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut Session::read(pool).await?)
     .await
     .map_err(|_| STORAGE)?;
-    rows.iter()
-        .map(|row| {
-            let id: String = row.try_get("api_key_id").map_err(|_| STORAGE)?;
-            let raw: String = row.try_get("pool_ids_json").map_err(|_| STORAGE)?;
-            Ok((id, serde_json::from_str(&raw).unwrap_or_default()))
-        })
-        .collect()
+    let mut scopes = Vec::new();
+    for row in rows {
+        let id: String = row.get("api_key_id")?;
+        let raw: String = row.get("pool_ids_json")?;
+        let pools: Vec<String> = serde_json::from_str(&raw).map_err(|_| STORAGE)?;
+        if !pools.is_empty() {
+            scopes.push((id, pools));
+        }
+    }
+    Ok(scopes)
 }
 
 /// Legacy `deletePool`: the pool id leaves every key's `allowed_quotas`.
 pub(crate) async fn prune_pool(
-    connection: &mut sqlx::AnyConnection,
+    connection: &mut Session,
     pool_id: &str,
 ) -> Result<(), &'static str> {
-    let rows = sqlx::query("SELECT api_key_id, pool_ids_json FROM redrouter_quota_key_scopes")
-        .fetch_all(&mut *connection)
-        .await
-        .map_err(|_| STORAGE)?;
+    let rows = DbQuery::new(
+        "SELECT api_key_id, pool_ids_json FROM redrouter_quota_key_scopes ORDER BY api_key_id",
+    )
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(|_| STORAGE)?;
     for row in rows {
-        let id: String = row.try_get("api_key_id").map_err(|_| STORAGE)?;
-        let raw: String = row.try_get("pool_ids_json").map_err(|_| STORAGE)?;
+        let id: String = row.get("api_key_id").map_err(|_| STORAGE)?;
+        let raw: String = row.get("pool_ids_json").map_err(|_| STORAGE)?;
         let pools: Vec<String> = serde_json::from_str(&raw).unwrap_or_default();
         if pools.iter().any(|candidate| candidate == pool_id) {
-            let kept: Vec<String> = pools.into_iter().filter(|p| p != pool_id).collect();
+            lock_scope(connection, &id).await?;
+            let current = read_scope(connection, &id).await?;
+            let kept: Vec<String> = current.into_iter().filter(|p| p != pool_id).collect();
             set_allowed_quotas(connection, &id, &kept).await?;
         }
     }
@@ -160,7 +186,7 @@ pub(crate) async fn prune_pool(
 /// allocated to the pool gets it in its `allowed_quotas`; otherwise (or for
 /// a key that left the pool) it is removed.
 pub(crate) async fn reconcile_exclusivity(
-    pool: &AnyPool,
+    db: &mut Session,
     pool_id: &str,
     previous: &[String],
     next: &[String],
@@ -172,19 +198,10 @@ pub(crate) async fn reconcile_exclusivity(
             keys.push(key);
         }
     }
-    let mut transaction = super::quota_pools::begin(pool).await?;
+    keys.sort_unstable();
     for key in keys {
-        let current = {
-            let raw: Option<String> = sqlx::query_scalar(
-                "SELECT pool_ids_json FROM redrouter_quota_key_scopes WHERE api_key_id = $1",
-            )
-            .bind(key)
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(|_| STORAGE)?;
-            raw.and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
-                .unwrap_or_default()
-        };
+        lock_scope(db, key).await?;
+        let current = read_scope(db, key).await?;
         let has = current.iter().any(|candidate| candidate == pool_id);
         let wanted = exclusive && next.contains(key);
         if wanted == has {
@@ -198,9 +215,9 @@ pub(crate) async fn reconcile_exclusivity(
         } else {
             current.into_iter().filter(|p| p != pool_id).collect()
         };
-        set_allowed_quotas(&mut transaction, key, &updated).await?;
+        set_allowed_quotas(db, key, &updated).await?;
     }
-    transaction.commit().await.map_err(|_| STORAGE)
+    Ok(())
 }
 
 /// Legacy `QuotaKeyScope`.
@@ -224,7 +241,7 @@ fn push_unique(list: &mut Vec<String>, value: &str) {
 /// belong to, with their connections of a known provider; a group without
 /// one has no models.
 pub(crate) async fn key_scope(
-    pool: &AnyPool,
+    pool: &Database,
     allowed: &[String],
     providers: &HashMap<String, String>,
 ) -> Result<KeyScope, &'static str> {
@@ -314,7 +331,7 @@ pub(crate) fn decide_access(requested: &str, allowed: &[String], scope: &KeyScop
 /// a group with that slug (legacy combo naming falls back to the pool name
 /// for a missing group), its members of that provider, in pool order.
 pub(crate) async fn virtual_members(
-    pool: &AnyPool,
+    pool: &Database,
     slug: &str,
     provider: &str,
     providers: &HashMap<String, String>,
@@ -334,7 +351,7 @@ pub(crate) async fn virtual_members(
     Ok(members)
 }
 
-async fn group_name_slug(pool: &AnyPool, view: &PoolView) -> Result<String, &'static str> {
+async fn group_name_slug(pool: &Database, view: &PoolView) -> Result<String, &'static str> {
     let name = match get_group(pool, &view.group_id).await? {
         Some(group) => group.name,
         None => view.name.clone(),
@@ -449,17 +466,12 @@ pub(crate) fn quota_share_order(route: &str, candidates: &[Candidate]) -> Vec<us
 // ---------------------------------------------------------------------------
 
 impl ControlPlane {
-    async fn quota_share_store(&self) -> Result<&AnyPool, &'static str> {
+    async fn quota_share_store(&self) -> Result<&Database, &'static str> {
         if self.0.native_usage.read().await.is_none() {
             return Err(STORAGE);
         }
-        let pool = self.0.database.sql_pool().ok_or(STORAGE)?;
-        // Quota-pool tables are initialized only for SQLite. Native limits
-        // remain available on remote backends through the usage store.
-        if pool.connect_options().database_url.scheme() != "sqlite" {
-            return Err(STORAGE);
-        }
-        Ok(pool)
+        Dialect::of(&self.0.database).map_err(|_| STORAGE)?;
+        Ok(&self.0.database)
     }
 
     async fn quota_share_providers(&self) -> Result<HashMap<String, String>, &'static str> {
