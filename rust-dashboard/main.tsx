@@ -5,6 +5,7 @@ import {
   useState,
   type ComponentType,
   type FormEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
@@ -16,11 +17,13 @@ import {
 } from "./api/browserClient";
 import "./dashboard.css";
 import { resolveSpaPage, spaPageRoutes, type SpaPageId } from "./routes";
+import { isBatchPage, navigateBatchPage } from "./batchNavigation";
 
 const Overview = lazy(() => import("./Overview"));
 const Endpoints = lazy(() => import("./Endpoints"));
 const Mcp = lazy(() => import("./Mcp"));
 const Playground = lazy(() => import("./Playground"));
+const BatchWorkspace = lazy(() => import("./BatchWorkspace"));
 const Providers = lazy(() => import("./pages/RustProvidersPageClient"));
 const Combos = lazy(() => import("./pages/RustCombosPageClient"));
 const Compression = lazy(() => import("./Compression"));
@@ -59,6 +62,8 @@ const pageComponents: Record<SpaPageId, ComponentType> = {
   endpoints: Endpoints,
   mcp: Mcp,
   playground: Playground,
+  batches: BatchWorkspace,
+  files: BatchWorkspace,
   providers: Providers,
   resilience: ProviderResilience,
   models: ModelCatalog,
@@ -135,7 +140,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Tools",
     description: "Test your gateway",
     icon: "build",
-    pages: ["playground", "translator", "skills"],
+    pages: ["playground", "batches", "files", "translator", "skills"],
   },
   {
     id: "system",
@@ -150,6 +155,8 @@ const pageIcons: Record<SpaPageId, string> = {
   overview: "space_dashboard",
   endpoints: "cable",
   playground: "science",
+  batches: "stacks",
+  files: "folder_open",
   mcp: "hub",
   providers: "dns",
   resilience: "health_and_safety",
@@ -290,7 +297,12 @@ function NavigationPanel({
               <li key={page.id}>
                 <a
                   href={page.path}
-                  onClick={onNavigate}
+                  onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+                    if (isBatchPage(currentId) && isBatchPage(page.id)) {
+                      navigateBatchPage(event, page.path);
+                    }
+                    onNavigate?.();
+                  }}
                   aria-current={selected ? "page" : undefined}
                   className={`group relative flex min-h-10 items-center gap-3 rounded-lg border-s-2 px-3 py-2 text-[13px] font-medium transition-colors ${
                     selected
@@ -432,11 +444,17 @@ function DashboardShell({
 }
 
 function Dashboard() {
+  const [path, setPath] = useState(() => window.location.pathname);
   const [config, setConfig] = useState<RustAuthConfig | null | undefined>(undefined);
   const [session, setSession] = useState(() => Boolean(readRustAdminCsrfCookie()));
   const [adminKey, setAdminKey] = useState("");
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => {
+    const readPath = () => setPath(window.location.pathname);
+    window.addEventListener("popstate", readPath);
+    return () => window.removeEventListener("popstate", readPath);
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     readRustAuthConfig(controller.signal)
@@ -524,7 +542,7 @@ function Dashboard() {
       </main>
     );
 
-  const current = resolveSpaPage(window.location.pathname);
+  const current = resolveSpaPage(path);
   const Page = current ? pageComponents[current.id] : null;
   return (
     <DashboardShell

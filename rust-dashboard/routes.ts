@@ -3,6 +3,8 @@ export type SpaPageId =
   | "endpoints"
   | "mcp"
   | "playground"
+  | "batches"
+  | "files"
   | "providers"
   | "resilience"
   | "models"
@@ -78,6 +80,16 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     label: "Playground",
     aliases: ["/tools/playground", "/dashboard/media-providers"],
     prefixes: ["/dashboard/media-providers/"],
+  },
+  {
+    id: "batches",
+    path: "/dashboard/batch",
+    label: "Batches",
+  },
+  {
+    id: "files",
+    path: "/dashboard/batch/files",
+    label: "Files",
   },
   {
     id: "providers",

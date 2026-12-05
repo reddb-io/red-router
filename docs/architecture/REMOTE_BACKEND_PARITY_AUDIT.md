@@ -32,7 +32,11 @@ Direct SQL checks passed on SQLite, PostgreSQL 18.6 and RedDB 1.48.4. They cover
 
 ## Files and batches
 
-`/v1/files` and `/v1/batches` are registered. The repository now creates schemas for SQLite, PostgreSQL and RedDB. SQLite keeps its existing file and batch records, PostgreSQL stores file content as `BYTEA`, and RedDB stores each file's metadata and native `BLOB` chunks in one transaction. Batch checkpoints have a unique per-item key, and a renewable database lease lets another worker recover an abandoned batch. An interrupted item follows the existing no-replay policy after its processing checkpoint was persisted. The legacy dashboard links `/dashboard/batch` and `/dashboard/batch/files` currently have no Rust SPA page.
+`/v1/files` and `/v1/batches` are registered. The repository now creates schemas for SQLite, PostgreSQL and RedDB. SQLite keeps its existing file and batch records, PostgreSQL stores file content as `BYTEA`, and RedDB stores each file's metadata and native `BLOB` chunks in one transaction. Batch checkpoints have a unique per-item key, and a renewable database lease lets another worker recover an abandoned batch. An interrupted item follows the existing no-replay policy after its processing checkpoint was persisted.
+
+The Rust dashboard serves `/dashboard/batch` and `/dashboard/batch/files`. Both pages call the public APIs with a client key held in memory while moving between the pages. They support file uploads, inspection, text previews, downloads and deletion, plus JSONL batch submission, status, cancellation, downloads and completed-batch cleanup. Explicit retries select unique input custom IDs with recorded HTTP errors.
+
+The production SPA passed the same local browser scenario on SQLite, PostgreSQL 18.6 and RedDB 1.48.10. It covered upload and ownership, exact download, retrying only the recorded failed request, cancellation before the next request, cleanup and reconnection after reloading. The direct Files and Batches API tests also passed on all three backends.
 
 A direct RedWire check on RedDB 1.48.4 inserted a binary parameter into a native `BLOB` and read back the exact bytes as hex. A RedDB file repository can preserve the binary column and decode that wire representation at its boundary. The PostgreSQL repository can bind the bytes to `BYTEA`. The existing SQLite schema already stores a `BLOB`.
 

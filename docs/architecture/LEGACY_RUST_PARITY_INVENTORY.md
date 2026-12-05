@@ -15,13 +15,13 @@ The prioritized behavioral backlog is [LEGACY_RUST_PARITY_BACKLOG.md](LEGACY_RUS
   "areas": 8,
   "navigationGroups": 33,
   "navigationSurfaces": 106,
-  "spaPages": 36,
-  "missingSpaRoutes": 45,
-  "partialSpaRoutes": 59,
+  "spaPages": 38,
+  "missingSpaRoutes": 43,
+  "partialSpaRoutes": 61,
   "externalLinks": 2,
   "oldApiRouteFiles": 803,
-  "rustRegisteredPaths": 319,
-  "samePathCandidates": 154,
+  "rustRegisteredPaths": 321,
+  "samePathCandidates": 155,
   "v1RemapCandidates": 42,
   "mcpManagementTools": 61,
   "mcpKeyScopedTools": 10,
@@ -139,8 +139,8 @@ Partial means an existing page resolves the URL, not that the named functionalit
 | system | docs / Docs | `/docs` | — | external-link-review |
 | system | issues / Issues | `https://github.com/reddb-io/red-router/issues` | — | external-link-review |
 | system | chaos / Chaos mode | `/dashboard/chaos` | — | missing-spa-route |
-| system | batch / Batch jobs | `/dashboard/batch` | — | missing-spa-route |
-| system | batch / Files | `/dashboard/batch/files` | — | missing-spa-route |
+| system | batch / Batch jobs | `/dashboard/batch` | batches | partial-requires-behavior-review |
+| system | batch / Files | `/dashboard/batch/files` | files | partial-requires-behavior-review |
 
 ## Every API domain
 
@@ -214,7 +214,7 @@ Exact normalized path matches and mechanical `/api/v1` → `/v1` candidates do n
 | playground | 5 | 0 | 0 |
 | plugins | 8 | 8 | 0 |
 | policies | 1 | 0 | 0 |
-| pricing | 4 | 1 | 0 |
+| pricing | 4 | 2 | 0 |
 | provider-metrics | 1 | 0 | 0 |
 | provider-models | 1 | 0 | 0 |
 | provider-nodes | 3 | 0 | 0 |

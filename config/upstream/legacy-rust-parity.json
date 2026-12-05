@@ -7,13 +7,13 @@
     "areas": 8,
     "navigationGroups": 33,
     "navigationSurfaces": 106,
-    "spaPages": 36,
-    "missingSpaRoutes": 45,
-    "partialSpaRoutes": 59,
+    "spaPages": 38,
+    "missingSpaRoutes": 43,
+    "partialSpaRoutes": 61,
     "externalLinks": 2,
     "oldApiRouteFiles": 803,
-    "rustRegisteredPaths": 319,
-    "samePathCandidates": 154,
+    "rustRegisteredPaths": 321,
+    "samePathCandidates": 155,
     "v1RemapCandidates": 42,
     "mcpManagementTools": 61,
     "mcpKeyScopedTools": 10,
@@ -1066,8 +1066,8 @@
       "label": "Batch jobs",
       "path": "/dashboard/batch",
       "oldSource": "src/app/(dashboard)/dashboard/batch/page.tsx",
-      "spaTarget": null,
-      "status": "missing-spa-route",
+      "spaTarget": "batches",
+      "status": "partial-requires-behavior-review",
       "acceptance": "Open: compare UI actions, API semantics, persistence, tenant isolation and behavioral tests. URL resolution alone does not count."
     },
     {
@@ -1076,8 +1076,8 @@
       "label": "Files",
       "path": "/dashboard/batch/files",
       "oldSource": "src/app/(dashboard)/dashboard/batch/files/page.tsx",
-      "spaTarget": null,
-      "status": "missing-spa-route",
+      "spaTarget": "files",
+      "status": "partial-requires-behavior-review",
       "acceptance": "Open: compare UI actions, API semantics, persistence, tenant isolation and behavioral tests. URL resolution alone does not count."
     }
   ],
@@ -4406,9 +4406,16 @@
         "GET",
         "DELETE"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/pricing/sync",
+        "methods": [
+          "GET",
+          "POST",
+          "DELETE"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/provider-metrics",
@@ -12220,6 +12227,22 @@
       "methods": [
         "GET",
         "PATCH",
+        "DELETE"
+      ]
+    },
+    {
+      "path": "/api/pricing/sync",
+      "methods": [
+        "GET",
+        "POST",
+        "DELETE"
+      ]
+    },
+    {
+      "path": "/api/admin/pricing/sync",
+      "methods": [
+        "GET",
+        "POST",
         "DELETE"
       ]
     },

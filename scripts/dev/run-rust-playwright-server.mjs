@@ -29,6 +29,7 @@ const child = spawn(binary, [], {
     RED_ROUTER_LISTEN: `127.0.0.1:${port}`,
     RED_ROUTER_SPA_DIR: spa,
     RED_ROUTER_DB_BACKEND: "sqlite",
+    RED_ROUTER_ALLOW_PRIVATE_UPSTREAM: "1",
     RED_ROUTER_ADMIN_KEY: adminKey,
     RED_ROUTER_CLIENT_KEY: process.env.RED_ROUTER_CLIENT_KEY || "red-router-e2e-client-key-0000001",
     STORAGE_ENCRYPTION_KEY:
