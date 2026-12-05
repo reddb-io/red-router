@@ -12,7 +12,7 @@
     "partialSpaRoutes": 61,
     "externalLinks": 2,
     "oldApiRouteFiles": 803,
-    "rustRegisteredPaths": 321,
+    "rustRegisteredPaths": 323,
     "samePathCandidates": 155,
     "v1RemapCandidates": 42,
     "mcpManagementTools": 61,
@@ -12540,6 +12540,20 @@
       "methods": [
         "POST",
         "GET"
+      ]
+    },
+    {
+      "path": "/api/admin/playground/sessions",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/admin/playground/sessions/{id}",
+      "methods": [
+        "GET",
+        "PUT",
+        "DELETE"
       ]
     },
     {

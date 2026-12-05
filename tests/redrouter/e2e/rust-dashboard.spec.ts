@@ -84,6 +84,23 @@ test("playground sends a multi-turn conversation using the supplied client key",
     })
   );
   const requests: unknown[] = [];
+  const saved = new Map<string, Record<string, unknown>>();
+  await page.route("**/api/admin/playground/sessions**", async (route) => {
+    const request = route.request();
+    expect(request.headers()["x-red-router-csrf"]).toBe("fixture-csrf");
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/admin/playground/sessions") {
+      return route.fulfill({ json: { data: [...saved.values()], nextCursor: null } });
+    }
+    const id = path.split("/").at(-1)!;
+    if (request.method() === "DELETE") {
+      saved.delete(id);
+      return route.fulfill({ status: 204 });
+    }
+    const value = { ...request.postDataJSON(), id, version: `fixture-${requests.length}` };
+    saved.set(id, value);
+    return route.fulfill({ json: value });
+  });
   await page.route("**/v1/models", async (route) => {
     expect(route.request().headers().authorization).toBe("Bearer local-client-key");
     await route.fulfill({
@@ -132,6 +149,7 @@ test("playground sends a multi-turn conversation using the supplied client key",
   expect(
     await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
   ).not.toContain("local-client-key");
+  page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Clear", exact: true }).click();
   await expect(page.getByText("Reply 1", { exact: true })).not.toBeVisible();
   await page.getByLabel("Stream responses").check();

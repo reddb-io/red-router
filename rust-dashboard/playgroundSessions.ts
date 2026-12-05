@@ -48,7 +48,8 @@ export function sessionTitle(messages: readonly PlaygroundMessage[]): string {
   const first = messages.find((message) => message.role === "user" && message.content.trim());
   if (!first) return DEFAULT_TITLE;
   const text = first.content.trim().replace(/\s+/g, " ");
-  return text.length > MAX_TITLE ? `${text.slice(0, MAX_TITLE - 1)}…` : text;
+  const characters = Array.from(text);
+  return characters.length > MAX_TITLE ? `${characters.slice(0, MAX_TITLE - 1).join("")}…` : text;
 }
 
 function validMessage(value: unknown): value is PlaygroundMessage {

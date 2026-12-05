@@ -1073,6 +1073,9 @@ impl Database {
                 for statement in crate::control_plane::batches_api::REDDB_SCHEMA {
                     db.remote_schema_query(statement).await?;
                 }
+                for statement in crate::control_plane::playground_history::SCHEMA {
+                    db.remote_schema_query(statement).await?;
+                }
                 db.remote_schema_query(provider_rules_storage::CREATE)
                     .await?;
                 db.remote_schema_query(provider_protocol_storage::CREATE)
@@ -1386,6 +1389,12 @@ impl Database {
                         .execute(&pool)
                         .await
                         .map_err(|_| "cannot initialize usage database")?;
+                }
+                for statement in crate::control_plane::playground_history::SCHEMA {
+                    sqlx::query(statement)
+                        .execute(&pool)
+                        .await
+                        .map_err(|_| "cannot initialize Playground history")?;
                 }
                 for statement in [
                     if backend == Backend::Postgres {

@@ -20,7 +20,7 @@ The prioritized behavioral backlog is [LEGACY_RUST_PARITY_BACKLOG.md](LEGACY_RUS
   "partialSpaRoutes": 61,
   "externalLinks": 2,
   "oldApiRouteFiles": 803,
-  "rustRegisteredPaths": 321,
+  "rustRegisteredPaths": 323,
   "samePathCandidates": 155,
   "v1RemapCandidates": 42,
   "mcpManagementTools": 61,

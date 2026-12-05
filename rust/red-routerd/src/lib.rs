@@ -4603,6 +4603,16 @@ pub fn router(state: ProxyState) -> Router {
             post(control_plane::files_api::upload_file).get(control_plane::files_api::list_files),
         )
         .route(
+            "/api/admin/playground/sessions",
+            get(control_plane::playground_history::list),
+        )
+        .route(
+            "/api/admin/playground/sessions/{id}",
+            get(control_plane::playground_history::get)
+                .put(control_plane::playground_history::put)
+                .delete(control_plane::playground_history::delete),
+        )
+        .route(
             "/v1/files/{id}",
             get(control_plane::files_api::get_file).delete(control_plane::files_api::delete_file),
         )

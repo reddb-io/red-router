@@ -12682,6 +12682,7 @@ include!("cases/client_key_limits.rs");
 
 include!("cases/client_key_spend_windows.rs");
 include!("cases/pricing_admin.rs");
+include!("cases/playground_history.rs");
 
 include!("cases/banned_signals.rs");
 

@@ -92,6 +92,16 @@ Administrators can refresh, preview with `dryRun`, read status and clear the Lit
 
 The local build used two Cargo workers. The pricing scenario passed over HTTP on SQLite, PostgreSQL 18.6 and RedDB 1.48.10 with local feed fixtures. A 3-input-token and 2-output-token Chat request cost 5 micro-USD at the bundled price, 70 after the LiteLLM sync, 130 after models.dev supplied a new input price, and 288 after an operator set the output price. Image generation settled 40,000 micro-USD and recorded LiteLLM as its source. Independent router replicas observed pricing and status after reconnecting, preserved prices after a malformed feed and returned HTTP 409 for a stale sync that finished after another replica cleared the layer.
 
+## Playground conversation history
+
+The dashboard stores completed chat turns through the Rust management API on SQLite, PostgreSQL and RedDB. Conversations are private to the authenticated management principal and its tenant scope. The local dashboard and the bootstrap administrator bearer key refer to the same principal. The inference key stays in the page and is used for inference requests.
+
+`GET /api/admin/playground/sessions` returns summaries with an optional `limit` and `after` cursor. `GET /api/admin/playground/sessions/{id}` returns the transcript, including the system prompt when set, attachments, tool turns and metrics. `PUT` creates a conversation when the JSON body omits `version`. Updates supply the last returned `version` in the JSON body, and deletion supplies it in the query string. Stale versions return HTTP 409. Requests to save a conversation have a 12 MiB limit.
+
+The dashboard offers an explicit import from older browser history. The import copies transcripts to the current management principal, preserves the local copy and keeps any existing server conversation with the same ID. Imported conversations receive server timestamps.
+
+The same local HTTP and production dashboard tests passed on SQLite, PostgreSQL 18.6 and RedDB 1.48.10. The HTTP fixture checked a 6 MB attachment, paginated summaries, persistence after reconnecting, principal isolation, concurrent edits and versioned deletion. The browser fixture imported an older conversation, saved and reopened a chat after a page reload, continued the chat and verified that a failed inference left the previous transcript intact.
+
 ## What has passed
 
 The compiled router's provider, client-key and combo storage conformance tests passed with disposable PostgreSQL and RedDB servers. The usage contract and HTTP gateway test passed locally with PostgreSQL 18.7 and RedDB 1.48.1: token and spend admission, shared budgets, usage settlement, reports, Chat JSON/streaming and model token-limit CRUD. These tests prove those scenarios, not complete product parity or multi-host capacity. See [usage storage evidence](USAGE_STORAGE.md).

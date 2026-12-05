@@ -1,19 +1,18 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button, Card } from "./components";
 import {
-  browserStorage,
   defaultParams,
   newSessionId,
   requestOptions,
-  saveSessions,
-  loadSessions,
+  sessionTitle,
   toApiMessages,
-  upsertSession,
-  DEFAULT_TITLE,
   type PlaygroundMessage,
   type PlaygroundParams,
-  type PlaygroundSession,
 } from "./playgroundSessions";
+import {
+  getConversation, HistoryError, type ConversationDraft, type ConversationSummary,
+} from "./api/playgroundHistory";
+import { historyMessage, usePlaygroundHistory } from "./usePlaygroundHistory";
 import {
   readChatCompletion,
   readChatCompletionStream,
@@ -198,8 +197,13 @@ export default function Playground() {
   const [stream, setStream] = useState(true);
   const [system, setSystem] = useState("");
   const [params, setParams] = useState<PlaygroundParams>(defaultParams);
-  const [sessions, setSessions] = useState<PlaygroundSession[]>(() => loadSessions(browserStorage()));
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const history = usePlaygroundHistory(mode === "chat");
+  const [active, setActive] = useState<Pick<ConversationSummary, "id" | "title" | "version"> | null>(null);
+  const [unsaved, setUnsaved] = useState<ConversationDraft | null>(null);
+  const [historyError, setHistoryError] = useState("");
+  const [historyNotice, setHistoryNotice] = useState("");
+  const [canSaveAsNew, setCanSaveAsNew] = useState(false);
+  const activeId = unsaved?.id ?? active?.id;
   const [messages, setMessages] = useState<PlaygroundMessage[]>([]);
   const [prompt, setPrompt] = useState("");
   const [attachments, setAttachments] = useState<Attachments>(noAttachments);
@@ -209,11 +213,13 @@ export default function Playground() {
   const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
   const modelsRequest = useRef<AbortController | null>(null);
+  const openRequest = useRef<AbortController | null>(null);
 
   useEffect(
     () => () => {
       request.current?.abort();
       modelsRequest.current?.abort();
+      openRequest.current?.abort();
     },
     []
   );
@@ -280,30 +286,28 @@ export default function Playground() {
     }
   }
 
-  /** Show and persist the conversation of the active session. */
-  function commit(id: string, next: PlaygroundMessage[], sessionModel: string) {
-    setMessages(next);
-    const storage = browserStorage();
-    const now = Date.now();
-    setSessions((current) => {
-      if (next.length === 0) return saveSessions(storage, current.filter((session) => session.id !== id));
-      const existing = current.find((session) => session.id === id);
-      return saveSessions(
-        storage,
-        upsertSession(
-          current,
-          {
-            id,
-            title: existing?.title ?? DEFAULT_TITLE,
-            model: sessionModel,
-            createdAt: existing?.createdAt ?? now,
-            updatedAt: now,
-            messages: next,
-          },
-          now
-        )
-      );
-    });
+  async function persist(draft: ConversationDraft) {
+    setUnsaved(draft);
+    setHistoryError("");
+    setCanSaveAsNew(false);
+    try {
+      const saved = await history.save(draft);
+      setActive({ id: saved.id, title: saved.title, version: saved.version });
+      setUnsaved(null);
+    } catch (cause) {
+      setHistoryError(historyMessage(cause));
+      setCanSaveAsNew(cause instanceof HistoryError && (cause.status === 409 || (cause.status === 404 && !!draft.version)));
+    }
+  }
+
+  async function retrySave(asNew: boolean) {
+    if (!unsaved || busy) return;
+    setBusy(true);
+    try {
+      await persist(asNew ? { ...unsaved, id: newSessionId(), version: undefined } : unsaved);
+    } finally {
+      setBusy(false);
+    }
   }
 
   /** Send the conversation with the added turns; on failure the added turns are withdrawn. */
@@ -317,8 +321,7 @@ export default function Playground() {
     }
     const id = activeId ?? newSessionId();
     const sessionModel = model.trim();
-    setActiveId(id);
-    commit(id, next, sessionModel);
+    setMessages(next);
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -356,13 +359,24 @@ export default function Playground() {
           completionTokens: completion.usage?.completionTokens,
         },
       };
-      commit(id, [...next, assistant], sessionModel);
+      const turns = [...next, assistant];
+      setMessages(turns);
       setToolResults({});
       setPartial(null);
+      request.current = null;
+      await persist({
+        id,
+        title: unsaved?.title ?? active?.title ?? sessionTitle(turns),
+        model: sessionModel,
+        system,
+        messages: turns,
+        version: unsaved ? unsaved.version : active?.version,
+      });
       return true;
     } catch (cause) {
       setError(controller.signal.aborted ? "Request cancelled." : cause instanceof Error ? cause.message : "Request failed.");
-      commit(id, base, sessionModel);
+      setPartial(null);
+      setMessages(base);
       return false;
     } finally {
       if (request.current === controller) request.current = null;
@@ -421,31 +435,70 @@ export default function Playground() {
     setAttachments(next);
   }
 
-  function newChat() {
-    setActiveId(null);
+  function resetConversation() {
+    setActive(null);
+    setUnsaved(null);
+    setHistoryError("");
+    setCanSaveAsNew(false);
     setMessages([]);
     setToolResults({});
     setError("");
   }
 
-  function openSession(session: PlaygroundSession) {
-    setActiveId(session.id);
-    setMessages(session.messages);
-    if (session.model) setModel(session.model);
-    setToolResults({});
-    setError("");
+  function newChat() {
+    if (unsaved && !window.confirm("Discard the unsaved changes to this conversation?")) return;
+    resetConversation();
   }
 
-  function deleteSession(id: string) {
-    setSessions((current) => saveSessions(browserStorage(), current.filter((session) => session.id !== id)));
-    if (id === activeId) newChat();
+  async function openSession(id: string) {
+    if (unsaved && !window.confirm("Discard the unsaved changes to this conversation?")) return;
+    const controller = new AbortController();
+    openRequest.current = controller;
+    setBusy(true);
+    try {
+      const session = await getConversation(id, controller.signal);
+      resetConversation();
+      setActive({ id: session.id, title: session.title, version: session.version });
+      setMessages(session.messages);
+      setModel(session.model);
+      setSystem(session.system ?? "");
+    } catch (cause) {
+      if (!controller.signal.aborted) setHistoryError(historyMessage(cause));
+    } finally {
+      openRequest.current = null;
+      setBusy(false);
+    }
+  }
+
+  async function deleteSession(session: Pick<ConversationSummary, "id" | "version">) {
+    if (!window.confirm("Delete this saved conversation?")) return;
+    setBusy(true);
+    setHistoryError("");
+    try {
+      await history.remove(session);
+      if (session.id === activeId) resetConversation();
+    } catch (cause) {
+      setHistoryError(historyMessage(cause));
+    } finally {
+      setBusy(false);
+    }
   }
 
   function clearConversation() {
-    if (activeId) commit(activeId, [], model.trim());
-    else setMessages([]);
-    setActiveId(null);
-    setToolResults({});
+    if (active && active.id === activeId) void deleteSession(active);
+    else newChat();
+  }
+
+  async function importConversations() {
+    if (!window.confirm("Copy this browser’s older conversations to the history of your current dashboard sign-in?")) return;
+    setBusy(true);
+    setHistoryNotice("");
+    try {
+      const { imported, failed } = await history.importLegacy();
+      setHistoryNotice(`Imported ${imported} conversations.${failed ? ` ${failed} could not be imported.` : ""}`);
+    } finally {
+      setBusy(false);
+    }
   }
 
   const pending = busy ? [] : pendingToolCalls(messages);
@@ -499,8 +552,7 @@ export default function Playground() {
           )}
         </div>
         <p className="mt-2 text-sm text-text-muted">
-          The key stays in this page&apos;s memory and is sent with each request. Conversations are kept in this
-          browser without the key.
+          The API key stays in this page&apos;s memory. Conversation history is saved under your dashboard sign-in.
         </p>
         <label className="mt-3 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={stream} disabled={busy} onChange={(event) => setStream(event.target.checked)} />{" "}
@@ -597,17 +649,17 @@ export default function Playground() {
               </Button>
             }
           >
-            {sessions.length === 0 ? (
-              <p className="text-sm text-text-muted">Saved conversations appear here.</p>
+            {history.sessions.length === 0 ? (
+              <p className="text-sm text-text-muted">{history.loading ? "Loading history…" : "No saved conversations."}</p>
             ) : (
               <ul className="space-y-1" aria-label="Saved conversations">
-                {sessions.map((session) => (
+                {history.sessions.map((session) => (
                   <li key={session.id} className="flex items-center gap-1">
                     <button
                       type="button"
                       disabled={busy}
                       aria-current={session.id === activeId ? "true" : undefined}
-                      onClick={() => openSession(session)}
+                      onClick={() => void openSession(session.id)}
                       className={`min-w-0 flex-1 truncate rounded px-2 py-1.5 text-start text-sm ${
                         session.id === activeId ? "bg-primary/10 font-medium" : "hover:bg-muted/50"
                       }`}
@@ -619,7 +671,7 @@ export default function Playground() {
                       type="button"
                       disabled={busy}
                       aria-label={`Delete conversation ${session.title}`}
-                      onClick={() => deleteSession(session.id)}
+                      onClick={() => void deleteSession(session)}
                       className="rounded p-1 text-text-muted hover:bg-muted/50"
                     >
                       <span className="material-symbols-outlined text-base leading-none" aria-hidden="true">
@@ -630,6 +682,23 @@ export default function Playground() {
                 ))}
               </ul>
             )}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button variant="ghost" disabled={busy || history.loading} onClick={() => void history.load()}>
+                Refresh history
+              </Button>
+              {history.cursor && (
+                <Button variant="ghost" disabled={busy || history.loading} onClick={() => void history.load(history.cursor)}>
+                  Load more
+                </Button>
+              )}
+              {history.legacyCount > 0 && (
+                <Button variant="outline" disabled={busy} onClick={() => void importConversations()}>
+                  Import browser history
+                </Button>
+              )}
+            </div>
+            {historyNotice && <p role="status" className="mt-2 text-sm text-text-muted">{historyNotice}</p>}
+            {history.error && <p role="alert" className="mt-2 text-sm text-error">{history.error}</p>}
           </Card>
           <Card
             title="Conversation"
@@ -639,6 +708,15 @@ export default function Playground() {
               </Button>
             }
           >
+            {historyError && <p role="alert" className="mb-3 text-sm text-error">{historyError}</p>}
+            {unsaved && historyError && (
+              <div className="mb-3 flex flex-wrap gap-2">
+                <Button variant="outline" disabled={busy} onClick={() => void retrySave(false)}>Retry save</Button>
+                {canSaveAsNew && (
+                  <Button variant="outline" disabled={busy} onClick={() => void retrySave(true)}>Save as new chat</Button>
+                )}
+              </div>
+            )}
             {messages.length === 0 ? (
               <p className="text-sm text-text-muted">Your conversation will appear here.</p>
             ) : (
@@ -712,7 +790,7 @@ export default function Playground() {
                 <Button type="submit" disabled={busy || !key.trim() || !model.trim() || (!prompt.trim() && attachments.images.length === 0 && attachments.files.length === 0)}>
                   Send
                 </Button>
-                {busy && (
+                {busy && request.current && (
                   <Button variant="outline" onClick={() => request.current?.abort()}>
                     Cancel
                   </Button>

@@ -105,6 +105,8 @@ pub mod modality_bridge_api;
 mod muse_code_refresh;
 #[path = "plugins_api.rs"]
 pub mod plugins_api;
+#[path = "playground_history.rs"]
+pub mod playground_history;
 #[path = "pricing.rs"]
 pub mod pricing;
 #[path = "proxy_health.rs"]
