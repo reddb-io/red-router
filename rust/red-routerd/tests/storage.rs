@@ -1242,39 +1242,22 @@ async fn remote_reddb_configuration_survives_reconnect() {
     remote(Backend::ReddbRemote, "RED_ROUTER_TEST_REDDB_URL").await;
 }
 
+#[path = "fixtures/redwire.rs"]
+mod redwire_fixture;
+
+fn authenticated_redwire_options(parsed: &Url) -> reddb_client::redwire::ConnectOptions {
+    assert_eq!(parsed.scheme(), "reds");
+    assert!(parsed.password().is_some());
+    redwire_fixture::disposable_redwire_options(parsed)
+}
+
 #[tokio::test]
 async fn remote_reddb_uses_tls_and_authentication() {
     let Ok(url) = std::env::var("RED_ROUTER_TEST_REDDB_TLS_URL") else {
         return;
     };
-    assert_eq!(
-        std::env::var("RED_ROUTER_TEST_DISPOSABLE").as_deref(),
-        Ok("1")
-    );
     let parsed = Url::parse(&url).unwrap();
-    let ca = parsed
-        .query_pairs()
-        .find(|(key, _)| key == "ca")
-        .unwrap()
-        .1
-        .into_owned();
-    let password = percent_encoding::percent_decode_str(parsed.password().unwrap())
-        .decode_utf8()
-        .unwrap()
-        .into_owned();
-    let options = reddb_client::redwire::ConnectOptions::new(
-        parsed.host_str().unwrap(),
-        parsed.port().unwrap(),
-    )
-    .with_auth(reddb_client::redwire::Auth::Basic {
-        user: parsed.username().into(),
-        pass: password,
-    })
-    .with_tls(
-        reddb_client::redwire::TlsConfig::from_files(Some(std::path::Path::new(&ca)), None, None)
-            .unwrap(),
-    );
-    reddb_client::redwire::RedWireClient::connect(options)
+    reddb_client::redwire::RedWireClient::connect(authenticated_redwire_options(&parsed))
         .await
         .expect("synthetic authenticated TLS RedWire connection")
         .close()
@@ -1286,6 +1269,70 @@ async fn remote_reddb_uses_tls_and_authentication() {
         .await
         .is_err());
     exercise(Backend::ReddbRemote, &url).await;
+}
+
+// Exercise the server directly. The router's compatibility predicates and
+// fallback column names would otherwise hide regressions on newer servers.
+#[tokio::test]
+#[ignore = "requires disposable RedDB 1.54+ with authenticated RedWire TLS"]
+async fn remote_reddb_dashboard_sql_contract() {
+    use reddb_client::{redwire::RedWireClient, ValueOut};
+
+    let url = std::env::var("RED_ROUTER_TEST_REDDB_TLS_URL").expect("disposable TLS URL");
+    let mut db = RedWireClient::connect(authenticated_redwire_options(&Url::parse(&url).unwrap()))
+        .await
+        .unwrap();
+    let table = format!("rr_rate_probe_{:x}", getrandom::u64().unwrap());
+    for sql in [
+        format!("CREATE TABLE {table} (token_id TEXT NOT NULL, window_start BIGINT NOT NULL, request_count BIGINT NOT NULL)"),
+        format!("CREATE UNIQUE INDEX {table}_idx ON {table} (token_id, window_start)"),
+        format!("INSERT INTO {table} (token_id, window_start, request_count) VALUES ('relay', 1797050100, 4)"),
+        format!("INSERT INTO {table} (token_id, window_start, request_count) VALUES ('other', 1797050100, 1)"),
+    ] {
+        db.query_with(&sql, &[]).await.unwrap();
+    }
+    for (cutoff, expected) in [
+        (1797033600, ValueOut::Integer(4)),
+        (1797050100, ValueOut::Integer(4)),
+        (1797050101, ValueOut::Null),
+    ] {
+        let sql = format!(
+            "SELECT SUM(request_count) AS total FROM {table} \
+             WHERE token_id = 'relay' AND window_start >= {cutoff}"
+        );
+        let result = db.query_with(&sql, &[]).await.unwrap();
+        assert_eq!(result.rows, vec![vec![("total".into(), expected)]], "{sql}");
+    }
+    let sql = format!(
+        "SELECT token_id, COUNT(*) AS hits, SUM(request_count) AS qty, \
+         AVG(request_count) AS mean FROM {table} GROUP BY token_id"
+    );
+    let groups = db.query_with(&sql, &[]).await.unwrap();
+    db.query_with(&format!("DROP TABLE {table}"), &[])
+        .await
+        .unwrap();
+    db.close().await.unwrap();
+    assert_eq!(groups.rows.len(), 2);
+    for (token, count) in [("relay", 4), ("other", 1)] {
+        let row = groups
+            .rows
+            .iter()
+            .find(|row| row.contains(&("token_id".into(), ValueOut::String(token.into()))))
+            .expect("group for each token");
+        assert!(
+            row.contains(&("hits".into(), ValueOut::Integer(1))),
+            "{row:?}"
+        );
+        assert!(
+            row.contains(&("qty".into(), ValueOut::Integer(count))),
+            "{row:?}"
+        );
+        assert!(
+            row.contains(&("mean".into(), ValueOut::Integer(count)))
+                || row.contains(&("mean".into(), ValueOut::Float(count as f64))),
+            "{row:?}"
+        );
+    }
 }
 
 #[tokio::test]

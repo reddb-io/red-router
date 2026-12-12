@@ -448,6 +448,8 @@ async fn openai_to_anthropic_streams_text_and_incremental_tool_arguments() {
             assert_eq!(headers["x-api-key"], "anthropic-upstream-key");
             let body: serde_json::Value = serde_json::from_str(&body).unwrap();
             assert_eq!(body["stream"], true);
+            assert_eq!(body["tools"][0]["name"], "proxy_Weather");
+            assert!(body.get("_toolNameMap").is_none());
             let first = concat!(
                 "event: message_start\r\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-target\",\"usage\":{\"input_tokens\":5,\"cache_creation_input_tokens\":2,\"cache_read_input_tokens\":3}}}\r\n\r\n",
                 "event: content_block_start\r\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\r\n\r\n",
@@ -459,11 +461,11 @@ async fn openai_to_anthropic_streams_text_and_incremental_tool_arguments() {
                 let _ = wait.await;
                 Ok::<_, io::Error>(Bytes::from_static(concat!(
                     "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
-                    "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tool_1\",\"name\":\"weather\",\"input\":{}}}\n\n",
+                    "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tool_1\",\"name\":\"proxy_Weather\",\"input\":{}}}\n\n",
                     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"city\\\":\"}}\n\n",
                     "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\\\"Rome\\\"}\"}}\n\n",
                     "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
-                    "data: {\"type\":\"content_block_start\",\"index\":3,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tool_2\",\"name\":\"clock\",\"input\":{}}}\n\n",
+                    "data: {\"type\":\"content_block_start\",\"index\":3,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tool_2\",\"name\":\"proxy_weather\",\"input\":{}}}\n\n",
                     "data: {\"type\":\"content_block_stop\",\"index\":3}\n\n",
                     "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":3}}\n\n",
                     "data: {\"type\":\"message_stop\"}\n\n"
@@ -494,7 +496,7 @@ async fn openai_to_anthropic_streams_text_and_incremental_tool_arguments() {
     let task = tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let mut response = client.post(format!("{base}/v1/chat/completions")).bearer_auth("client-key-12345678")
-        .body(r#"{"model":"claude-alias","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"hello"}]}"#)
+        .body(r#"{"model":"claude-alias","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"hello"}],"tools":[{"type":"function","function":{"name":"Weather","parameters":{"type":"object"}}}]}"#)
         .send().await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let mut bytes = Vec::new();
@@ -521,8 +523,15 @@ async fn openai_to_anthropic_streams_text_and_incremental_tool_arguments() {
         .collect();
     let mut arguments = String::new();
     let mut empty_arguments = String::new();
+    let mut names = Vec::new();
     for event in &events {
         if let Some(call) = event.pointer("/choices/0/delta/tool_calls/0") {
+            if let Some(name) = call
+                .pointer("/function/name")
+                .and_then(|value| value.as_str())
+            {
+                names.push(name);
+            }
             if let Some(fragment) = call.pointer("/function/arguments").and_then(|v| v.as_str()) {
                 match call.get("index").and_then(|value| value.as_u64()) {
                     Some(0) => arguments.push_str(fragment),
@@ -537,6 +546,7 @@ async fn openai_to_anthropic_streams_text_and_incremental_tool_arguments() {
         "Rome"
     );
     assert_eq!(empty_arguments, "{}");
+    assert_eq!(names, ["Weather", "proxy_weather"]);
     assert!(events
         .iter()
         .any(|event| event.pointer("/choices/0/finish_reason")
@@ -549,6 +559,88 @@ async fn openai_to_anthropic_streams_text_and_incremental_tool_arguments() {
             == Some(&serde_json::json!(3))
     ));
     assert!(output.ends_with("data: [DONE]\n\n"));
+    task.abort();
+    provider_task.abort();
+}
+
+#[tokio::test]
+async fn openai_to_anthropic_applies_chat_reasoning_options_only_to_the_client() {
+    let provider = Router::new().route("/v1/messages", post(|headers: HeaderMap, body: String| async move {
+        assert!(headers.get("x-omniroute-thinking-marker").is_none());
+        assert!(headers.get("x-omniroute-strip-reasoning").is_none());
+        let request: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(request["model"], "MiniMax-M3");
+        if request["stream"] == true {
+            ([(header::CONTENT_TYPE, "text/event-stream")], concat!(
+                "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"MiniMax-M3\",\"usage\":{\"input_tokens\":7}}}\n\n",
+                "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\"}}\n\n",
+                "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"native\"}}\n\n",
+                "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+                "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\"}}\n\n",
+                "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"<thi\"}}\n\n",
+                "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"nk>inline</think>Olá\"}}\n\n",
+                "data: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+                "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":4}}\n\n",
+                "data: {\"type\":\"message_stop\"}\n\n"
+            ))
+        } else {
+            ([(header::CONTENT_TYPE, "application/json")], r#"{"id":"m","model":"alias-from-provider","content":[{"type":"text","text":"<think>inline</think> Olá "}],"stop_reason":"end_turn","usage":{"input_tokens":7,"output_tokens":4}}"#)
+        }
+    }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let provider_task = tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
+    let routes = serde_json::json!([{"model":"alias","protocol":"openai-to-anthropic","targets":[{
+        "url":format!("http://{addr}/v1/messages"),"model":"MiniMax-M3","api_key_env":"KEY"
+    }]}])
+    .to_string();
+    let state = ProxyState::new(
+        &format!("http://{addr}/v1/chat/completions"),
+        "client-key-12345678",
+        "unused",
+        false,
+    )
+    .await
+    .unwrap()
+    .with_routes(&routes, |_| Some("provider-key".into()), false)
+    .await
+    .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for stream in [false, true] {
+        for opt_in in [false, true] {
+            let mut request = client.post(format!("{base}/v1/chat/completions"))
+                .bearer_auth("client-key-12345678")
+                .body(serde_json::json!({"model":"alias","stream":stream,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"hello"}]}).to_string());
+            if opt_in {
+                request = request
+                    .header("x-omniroute-thinking-marker", "on")
+                    .header("x-omniroute-strip-reasoning", "yes");
+            }
+            let response = request.send().await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let answer = response.text().await.unwrap();
+            if stream {
+                assert_eq!(answer.matches("</think>").count(), usize::from(opt_in));
+                assert!(answer.contains(r#""reasoning_content":"native""#));
+                assert!(answer.contains(r#""reasoning_content":"inline""#));
+                assert!(answer.contains(r#""content":"Olá""#));
+                assert!(answer.contains(r#""total_tokens":11"#));
+                assert!(answer.ends_with("data: [DONE]\n\n"));
+            } else {
+                let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+                let message = &answer["choices"][0]["message"];
+                assert_eq!(message["content"], "Olá");
+                assert_eq!(
+                    message.get("reasoning_content").and_then(|v| v.as_str()),
+                    (!opt_in).then_some("inline")
+                );
+                assert_eq!(answer["usage"]["total_tokens"], 11);
+            }
+        }
+    }
     task.abort();
     provider_task.abort();
 }
@@ -626,12 +718,20 @@ async fn openai_to_anthropic_translates_tool_history_and_response_without_leakin
                 assert!(system.starts_with("Be concise\nYou must respond with valid JSON."));
             }
             assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
+            assert_eq!(body["system"][0]["cache_control"]["ttl"], "1h");
+            assert_eq!(body["tools"][0]["cache_control"]["ttl"], "1h");
+            assert_eq!(body["messages"][0]["content"][0]["cache_control"], serde_json::json!({"type":"ephemeral"}));
+            assert_eq!(body["messages"][1]["content"][0]["cache_control"], serde_json::json!({"type":"ephemeral"}));
             assert!(body.get("stream").is_none());
             assert_eq!(body["messages"][1]["content"][0]["input"]["city"], "Paris");
+            assert_eq!(body["messages"][1]["content"][0]["name"], "proxy_Weather");
             assert_eq!(body["messages"][2]["content"][0]["tool_use_id"], "call_1");
             assert_eq!(body["tools"][0]["input_schema"]["type"], "object");
+            assert_eq!(body["tools"][0]["name"], "proxy_Weather");
+            assert!(body.get("_toolNameMap").is_none());
+            assert_eq!(body["tool_choice"]["name"], "Weather");
             assert_eq!(body["tool_choice"]["disable_parallel_tool_use"], true);
-            ([(header::CONTENT_TYPE, "application/json")], r#"{"id":"msg_123","model":"claude-target","content":[{"type":"text","text":"Checking"},{"type":"tool_use","id":"tool_2","name":"weather","input":{"city":"Rome"}}],"stop_reason":"tool_use","usage":{"input_tokens":7,"cache_creation_input_tokens":2,"cache_read_input_tokens":3,"output_tokens":4}}"#)
+            ([(header::CONTENT_TYPE, "application/json")], r#"{"id":"msg_123","model":"claude-target","content":[{"type":"text","text":"Checking"},{"type":"tool_use","id":"tool_2","name":"proxy_weather","input":{"city":"Rome"}}],"stop_reason":"tool_use","usage":{"input_tokens":7,"cache_creation_input_tokens":2,"cache_read_input_tokens":3,"output_tokens":4}}"#)
         }
     }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -657,9 +757,9 @@ async fn openai_to_anthropic_translates_tool_history_and_response_without_leakin
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let body = serde_json::json!({"model":"claude-alias","max_tokens":64,"messages":[
         {"role":"system","content":"Be concise"}, {"role":"user","content":"Weather?"},
-        {"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"weather","arguments":"{\"city\":\"Paris\"}"}}]},
+        {"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"Weather","arguments":"{\"city\":\"Paris\"}"}}]},
         {"role":"tool","tool_call_id":"call_1","content":"sunny"}],
-        "tools":[{"type":"function","function":{"name":"weather","parameters":{"type":"object"}}}],"tool_choice":"auto","parallel_tool_calls":false});
+        "tools":[{"type":"function","function":{"name":"Weather","parameters":{"type":"object"}}}],"tool_choice":{"type":"function","function":{"name":"Weather"}},"parallel_tool_calls":false});
     // Fields the legacy translator maps or drops are no longer refused: JSON
     // mode becomes a system instruction, the OpenAI-only options are dropped
     // and a `stream` that is not `true` is a whole answer.
@@ -687,7 +787,7 @@ async fn openai_to_anthropic_translates_tool_history_and_response_without_leakin
     assert_eq!(result["choices"][0]["message"]["content"], "Checking");
     assert_eq!(
         result["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
-        "weather"
+        "Weather"
     );
     let args: serde_json::Value = serde_json::from_str(
         result["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]

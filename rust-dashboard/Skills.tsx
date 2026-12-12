@@ -13,10 +13,21 @@ import {
   type SkillPage,
   type SkillsSettings,
 } from "./api/skills";
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
-const buttonClass =
-  "rounded border border-border px-3 py-1.5 text-sm text-text-main hover:bg-surface disabled:opacity-50";
+import {
+  Button,
+  DataTable,
+  FieldLabel,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextArea,
+  TextInput,
+} from "./components";
 
 const emptyDraft = {
   name: "",
@@ -102,31 +113,30 @@ export default function Skills() {
   return (
     <div className="flex flex-col gap-6">
       <header>
-        <h1 className="text-xl font-semibold text-text-main">Skills</h1>
-        <p className="text-sm text-text-muted">
+        <PageTitle className="text-foreground">Skills</PageTitle>
+        <p className="text-sm text-ink-muted">
           Tools registered for client keys. A skill owned by <code>system</code> is shared by
           every key. Mode <code>on</code> offers it on every chat request of its keys,{" "}
           <code>auto</code> only when the request mentions it, <code>off</code> never.
         </p>
       </header>
-      {error && <p className="text-sm text-red-500">{error}</p>}
-      {notice && <p className="text-sm text-green-600">{notice}</p>}
+      {error && <p className="text-sm text-feedback-danger-foreground">{error}</p>}
+      {notice && <p className="text-sm text-feedback-success-foreground">{notice}</p>}
 
       {settings && (
-        <section className="flex flex-wrap items-end gap-4 rounded border border-border p-4">
-          <label className="flex items-center gap-2 text-sm text-text-main">
-            <input
+        <Surface as="section" className="flex flex-wrap items-end gap-4 p-4">
+          <FieldLabel className="flex items-center gap-2 text-sm text-foreground">
+            <TextInput
               type="checkbox"
               checked={settings.enabled}
               disabled={busy}
               onChange={(event) => void saveSettings({ ...settings, enabled: event.target.checked })}
             />
             Skills enabled
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-text-muted">
+          </FieldLabel>
+          <FieldLabel className="flex flex-col gap-1 text-sm text-ink-muted">
             Marketplace
-            <select
-              className={inputClass}
+            <SelectField
               value={settings.provider}
               disabled={busy}
               onChange={(event) =>
@@ -138,77 +148,70 @@ export default function Skills() {
             >
               <option value="skillssh">skills.sh</option>
               <option value="skillsmp">SkillsMP</option>
-            </select>
-          </label>
+            </SelectField>
+          </FieldLabel>
           {page && (
-            <p className="text-sm text-text-muted">
+            <p className="text-sm text-ink-muted">
               Popular on this marketplace: {page.popularDefaults.join(", ")}
             </p>
           )}
-        </section>
+        </Surface>
       )}
 
-      <section className="flex flex-col gap-3 rounded border border-border p-4">
-        <h2 className="font-medium text-text-main">Install a skill</h2>
+      <Surface as="section" className="flex flex-col gap-3 p-4">
+        <SectionTitle className="text-foreground">Install a skill</SectionTitle>
         <div className="grid gap-3 md:grid-cols-2">
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="Name"
             value={draft.name}
             onChange={(event) => setDraft({ ...draft, name: event.target.value })}
           />
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="Version (1.0.0)"
             value={draft.version}
             onChange={(event) => setDraft({ ...draft, version: event.target.value })}
           />
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="Description"
             value={draft.description}
             onChange={(event) => setDraft({ ...draft, description: event.target.value })}
           />
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="Client key id (empty: every key)"
             value={draft.apiKeyId}
             onChange={(event) => setDraft({ ...draft, apiKeyId: event.target.value })}
           />
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="Handler"
             value={draft.handlerCode}
             onChange={(event) => setDraft({ ...draft, handlerCode: event.target.value })}
           />
-          <textarea
-            className={inputClass}
+          <TextArea
             placeholder='Input schema, e.g. {"path": {"type": "string"}}'
             value={draft.input}
             onChange={(event) => setDraft({ ...draft, input: event.target.value })}
           />
         </div>
         <div>
-          <button
-            className={buttonClass}
+          <Button variant="secondary" type="submit"
             disabled={busy || !draft.name || !draft.handlerCode}
             onClick={() => void install()}
           >
             Install
-          </button>
+          </Button>
         </div>
-      </section>
+      </Surface>
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end gap-3">
-          <input
-            className={`${inputClass} max-w-xs`}
+          <TextInput
+            className="max-w-xs"
             placeholder="Search name, description or tags"
             value={filterDraft.q}
             onChange={(event) => setFilterDraft({ ...filterDraft, q: event.target.value })}
           />
-          <select
-            className={`${inputClass} max-w-[10rem]`}
+          <SelectField
+            className="max-w-[10rem]"
             value={filterDraft.mode}
             onChange={(event) => setFilterDraft({ ...filterDraft, mode: event.target.value })}
           >
@@ -218,9 +221,9 @@ export default function Skills() {
                 {mode}
               </option>
             ))}
-          </select>
-          <select
-            className={`${inputClass} max-w-[10rem]`}
+          </SelectField>
+          <SelectField
+            className="max-w-[10rem]"
             value={filterDraft.source}
             onChange={(event) => setFilterDraft({ ...filterDraft, source: event.target.value })}
           >
@@ -228,42 +231,41 @@ export default function Skills() {
             <option value="local">local</option>
             <option value="skillssh">skills.sh</option>
             <option value="skillsmp">SkillsMP</option>
-          </select>
-          <button className={buttonClass} onClick={() => setFilters({ ...filterDraft, page: 1 })}>
+          </SelectField>
+          <Button variant="secondary" type="submit" onClick={() => setFilters({ ...filterDraft, page: 1 })}>
             Filter
-          </button>
+          </Button>
         </div>
-        <table className="w-full text-left text-sm">
-          <thead className="text-text-muted">
-            <tr>
-              <th className="py-2">Skill</th>
-              <th>Owner</th>
-              <th>Handler</th>
-              <th>Source</th>
-              <th>Mode</th>
-              <th />
-            </tr>
-          </thead>
+        <DataTable className="w-full text-left text-sm">
+          <TableHeader className="text-ink-muted">
+            <TableRow>
+              <TableHeading className="py-2">Skill</TableHeading>
+              <TableHeading>Owner</TableHeading>
+              <TableHeading>Handler</TableHeading>
+              <TableHeading>Source</TableHeading>
+              <TableHeading>Mode</TableHeading>
+              <TableHeading />
+            </TableRow>
+          </TableHeader>
           <tbody>
             {page?.skills.map((skill) => (
-              <tr key={skill.id} className="border-t border-border align-top text-text-main">
-                <td className="py-2">
+              <TableRow key={skill.id} className="border-t border-elevation-base-border align-top text-foreground">
+                <TableCell className="py-2">
                   <div className="font-medium">
                     {skill.name}@{skill.version}
                   </div>
-                  <div className="text-text-muted">{skill.description}</div>
+                  <div className="text-ink-muted">{skill.description}</div>
                   {skill.tags.length > 0 && (
-                    <div className="text-xs text-text-muted">{skill.tags.join(", ")}</div>
+                    <div className="text-xs text-ink-muted">{skill.tags.join(", ")}</div>
                   )}
-                </td>
-                <td>{skill.apiKeyId}</td>
-                <td className="max-w-[14rem] truncate" title={skill.handler}>
+                </TableCell>
+                <TableCell>{skill.apiKeyId}</TableCell>
+                <TableCell className="max-w-[14rem] truncate" title={skill.handler}>
                   {skill.handler.split("\n")[0]}
-                </td>
-                <td>{skill.sourceProvider ?? "-"}</td>
-                <td>
-                  <select
-                    className={inputClass}
+                </TableCell>
+                <TableCell>{skill.sourceProvider ?? "-"}</TableCell>
+                <TableCell>
+                  <SelectField
                     value={skill.mode}
                     disabled={busy}
                     onChange={(event) => void changeMode(skill, event.target.value as SkillMode)}
@@ -273,41 +275,38 @@ export default function Skills() {
                         {mode}
                       </option>
                     ))}
-                  </select>
-                </td>
-                <td className="text-right">
-                  <button
-                    className={buttonClass}
+                  </SelectField>
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button variant="secondary" type="submit"
                     disabled={busy}
                     onClick={() => void remove(skill)}
                   >
                     Delete
-                  </button>
-                </td>
-              </tr>
+                  </Button>
+                </TableCell>
+              </TableRow>
             ))}
           </tbody>
-        </table>
+        </DataTable>
         {page && page.skills.length === 0 && (
-          <p className="text-sm text-text-muted">No skills match.</p>
+          <p className="text-sm text-ink-muted">No skills match.</p>
         )}
         {page && page.totalPages > 1 && (
-          <div className="flex items-center gap-3 text-sm text-text-muted">
-            <button
-              className={buttonClass}
+          <div className="flex items-center gap-3 text-sm text-ink-muted">
+            <Button variant="secondary" type="submit"
               disabled={currentPage <= 1}
               onClick={() => setFilters({ ...filters, page: currentPage - 1 })}
             >
               Previous
-            </button>
+            </Button>
             Page {currentPage} of {page.totalPages}
-            <button
-              className={buttonClass}
+            <Button variant="secondary" type="submit"
               disabled={currentPage >= page.totalPages}
               onClick={() => setFilters({ ...filters, page: currentPage + 1 })}
             >
               Next
-            </button>
+            </Button>
           </div>
         )}
       </section>

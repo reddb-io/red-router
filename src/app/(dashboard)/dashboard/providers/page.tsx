@@ -5,7 +5,7 @@ import Icon from "@/shared/components/Icon";
 import TrafficConfigurationGuide from "@/shared/components/routing/TrafficConfigurationGuide";
 import { useState, useEffect, useCallback, useMemo, Suspense } from "react";
 import { Card, CardSkeleton, Badge, Button, CollapsibleSection } from "@/shared/components";
-import { tabs } from "@/shared/design-system/contracts/tabs.variants";
+import { tabs } from "@reddb-io/design-system/base/recipes";
 import {
   AGGREGATOR_PROVIDER_IDS,
   EMBEDDING_RERANK_PROVIDER_IDS,

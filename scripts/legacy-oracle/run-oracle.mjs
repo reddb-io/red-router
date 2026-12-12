@@ -33,6 +33,7 @@ const ORACLES = {
   "responses-request": { script: "resp-request-oracle", arg: "copy-url:open-sse/translator/request/openai-responses/toResponses.ts", hooks: ["ref-hooks", "ref-hooks-stub"], out: `${src}/responses_request_oracle.json` },
   "responses-stream-support": { script: "stream-support-oracle", arg: "root-url", hooks: FULL, out: `${src}/responses_stream_support_oracle.json` },
   "anthropic-translation": { script: "anthropic-translation-oracle", arg: "root-url", hooks: FULL, out: `${src}/anthropic_translation_oracle.json` },
+  "client-usage": { script: "client-usage-oracle", arg: "root-url", hooks: FULL, out: `${src}/client_usage_oracle.json` },
   "claude-effort-models": { script: "claude-effort-models-oracle", arg: "root-url", hooks: FULL, out: `${src}/claude_effort_models.json` },
   "responses-tool-identity": { script: "tool-identity-oracle", arg: "root-url", hooks: FULL, out: `${src}/responses_tool_identity_oracle.json` },
   "responses-stream-pure": { script: "stream-pure-oracle", arg: "root-url", hooks: FULL, out: `${src}/responses_stream_pure_oracle.json` },
@@ -111,6 +112,7 @@ const ORACLES = {
   "speech-flows": { script: "speech-flows-oracle", arg: "root-url", hooks: FULL.filter((hook) => hook !== "ref-hooks-heavy"), out: `${src}/speech_flows_oracle.json` },
   "text-completion": { script: "text-completion-oracle", arg: "root-url", hooks: FULL, out: `${src}/text_completion_oracle.json` },
   "codebuddy": { script: "codebuddy-oracle", arg: "source:open-sse", hooks: [], out: `${src}/codebuddy_oracle.json` },
+  "gemini-client": { script: "gemini-client-oracle", arg: "root-url", hooks: FULL, out: `${src}/gemini_client_oracle.json` },
   "messages-client": { script: "messages-client-oracle", arg: "root-url", hooks: FULL, out: `${src}/messages_client_translation_oracle.json` },
   "fallback-cooldown": { script: "af-cooldown", arg: "root-url", hooks: FULL, out: `${src}/fallback_cooldown_oracle.json` },
   // The matrix is large; only a subset is committed (see provider-failure).

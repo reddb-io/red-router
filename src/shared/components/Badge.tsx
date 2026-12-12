@@ -1,42 +1,20 @@
 "use client";
 
-import { tv } from "tailwind-variants";
-import { badge } from "@/shared/design-system/contracts/badge.variants";
+import { badge, statusIndicator } from "@reddb-io/design-system/base/recipes";
+import Icon from "@/shared/components/Icon";
+import { navIcon } from "@/shared/icons/navIcons";
+import { primitiveIcon } from "@/shared/icons/primitiveIcons";
 
-// The DS Badge ships neutral / primary / outline. Status badges extend it with the DS
-// feedback roles, the same surface/foreground/border triple the DS Card and Button use for
-// their tones, so red only ever means danger.
-const statusBadge = tv({
-  extend: badge,
-  variants: {
-    variant: {
-      success:
-        "border-feedback-success-border bg-feedback-success-surface text-feedback-success-foreground",
-      warning:
-        "border-feedback-warning-border bg-feedback-warning-surface text-feedback-warning-foreground",
-      danger:
-        "border-feedback-danger-border bg-feedback-danger-surface text-feedback-danger-foreground",
-      info: "border-feedback-info-border bg-feedback-info-surface text-feedback-info-foreground",
-    },
-    size: {
-      sm: "",
-      md: "",
-      lg: "px-2.5 py-1 text-sm",
-    },
-  },
-  defaultVariants: { variant: "neutral", size: "md" },
-});
-
-// Dashboard variant names → DS names.
+// Preserve legacy variant names while separating meaning and emphasis.
 const VARIANTS = {
-  default: "neutral",
-  primary: "primary",
-  outline: "outline",
-  success: "success",
-  warning: "warning",
-  error: "danger",
-  danger: "danger",
-  info: "info",
+  default: { tone: "neutral", variant: "tinted" },
+  primary: { tone: "neutral", variant: "filled" },
+  outline: { tone: "neutral", variant: "outline" },
+  success: { tone: "success", variant: "tinted" },
+  warning: { tone: "warning", variant: "tinted" },
+  error: { tone: "danger", variant: "tinted" },
+  danger: { tone: "danger", variant: "tinted" },
+  info: { tone: "info", variant: "tinted" },
 } as const;
 
 export type BadgeVariant = keyof typeof VARIANTS;
@@ -58,23 +36,18 @@ export default function Badge({
   icon,
   className,
 }: BadgeProps) {
+  const appearance = VARIANTS[variant] ?? VARIANTS.default;
   return (
     <span
-      className={statusBadge({
-        variant: VARIANTS[variant] ?? "neutral",
-        size,
-        class: className,
+      className={badge({
+        ...appearance,
+        class: [size === "lg" && "text-label px-[var(--reddb-spatial-inset-sm)]", className],
       })}
     >
-      {dot && <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />}
-      {icon && (
-        <span
-          className="material-symbols-outlined text-[length:var(--reddb-spatial-icon-size-sm)] leading-none"
-          aria-hidden="true"
-        >
-          {icon}
-        </span>
+      {dot && (
+        <span className={statusIndicator({ tone: appearance.tone }).mark()} aria-hidden="true" />
       )}
+      {icon && <Icon icon={primitiveIcon(icon) ?? navIcon(icon)} size="sm" color="current" />}
       {children}
     </span>
   );

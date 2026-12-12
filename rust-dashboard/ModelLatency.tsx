@@ -1,5 +1,15 @@
 import { useEffect, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
+import {
+  DataTable,
+  LoadingStatus,
+  TableCaption,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+} from "./components";
+
 
 type Entry = {
   key: string;
@@ -57,41 +67,41 @@ export default function ModelLatency({ refresh }: { refresh: number }) {
   }, [refresh]);
 
   const current = result?.refresh === refresh ? result : null;
-  if (current?.error) return <p className="text-error">{current.error}</p>;
+  if (current?.error) return <p className="text-feedback-danger-foreground">{current.error}</p>;
   const entries = current?.entries;
-  if (!entries) return <p>Loading latency stats…</p>;
+  if (!entries) return <LoadingStatus>Loading latency stats…</LoadingStatus>;
   if (entries.length === 0) return <p className="text-sm">No latency samples in 24 hours.</p>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <caption className="text-left font-semibold">Latency by model (24 hours)</caption>
-        <thead>
-          <tr>
-            <th>Provider / model</th>
-            <th>Requests</th>
-            <th>Success</th>
-            <th>p50</th>
-            <th>p95</th>
-            <th>First chunk</th>
-            <th>Tokens/s</th>
-          </tr>
-        </thead>
+      <DataTable className="w-full text-left text-sm">
+        <TableCaption className="text-left font-semibold">Latency by model (24 hours)</TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHeading>Provider / model</TableHeading>
+            <TableHeading>Requests</TableHeading>
+            <TableHeading>Success</TableHeading>
+            <TableHeading>p50</TableHeading>
+            <TableHeading>p95</TableHeading>
+            <TableHeading>First chunk</TableHeading>
+            <TableHeading>Tokens/s</TableHeading>
+          </TableRow>
+        </TableHeader>
         <tbody>
           {entries.map((entry) => (
-            <tr key={entry.key}>
-              <td>
+            <TableRow key={entry.key}>
+              <TableCell>
                 {entry.provider} / {entry.model}
-              </td>
-              <td>{entry.totalRequests.toLocaleString()}</td>
-              <td>{Math.round(entry.successRate * 1000) / 10}%</td>
-              <td>{entry.p50LatencyMs.toLocaleString()} ms</td>
-              <td>{entry.p95LatencyMs.toLocaleString()} ms</td>
-              <td>{entry.avgTtftMs > 0 ? `${entry.avgTtftMs.toLocaleString()} ms` : "—"}</td>
-              <td>{entry.avgTokensPerSecond > 0 ? entry.avgTokensPerSecond : "—"}</td>
-            </tr>
+              </TableCell>
+              <TableCell>{entry.totalRequests.toLocaleString()}</TableCell>
+              <TableCell>{Math.round(entry.successRate * 1000) / 10}%</TableCell>
+              <TableCell>{entry.p50LatencyMs.toLocaleString()} ms</TableCell>
+              <TableCell>{entry.p95LatencyMs.toLocaleString()} ms</TableCell>
+              <TableCell>{entry.avgTtftMs > 0 ? `${entry.avgTtftMs.toLocaleString()} ms` : "—"}</TableCell>
+              <TableCell>{entry.avgTokensPerSecond > 0 ? entry.avgTokensPerSecond : "—"}</TableCell>
+            </TableRow>
           ))}
         </tbody>
-      </table>
+      </DataTable>
     </div>
   );
 }

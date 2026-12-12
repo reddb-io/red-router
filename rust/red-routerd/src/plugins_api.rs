@@ -1,6 +1,5 @@
 //! Plugins (legacy `src/lib/plugins/{manager,scanner,hooks,marketplace}.ts`,
-//! `src/lib/db/plugins.ts` and the `/api/plugins/*` routes), on the SQLite
-//! store like the A2A tasks.
+//! `src/lib/db/plugins.ts` and the `/api/plugins/*` routes).
 //!
 //! Instance admins install a plugin from a local directory (copied into the
 //! plugin directory through a staging copy, `main` contained in it, a newer
@@ -39,12 +38,13 @@
 use super::*;
 use crate::plugin_host::{self, Launch, PluginProcess};
 use crate::plugins;
+use crate::usage_store::UsageRow;
 use axum::body::Bytes;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex as StdMutex, RwLock as StdRwLock};
 
-pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_plugins (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, version TEXT NOT NULL, description TEXT, author TEXT, license TEXT NOT NULL, main TEXT NOT NULL, source TEXT NOT NULL, tags TEXT NOT NULL, status TEXT NOT NULL, enabled INTEGER NOT NULL, manifest TEXT NOT NULL, config TEXT NOT NULL, config_schema TEXT NOT NULL, hooks TEXT NOT NULL, permissions TEXT NOT NULL, plugin_dir TEXT NOT NULL, error_message TEXT, installed_at TEXT NOT NULL, updated_at TEXT NOT NULL, activated_at TEXT)";
+pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_plugins (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, version TEXT NOT NULL, description TEXT, author TEXT, license TEXT NOT NULL, main TEXT NOT NULL, source TEXT NOT NULL, tags TEXT NOT NULL, status TEXT NOT NULL, enabled BIGINT NOT NULL, manifest TEXT NOT NULL, config TEXT NOT NULL, config_schema TEXT NOT NULL, hooks TEXT NOT NULL, permissions TEXT NOT NULL, plugin_dir TEXT NOT NULL, error_message TEXT, installed_at TEXT NOT NULL, updated_at TEXT NOT NULL, activated_at TEXT)";
 
 pub(crate) const COLUMNS: &str = "id, name, version, description, author, license, main, source, tags, status, enabled, manifest, config, config_schema, hooks, permissions, plugin_dir, error_message, installed_at, updated_at, activated_at";
 
@@ -133,30 +133,30 @@ struct PluginRow {
     activated_at: Option<String>,
 }
 
-fn read_row(row: &sqlx::any::AnyRow) -> Result<PluginRow, &'static str> {
+fn read_row(row: &UsageRow) -> Result<PluginRow, &'static str> {
     let invalid = |_| "cannot read plugin";
     Ok(PluginRow {
-        id: row.try_get("id").map_err(invalid)?,
-        name: row.try_get("name").map_err(invalid)?,
-        version: row.try_get("version").map_err(invalid)?,
-        description: row.try_get("description").map_err(invalid)?,
-        author: row.try_get("author").map_err(invalid)?,
-        license: row.try_get("license").map_err(invalid)?,
-        main: row.try_get("main").map_err(invalid)?,
-        source: row.try_get("source").map_err(invalid)?,
-        tags: row.try_get("tags").map_err(invalid)?,
-        status: row.try_get("status").map_err(invalid)?,
-        enabled: row.try_get("enabled").map_err(invalid)?,
-        manifest: row.try_get("manifest").map_err(invalid)?,
-        config: row.try_get("config").map_err(invalid)?,
-        config_schema: row.try_get("config_schema").map_err(invalid)?,
-        hooks: row.try_get("hooks").map_err(invalid)?,
-        permissions: row.try_get("permissions").map_err(invalid)?,
-        plugin_dir: row.try_get("plugin_dir").map_err(invalid)?,
-        error_message: row.try_get("error_message").map_err(invalid)?,
-        installed_at: row.try_get("installed_at").map_err(invalid)?,
-        updated_at: row.try_get("updated_at").map_err(invalid)?,
-        activated_at: row.try_get("activated_at").map_err(invalid)?,
+        id: row.get("id").map_err(invalid)?,
+        name: row.get("name").map_err(invalid)?,
+        version: row.get("version").map_err(invalid)?,
+        description: row.get("description").map_err(invalid)?,
+        author: row.get("author").map_err(invalid)?,
+        license: row.get("license").map_err(invalid)?,
+        main: row.get("main").map_err(invalid)?,
+        source: row.get("source").map_err(invalid)?,
+        tags: row.get("tags").map_err(invalid)?,
+        status: row.get("status").map_err(invalid)?,
+        enabled: row.get("enabled").map_err(invalid)?,
+        manifest: row.get("manifest").map_err(invalid)?,
+        config: row.get("config").map_err(invalid)?,
+        config_schema: row.get("config_schema").map_err(invalid)?,
+        hooks: row.get("hooks").map_err(invalid)?,
+        permissions: row.get("permissions").map_err(invalid)?,
+        plugin_dir: row.get("plugin_dir").map_err(invalid)?,
+        error_message: row.get("error_message").map_err(invalid)?,
+        installed_at: row.get("installed_at").map_err(invalid)?,
+        updated_at: row.get("updated_at").map_err(invalid)?,
+        activated_at: row.get("activated_at").map_err(invalid)?,
     })
 }
 
@@ -447,12 +447,6 @@ pub(crate) fn request_context(
 }
 
 impl ControlPlane {
-    async fn plugin_pool(&self) -> Result<&sqlx::AnyPool, &'static str> {
-        self.a2a_pool()
-            .await
-            .map_err(|_| "Plugin storage unavailable")
-    }
-
     fn plugin_host(&self) -> PluginHost {
         match self.0.plugins.host.lock() {
             Ok(host) => host.clone(),
@@ -469,11 +463,11 @@ impl ControlPlane {
     }
 
     async fn plugin_row(&self, name: &str) -> Result<Option<PluginRow>, &'static str> {
-        sqlx::query(&format!(
-            "SELECT {COLUMNS} FROM redrouter_plugins WHERE name = ?"
+        UsageQuery::dashboard(format!(
+            "SELECT {COLUMNS} FROM redrouter_plugins WHERE name = $1"
         ))
         .bind(name)
-        .fetch_optional(self.plugin_pool().await?)
+        .fetch_optional(&mut self.agent_session().await?)
         .await
         .map_err(|_| "cannot read plugin")?
         .as_ref()
@@ -482,21 +476,21 @@ impl ControlPlane {
     }
 
     async fn plugin_rows(&self, status: Option<&str>) -> Result<Vec<PluginRow>, &'static str> {
-        let pool = self.plugin_pool().await?;
+        let mut db = self.agent_session().await?;
         let rows = match status {
             Some(status) => {
-                sqlx::query(&format!(
-                    "SELECT {COLUMNS} FROM redrouter_plugins WHERE status = ? ORDER BY name"
+                UsageQuery::dashboard(format!(
+                    "SELECT {COLUMNS} FROM redrouter_plugins WHERE status = $1 ORDER BY name"
                 ))
                 .bind(status)
-                .fetch_all(pool)
+                .fetch_all(&mut db)
                 .await
             }
             None => {
-                sqlx::query(&format!(
+                UsageQuery::dashboard(format!(
                     "SELECT {COLUMNS} FROM redrouter_plugins ORDER BY name"
                 ))
-                .fetch_all(pool)
+                .fetch_all(&mut db)
                 .await
             }
         }
@@ -510,8 +504,8 @@ impl ControlPlane {
         let now = now_iso();
         let text = |key: &str| manifest.get(key).and_then(Value::as_str).map(str::to_owned);
         let enabled = manifest["enabledByDefault"].as_bool() == Some(true);
-        sqlx::query(&format!(
-            "INSERT INTO redrouter_plugins ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'installed', ?, ?, '{{}}', ?, ?, ?, ?, NULL, ?, ?, NULL)"
+        UsageQuery::dashboard(format!(
+            "INSERT INTO redrouter_plugins ({COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'installed', $10, $11, '{{}}', $12, $13, $14, $15, NULL, $16, $17, NULL)"
         ))
         .bind(new_id())
         .bind(name)
@@ -530,7 +524,7 @@ impl ControlPlane {
         .bind(dir.to_string_lossy().into_owned())
         .bind(&now)
         .bind(&now)
-        .execute(self.plugin_pool().await?)
+        .execute(&mut self.agent_session().await?)
         .await
         .map_err(|_| "cannot write plugin")?;
         self.plugin_row(name).await?.ok_or("cannot read plugin")
@@ -545,23 +539,26 @@ impl ControlPlane {
     ) -> Result<(), &'static str> {
         let now = now_iso();
         let active = status == "active";
-        sqlx::query("UPDATE redrouter_plugins SET status = ?, enabled = ?, error_message = ?, updated_at = ?, activated_at = COALESCE(?, activated_at) WHERE name = ?")
+        let mut update = UsageQuery::dashboard("UPDATE redrouter_plugins SET status = $1, enabled = $2, error_message = $3, updated_at = $4")
             .bind(status)
             .bind(i64::from(active))
             .bind(error)
-            .bind(&now)
-            .bind(active.then_some(now.clone()))
-            .bind(name)
-            .execute(self.plugin_pool().await?)
+            .bind(&now);
+        if active {
+            update.push(", activated_at = ").push_bind(now);
+        }
+        update.push(" WHERE name = ").push_bind(name);
+        update
+            .execute(&mut self.agent_session().await?)
             .await
             .map(|_| ())
             .map_err(|_| "cannot write plugin")
     }
 
     async fn delete_plugin_row(&self, name: &str) -> Result<(), &'static str> {
-        sqlx::query("DELETE FROM redrouter_plugins WHERE name = ?")
+        UsageQuery::dashboard("DELETE FROM redrouter_plugins WHERE name = $1")
             .bind(name)
-            .execute(self.plugin_pool().await?)
+            .execute(&mut self.agent_session().await?)
             .await
             .map(|_| ())
             .map_err(|_| "cannot write plugin")
@@ -696,17 +693,21 @@ impl ControlPlane {
     /// The settled usage row of a stream, in the legacy `usage` shape. The
     /// settlement runs as the stream ends, so the row is awaited briefly.
     async fn settled_stream_usage(&self, event_id: &str) -> Option<Value> {
-        let pool = self.plugin_pool().await.ok()?;
         for _ in 0..STREAM_USAGE_ATTEMPTS {
-            let row: Option<LedgerTokens> = sqlx::query_as(
-                "SELECT tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_creation FROM redrouter_usage_ledger WHERE event_id = ?",
+            let row = UsageQuery::dashboard(
+                "SELECT tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_creation FROM redrouter_usage_ledger WHERE event_id = $1",
             )
             .bind(event_id)
-            .fetch_optional(pool)
-            .await
-            .ok()?;
-            if let Some(tokens) = row {
-                return Some(stream_usage(tokens));
+            .fetch_optional(&mut self.agent_session().await.ok()?)
+            .await.ok()?;
+            if let Some(row) = row {
+                return Some(stream_usage((
+                    row.get("tokens_input").ok()?,
+                    row.get("tokens_output").ok()?,
+                    row.get("tokens_reasoning").ok()?,
+                    row.get("tokens_cache_read").ok()?,
+                    row.get("tokens_cache_creation").ok()?,
+                )));
             }
             tokio::time::sleep(STREAM_USAGE_WAIT).await;
         }
@@ -737,13 +738,13 @@ impl ControlPlane {
             return stored;
         };
         if fresh != stored {
-            let updated = match self.plugin_pool().await {
-                Ok(pool) => sqlx::query("UPDATE redrouter_plugins SET manifest = ?, hooks = ?, updated_at = ? WHERE name = ?")
+            let updated = match self.agent_session().await {
+                Ok(mut db) => UsageQuery::dashboard("UPDATE redrouter_plugins SET manifest = $1, hooks = $2, updated_at = $3 WHERE name = $4")
                     .bind(fresh.to_string())
                     .bind(json!(plugins::hook_names(&fresh)).to_string())
                     .bind(now_iso())
                     .bind(&row.name)
-                    .execute(pool)
+                    .execute(&mut db)
                     .await
                     .is_ok(),
                 Err(_) => false,
@@ -1255,17 +1256,18 @@ pub async fn update_config(
     if let Err(message) = plugins::check_config(config, &parsed(&row.config_schema, json!({}))) {
         return error_body(StatusCode::BAD_REQUEST, &message);
     }
-    let pool = match control.plugin_pool().await {
+    let mut db = match control.agent_session().await {
         Ok(pool) => pool,
         Err(error) => return error_body(StatusCode::INTERNAL_SERVER_ERROR, error),
     };
-    let saved =
-        sqlx::query("UPDATE redrouter_plugins SET config = ?, updated_at = ? WHERE name = ?")
-            .bind(Value::Object(config.clone()).to_string())
-            .bind(now_iso())
-            .bind(&name)
-            .execute(pool)
-            .await;
+    let saved = UsageQuery::dashboard(
+        "UPDATE redrouter_plugins SET config = $1, updated_at = $2 WHERE name = $3",
+    )
+    .bind(Value::Object(config.clone()).to_string())
+    .bind(now_iso())
+    .bind(&name)
+    .execute(&mut db)
+    .await;
     if saved.is_err() {
         return error_body(
             StatusCode::INTERNAL_SERVER_ERROR,

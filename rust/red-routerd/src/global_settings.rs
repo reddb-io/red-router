@@ -117,6 +117,7 @@ pub(crate) const IDEMPOTENCY_WINDOW_MS: &str = "idempotency_window_ms";
 pub(crate) const PROVIDER_STRATEGIES: &str = "provider_strategies";
 pub(crate) const CONNECTION_MAX_COOLDOWN_MS: &str = "connection_max_cooldown_ms";
 pub(crate) const CACHE_CONTROL_MODE: &str = "cache_control_mode";
+pub(crate) const USAGE_TOKEN_BUFFER: &str = "usage_token_buffer";
 pub(crate) const CLAUDE_FAST_MODE: &str = "claude_fast_mode";
 pub(crate) const WAIT_FOR_COOLDOWN: &str = "wait_for_cooldown";
 pub(crate) const COMBO_COOLDOWN_WAIT: &str = "combo_cooldown_wait";
@@ -299,6 +300,7 @@ pub(crate) struct Snapshot {
     provider_strategies: ProviderStrategies,
     connection_max_cooldown_ms: Option<u64>,
     cache_control_mode: crate::openai_content::CacheControlMode,
+    usage_token_buffer: Option<u64>,
     claude_fast_mode: ClaudeFastMode,
     codex_service_tier: crate::codex_request::CodexServiceTier,
     model_lockout_policy: crate::availability::ModelLockoutPolicy,
@@ -590,6 +592,10 @@ impl Snapshot {
         self.cache_control_mode
     }
 
+    pub(crate) fn usage_token_buffer(&self) -> Option<u64> {
+        self.usage_token_buffer
+    }
+
     /// The ceiling on scaled connection cooldowns.
     pub(crate) fn connection_max_cooldown_ms(&self) -> u64 {
         self.connection_max_cooldown_ms
@@ -622,6 +628,12 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .filter(|ms| (1..=MAX_IDEMPOTENCY_WINDOW_MS).contains(ms))
             .map(Value::from)
             .ok_or("invalid idempotency window"),
+        // Legacy settingsSchemas.usageTokenBuffer: an integer, 0 disables it.
+        USAGE_TOKEN_BUFFER => value
+            .as_u64()
+            .filter(|tokens| *tokens <= 50_000)
+            .map(Value::from)
+            .ok_or("invalid usage token buffer"),
         WAIT_FOR_COOLDOWN => {
             serde_json::from_value::<crate::cooldown_retry::WaitForCooldown>(value)
                 .ok()
@@ -873,6 +885,7 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             MAX_BODY_SIZE_MB => snapshot.max_body_size_mb = value.as_u64(),
             IDEMPOTENCY_WINDOW_MS => snapshot.idempotency_window_ms = value.as_u64(),
+            USAGE_TOKEN_BUFFER => snapshot.usage_token_buffer = value.as_u64(),
             CONNECTION_MAX_COOLDOWN_MS => snapshot.connection_max_cooldown_ms = value.as_u64(),
             WAIT_FOR_COOLDOWN => {
                 snapshot.wait_for_cooldown =
@@ -1142,6 +1155,27 @@ mod tests {
         let mut body = json!({"input":"hi"});
         inject_custom_system_prompt(&mut body, "P");
         assert_eq!(body, json!({"input":"hi"}));
+    }
+
+    #[test]
+    fn usage_token_buffer_keeps_explicit_zero_and_validates_stored_data() {
+        assert_eq!(Snapshot::default().usage_token_buffer(), None);
+        for count in [0_u64, 2_000, 50_000] {
+            let settings = BTreeMap::from([(USAGE_TOKEN_BUFFER.to_owned(), json!(count))]);
+            assert_eq!(
+                snapshot(&settings).unwrap().usage_token_buffer(),
+                Some(count)
+            );
+        }
+        for invalid in [
+            json!(-1),
+            json!(50_001),
+            json!(2.5),
+            json!("2000"),
+            Value::Null,
+        ] {
+            assert!(validate(USAGE_TOKEN_BUFFER, invalid).is_err());
+        }
     }
 
     #[test]

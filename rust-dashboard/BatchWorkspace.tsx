@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { navigateBatchPage, openBatchPage } from "./batchNavigation";
-import { fieldClass } from "./batchShared";
 import { Batches } from "./Batches";
 import { Files } from "./Files";
-import { Button, Card } from "./components";
+import { Button, Card, FieldLabel, PageTitle, TabLink, TabList, TextInput } from "./components";
 
 const batchesPath = "/dashboard/batch";
 const filesPath = "/dashboard/batch/files";
@@ -25,7 +24,7 @@ export default function BatchWorkspace() {
   return (
     <section className="mx-auto max-w-7xl space-y-6 p-4 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">{files ? "Files" : "Batches"}</h1>
+        <PageTitle>{files ? "Files" : "Batches"}</PageTitle>
         {apiKey && (
           <Button
             variant="outline"
@@ -38,19 +37,18 @@ export default function BatchWorkspace() {
           </Button>
         )}
       </div>
-      <nav aria-label="Batch workspace" className="flex gap-4 border-b border-border">
+      <TabList as="nav" aria-label="Batch workspace">
         {tabs.map(({ path, label }) => (
-          <a
+          <TabLink
             key={path}
             href={path}
             aria-current={path === (files ? filesPath : batchesPath) ? "page" : undefined}
             onClick={(event) => navigateBatchPage(event, path)}
-            className="border-b-2 border-transparent px-2 pb-2 text-sm font-medium text-ink-muted hover:text-text aria-[current=page]:border-primary aria-[current=page]:text-primary"
           >
             {label}
-          </a>
+          </TabLink>
         ))}
-      </nav>
+      </TabList>
       {!apiKey ? (
         <Card title="Connect a client API key">
           <p className="mb-3 text-sm text-ink-muted">
@@ -58,16 +56,15 @@ export default function BatchWorkspace() {
             permissions.
           </p>
           <form onSubmit={connect} className="flex max-w-xl flex-wrap items-end gap-3">
-            <label className="min-w-48 flex-1 text-sm font-medium">
+            <FieldLabel className="min-w-48 flex-1 text-sm font-medium">
               Client API key
-              <input
+              <TextInput
                 type="password"
                 autoComplete="off"
-                className={fieldClass}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
               />
-            </label>
+            </FieldLabel>
             <Button type="submit" disabled={!draft.trim()}>
               Connect
             </Button>

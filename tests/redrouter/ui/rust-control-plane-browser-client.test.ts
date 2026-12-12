@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { cancelA2aTask, getA2aStatus, setA2aEnabled } from "../../../rust-dashboard/api/a2a";
+import { listAcpAgents, removeAcpAgent } from "../../../rust-dashboard/api/acpAgents";
+import { cloudAgentTaskAction, listCloudAgentTasks } from "../../../rust-dashboard/api/cloudAgents";
+import { cancelConductorTask } from "../../../rust-dashboard/api/conductor";
+import { loadOrchestration } from "../../../rust-dashboard/api/orchestration";
+import { listPlugins, savePluginConfig, setPluginActive } from "../../../rust-dashboard/api/plugins";
 import {
   authorizeRustProviderOAuth,
   clearRustComboRoutePin,
@@ -19,6 +25,7 @@ import {
   issueRustClientKey,
   listMcpTools,
   listRustAuditEvents,
+  listRustCliTokens,
   listRustCombos,
   listRustProviderHealth,
   listRustClientKeys,
@@ -26,6 +33,11 @@ import {
   listRustTokenLimits,
   listRustProviderQuotas,
   listRustProviders,
+  listRustQuotaGroups,
+  listRustQuotaKeyModels,
+  listRustQuotaKeyScopes,
+  listRustQuotaPools,
+  listRustRelayTokens,
   listRustTenants,
   queryMcpAudit,
   readMcpSettings,
@@ -33,6 +45,10 @@ import {
   readRustCatalogProvider,
   readRustModelCatalog,
   readRustRuntimeStatus,
+  renameRustQuotaGroup,
+  replaceRustQuotaPlan,
+  replaceRustQuotaSchedules,
+  revokeRustCliToken,
   readRustUsageSummary,
   readRustAdminCsrfCookie,
   readRustAuthConfig,
@@ -48,12 +64,14 @@ import {
   restartMcp,
   rotateRustProviderOAuth,
   rustAdminFetch,
+  rustManagementJson,
   rustProviderOAuthFetch,
   rustProviderSessionFetch,
   rustTokenLimitFetch,
   rustUsageSinkFetch,
   saveMcpSettings,
   saveRustTokenLimit,
+  setRustRelayTokenEnabled,
   testRustProvider,
   type RustClientKey,
   type RustCombo,
@@ -356,10 +374,8 @@ describe("Rust control-plane browser client", () => {
   it("creates a same-origin Rust administrator session without retaining the key", async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetch);
-    const adminKey = "a".repeat(32);
+    const adminKey = "short";
 
-    await expect(createRustAdminSession("short")).rejects.toThrow("between 32 and 512");
-    expect(fetch).not.toHaveBeenCalled();
     await createRustAdminSession(adminKey);
 
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -393,6 +409,141 @@ describe("Rust control-plane browser client", () => {
       "same-origin"
     );
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("loads all three orchestration sources through the Rust session and isolates failures", async () => {
+    document.cookie = "redrouter_admin_csrf=fixture-token; Path=/";
+    const { signal } = new AbortController();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ data: [] }))
+      .mockResolvedValueOnce(Response.json({ tasks: [], total: 0, offset: 0, limit: 200 }))
+      .mockResolvedValueOnce(Response.json({ offline: false, tasks: [], runners: [] }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(loadOrchestration(signal)).resolves.toEqual({
+      cloudAgent: [],
+      a2a: [],
+      conductor: [],
+    });
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+      "/api/v1/agents/tasks?limit=100",
+      "/api/a2a/tasks?limit=200&offset=0",
+      "/api/conductor/fleet",
+    ]);
+    for (const [, init] of fetch.mock.calls as Array<[string, RequestInit]>) {
+      expect(init.signal).toBe(signal);
+      expect(init).toMatchObject({
+        credentials: "same-origin",
+        mode: "same-origin",
+        redirect: "error",
+        cache: "no-store",
+      });
+      expect(new Headers(init.headers).get("x-red-router-csrf")).toBe("fixture-token");
+    }
+    fetch
+      .mockResolvedValueOnce(Response.json({ error: { message: "unavailable" } }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ tasks: [] }))
+      .mockResolvedValueOnce(Response.json({ offline: true, tasks: [], runners: [] }));
+    const degraded = await loadOrchestration();
+    expect(degraded.cloudAgent).toEqual(new Error("unavailable"));
+    expect(degraded.a2a).toEqual([]);
+    expect(degraded.conductor).toBe("offline");
+  });
+
+  it("uses only registered Rust management operations and keeps admin routes separate", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await expect(listCloudAgentTasks()).rejects.toThrow("admin session is unavailable");
+    document.cookie = "redrouter_admin_csrf=fixture-token; Path=/";
+    await expect(rustAdminFetch("/api/a2a/tasks")).rejects.toThrow("same-origin");
+    await expect(rustAdminFetch("/api/admin/../cli/tokens")).rejects.toThrow("same-origin");
+    for (const path of [
+      "https://attacker.example/api/v1/agents/tasks",
+      "//attacker.example/api/conductor/fleet",
+      "/api/admin/providers",
+      "/api/v1/agents/tasks#fragment",
+      "/api/v1/agents/tasks/%2e%2e",
+      "/api/conductor/tasks/x\\cancel",
+      "/api/plugins/scan/extra",
+      "/api/cli/connect",
+      "/api/quota/pools-legacy",
+      "/api/v1/chat/completions",
+    ]) {
+      await expect(rustManagementJson(path)).rejects.toThrow("same-origin");
+    }
+    await expect(rustManagementJson("/api/a2a/tasks", { method: "POST" })).rejects.toThrow(
+      "same-origin"
+    );
+    await expect(cancelConductorTask("..")).rejects.toThrow("same-origin");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("connects agent, plugin, quota, CLI and relay operations without dropping CSRF or bodies", async () => {
+    document.cookie = "redrouter_admin_csrf=fixture-token; Path=/";
+    const fetch = vi.fn(async (path: string, _init: RequestInit) =>
+      Response.json(
+        path === "/api/relay/tokens"
+          ? []
+          : {
+              enabled: true, tasks: {}, agents: [], plugins: [], groups: [], pools: [],
+              models: ["qtSd/team/mock/demo"], scopes: [], schedules: [], tokens: [],
+            }
+      )
+    );
+    vi.stubGlobal("fetch", fetch);
+    await getA2aStatus();
+    await setA2aEnabled(true);
+    await cancelA2aTask("a&b");
+    await cloudAgentTaskAction("agent-1", { action: "cancel" });
+    await cancelConductorTask("runner-1");
+    await listAcpAgents();
+    await removeAcpAgent("custom&id");
+    await listPlugins();
+    await setPluginActive("example", true);
+    await savePluginConfig("example", { mode: "quiet" });
+    await listRustQuotaGroups();
+    await renameRustQuotaGroup("a&b", "New group");
+    await listRustQuotaPools();
+    await listRustQuotaKeyScopes();
+    expect(await listRustQuotaKeyModels("key&1")).toEqual(["qtSd/team/mock/demo"]);
+    await replaceRustQuotaPlan("connection-1", []);
+    await replaceRustQuotaSchedules("pool-1", []);
+    await listRustCliTokens();
+    await revokeRustCliToken("cli-1");
+    await listRustRelayTokens();
+    await setRustRelayTokenEnabled("relay-1", false);
+    expect(fetch.mock.calls.map(([path, init]) => [path, init.method ?? "GET"])).toEqual([
+      ["/api/a2a/status", "GET"],
+      ["/api/admin/settings/a2a", "PUT"],
+      ["/api/a2a/tasks/a%26b/cancel", "POST"],
+      ["/api/v1/agents/tasks/agent-1", "POST"],
+      ["/api/conductor/tasks/runner-1/cancel", "POST"],
+      ["/api/acp/agents", "GET"],
+      ["/api/acp/agents?id=custom%26id", "DELETE"],
+      ["/api/plugins", "GET"],
+      ["/api/plugins/example/activate", "POST"],
+      ["/api/plugins/example/config", "PUT"],
+      ["/api/quota/groups", "GET"],
+      ["/api/quota/groups/a%26b", "PATCH"],
+      ["/api/quota/pools", "GET"],
+      ["/api/quota/key-scopes", "GET"],
+      ["/api/quota/keys/key%261/models", "GET"],
+      ["/api/quota/plans/connection-1", "PUT"],
+      ["/api/quota/pools/pool-1/schedules", "PUT"],
+      ["/api/cli/tokens", "GET"],
+      ["/api/cli/tokens/cli-1", "DELETE"],
+      ["/api/relay/tokens", "GET"],
+      ["/api/relay/tokens/relay-1", "PATCH"],
+    ]);
+    for (const [, init] of fetch.mock.calls) {
+      const headers = new Headers(init.headers);
+      expect(init.credentials).toBe("same-origin");
+      expect(headers.get("x-red-router-csrf")).toBe("fixture-token");
+      expect(headers.get("Accept")).toBe("application/json");
+      if (init.body) expect(headers.get("Content-Type")).toBe("application/json");
+    }
+    expect(JSON.parse(String(fetch.mock.calls[3][1].body))).toEqual({ action: "cancel" });
+    expect(JSON.parse(String(fetch.mock.calls[11][1].body))).toEqual({ name: "New group" });
   });
 
   it("sends MCP management requests through the authenticated browser session", async () => {

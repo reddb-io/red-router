@@ -1,5 +1,20 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useEffect, useState } from "react";
-import { Button, Card } from "./components";
+import {
+  Button,
+  Card,
+  DataTable,
+  Feedback,
+  FieldLabel,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
 import {
   listProviderModels,
   readProviderModel,
@@ -63,7 +78,6 @@ const empty = (): Draft => ({
   endpoints: "",
   preset: "",
 });
-const field = "rounded border border-border bg-surface px-3 py-2 text-sm text-text";
 const label = "flex flex-col gap-1 text-sm";
 function numeric<T extends string>(
   values: Record<T, string>,
@@ -122,6 +136,7 @@ export default function CustomModels({
 }: {
   providers?: Array<{ id: string; name: string | null }>;
 }) {
+  const { askConfirmation } = useDashboardDialogs();
   const [page, setPage] = useState<ProviderModelPage | null>(null);
   const [filter, setFilter] = useState({ tenant: "", provider: "", offset: 0 });
   const [filterDraft, setFilterDraft] = useState({ tenant: "", provider: "" });
@@ -214,7 +229,7 @@ export default function CustomModels({
   };
   const remove = async (model: ProviderModel) => {
     if (
-      !window.confirm(
+      !await askConfirmation(
         `Remove custom settings for “${model.metadata.name || model.metadata.id}”? Catalog defaults will apply where available.`
       )
     )
@@ -261,9 +276,9 @@ export default function CustomModels({
         </Button>
       </div>
       {error && (
-        <p role="alert" className="mt-3 text-sm text-error">
+        <Feedback as="p" role="alert" className="mt-3">
           {error}
-        </p>
+        </Feedback>
       )}
       {message && (
         <p role="status" className="mt-3 text-sm">
@@ -271,33 +286,31 @@ export default function CustomModels({
         </p>
       )}
       {editor && (
-        <div className="mt-4 rounded border border-border p-4">
-          <h3 className="font-semibold">{editing ? "Edit custom model" : "New custom model"}</h3>
-          <p className="my-2 text-sm text-text-muted">
+        <Surface className="mt-4 p-4">
+          <SectionTitle as="h3">{editing ? "Edit custom model" : "New custom model"}</SectionTitle>
+          <p className="my-2 text-sm text-ink-muted">
             Blank fields inherit catalog defaults when available. Prices are USD per million tokens.
             Changes apply to new requests; recorded charges retain their original prices.
           </p>
           <div className="grid gap-3 md:grid-cols-3">
-            <label className={label}>
+            <FieldLabel className={label}>
               Model organization ID
-              <input
-                className={field}
+              <TextInput
                 value={draft.tenant}
                 disabled={busy || !!editing}
                 placeholder="Current organization"
                 onChange={(event) => change("tenant", event.target.value)}
               />
-            </label>
-            <label className={label}>
+            </FieldLabel>
+            <FieldLabel className={label}>
               Model provider
-              <input
-                className={field}
+              <TextInput
                 list="custom-model-providers"
                 value={draft.provider}
                 disabled={busy || !!editing}
                 onChange={(event) => change("provider", event.target.value)}
               />
-            </label>
+            </FieldLabel>
             <datalist id="custom-model-providers">
               {providers.map((provider) => (
                 <option key={provider.id} value={provider.id}>
@@ -305,41 +318,37 @@ export default function CustomModels({
                 </option>
               ))}
             </datalist>
-            <label className={label}>
+            <FieldLabel className={label}>
               Custom model ID
-              <input
-                className={field}
+              <TextInput
                 value={draft.id}
                 disabled={busy || !!editing}
                 maxLength={256}
                 onChange={(event) => change("id", event.target.value)}
               />
-            </label>
-            <label className={label}>
+            </FieldLabel>
+            <FieldLabel className={label}>
               Model display name
-              <input
-                className={field}
+              <TextInput
                 value={draft.name}
                 disabled={busy}
                 maxLength={256}
                 onChange={(event) => change("name", event.target.value)}
               />
-            </label>
-            <label className={label}>
+            </FieldLabel>
+            <FieldLabel className={label}>
               Model type
-              <input
-                className={field}
+              <TextInput
                 value={draft.type}
                 disabled={busy}
                 placeholder="chat, embedding, rerank…"
                 onChange={(event) => change("type", event.target.value)}
               />
-            </label>
+            </FieldLabel>
             {limits.map(([key, title]) => (
-              <label key={key} className={label}>
+              <FieldLabel key={key} className={label}>
                 {title}
-                <input
-                  className={field}
+                <TextInput
                   type="number"
                   min={1}
                   max={1_000_000_000}
@@ -351,13 +360,12 @@ export default function CustomModels({
                     change("limits", { ...draft.limits, [key]: event.target.value })
                   }
                 />
-              </label>
+              </FieldLabel>
             ))}
             {prices.map(([key, title]) => (
-              <label key={key} className={label}>
+              <FieldLabel key={key} className={label}>
                 {title} (USD / 1M tokens)
-                <input
-                  className={field}
+                <TextInput
                   type="number"
                   min={0}
                   max={1_000_000_000}
@@ -369,14 +377,13 @@ export default function CustomModels({
                     change("prices", { ...draft.prices, [key]: event.target.value })
                   }
                 />
-              </label>
+              </FieldLabel>
             ))}
             {(Object.entries(catalogCapabilities) as Array<[Capability, string]>).map(
               ([key, title]) => (
-                <label key={key} className={label}>
+                <FieldLabel key={key} className={label}>
                   {title} support
-                  <select
-                    className={field}
+                  <SelectField
                     value={draft.capabilities[key] ?? ""}
                     disabled={busy}
                     onChange={(event) =>
@@ -386,53 +393,49 @@ export default function CustomModels({
                     <option value="">Inherit</option>
                     <option value="true">Supported</option>
                     <option value="false">Not supported</option>
-                  </select>
-                </label>
+                  </SelectField>
+                </FieldLabel>
               )
             )}
-            <label className={label}>
+            <FieldLabel className={label}>
               Input modalities
-              <input
-                className={field}
+              <TextInput
                 value={draft.inputModalities}
                 disabled={busy}
                 placeholder="text, image"
                 onChange={(event) => change("inputModalities", event.target.value)}
               />
-            </label>
-            <label className={label}>
+            </FieldLabel>
+            <FieldLabel className={label}>
               Output modalities
-              <input
-                className={field}
+              <TextInput
                 value={draft.outputModalities}
                 disabled={busy}
                 placeholder="text"
                 onChange={(event) => change("outputModalities", event.target.value)}
               />
-            </label>
-            <label className={label}>
+            </FieldLabel>
+            <FieldLabel className={label}>
               Served endpoints
-              <input
-                className={field}
+              <TextInput
                 value={draft.endpoints}
                 disabled={busy}
                 placeholder="chat"
                 onChange={(event) => change("endpoints", event.target.value)}
               />
-            </label>
-            <label className={label}>
+            </FieldLabel>
+            <FieldLabel className={label}>
               Generation preset
-              <input
-                className={field}
+              <TextInput
                 value={draft.preset}
                 disabled={busy}
                 placeholder="muapi-video-job"
                 onChange={(event) => change("preset", event.target.value)}
               />
-            </label>
+            </FieldLabel>
           </div>
-          <label className="mt-4 flex items-start gap-2 text-sm">
-            <input
+          <FieldLabel className="mt-4 flex items-start gap-2 text-sm">
+            <TextInput
               type="checkbox"
               checked={draft.hidden}
               disabled={busy}
@@ -440,11 +443,11 @@ export default function CustomModels({
             />
             <span>
               Hide from client model lists
-              <span className="block text-text-muted">
+              <span className="block text-ink-muted">
                 Migrated activation rules may also block requests for hidden models.
               </span>
             </span>
-          </label>
+          </FieldLabel>
           <div className="mt-4 flex gap-2">
             <Button loading={busy} onClick={() => void save()}>
               Save custom model
@@ -474,31 +477,29 @@ export default function CustomModels({
               Cancel model edit
             </Button>
           </div>
-        </div>
+        </Surface>
       )}
       <div className="my-4 flex flex-wrap items-end gap-2">
-        <label className={label}>
+        <FieldLabel className={label}>
           Filter model organization
-          <input
-            className={field}
+          <TextInput
             value={filterDraft.tenant}
             disabled={busy}
             onChange={(event) =>
               setFilterDraft((current) => ({ ...current, tenant: event.target.value }))
             }
           />
-        </label>
-        <label className={label}>
+        </FieldLabel>
+        <FieldLabel className={label}>
           Filter model provider
-          <input
-            className={field}
+          <TextInput
             value={filterDraft.provider}
             disabled={busy}
             onChange={(event) =>
               setFilterDraft((current) => ({ ...current, provider: event.target.value }))
             }
           />
-        </label>
+        </FieldLabel>
         <Button
           variant="outline"
           disabled={busy}
@@ -516,11 +517,11 @@ export default function CustomModels({
       </div>
       {page && (
         <>
-          <p className="mb-2 text-sm text-text-muted">{page.total} custom model settings</p>
+          <p className="mb-2 text-sm text-ink-muted">{page.total} custom model settings</p>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr>
+            <DataTable className="w-full text-left text-sm">
+              <TableHeader>
+                <TableRow>
                   {[
                     "Model",
                     "Provider",
@@ -529,30 +530,30 @@ export default function CustomModels({
                     "Input / output price",
                     "Actions",
                   ].map((title) => (
-                    <th key={title} className="border-b border-border p-2">
+                    <TableHeading key={title} className="border-b border-elevation-base-border p-2">
                       {title}
-                    </th>
+                    </TableHeading>
                   ))}
-                </tr>
-              </thead>
+                </TableRow>
+              </TableHeader>
               <tbody>
                 {page.models.map((model) => (
-                  <tr key={model.id}>
-                    <td className="p-2">
+                  <TableRow key={model.id}>
+                    <TableCell className="p-2">
                       <strong>{model.effective.name || model.metadata.id}</strong>
-                      {model.hidden && <span className="ml-2 text-xs text-text-muted">Hidden</span>}
+                      {model.hidden && <span className="ml-2 text-xs text-ink-muted">Hidden</span>}
                       <div className="font-mono text-xs">{model.metadata.id}</div>
-                    </td>
-                    <td className="p-2">{model.provider}</td>
-                    <td className="p-2">{model.tenant_id}</td>
-                    <td className="p-2">
+                    </TableCell>
+                    <TableCell className="p-2">{model.provider}</TableCell>
+                    <TableCell className="p-2">{model.tenant_id}</TableCell>
+                    <TableCell className="p-2">
                       {model.effective.limit?.context?.toLocaleString() ?? "Unknown"}
-                    </td>
-                    <td className="p-2">
+                    </TableCell>
+                    <TableCell className="p-2">
                       {model.effective.cost?.input ?? "Unknown"} /{" "}
                       {model.effective.cost?.output ?? "Unknown"} USD / 1M
-                    </td>
-                    <td className="p-2">
+                    </TableCell>
+                    <TableCell className="p-2">
                       <div className="flex gap-2">
                         <Button
                           variant="outline"
@@ -571,14 +572,14 @@ export default function CustomModels({
                           Remove model
                         </Button>
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
           {page.total === 0 && (
-            <p className="py-3 text-sm text-text-muted">No custom models match these filters.</p>
+            <p className="py-3 text-sm text-ink-muted">No custom models match these filters.</p>
           )}
           <div className="mt-3 flex gap-2">
             <Button

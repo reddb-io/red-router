@@ -58,18 +58,10 @@ pub(crate) async fn edit(state: ProxyState, headers: HeaderMap, input: EditInput
             "This image edit provider currently supports only one reference image",
         );
     }
-    let tenant = policy
-        .identity()
-        .map_or("red", |identity| identity.tenant_id.as_ref());
-    let account = match control
-        .media_account_where(tenant, "fal-ai", |id| policy.provider_allowed(Some(id)))
-        .await
-    {
-        Ok(account) => account,
-        Err(reason) => return crate::error(StatusCode::SERVICE_UNAVAILABLE, reason),
-    };
-    let Some(account) = account else {
-        return fail(401, "No credentials for provider: fal-ai");
+    let account = match control.media_account(policy, "fal-ai", &model).await {
+        Ok(Some(account)) => account,
+        Ok(None) => return fail(401, "No credentials for provider: fal-ai"),
+        Err(refusal) => return *refusal,
     };
     let usage = match begin_usage(
         &state,

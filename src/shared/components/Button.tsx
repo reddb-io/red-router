@@ -1,39 +1,28 @@
 "use client";
 
-import { button, buttonSpinner } from "@/shared/design-system/contracts/button.variants";
+import { button, buttonSpinner } from "@reddb-io/design-system/base/recipes";
 import Icon from "@/shared/components/Icon";
+import { navIcon } from "@/shared/icons/navIcons";
 import { primitiveIcon } from "@/shared/icons/primitiveIcons";
-import type { ButtonIntent, ButtonVariant as DsButtonVariant } from "@/shared/design-system/contracts/button.variants";
 
-// The dashboard's variant names mapped onto the DS Button contract: the DS has three
-// appearances (primary / secondary / ghost) and a separate intent axis for feedback
-// colors, so danger, success and warning are primary with that intent. `accent` has no DS
-// counterpart and renders as the primary action.
+// The dashboard's original variant names map to the Button appearance and tone axes.
 const VARIANTS = {
-  primary: { variant: "primary", intent: "neutral" },
-  accent: { variant: "primary", intent: "neutral" },
-  secondary: { variant: "secondary", intent: "neutral" },
-  outline: { variant: "secondary", intent: "neutral" },
-  ghost: { variant: "ghost", intent: "neutral" },
-  warning: { variant: "primary", intent: "warning" },
-  danger: { variant: "primary", intent: "danger" },
-  success: { variant: "primary", intent: "success" },
-} as const satisfies Record<string, { variant: DsButtonVariant; intent: ButtonIntent }>;
+  primary: { variant: "primary", tone: "neutral" },
+  accent: { variant: "primary", tone: "neutral" },
+  secondary: { variant: "secondary", tone: "neutral" },
+  outline: { variant: "secondary", tone: "neutral" },
+  ghost: { variant: "ghost", tone: "neutral" },
+  warning: { variant: "primary", tone: "warning" },
+  danger: { variant: "primary", tone: "danger" },
+  success: { variant: "primary", tone: "success" },
+} as const;
 
 export type ButtonVariant = keyof typeof VARIANTS;
-
-// The explicit `length:` hint keeps tailwind-merge from reading a bare
-// `text-[var(...)]` as a colour and dropping it.
-const ICON_SIZES = {
-  sm: "text-[length:var(--reddb-spatial-icon-size-sm)]",
-  md: "text-[length:var(--reddb-spatial-icon-size-md)]",
-  lg: "text-[length:var(--reddb-spatial-icon-size-lg)]",
-} as const;
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   children?: React.ReactNode;
   variant?: ButtonVariant;
-  size?: keyof typeof ICON_SIZES;
+  size?: "sm" | "md" | "lg";
   icon?: string;
   iconRight?: string;
   loading?: boolean;
@@ -54,18 +43,15 @@ export default function Button({
   ...props
 }: ButtonProps) {
   const appearance = VARIANTS[variant] ?? VARIANTS.primary;
-  const iconClass = `material-symbols-outlined leading-none pointer-events-none ${ICON_SIZES[size] ?? ICON_SIZES.md}`;
   const spinner = buttonSpinner({ size });
-  const renderIcon = (name: string) => {
-    const glyph = primitiveIcon(name);
-    return glyph ? (
-      <Icon icon={glyph} size={size} color="current" className="pointer-events-none" />
-    ) : (
-      <span className={iconClass} aria-hidden="true">
-        {name}
-      </span>
-    );
-  };
+  const renderIcon = (name: string) => (
+    <Icon
+      icon={primitiveIcon(name) ?? navIcon(name)}
+      size={size}
+      color="current"
+      className="pointer-events-none"
+    />
+  );
 
   return (
     <button
@@ -74,9 +60,7 @@ export default function Button({
         ...appearance,
         size,
         block: fullWidth,
-        // DS heights under compact density fall below 44px; design.md keeps 44px targets
-        // for touch, so coarse pointers get the minimum height.
-        class: ["cursor-pointer pointer-coarse:min-h-11", className],
+        class: className,
       })}
       disabled={disabled || loading}
       aria-busy={loading || undefined}

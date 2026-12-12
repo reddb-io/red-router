@@ -12,12 +12,12 @@
     "partialSpaRoutes": 61,
     "externalLinks": 2,
     "oldApiRouteFiles": 803,
-    "rustRegisteredPaths": 323,
-    "samePathCandidates": 155,
+    "rustRegisteredPaths": 326,
+    "samePathCandidates": 156,
     "v1RemapCandidates": 42,
-    "mcpManagementTools": 61,
+    "mcpManagementTools": 62,
     "mcpKeyScopedTools": 10,
-    "mcpExplicitlyRefusedLegacyTools": 35
+    "mcpExplicitlyRefusedLegacyTools": 34
   },
   "pages": [
     {
@@ -5199,9 +5199,14 @@
       "methods": [
         "GET"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/quota/keys/{id}/models",
+        "methods": [
+          "GET"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/quota/plans/[connectionId]",
@@ -10808,6 +10813,12 @@
       ]
     },
     {
+      "path": "/api/auth/local/setup",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
       "path": "/api/auth/local/login",
       "methods": [
         "POST"
@@ -11445,6 +11456,12 @@
     },
     {
       "path": "/api/quota/preview",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/quota/keys/{id}/models",
       "methods": [
         "GET"
       ]
@@ -12848,6 +12865,12 @@
     {
       "path": "/v1beta/models/{model_action}",
       "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/v1beta/models/{provider}/{model_action}",
+      "methods": [
         "POST",
         "GET",
         "DELETE",
@@ -13706,6 +13729,7 @@
       "omniroute_web_search",
       "omniroute_x_search",
       "omniroute_web_fetch",
+      "omniroute_sync_pricing",
       "omniroute_cache_stats",
       "omniroute_cache_flush",
       "omniroute_memory_search",
@@ -13771,7 +13795,6 @@
       "create_api_key"
     ],
     "explicitlyRefusedLegacyTools": [
-      "omniroute_sync_pricing",
       "omniroute_rtk_discover",
       "omniroute_rtk_learn",
       "omniroute_radar_catalog",

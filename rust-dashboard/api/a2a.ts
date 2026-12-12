@@ -1,4 +1,4 @@
-import { rustAdminFetch } from "./browserClient";
+import { rustAdminJson, rustManagementJson as request } from "./browserClient";
 
 export type A2aTaskState = "submitted" | "working" | "completed" | "failed" | "cancelled";
 
@@ -61,16 +61,6 @@ export interface A2aTaskPage {
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
-async function request(path: string, init?: RequestInit): Promise<unknown> {
-  const response = await rustAdminFetch(path, init);
-  const body = await response.json().catch(() => null);
-  if (!response.ok)
-    throw new Error(
-      body?.error?.message || body?.error || body?.message || `Request failed (${response.status})`
-    );
-  return body;
-}
-
 export async function getA2aStatus(signal?: AbortSignal): Promise<A2aStatus> {
   const value = await request("/api/a2a/status", { signal });
   if (!object(value) || typeof value.enabled !== "boolean" || !object(value.tasks)) {
@@ -80,7 +70,7 @@ export async function getA2aStatus(signal?: AbortSignal): Promise<A2aStatus> {
 }
 
 export async function setA2aEnabled(enabled: boolean): Promise<void> {
-  await request("/api/admin/settings/a2a", {
+  await rustAdminJson("/api/admin/settings/a2a", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled }),

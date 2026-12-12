@@ -1,5 +1,7 @@
 # Rustify migration queue
 
+See the [2026-12-11 local follow-up](RUSTIFY_2026-12-11.md) for changes to translations, routing, storage, MCP, and the dashboard after the recorded checkpoint. The local run does not certify the full cutover.
+
 This is the operator-facing completion ledger for replacing the historical
 Next.js backend with the Rust server and static SPA. It is ordered exactly by
 the requested product priorities. A row is complete only when its behavior,

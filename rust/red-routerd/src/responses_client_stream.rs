@@ -361,8 +361,8 @@ impl ResponsesClientStream {
         self.upstream_error.as_ref()
     }
 
-    /// Whether the terminal event has been emitted.
-    #[cfg(test)]
+    /// Whether the terminal event has been emitted. This can precede the
+    /// underlying chat sentinel when the final usage has already arrived.
     pub(crate) fn is_complete(&self) -> bool {
         self.completed_sent
     }

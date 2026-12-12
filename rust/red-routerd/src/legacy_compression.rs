@@ -12,13 +12,14 @@
 //! with the rtk and caveman levels),
 //! `preserveSystemPrompt` with its mode, `lite`, `sessionDedup`, `ccr`,
 //! `cavemanConfig`, `rtkConfig`, `aggressive`, `ultra`, `headroom`,
+//! `autoTriggerMode`, `autoTriggerTokens`, `comboOverrides`, `proactiveConfig`,
 //! `codexResponsesConfig`, `languageConfig` and
 //! `exclusions`, and the pipeline of the seeded default combo (lossless, or
 //! RTK + Caveman on older installs). Settings of engines that are not ported
 //! (`omniglyph`, …) only act when such an engine runs, which the
 //! import refuses, so any value passes. Everything else must
-//! be at its default: a mode or an enabled engine that is not ported, auto
-//! trigger, combo overrides or an active combo, output styles, the context
+//! be at its default: a mode or an enabled engine that is not ported, an
+//! active combo, output styles, the context
 //! budget, context editing, the live zone, fuzzy dedup, the rtk stages that
 //! are not ported (renderers, grouping, code blocks, raw-output retention)
 //! and the cache-aware system prompt preservation (`whenNoCache`) refuse the
@@ -457,23 +458,31 @@ fn convert(
         let refused = |what: &str| Err(format!("{what} ({key}) is not ported"));
         match key.as_str() {
             "enabled" => settings.enabled = value == Value::Bool(true),
-            "defaultMode" => match value.as_str().filter(|mode| MODES.contains(mode)) {
-                Some("off") => settings.default_mode = DefaultMode::Off,
-                Some("lite") => settings.default_mode = DefaultMode::Lite,
-                Some("standard") => settings.default_mode = DefaultMode::Standard,
-                Some("rtk") => settings.default_mode = DefaultMode::Rtk,
-                Some("aggressive") => settings.default_mode = DefaultMode::Aggressive,
-                Some("ultra") => settings.default_mode = DefaultMode::Ultra,
-                Some("codex-responses") => settings.default_mode = DefaultMode::CodexResponses,
-                Some("stacked") => settings.default_mode = DefaultMode::Stacked,
-                Some(mode) => return refused(&format!("compression mode {mode}")),
-                None => {}
-            },
-            "autoTriggerMode" | "cacheMinutes" => {}
-            "autoTriggerTokens" => {
-                if floor_number(&value).is_some_and(|tokens| tokens > 0.0) {
-                    return refused("auto-trigger");
+            "defaultMode" | "autoTriggerMode" => {
+                if let Some(mode) = value.as_str().filter(|mode| MODES.contains(mode)) {
+                    let Ok(parsed) = serde_json::from_value::<DefaultMode>(value.clone()) else {
+                        return refused(&format!("compression mode {mode}"));
+                    };
+                    if key == "defaultMode" {
+                        settings.default_mode = parsed;
+                    } else {
+                        settings.auto_trigger_mode = parsed;
+                    }
                 }
+            }
+            "cacheMinutes" => {}
+            "autoTriggerTokens" => {
+                settings.auto_trigger_tokens = floor_number(&value).unwrap_or(0.0).max(0.0) as u64;
+            }
+            "proactiveConfig" => {
+                // Legacy getProactiveCompressionRatio accepts numeric strings as well.
+                let raw = &value["thresholdRatio"];
+                let ratio = raw
+                    .as_f64()
+                    .or_else(|| raw.as_str()?.trim().parse::<f64>().ok())
+                    .filter(|ratio| (0.1..=0.99).contains(ratio))
+                    .unwrap_or(0.7);
+                settings.proactive_config.threshold_ratio = Fraction(ratio);
             }
             "preserveSystemPrompt" => settings.preserve_system_prompt = value != Value::Bool(false),
             "preserveSystemPromptMode" => {
@@ -485,12 +494,19 @@ fn convert(
                 }
             }
             "comboOverrides" => {
-                if value.as_object().is_some_and(|overrides| {
-                    overrides
-                        .values()
-                        .any(|mode| mode.as_str().is_some_and(|mode| MODES.contains(&mode)))
-                }) {
-                    return refused("per-combo compression overrides");
+                settings.combo_overrides.clear();
+                if let Some(overrides) = value.as_object() {
+                    for (id, raw) in overrides {
+                        if id.trim().is_empty()
+                            || !raw.as_str().is_some_and(|mode| MODES.contains(&mode))
+                        {
+                            continue;
+                        }
+                        let Ok(mode) = serde_json::from_value::<DefaultMode>(raw.clone()) else {
+                            return refused("unsupported per-combo compression mode");
+                        };
+                        settings.combo_overrides.insert(id.clone(), mode);
+                    }
                 }
             }
             "compressionComboId" | "activeComboId" => {
@@ -799,6 +815,30 @@ mod tests {
         r#"[{"engine":"rtk","intensity":"standard"},{"engine":"caveman","intensity":"full"}]"#;
 
     #[test]
+    fn import_auto_trigger_and_proactive_config() {
+        for (raw, expected) in [(r#""0.9""#, 0.9), ("1", 0.7), ("null", 0.7)] {
+            let ratio = format!(r#"{{"thresholdRatio":{raw}}}"#);
+            let configured = rows(&[
+                ("autoTriggerTokens", "4000.9"),
+                ("autoTriggerMode", r#""standard""#),
+                (
+                    "comboOverrides",
+                    r#"{"my-combo":"lite","other":"bogus","bypass":"off"}"#,
+                ),
+                ("proactiveConfig", &ratio),
+            ]);
+            let saved = convert(&configured, Some(LOSSLESS_COMBO)).unwrap().unwrap();
+            assert_eq!(saved["autoTriggerTokens"], 4000);
+            assert_eq!(saved["autoTriggerMode"], "standard");
+            assert_eq!(
+                saved["comboOverrides"],
+                serde_json::json!({"my-combo":"lite","bypass":"off"})
+            );
+            assert_eq!(saved["proactiveConfig"]["thresholdRatio"], expected);
+        }
+    }
+
+    #[test]
     fn the_seed_and_ported_settings_import() {
         // The seeded caveman config (on, no preserve patterns) is carried.
         let seeded = convert(&rows(SEED), Some(RTK_COMBO)).unwrap().unwrap();
@@ -903,8 +943,8 @@ mod tests {
             ("rtkConfig", r#"{"enableRenderers":true}"#),
             ("rtkConfig", r#"{"enableGrouping":true}"#),
             ("rtkConfig", r#"{"rawOutputRetention":"failures"}"#),
-            ("autoTriggerTokens", "4000"),
-            ("comboOverrides", r#"{"my-combo":"lite"}"#),
+            ("autoTriggerMode", r#""omniglyph""#),
+            ("comboOverrides", r#"{"my-combo":"omniglyph"}"#),
             ("activeComboId", "\"default-caveman\""),
             ("stackedPipeline", r#"[{"engine":"session-dedup"}]"#),
             ("cavemanOutputMode", r#"{"enabled":true}"#),

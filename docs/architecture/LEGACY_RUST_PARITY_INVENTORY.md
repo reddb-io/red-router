@@ -20,12 +20,12 @@ The prioritized behavioral backlog is [LEGACY_RUST_PARITY_BACKLOG.md](LEGACY_RUS
   "partialSpaRoutes": 61,
   "externalLinks": 2,
   "oldApiRouteFiles": 803,
-  "rustRegisteredPaths": 323,
-  "samePathCandidates": 155,
+  "rustRegisteredPaths": 326,
+  "samePathCandidates": 156,
   "v1RemapCandidates": 42,
-  "mcpManagementTools": 61,
+  "mcpManagementTools": 62,
   "mcpKeyScopedTools": 10,
-  "mcpExplicitlyRefusedLegacyTools": 35
+  "mcpExplicitlyRefusedLegacyTools": 34
 }
 ```
 
@@ -221,7 +221,7 @@ Exact normalized path matches and mechanical `/api/v1` → `/v1` candidates do n
 | provider-stats | 1 | 0 | 0 |
 | providers | 59 | 12 | 0 |
 | proxy-fallback | 1 | 0 | 0 |
-| quota | 11 | 10 | 0 |
+| quota | 11 | 11 | 0 |
 | radar | 11 | 0 | 0 |
 | rate-limit | 1 | 0 | 0 |
 | rate-limits | 1 | 0 | 0 |

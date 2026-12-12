@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   deleteRustIdentityBinding,
@@ -10,6 +11,22 @@ import {
   type RustTenant,
 } from "./api/browserClient";
 import TenantAccess from "./TenantAccess";
+import {
+  Button,
+  DataTable,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
+
 
 type TenantDraft = { id: string; slug: string; name: string; enabled: boolean };
 type BindingDraft = {
@@ -32,13 +49,13 @@ const emptyBinding: BindingDraft = {
   role: "tenant-admin",
   enabled: true,
 };
-const fieldClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 
 function message(cause: unknown, fallback: string) {
   return cause instanceof Error ? cause.message : fallback;
 }
 
 export default function Organizations() {
+  const { askConfirmation } = useDashboardDialogs();
   const [tenants, setTenants] = useState<RustTenant[]>([]);
   const [bindings, setBindings] = useState<RustIdentityBinding[]>([]);
   const [tenantDraft, setTenantDraft] = useState<TenantDraft>(emptyTenant);
@@ -128,7 +145,7 @@ export default function Organizations() {
   }
 
   async function removeBinding(binding: RustIdentityBinding) {
-    if (!window.confirm(`Delete identity binding ${binding.id}?`)) return;
+    if (!await askConfirmation(`Delete identity binding ${binding.id}?`)) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -150,31 +167,30 @@ export default function Organizations() {
   return (
     <section className="mx-auto max-w-6xl space-y-8 p-6">
       <div>
-        <h1 className="text-2xl font-semibold">Organizations and identities</h1>
-        <p className="mt-1 text-text-muted">
+        <PageTitle>Organizations and identities</PageTitle>
+        <p className="mt-1 text-ink-muted">
           Isolate provider connections, routing policies, API keys and usage by organization, then
           map verified OIDC identities to an administrative role.
         </p>
       </div>
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && <p role="status">{notice}</p>}
       {loading ? (
-        <p>Loading…</p>
+        <LoadingStatus>Loading…</LoadingStatus>
       ) : (
         <>
           <div className="grid gap-6 lg:grid-cols-2">
-            <form className="space-y-4 rounded border border-border p-4" onSubmit={saveTenant}>
-              <h2 className="text-lg font-semibold">
+            <form className="space-y-4 rounded border border-elevation-base-border p-4" onSubmit={saveTenant}>
+              <SectionTitle>
                 {editingTenant ? "Edit organization" : "Add organization"}
-              </h2>
-              <label className="block">
+              </SectionTitle>
+              <FieldLabel className="block">
                 Organization ID
-                <input
-                  className={fieldClass}
+                <TextInput
                   required
                   disabled={editingTenant}
                   value={tenantDraft.id}
@@ -182,31 +198,29 @@ export default function Organizations() {
                     setTenantDraft((current) => ({ ...current, id: event.target.value }))
                   }
                 />
-              </label>
-              <label className="block">
+              </FieldLabel>
+              <FieldLabel className="block">
                 Slug
-                <input
-                  className={fieldClass}
+                <TextInput
                   required
                   value={tenantDraft.slug}
                   onChange={(event) =>
                     setTenantDraft((current) => ({ ...current, slug: event.target.value }))
                   }
                 />
-              </label>
-              <label className="block">
+              </FieldLabel>
+              <FieldLabel className="block">
                 Name
-                <input
-                  className={fieldClass}
+                <TextInput
                   required
                   value={tenantDraft.name}
                   onChange={(event) =>
                     setTenantDraft((current) => ({ ...current, name: event.target.value }))
                   }
                 />
-              </label>
-              <label className="block">
-                <input
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   disabled={tenantDraft.id === "red"}
                   checked={tenantDraft.id === "red" || tenantDraft.enabled}
@@ -215,27 +229,26 @@ export default function Organizations() {
                   }
                 />{" "}
                 Enabled
-              </label>
+              </FieldLabel>
               <div className="flex gap-3">
-                <button type="submit" disabled={busy}>
+                <Button type="submit" disabled={busy}>
                   Save organization
-                </button>
+                </Button>
                 {editingTenant && (
-                  <button type="button" disabled={busy} onClick={() => setTenantDraft(emptyTenant)}>
+                  <Button variant="secondary" type="button" disabled={busy} onClick={() => setTenantDraft(emptyTenant)}>
                     Cancel
-                  </button>
+                  </Button>
                 )}
               </div>
             </form>
 
-            <form className="space-y-4 rounded border border-border p-4" onSubmit={saveBinding}>
-              <h2 className="text-lg font-semibold">
+            <form className="space-y-4 rounded border border-elevation-base-border p-4" onSubmit={saveBinding}>
+              <SectionTitle>
                 {editingBinding ? "Edit identity binding" : "Add identity binding"}
-              </h2>
-              <label className="block">
+              </SectionTitle>
+              <FieldLabel className="block">
                 Binding ID
-                <input
-                  className={fieldClass}
+                <TextInput
                   required
                   disabled={editingBinding}
                   value={bindingDraft.id}
@@ -243,18 +256,17 @@ export default function Organizations() {
                     setBindingDraft((current) => ({ ...current, id: event.target.value }))
                   }
                 />
-              </label>
+              </FieldLabel>
               {editingBinding ? (
-                <label className="block">
+                <FieldLabel className="block">
                   Canonical subject
-                  <input className={fieldClass} readOnly value={bindingDraft.storedSubject} />
-                </label>
+                  <TextInput readOnly value={bindingDraft.storedSubject} />
+                </FieldLabel>
               ) : (
                 <>
-                  <label className="block">
+                  <FieldLabel className="block">
                     OIDC issuer
-                    <input
-                      className={fieldClass}
+                    <TextInput
                       type="url"
                       required
                       value={bindingDraft.issuer}
@@ -262,11 +274,10 @@ export default function Organizations() {
                         setBindingDraft((current) => ({ ...current, issuer: event.target.value }))
                       }
                     />
-                  </label>
-                  <label className="block">
+                  </FieldLabel>
+                  <FieldLabel className="block">
                     OIDC subject
-                    <input
-                      className={fieldClass}
+                    <TextInput
                       required
                       value={bindingDraft.oidcSubject}
                       onChange={(event) =>
@@ -276,13 +287,12 @@ export default function Organizations() {
                         }))
                       }
                     />
-                  </label>
+                  </FieldLabel>
                 </>
               )}
-              <label className="block">
+              <FieldLabel className="block">
                 Organization
-                <select
-                  className={fieldClass}
+                <SelectField
                   required
                   value={bindingDraft.tenantId}
                   onChange={(event) =>
@@ -296,12 +306,11 @@ export default function Organizations() {
                         {tenant.name} ({tenant.id})
                       </option>
                     ))}
-                </select>
-              </label>
-              <label className="block">
+                </SelectField>
+              </FieldLabel>
+              <FieldLabel className="block">
                 Role
-                <select
-                  className={fieldClass}
+                <SelectField
                   value={bindingDraft.role}
                   onChange={(event) =>
                     setBindingDraft((current) => ({
@@ -314,10 +323,10 @@ export default function Organizations() {
                   <option value="issuer">API-key issuer</option>
                   <option value="user">Member (read-only)</option>
                   <option value="admin">Global administrator</option>
-                </select>
-              </label>
-              <label className="block">
-                <input
+                </SelectField>
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={bindingDraft.enabled}
                   onChange={(event) =>
@@ -325,51 +334,51 @@ export default function Organizations() {
                   }
                 />{" "}
                 Enabled
-              </label>
+              </FieldLabel>
               <div className="flex gap-3">
-                <button type="submit" disabled={busy || tenants.length === 0}>
+                <Button type="submit" disabled={busy || tenants.length === 0}>
                   Save identity binding
-                </button>
+                </Button>
                 {editingBinding && (
-                  <button
+                  <Button variant="secondary"
                     type="button"
                     disabled={busy}
                     onClick={() => setBindingDraft(emptyBinding)}
                   >
                     Cancel
-                  </button>
+                  </Button>
                 )}
               </div>
             </form>
           </div>
 
           <div className="space-y-3">
-            <h2 className="text-lg font-semibold">Organizations</h2>
+            <SectionTitle>Organizations</SectionTitle>
             {tenants.length === 0 ? (
               <p>No organizations configured.</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left">
-                  <thead>
-                    <tr>
-                      <th className="border-b border-border p-2">Name</th>
-                      <th className="border-b border-border p-2">ID</th>
-                      <th className="border-b border-border p-2">Slug</th>
-                      <th className="border-b border-border p-2">Status</th>
-                      <th className="border-b border-border p-2">Action</th>
-                    </tr>
-                  </thead>
+                <DataTable className="w-full border-collapse text-left">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHeading className="border-b border-elevation-base-border p-2">Name</TableHeading>
+                      <TableHeading className="border-b border-elevation-base-border p-2">ID</TableHeading>
+                      <TableHeading className="border-b border-elevation-base-border p-2">Slug</TableHeading>
+                      <TableHeading className="border-b border-elevation-base-border p-2">Status</TableHeading>
+                      <TableHeading className="border-b border-elevation-base-border p-2">Action</TableHeading>
+                    </TableRow>
+                  </TableHeader>
                   <tbody>
                     {tenants.map((tenant) => (
-                      <tr key={tenant.id}>
-                        <td className="border-b border-border p-2">{tenant.name}</td>
-                        <td className="border-b border-border p-2">{tenant.id}</td>
-                        <td className="border-b border-border p-2">{tenant.slug}</td>
-                        <td className="border-b border-border p-2">
+                      <TableRow key={tenant.id}>
+                        <TableCell className="border-b border-elevation-base-border p-2">{tenant.name}</TableCell>
+                        <TableCell className="border-b border-elevation-base-border p-2">{tenant.id}</TableCell>
+                        <TableCell className="border-b border-elevation-base-border p-2">{tenant.slug}</TableCell>
+                        <TableCell className="border-b border-elevation-base-border p-2">
                           {tenant.enabled ? "Enabled" : "Disabled"}
-                        </td>
-                        <td className="border-b border-border p-2">
-                          <button
+                        </TableCell>
+                        <TableCell className="border-b border-elevation-base-border p-2">
+                          <Button variant="secondary"
                             type="button"
                             disabled={busy}
                             onClick={() =>
@@ -382,12 +391,12 @@ export default function Organizations() {
                             }
                           >
                             Edit
-                          </button>
-                        </td>
-                      </tr>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
                     ))}
                   </tbody>
-                </table>
+                </DataTable>
               </div>
             )}
           </div>
@@ -395,37 +404,37 @@ export default function Organizations() {
           <TenantAccess tenants={tenants} />
 
           <div className="space-y-3">
-            <h2 className="text-lg font-semibold">OIDC identity bindings</h2>
+            <SectionTitle>OIDC identity bindings</SectionTitle>
             {bindings.length === 0 ? (
               <p>No identity bindings configured.</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left">
-                  <thead>
-                    <tr>
-                      <th className="border-b border-border p-2">ID</th>
-                      <th className="border-b border-border p-2">Subject</th>
-                      <th className="border-b border-border p-2">Organization</th>
-                      <th className="border-b border-border p-2">Role</th>
-                      <th className="border-b border-border p-2">Status</th>
-                      <th className="border-b border-border p-2">Actions</th>
-                    </tr>
-                  </thead>
+                <DataTable className="w-full border-collapse text-left">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHeading className="border-b border-elevation-base-border p-2">ID</TableHeading>
+                      <TableHeading className="border-b border-elevation-base-border p-2">Subject</TableHeading>
+                      <TableHeading className="border-b border-elevation-base-border p-2">Organization</TableHeading>
+                      <TableHeading className="border-b border-elevation-base-border p-2">Role</TableHeading>
+                      <TableHeading className="border-b border-elevation-base-border p-2">Status</TableHeading>
+                      <TableHeading className="border-b border-elevation-base-border p-2">Actions</TableHeading>
+                    </TableRow>
+                  </TableHeader>
                   <tbody>
                     {bindings.map((binding) => (
-                      <tr key={binding.id}>
-                        <td className="border-b border-border p-2">{binding.id}</td>
-                        <td className="max-w-sm break-all border-b border-border p-2">
+                      <TableRow key={binding.id}>
+                        <TableCell className="border-b border-elevation-base-border p-2">{binding.id}</TableCell>
+                        <TableCell className="max-w-sm break-all border-b border-elevation-base-border p-2">
                           {binding.subject}
-                        </td>
-                        <td className="border-b border-border p-2">{binding.tenant_id}</td>
-                        <td className="border-b border-border p-2">{binding.role}</td>
-                        <td className="border-b border-border p-2">
+                        </TableCell>
+                        <TableCell className="border-b border-elevation-base-border p-2">{binding.tenant_id}</TableCell>
+                        <TableCell className="border-b border-elevation-base-border p-2">{binding.role}</TableCell>
+                        <TableCell className="border-b border-elevation-base-border p-2">
                           {binding.enabled ? "Enabled" : "Disabled"}
-                        </td>
-                        <td className="border-b border-border p-2">
+                        </TableCell>
+                        <TableCell className="border-b border-elevation-base-border p-2">
                           <div className="flex gap-3">
-                            <button
+                            <Button variant="secondary"
                               type="button"
                               disabled={busy}
                               onClick={() =>
@@ -441,20 +450,20 @@ export default function Organizations() {
                               }
                             >
                               Edit
-                            </button>
-                            <button
+                            </Button>
+                            <Button variant="secondary"
                               type="button"
                               disabled={busy}
                               onClick={() => void removeBinding(binding)}
                             >
                               Delete
-                            </button>
+                            </Button>
                           </div>
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ))}
                   </tbody>
-                </table>
+                </DataTable>
               </div>
             )}
           </div>

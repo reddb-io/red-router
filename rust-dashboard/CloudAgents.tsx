@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useEffect, useState } from "react";
 import {
   CLOUD_AGENT_PROVIDERS,
@@ -13,10 +14,21 @@ import {
   type CloudAgentHealth,
   type CloudAgentTask,
 } from "./api/cloudAgents";
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
-const buttonClass =
-  "rounded border border-border px-3 py-1.5 text-sm text-text-main hover:bg-surface disabled:opacity-50";
+import {
+  Button,
+  DataTable,
+  FieldLabel,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextArea,
+  TextInput,
+} from "./components";
 
 const emptyTask = {
   providerId: "jules",
@@ -30,6 +42,7 @@ const emptyTask = {
 const emptyKey = { providerId: "jules", apiKey: "", baseUrl: "" };
 
 export default function CloudAgents() {
+  const { askConfirmation } = useDashboardDialogs();
   const [tasks, setTasks] = useState<CloudAgentTask[]>([]);
   const [credentials, setCredentials] = useState<CloudAgentCredential[]>([]);
   const [health, setHealth] = useState<CloudAgentHealth[] | null>(null);
@@ -103,37 +116,36 @@ export default function CloudAgents() {
     }, "Key saved.");
 
   const providerSelect = (value: string, onChange: (value: string) => void) => (
-    <select className={inputClass} value={value} onChange={(event) => onChange(event.target.value)}>
+    <SelectField value={value} onChange={(event) => onChange(event.target.value)}>
       {CLOUD_AGENT_PROVIDERS.map((provider) => (
         <option key={provider.id} value={provider.id}>
           {provider.name}
         </option>
       ))}
-    </select>
+    </SelectField>
   );
 
   return (
     <div className="flex flex-col gap-6">
       <header>
-        <h1 className="text-xl font-semibold text-text-main">Cloud agents</h1>
-        <p className="text-sm text-text-muted">
+        <PageTitle className="text-foreground">Cloud agents</PageTitle>
+        <p className="text-sm text-ink-muted">
           Remote coding agents (Jules, Devin, Codex Cloud, Cursor Cloud) driven with stored API
           keys. Keys are encrypted at rest and only shown masked; opening a task syncs its status.
         </p>
       </header>
-      {error && <p className="text-sm text-red-500">{error}</p>}
-      {notice && <p className="text-sm text-green-600">{notice}</p>}
+      {error && <p className="text-sm text-feedback-danger-foreground">{error}</p>}
+      {notice && <p className="text-sm text-feedback-success-foreground">{notice}</p>}
 
       <section className="flex flex-col gap-3">
         <div className="flex items-center gap-3">
-          <h2 className="font-medium text-text-main">Tasks ({tasks.length})</h2>
-          <button
-            className={buttonClass}
+          <SectionTitle className="text-foreground">Tasks ({tasks.length})</SectionTitle>
+          <Button variant="secondary" type="submit"
             disabled={busy}
             onClick={() => void run(async () => setHealth(await cloudAgentHealth()), "")}
           >
             Check providers
-          </button>
+          </Button>
         </div>
         {health && (
           <ul className="text-sm">
@@ -145,88 +157,83 @@ export default function CloudAgents() {
             ))}
           </ul>
         )}
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-text-muted">
-              <th>Task</th>
-              <th>Provider</th>
-              <th>Status</th>
-              <th>Repository</th>
-              <th>Result</th>
-              <th />
-            </tr>
-          </thead>
+        <DataTable className="w-full text-sm">
+          <TableHeader>
+            <TableRow className="text-left text-ink-muted">
+              <TableHeading>Task</TableHeading>
+              <TableHeading>Provider</TableHeading>
+              <TableHeading>Status</TableHeading>
+              <TableHeading>Repository</TableHeading>
+              <TableHeading>Result</TableHeading>
+              <TableHeading />
+            </TableRow>
+          </TableHeader>
           <tbody>
             {tasks.map((row) => (
-              <tr key={row.id} className="align-top">
-                <td className="break-all">{row.prompt}</td>
-                <td>{row.providerId}</td>
-                <td>{row.status}</td>
-                <td className="break-all">{row.source.repoUrl ?? ""}</td>
-                <td className="break-all">{row.error ?? row.result?.prUrl ?? ""}</td>
-                <td className="flex gap-2">
-                  <button className={buttonClass} disabled={busy} onClick={() => void open(row.id)}>
+              <TableRow key={row.id} className="align-top">
+                <TableCell className="break-all">{row.prompt}</TableCell>
+                <TableCell>{row.providerId}</TableCell>
+                <TableCell>{row.status}</TableCell>
+                <TableCell className="break-all">{row.source.repoUrl ?? ""}</TableCell>
+                <TableCell className="break-all">{row.error ?? row.result?.prUrl ?? ""}</TableCell>
+                <TableCell className="flex gap-2">
+                  <Button variant="secondary" type="submit" disabled={busy} onClick={() => void open(row.id)}>
                     Open
-                  </button>
-                  <button
-                    className={buttonClass}
+                  </Button>
+                  <Button variant="secondary" type="submit"
                     disabled={busy}
-                    onClick={() => {
-                      if (window.confirm("Delete this task?"))
+                    onClick={async () => {
+                      if (await askConfirmation("Delete this task?"))
                         void run(() => deleteCloudAgentTask(row.id), "Task deleted.");
                     }}
                   >
                     Delete
-                  </button>
-                </td>
-              </tr>
+                  </Button>
+                </TableCell>
+              </TableRow>
             ))}
           </tbody>
-        </table>
+        </DataTable>
         {detail && (
-          <div className="flex flex-col gap-2 rounded border border-border p-3 text-sm">
+          <Surface className="flex flex-col gap-2 p-3 text-sm">
             <div className="flex items-center gap-2">
-              <h3 className="font-medium text-text-main">
+              <SectionTitle as="h3" className="text-foreground">
                 {detail.providerId} · {detail.status}
-              </h3>
-              <button
-                className={buttonClass}
+              </SectionTitle>
+              <Button variant="secondary" type="submit"
                 disabled={busy}
                 onClick={() =>
                   void run(() => cloudAgentTaskAction(detail.id, { action: "approve" }), "Approved.")
                 }
               >
                 Approve plan
-              </button>
-              <button
-                className={buttonClass}
+              </Button>
+              <Button variant="secondary" type="submit"
                 disabled={busy}
                 onClick={() =>
                   void run(() => cloudAgentTaskAction(detail.id, { action: "cancel" }), "Cancelled.")
                 }
               >
                 Cancel
-              </button>
-              <button className={buttonClass} onClick={() => setDetail(null)}>
+              </Button>
+              <Button variant="secondary" type="submit" onClick={() => setDetail(null)}>
                 Close
-              </button>
+              </Button>
             </div>
             <ul>
               {detail.activities.map((activity) => (
                 <li key={activity.id}>
-                  <span className="text-text-muted">{activity.type}</span> {activity.content}
+                  <span className="text-ink-muted">{activity.type}</span> {activity.content}
                 </li>
               ))}
             </ul>
             <div className="flex gap-2">
-              <input
-                className={inputClass}
+              <TextInput
                 placeholder="Follow-up message"
                 value={message}
                 onChange={(event) => setMessage(event.target.value)}
               />
-              <button
-                className={buttonClass}
+              <Button variant="secondary" type="submit"
                 disabled={busy || !message}
                 onClick={() =>
                   void run(async () => {
@@ -237,99 +244,92 @@ export default function CloudAgents() {
                 }
               >
                 Send
-              </button>
+              </Button>
             </div>
-          </div>
+          </Surface>
         )}
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-medium text-text-main">New task</h2>
+        <SectionTitle className="text-foreground">New task</SectionTitle>
         <div className="grid gap-3 md:grid-cols-3">
           {providerSelect(task.providerId, (providerId) => setTask({ ...task, providerId }))}
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="Repository name"
             value={task.repoName}
             onChange={(event) => setTask({ ...task, repoName: event.target.value })}
           />
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="https://github.com/org/repo"
             value={task.repoUrl}
             onChange={(event) => setTask({ ...task, repoUrl: event.target.value })}
           />
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="Branch (optional)"
             value={task.branch}
             onChange={(event) => setTask({ ...task, branch: event.target.value })}
           />
-          <label className="flex items-center gap-2 text-sm">
-            <input
+          <FieldLabel className="flex items-center gap-2 text-sm">
+            <TextInput
               type="checkbox"
               checked={task.autoCreatePr}
               onChange={(event) => setTask({ ...task, autoCreatePr: event.target.checked })}
             />
             Open a pull request
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
+          </FieldLabel>
+          <FieldLabel className="flex items-center gap-2 text-sm">
+            <TextInput
               type="checkbox"
               checked={task.planApprovalRequired}
               onChange={(event) => setTask({ ...task, planApprovalRequired: event.target.checked })}
             />
             Require plan approval
-          </label>
+          </FieldLabel>
         </div>
-        <textarea
-          className={inputClass}
+        <TextArea
           rows={3}
           placeholder="What should the agent do?"
           value={task.prompt}
           onChange={(event) => setTask({ ...task, prompt: event.target.value })}
         />
         <div>
-          <button
-            className={buttonClass}
+          <Button variant="secondary" type="submit"
             disabled={busy || !task.prompt || !task.repoName || !task.repoUrl}
             onClick={() => void create()}
           >
             Create task
-          </button>
+          </Button>
         </div>
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-medium text-text-main">API keys</h2>
+        <SectionTitle className="text-foreground">API keys</SectionTitle>
         <ul className="text-sm">
           {credentials.map((credential) => (
             <li key={credential.providerId}>
               {credential.providerId}: <code>{credential.apiKey}</code>
-              {credential.baseUrl && <span className="ml-2 text-text-muted">{credential.baseUrl}</span>}
+              {credential.baseUrl && <span className="ml-2 text-ink-muted">{credential.baseUrl}</span>}
             </li>
           ))}
         </ul>
         <div className="grid gap-3 md:grid-cols-3">
           {providerSelect(key.providerId, (providerId) => setKey({ ...key, providerId }))}
-          <input
-            className={inputClass}
+          <TextInput
             type="password"
             placeholder="API key"
             value={key.apiKey}
             onChange={(event) => setKey({ ...key, apiKey: event.target.value })}
           />
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="Base URL (Cursor only, optional)"
             value={key.baseUrl}
             onChange={(event) => setKey({ ...key, baseUrl: event.target.value })}
           />
         </div>
         <div>
-          <button className={buttonClass} disabled={busy || !key.apiKey} onClick={() => void saveKey()}>
+          <Button variant="secondary" type="submit" disabled={busy || !key.apiKey} onClick={() => void saveKey()}>
             Save key
-          </button>
+          </Button>
         </div>
       </section>
     </div>

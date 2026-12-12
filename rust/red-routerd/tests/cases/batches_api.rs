@@ -535,10 +535,7 @@ async fn seed_interrupted_batch(backend: Backend, url: &str, input_file: &str, c
     let lease = "INSERT INTO redrouter_batch_workers (batch_id,holder,lease_until) VALUES ('batch_recovery_fixture','expired-worker',1)";
     if red {
         let url = Url::parse(url).unwrap();
-        let options = reddb_client::redwire::ConnectOptions::new(
-            url.host_str().unwrap(),
-            url.port().unwrap(),
-        );
+        let options = redwire_fixture::disposable_redwire_options(&url);
         let mut db = reddb_client::redwire::RedWireClient::connect(options)
             .await
             .unwrap();

@@ -7,7 +7,18 @@ async fn cloud_agent_tasks_run_on_the_remote_agent_with_stored_keys() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("cloud-agents.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    exercise_cloud_agents_dashboard(Backend::Sqlite, &url).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_dashboard_cloud_agents() {
+    let (backend, url) = disposable_dashboard_backend();
+    exercise_cloud_agents_dashboard(backend, &url).await;
+}
+
+async fn exercise_cloud_agents_dashboard(backend: Backend, url: &str) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
     let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
         .await
         .unwrap();

@@ -1,5 +1,18 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useEffect, useState } from "react";
-import { Button, Card } from "./components";
+import {
+  Button,
+  Card,
+  DataTable,
+  Feedback,
+  FieldLabel,
+  SelectField,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
 import {
   listCapabilityOverrides,
   removeCapabilityOverride,
@@ -14,12 +27,12 @@ const keys: readonly [CapabilityOverrideKey, string][] = [
   ["max_output_tokens", "Maximum output tokens"],
   ["reasoning_efforts", "Reasoning efforts"],
 ];
-const field = "rounded border border-border bg-surface px-3 py-2 text-sm text-text";
 const label = (key: CapabilityOverrideKey) => keys.find(([id]) => id === key)?.[1] ?? key;
 const display = (row: CapabilityOverride) =>
   Array.isArray(row.value) ? row.value.join(", ") : row.value.toLocaleString();
 
 export default function ModelCapabilityOverrides() {
+  const { askConfirmation } = useDashboardDialogs();
   const [rows, setRows] = useState<CapabilityOverride[] | null>(null);
   const [draft, setDraft] = useState<{ target: string; key: CapabilityOverrideKey; value: string }>(
     { target: "", key: "max_output_tokens", value: "" }
@@ -66,7 +79,7 @@ export default function ModelCapabilityOverrides() {
     }
   }
   async function remove(row: CapabilityOverride) {
-    if (!window.confirm(`Remove the ${label(row.key)} override of “${row.target}”?`)) return;
+    if (!await askConfirmation(`Remove the ${label(row.key)} override of “${row.target}”?`)) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -84,7 +97,7 @@ export default function ModelCapabilityOverrides() {
       title="Model capability overrides"
       subtitle="Correct a model’s input and output token limits or its reasoning efforts."
     >
-      <p className="mb-3 text-sm text-text-muted">
+      <p className="mb-3 text-sm text-ink-muted">
         An override applies to one exact provider/model target, never to related models or effort
         variants. A context window replaces the catalog window. Input caps refuse prompts above
         them, so a combo falls back to its next target;
@@ -92,20 +105,18 @@ export default function ModelCapabilityOverrides() {
         model as reasoning-capable in the catalog. Overrides apply to every organization.
       </p>
       <div className="grid gap-3 md:grid-cols-4">
-        <label className="flex flex-col gap-1 text-sm">
+        <FieldLabel className="flex flex-col gap-1 text-sm">
           Override target
-          <input
-            className={field}
+          <TextInput
             value={draft.target}
             disabled={busy}
             placeholder="provider/model"
             onChange={(event) => setDraft((value) => ({ ...value, target: event.target.value }))}
           />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
+        </FieldLabel>
+        <FieldLabel className="flex flex-col gap-1 text-sm">
           Override capability
-          <select
-            className={field}
+          <SelectField
             value={draft.key}
             disabled={busy}
             onChange={(event) =>
@@ -117,18 +128,17 @@ export default function ModelCapabilityOverrides() {
                 {name}
               </option>
             ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
+          </SelectField>
+        </FieldLabel>
+        <FieldLabel className="flex flex-col gap-1 text-sm">
           Override value
-          <input
-            className={field}
+          <TextInput
             value={draft.value}
             disabled={busy}
             placeholder={draft.key === "reasoning_efforts" ? "low,medium,high" : "128000"}
             onChange={(event) => setDraft((value) => ({ ...value, value: event.target.value }))}
           />
-        </label>
+        </FieldLabel>
         <div className="flex items-end gap-2">
           <Button loading={busy} onClick={() => void save()}>
             Save override
@@ -143,9 +153,9 @@ export default function ModelCapabilityOverrides() {
         </div>
       </div>
       {error && (
-        <p role="alert" className="mt-3 text-sm text-error">
+        <Feedback as="p" role="alert" className="mt-3">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && (
         <p role="status" className="mt-3 text-sm">
@@ -154,24 +164,24 @@ export default function ModelCapabilityOverrides() {
       )}
       {rows && (
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr>
+          <DataTable className="w-full text-left text-sm">
+            <TableHeader>
+              <TableRow>
                 {["Target", "Capability", "Value", "Updated", "Actions"].map((title) => (
-                  <th className="p-2" key={title}>
+                  <TableHeading className="p-2" key={title}>
                     {title}
-                  </th>
+                  </TableHeading>
                 ))}
-              </tr>
-            </thead>
+              </TableRow>
+            </TableHeader>
             <tbody>
               {rows.map((row) => (
-                <tr key={`${row.target}:${row.key}`} className="border-t border-border">
-                  <td className="p-2 font-mono">{row.target}</td>
-                  <td className="p-2">{label(row.key)}</td>
-                  <td className="p-2 font-mono">{display(row)}</td>
-                  <td className="p-2">{row.refreshedAt}</td>
-                  <td className="p-2">
+                <TableRow key={`${row.target}:${row.key}`} className="border-t border-elevation-base-border">
+                  <TableCell className="p-2 font-mono">{row.target}</TableCell>
+                  <TableCell className="p-2">{label(row.key)}</TableCell>
+                  <TableCell className="p-2 font-mono">{display(row)}</TableCell>
+                  <TableCell className="p-2">{row.refreshedAt}</TableCell>
+                  <TableCell className="p-2">
                     <div className="flex gap-2">
                       <Button
                         variant="outline"
@@ -190,13 +200,13 @@ export default function ModelCapabilityOverrides() {
                         Remove override
                       </Button>
                     </div>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
             </tbody>
-          </table>
+          </DataTable>
           {rows.length === 0 && (
-            <p className="py-3 text-sm text-text-muted">No model capability overrides.</p>
+            <p className="py-3 text-sm text-ink-muted">No model capability overrides.</p>
           )}
         </div>
       )}

@@ -1,3 +1,12 @@
 "use client";
 
-export { default } from "../../../../../rust-dashboard/pages/RustCombosPageClient";
+import { DashboardDialogs } from "../../../../../rust-dashboard/DashboardDialogs";
+import RustCombosPage from "../../../../../rust-dashboard/pages/RustCombosPageClient";
+
+export default function RustCombosPageClient() {
+  return (
+    <DashboardDialogs>
+      <RustCombosPage />
+    </DashboardDialogs>
+  );
+}

@@ -1,16 +1,19 @@
+import { Icon, type IconName } from "./Icon";
+import { DashboardDialogs } from "./DashboardDialogs";
 import {
   lazy,
   Suspense,
   useEffect,
   useState,
   type ComponentType,
-  type FormEvent,
   type MouseEvent,
   type ReactNode,
 } from "react";
 import { createRoot } from "react-dom/client";
+import { breadcrumbs, logo, logoMark } from "@reddb-io/design-system/base/recipes";
+import { applicationShell, navItem, sidebarLayout, sidebarNavigation, sidebarRail } from "@reddb-io/design-system/app/recipes";
+import { Button, Divider, Feedback, LoadingStatus, SectionTitle, Tooltip } from "./components";
 import {
-  createRustAdminSession,
   readRustAdminCsrfCookie,
   readRustAuthConfig,
   type RustAuthConfig,
@@ -18,6 +21,8 @@ import {
 import "./dashboard.css";
 import { resolveSpaPage, spaPageRoutes, type SpaPageId } from "./routes";
 import { isBatchPage, navigateBatchPage } from "./batchNavigation";
+import { SignInScreen } from "./SignInScreen";
+import { redRouterLogo } from "./brand";
 
 const Overview = lazy(() => import("./Overview"));
 const Endpoints = lazy(() => import("./Endpoints"));
@@ -102,7 +107,7 @@ interface NavigationArea {
   id: string;
   label: string;
   description: string;
-  icon: string;
+  icon: IconName;
   pages: readonly SpaPageId[];
 }
 
@@ -133,7 +138,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Observe",
     description: "Usage, exports, alerts and audit",
     icon: "monitoring",
-    pages: ["usage", "pricing", "legacy-usage", "usage-sinks", "webhooks", "audit"],
+    pages: ["usage", "pricing", "legacy-usage", "usage-sinks", "request-log", "webhooks", "audit"],
   },
   {
     id: "tools",
@@ -151,7 +156,7 @@ const navigationAreas: readonly NavigationArea[] = [
   },
 ] as const;
 
-const pageIcons: Record<SpaPageId, string> = {
+const pageIcons: Record<SpaPageId, IconName> = {
   overview: "space_dashboard",
   endpoints: "cable",
   playground: "science",
@@ -172,6 +177,7 @@ const pageIcons: Record<SpaPageId, string> = {
   usage: "monitoring",
   "legacy-usage": "query_stats",
   organizations: "business",
+  "request-log": "checklist",
   audit: "policy",
   guardrails: "shield",
   memory: "psychology",
@@ -191,24 +197,14 @@ const pageIcons: Record<SpaPageId, string> = {
   skills: "extension",
 };
 
-function NavIcon({ name, className = "" }: { name: string; className?: string }) {
-  return (
-    <span className={`material-symbols-outlined select-none text-[20px] leading-none ${className}`} aria-hidden="true">
-      {name}
-    </span>
-  );
-}
-
 function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
     <a
       href="/dashboard"
-      className={`group flex items-center ${compact ? "justify-center" : "gap-3"}`}
+      className={logo({ interactive: true, class: compact ? "m-0" : "gap-[var(--reddb-spatial-gap-md)]" })}
       aria-label="RedRouter home"
     >
-      <span className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-sm font-black text-white shadow-sm shadow-primary/20">
-        R
-      </span>
+      <img src={redRouterLogo} width={36} height={36} alt="" className={logoMark()} />
       {!compact && (
         <span className="min-w-0">
           <span className="block truncate text-sm font-bold tracking-tight text-foreground">
@@ -223,6 +219,12 @@ function BrandMark({ compact = false }: { compact?: boolean }) {
   );
 }
 
+const shell = applicationShell();
+const rail = sidebarRail();
+const sidePanel = sidebarLayout({ panelOpen: true });
+const pageNavigation = sidebarNavigation();
+const navigationPath = breadcrumbs();
+
 function AreaRail({
   selectedId,
   onSelect,
@@ -233,32 +235,26 @@ function AreaRail({
   return (
     <nav
       aria-label="Product areas"
-      className="flex h-full w-[68px] shrink-0 flex-col items-center border-e border-elevation-sunken-border bg-elevation-sunken-surface px-2 py-3"
+      className={rail.root()}
     >
       <BrandMark compact />
-      <div className="my-4 h-px w-8 bg-elevation-sunken-border" />
-      <ul className="flex w-full flex-1 list-none flex-col items-center gap-1.5 p-0">
+      <Divider />
+      <ul className={rail.list({ class: rail.middle() })}>
         {navigationAreas.map((area) => {
           const selected = area.id === selectedId;
           return (
             <li key={area.id} className="w-full">
+              <Tooltip content={area.label}>
               <button
                 type="button"
                 aria-label={area.label}
                 aria-pressed={selected}
-                title={area.label}
                 onClick={() => onSelect(area.id)}
-                className={`relative flex size-11 w-full items-center justify-center rounded-lg border-s-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                  selected
-                    ? "border-primary bg-foreground/10 text-foreground"
-                    : "border-transparent text-ink-muted hover:bg-foreground/8 hover:text-foreground"
-                }`}
+                className={rail.item()}
               >
-                <NavIcon name={area.icon} />
-                {selected && (
-                  <span className="absolute -start-0.5 top-2 bottom-2 w-0.5 rounded-full bg-primary" />
-                )}
+                <span className={rail.fallback()}><Icon name={area.icon} /></span>
               </button>
+              </Tooltip>
             </li>
           );
         })}
@@ -279,22 +275,25 @@ function NavigationPanel({
   return (
     <aside
       aria-label="Dashboard navigation"
-      className="flex h-full w-[264px] shrink-0 flex-col border-e border-elevation-sunken-border bg-elevation-sunken-surface"
+      className={pageNavigation.root({
+        class: [sidePanel.panel(), "h-full w-[264px] max-w-[calc(100dvw-4.5rem)] shrink-0 md:max-w-none"],
+      })}
     >
-      <div className="border-b border-elevation-sunken-border px-5 pb-4 pt-5">
+      <div className="border-b border-elevation-sunken-border p-[var(--reddb-spatial-inset-lg)]">
         <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-muted">
           Workspace
         </p>
-        <h2 className="mt-1 text-lg font-semibold text-foreground">{area.label}</h2>
+        <SectionTitle className="mt-1 text-lg">{area.label}</SectionTitle>
         <p className="mt-1 text-xs leading-5 text-ink-muted">{area.description}</p>
       </div>
-      <nav aria-label={`${area.label} pages`} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3">
-        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+      <nav aria-label={`${area.label} pages`} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-[var(--reddb-spatial-inset-sm)]">
+        <ul className={pageNavigation.list()}>
           {area.pages.map((pageId) => {
             const page = spaPageRoutes.find((candidate) => candidate.id === pageId)!;
             const selected = currentId === pageId;
+            const item = navItem({ current: selected });
             return (
-              <li key={page.id}>
+              <li key={page.id} className={pageNavigation.item()}>
                 <a
                   href={page.path}
                   onClick={(event: MouseEvent<HTMLAnchorElement>) => {
@@ -304,15 +303,11 @@ function NavigationPanel({
                     onNavigate?.();
                   }}
                   aria-current={selected ? "page" : undefined}
-                  className={`group relative flex min-h-10 items-center gap-3 rounded-lg border-s-2 px-3 py-2 text-[13px] font-medium transition-colors ${
-                    selected
-                      ? "border-primary bg-elevation-base-surface text-foreground shadow-sm"
-                      : "border-transparent text-ink-muted hover:bg-foreground/8 hover:text-foreground"
-                  }`}
+                  className={item.root()}
                 >
-                  <NavIcon name={pageIcons[pageId]} className="shrink-0 text-[18px]" />
-                  <span className="min-w-0 flex-1 truncate">{page.label}</span>
-                  {selected && <NavIcon name="chevron_right" className="text-[17px] text-primary" />}
+                  <Icon name={pageIcons[pageId]} className={item.icon()} />
+                  <span className={item.label()}>{page.label}</span>
+                  {selected && <Icon name="chevron_right" className={item.trailing()} />}
                 </a>
               </li>
             );
@@ -345,7 +340,7 @@ function DashboardShell({
   const currentPage = spaPageRoutes.find((page) => page.id === currentId);
 
   return (
-    <div className="flex h-dvh min-h-0 w-full overflow-hidden bg-elevation-base-surface text-foreground">
+    <div className={shell.root({ class: "h-dvh min-h-0 flex-row overflow-hidden" })}>
       <div className="hidden h-full shrink-0 md:flex">
         <AreaRail
           selectedId={selectedArea.id}
@@ -355,6 +350,7 @@ function DashboardShell({
           }}
         />
         <div
+          inert={!panelOpen}
           className={`h-full overflow-hidden transition-[width] duration-200 motion-reduce:transition-none ${
             panelOpen ? "w-[264px]" : "w-0"
           }`}
@@ -365,77 +361,80 @@ function DashboardShell({
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex md:hidden">
-          <button
+          <Button
             type="button"
-            className="absolute inset-0 bg-black/35 backdrop-blur-[2px]"
+            variant="ghost"
+            className="absolute inset-0 h-full w-full rounded-none bg-scrim/60 hover:bg-scrim/60"
             aria-label="Close navigation"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative z-10 flex h-full max-w-[calc(100vw-2rem)] shadow-2xl">
+          <div className="relative z-10 flex h-full max-w-[calc(100vw-2rem)] shadow-elevation-overlay">
             <AreaRail selectedId={selectedArea.id} onSelect={setSelectedAreaId} />
             <NavigationPanel
               area={selectedArea}
               currentId={currentId}
               onNavigate={() => setMobileOpen(false)}
             />
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               aria-label="Close navigation"
               onClick={() => setMobileOpen(false)}
-              className="absolute end-3 top-3 rounded-md p-1.5 text-ink-muted hover:bg-foreground/8 hover:text-foreground"
+              className="absolute end-3 top-3"
             >
-              <NavIcon name="close" />
-            </button>
+              <Icon name="close" />
+            </Button>
           </div>
         </div>
       )}
 
-      <main id="main-content" className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex h-16 shrink-0 items-center gap-3 border-b border-elevation-sunken-border bg-elevation-base-surface/95 px-4 backdrop-blur sm:px-6">
-          <button
+      <main id="main-content" className={shell.main({ class: "flex min-w-0 flex-col" })}>
+        <header className={shell.header({ class: shell.headerContainer({ class: "flex items-center gap-[var(--reddb-spatial-gap-md)] px-[var(--reddb-spatial-inset-md)]" }) })}>
+          <Button
             type="button"
-            className="rounded-lg p-2 text-ink-muted hover:bg-foreground/8 hover:text-foreground md:hidden"
+            variant="ghost"
+            size="sm"
+            className="md:hidden"
             aria-label="Open navigation"
             onClick={() => setMobileOpen(true)}
           >
-            <NavIcon name="menu" />
-          </button>
-          <button
+            <Icon name="menu" />
+          </Button>
+          <Button
             type="button"
-            className="hidden rounded-lg p-2 text-ink-muted hover:bg-foreground/8 hover:text-foreground md:inline-flex"
+            variant="ghost"
+            size="sm"
+            className="hidden md:inline-flex"
             aria-label={panelOpen ? "Collapse side menu" : "Expand side menu"}
             aria-pressed={panelOpen}
             onClick={() => setPanelOpen((open) => !open)}
           >
-            {panelOpen ? (
-              <NavIcon name="chevron_left" />
-            ) : (
-              <NavIcon name="chevron_right" />
-            )}
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
-              <span>{currentArea.label}</span>
-              <NavIcon name="chevron_right" className="text-[14px]" />
-              <span className="truncate text-foreground">{currentPage?.label ?? "Dashboard"}</span>
-            </div>
-          </div>
-          <button
-            className="inline-flex items-center gap-2 rounded-lg border border-elevation-sunken-border px-3 py-2 text-xs font-medium text-ink-muted transition-colors hover:bg-foreground/8 hover:text-foreground"
-            type="button"
-            onClick={onSignOut}
-          >
-            <NavIcon name="logout" className="text-[18px]" />
+            <Icon name={panelOpen ? "chevron_left" : "chevron_right"} />
+          </Button>
+          <nav aria-label="Breadcrumb" className={navigationPath.root({ class: "min-w-0 flex-1" })}>
+            <ol className={navigationPath.list()}>
+              <li className={navigationPath.item()}>{currentArea.label}</li>
+              <li className={navigationPath.item()}>
+                <Icon name="chevron_right" className={navigationPath.separator()} />
+                <span aria-current="page" className={navigationPath.current()}>
+                  {currentPage?.label ?? "Dashboard"}
+                </span>
+              </li>
+            </ol>
+          </nav>
+          <Button variant="secondary" size="sm" aria-label="Sign out" onClick={onSignOut}>
+            <Icon name="logout" />
             <span className="hidden sm:inline">Sign out</span>
-          </button>
+          </Button>
         </header>
 
         {error && (
-          <p role="alert" className="border-b border-feedback-danger/30 bg-feedback-danger/10 px-6 py-3 text-sm text-feedback-danger-foreground">
+          <Feedback as="p" role="alert" className="border-b">
             {error}
-          </p>
+          </Feedback>
         )}
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8">
+        <div className={shell.mainContainer({ class: "custom-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-[var(--reddb-spatial-inset-lg)]" })}>
           <div className="mx-auto w-full max-w-[1920px]">{children}</div>
         </div>
       </main>
@@ -447,8 +446,6 @@ function Dashboard() {
   const [path, setPath] = useState(() => window.location.pathname);
   const [config, setConfig] = useState<RustAuthConfig | null | undefined>(undefined);
   const [session, setSession] = useState(() => Boolean(readRustAdminCsrfCookie()));
-  const [adminKey, setAdminKey] = useState("");
-  const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     const readPath = () => setPath(window.location.pathname);
@@ -481,66 +478,22 @@ function Dashboard() {
     }
   };
 
-  const signIn = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setSigningIn(true);
-    setError("");
-    try {
-      await createRustAdminSession(adminKey);
-      setAdminKey("");
-      setSession(true);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to sign in.");
-    } finally {
-      setSigningIn(false);
-    }
-  };
-
-  if (config === undefined) return <main className="p-6">Loading RedRouter…</main>;
+  if (config === undefined) return <main className="p-6"><LoadingStatus>Loading RedRouter…</LoadingStatus></main>;
   if (!config?.control_plane_enabled)
     return <main className="p-6">Management interface is unavailable.</main>;
-  if (!session)
+  if (config.local_setup_required || !session) {
     return (
-      <main className="mx-auto max-w-lg p-8">
-        <h1 className="text-2xl font-semibold">RedRouter</h1>
-        {error && (
-          <p role="alert" className="mt-4 text-error">
-            {error}
-          </p>
-        )}
-        {config.oidc_browser_login ? (
-          <button
-            className="mt-6 inline-block rounded bg-primary px-4 py-2 text-white"
-            type="button"
-            onClick={() => window.location.assign("/api/auth/oidc/login")}
-          >
-            Sign in with OpenID Connect
-          </button>
-        ) : null}
-        {config.password_login ? (
-          <form className="mt-6 space-y-4" onSubmit={(event) => void signIn(event)}>
-            <label className="block">
-              Administrator key
-              <input
-                className="mt-1 w-full rounded border border-border bg-surface px-3 py-2"
-                type="password"
-                autoComplete="current-password"
-                minLength={32}
-                maxLength={512}
-                required
-                value={adminKey}
-                onChange={(event) => setAdminKey(event.target.value)}
-              />
-            </label>
-            <button type="submit" disabled={signingIn || adminKey.length < 32}>
-              {signingIn ? "Signing in…" : "Sign in locally"}
-            </button>
-          </form>
-        ) : !config.oidc_browser_login ? (
-          <p className="mt-4">Configure a management login to use this dashboard.</p>
-        ) : null}
-      </main>
+      <SignInScreen
+        config={config}
+        onSignedIn={() => {
+          setSession(true);
+          if (config.local_setup_required) {
+            setConfig({ ...config, local_setup_required: false, password_login: true });
+          }
+        }}
+      />
     );
+  }
 
   const current = resolveSpaPage(path);
   const Page = current ? pageComponents[current.id] : null;
@@ -551,7 +504,7 @@ function Dashboard() {
       error={error}
     >
       {Page ? (
-        <Suspense fallback={<div className="p-6">Loading…</div>}>
+        <Suspense fallback={<LoadingStatus className="p-6">Loading…</LoadingStatus>}>
           <Page />
         </Suspense>
       ) : (
@@ -561,4 +514,6 @@ function Dashboard() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<Dashboard />);
+createRoot(document.getElementById("root")!).render(
+  <DashboardDialogs><Dashboard /></DashboardDialogs>
+);

@@ -1820,6 +1820,7 @@ async fn imports_local_speech_engines_with_their_urls_and_no_key_for_keyless_one
             ),
         ),
         ("edge-1", "edge-tts", "none", Some(String::new()), None),
+        ("google-1", "google-tts", "none", None, None),
         ("oauth-coqui", "coqui", "oauth", None, None),
     ] {
         sqlx::query("INSERT INTO provider_connections (id,provider,auth_type,name,is_active,api_key,tenant_id,provider_specific_data) VALUES (?,?,?,?,1,?,'red',?)")
@@ -1835,7 +1836,14 @@ async fn imports_local_speech_engines_with_their_urls_and_no_key_for_keyless_one
         .close()
         .await
         .unwrap();
-    for id in ["kokoro", "kokoro-default", "coqui-1", "edge-1", "whisper"] {
+    for id in [
+        "kokoro",
+        "kokoro-default",
+        "coqui-1",
+        "edge-1",
+        "google-1",
+        "whisper",
+    ] {
         let report = legacy_providers::import(&source, &dest, id, STORAGE_KEY)
             .await
             .unwrap();
@@ -1877,6 +1885,11 @@ async fn imports_local_speech_engines_with_their_urls_and_no_key_for_keyless_one
             speech("coqui-1", "coqui", "http://127.0.0.1:5002/api/tts"),
             speech("edge-1", "edge-tts", "https://www.bing.com/tfettts"),
             speech(
+                "google-1",
+                "gtts",
+                "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute"
+            ),
+            speech(
                 "kokoro",
                 "selfhosted-tts",
                 "http://10.0.0.5:8880/v1/audio/speech"
@@ -1907,6 +1920,7 @@ async fn imports_local_speech_engines_with_their_urls_and_no_key_for_keyless_one
         [
             ("coqui-1".to_owned(), "none".to_owned()),
             ("edge-1".to_owned(), "none".to_owned()),
+            ("google-1".to_owned(), "none".to_owned()),
             ("kokoro".to_owned(), "auto".to_owned()),
             ("kokoro-default".to_owned(), "auto".to_owned()),
             ("whisper".to_owned(), "auto".to_owned()),

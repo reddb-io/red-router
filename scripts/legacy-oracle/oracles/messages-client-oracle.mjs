@@ -46,6 +46,7 @@ const swap = (source, from, to) => {
 };
 
 const { claudeToOpenAIRequest } = await import(`${root}open-sse/translator/request/claude-to-openai.ts`);
+const { normalizeOpenAIToolNames } = await import(`${root}open-sse/translator/helpers/toolCallHelper.ts`);
 
 if (!read("open-sse/translator/request/openai-to-claude.ts").includes('export const CLAUDE_OAUTH_TOOL_PREFIX = "proxy_";')) {
   throw new Error("CLAUDE_OAUTH_TOOL_PREFIX changed");
@@ -89,6 +90,9 @@ const preserve = { _preserveCacheControl: true };
 const responsesTarget = { _targetFormat: "openai-responses" };
 
 const requestCases = [
+  ["directive, no system", "gpt-x", { messages: [user("hi")] }, false, null, "  Speak plainly  "],
+  ["directive, system string", "gpt-x", { system: "Read carefully.", messages: [user("hi")] }, true, null, "Speak plainly"],
+  ["directive, cached system block", "gpt-x", { system: [text("One.", cache)], messages: [user("hi")] }, true, preserve, "Speak plainly"],
   ["plain text", "gpt-x", { max_tokens: 100, messages: [user("hi")] }, true, null],
   ["not streaming", "gpt-x", { max_tokens: 100, messages: [user("hi")] }, false, null],
   ["sampling fields", "gpt-x", { max_tokens: 5, temperature: 0, top_p: 0.5, top_k: 4, stop_sequences: ["END", "STOP"], metadata: { user_id: "u" }, messages: [user("hi")] }, true, null],
@@ -247,6 +251,24 @@ const stopWithUsage = (finish = "stop") => chunk({}, finish, { usage });
 const textStream = (...parts) => [...parts.map(say), stopWithUsage()];
 
 const streamCases = [
+  ["dsml with text", {}, textStream("Hi <｜DSML｜:read>\n<path> a.txt </path>\n</｜DSML｜:Read>bye")],
+  ["dsml split parameters", { toolNameMap: [["my_tool", "My-Tool"]] }, textStream("<|DSML|:my_tool attr=\"a\"><parameter na", "me=\"url\"> <tag>x</tag> </parameter><arg> 5 </arg></|DSML|:my_tool>")],
+  ["dsml multiple tools", {}, textStream("<｜DSML｜:a></｜DSML｜:a><|DSML|:b><p>é</p></|DSML|:b>")],
+  ["dsml orphan closers", {}, textStream("echo\n</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜tool_calls>\n")],
+  ["dsml mixed closers", {}, textStream("echo\n</parameter>\n</invoke>\n</｜DSML｜tool_calls>\n")],
+  ["dsml truncated", {}, textStream("hello <｜DSML｜:read><path>partial")],
+  ["dsml partial marker", {}, textStream("hello <｜DSML｜:re", "ad><path>📚</path></｜DSML｜:read>")],
+  ["dsml and native tool", {}, [say("<|DSML|:read></|DSML|:read>"), tool(0, { id: "call_1", ...fn("lookup", "{}") }), stop("stop"), usageChunk(usage)]],
+  ["directive split", { directive: "Speak plainly" }, textStream("Speak ", "plainlyAnswer", "Speak plainly")],
+  ["directive diverges", { directive: "Speak plainly" }, textStream("Speak ", "to me")],
+  ["directive flush", { directive: "Speak plainly" }, textStream("Spe")],
+  ["preamble opt-in", { stripSystem: true }, textStream("<analy", "sis>test</analysis>\n<summary>echo</summary> Final.")],
+  ["preamble off by default", {}, textStream("<analysis>test</analysis>Final.")],
+  ["preamble incomplete", { stripSystem: true }, textStream("<summary>test")],
+  ["preamble only", { stripSystem: true }, textStream("<analysis>test</analysis>")],
+  ["preamble long summary", { stripSystem: true }, textStream("<summary>" + "abc".repeat(400) + "</summary>Final.")],
+  ["preamble prose", { stripSystem: true }, textStream("# Verification Process\n\nCheck references.\n\n<system-reminder>test</system-reminder>Answer.")],
+  ["directive and preamble", { directive: "Speak plainly", stripSystem: true }, textStream("Speak plainly<system-reminder>test</system-reminder>Answer.")],
   ["text", {}, [chunk({ role: "assistant", content: "" }), say("Hel"), say("lo"), stopWithUsage()]],
   ["finish then usage chunk", {}, [say("Hi"), stop(), usageChunk(usage), null]],
   ["finish then flush", {}, [say("Hi"), stop(), null, null]],
@@ -375,14 +397,15 @@ const streamCases = [
 const baseState = () => ({ messageId: null, model: null, textBlockStarted: false, thinkingBlockStarted: false, inThinkingBlock: false, currentBlockIndex: null, toolCalls: new Map(), finishReason: null, finishReasonSent: false, usage: null, contentBlockIndex: -1 });
 const copy = (value) => (value === undefined ? null : JSON.parse(JSON.stringify(value)));
 
-const request = requestCases.map(([name, model, body, stream, credentials]) => {
+const request = requestCases.map(([name, model, body, stream, credentials, directive]) => {
+  process.env.OMNIROUTE_SYSTEM_INSTRUCTION_APPEND = directive ?? "";
   let result;
   try {
     result = copy(claudeToOpenAIRequest(model, copy(body), stream, credentials));
   } catch (error) {
     throw new Error(`request case "${name}" throws: ${error.message}`);
   }
-  return { name, model, body, stream, preserveCacheControl: credentials?._preserveCacheControl === true, ensureUserTurn: credentials?._ensureUserTurn === true, responsesTarget: credentials?._targetFormat === "openai-responses", out: result };
+  return { name, model, body, stream, directive, preserveCacheControl: credentials?._preserveCacheControl === true, ensureUserTurn: credentials?._ensureUserTurn === true, responsesTarget: credentials?._targetFormat === "openai-responses", out: result };
 });
 
 const response = wholeCases.map(([name, body, toolNameMap, requestedThinking]) => {
@@ -396,6 +419,8 @@ const response = wholeCases.map(([name, body, toolNameMap, requestedThinking]) =
 });
 
 const stream = streamCases.map(([name, options, chunks]) => {
+  process.env.OMNIROUTE_SYSTEM_INSTRUCTION_APPEND = options.directive ?? "";
+  process.env.OMNIROUTE_STRIP_SYSTEM_PREAMBLE = options.stripSystem ? "1" : "";
   const state = baseState();
   if ("requestedThinking" in options) state.requestedThinking = options.requestedThinking;
   if (options.toolNameMap) state.toolNameMap = new Map(options.toolNameMap);
@@ -406,8 +431,78 @@ const stream = streamCases.map(([name, options, chunks]) => {
       throw new Error(`stream case "${name}" chunk ${index} throws: ${error.message}`);
     }
   });
-  return { name, thinking: "requestedThinking" in options ? options.requestedThinking : null, toolNames: options.toolNameMap ?? [], chunks, outs, finishReason: state.finishReason ?? null };
+  return { name, directive: options.directive, stripSystem: options.stripSystem, thinking: "requestedThinking" in options ? options.requestedThinking : null, toolNames: options.toolNameMap ?? [], chunks, outs, finishReason: state.finishReason ?? null };
 });
 
-writeFileSync(out, `${JSON.stringify({ now: NOW, request, response, stream })}\n`);
-console.log(`messages-client: ${request.length} request, ${response.length} response, ${stream.length} stream cases`);
+const nvidia = ["get_weather", "internal.lookup", "📚.search", "x".repeat(65)].map((name) => {
+  const body = {
+    tools: [{ ...weather, name }],
+    messages: [user("hi"), assistant([toolUse("call_1", name, {})]), user([toolResult("call_1", "ok")])],
+    tool_choice: { type: "tool", name },
+  };
+  const chat = claudeToOpenAIRequest("m", copy(body), false, null);
+  const aliases = [...normalizeOpenAIToolNames(chat, 64)];
+  return { name, body, chat, aliases };
+});
+// stream.ts wraps the pure translator. Replay its real usage injection and
+// empty-response guards without importing the store or using a network stream.
+const streamLayer = read("open-sse/utils/stream.ts");
+const tracking = read("open-sse/utils/usageTracking.ts");
+const emit = streamLayer.indexOf("  const emitTranslatedClientItem =");
+const from = streamLayer.indexOf("    const isFinishChunk =", emit);
+const until = streamLayer.indexOf("    const output = formatSSE(itemSanitized", from);
+const emptyMessage = streamLayer.match(/const msg = "(Claude returned an empty response [^"]+)"/)?.[1];
+const schemaRatio = tracking.match(/const CHARS_PER_TOKEN_SCHEMA = \d+;/)?.[0];
+if (emit < 0 || from < 0 || until < 0 || !emptyMessage || !schemaRatio) {
+  throw new Error("Messages delivery contract changed");
+}
+const { deliver } = await import(write("delivery.ts", [
+  'import { FORMATS } from "' + root + 'open-sse/translator/formats.ts";',
+  'import { buildErrorBody } from "' + root + 'open-sse/utils/error.ts";',
+  'import { shouldAbortEmptyClaudeStream } from "' + root + 'open-sse/utils/streamClaudeEmptyBody.ts";',
+  'import { getReadableReasoningValue, getUnsupportedReasoningValue } from "' + root + 'open-sse/utils/reasoningFields.ts";',
+  schemaRatio,
+  "const getBufferTokens = () => 0;", // hidden context margin, filtered from the wire
+  ...["addBufferToUsage", "filterUsageForFormat", "hasValidUsage", "estimateTokenCount",
+     "estimateInputTokens", "estimateOutputTokens", "formatUsage", "estimateUsage"]
+    .map((name) => cut(tracking, name)),
+  ...["createClaudeEmptyResponseLifecycle", "getClaudeEventType", "isClaudeEventPayload",
+     "updateClaudeEmptyResponseLifecycle", "hasClaudeAssistantLifecycle",
+     "shouldInjectClaudeEmptyResponseBeforeCurrentEvent"]
+    .map((name) => cut(streamLayer, name)),
+  "export function deliver(body, chunks, state, translate) {",
+  "const sourceFormat = FORMATS.CLAUDE, controller = null, timing = { withTps: value => value };",
+  "const claudeEmptyResponseLifecycle = createClaudeEmptyResponseLifecycle(), events = [];",
+  "let totalContentLength = 0, translateForwardedUsage = false, aborted = false;",
+  "const emitClaudeEmptyStreamErrorAndAbort = () => { aborted = true;",
+  "  events.push({ type: 'error', error: buildErrorBody(502, " + JSON.stringify(emptyMessage) + ").error }); };",
+  "const emit = itemSanitized => {",
+  streamLayer.slice(from, until),
+  "events.push(itemSanitized); };",
+  "for (const chunk of [...chunks, null]) {",
+  "  const delta = chunk?.choices?.[0]?.delta;",
+  "  totalContentLength += (delta?.content || '').length + getReadableReasoningValue(delta).length;",
+  "  if (!delta?.reasoning_content) totalContentLength += getUnsupportedReasoningValue(delta).length;",
+  "  for (const event of translate(chunk, state) || []) { emit(event); if (aborted) return events; }",
+  "}",
+  "if (shouldAbortEmptyClaudeStream(claudeEmptyResponseLifecycle, chunks.length > 0)) emitClaudeEmptyStreamErrorAndAbort();",
+  "return events; }",
+].join("\n")));
+const delivery = [
+  ["zero bytes", []],
+  ["role and EOF", [chunk({ role: "assistant" })]],
+  ["empty finish", [chunk({ role: "assistant", content: "" }), stopWithUsage()]],
+  ["missing usage", [say("Hello 🌐"), say("!"), stop()]],
+  ["zero usage with tools and CJK", [say("您好"), think("你好"), stop("stop", { usage: { prompt_tokens: 0, completion_tokens: 0 } })], { tools: [weather] }],
+  ["late usage", [say("hello"), stop(), usageChunk(usage)]],
+  ["partial usage", [say("hello"), stop("stop", { usage: { prompt_tokens: 7 } })]],
+  ["tool only", [tool(0, { id: "call_1", ...fn("lookup", "{}") }), stop("tool_calls")]],
+  ["reasoning only", [think("thinking"), stop()]],
+  ["CJK mixed with emoji", [say("考え中 🐈 🐈"), stop()]],
+].map(([name, chunks, extra = {}]) => {
+  const body = { stream: true, model: "chat", messages: [user("你好 👋 hiThere")], ...extra };
+  const state = { ...baseState(), requestedThinking: false };
+  return { name, body, chunks, events: deliver(body, copy(chunks), state, openaiToClaudeResponse) };
+});
+writeFileSync(out, `${JSON.stringify({ now: NOW, request, response, stream, nvidia, delivery })}\n`);
+console.log(`messages-client: ${request.length} request, ${response.length} response, ${stream.length} stream, ${nvidia.length} NVIDIA, ${delivery.length} delivery cases`);

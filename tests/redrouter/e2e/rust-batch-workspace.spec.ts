@@ -1,3 +1,4 @@
+import { selectDashboardOption } from "./dashboard-select";
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -145,15 +146,15 @@ test("the production workspace manages Files and Batches through the Rust API", 
       const body = await readFile(await (await download).path(), "utf8");
       expect(JSON.parse(body.trim())).toMatchObject({ custom_id: id });
     }
-    page.once("dialog", (dialog) => void dialog.accept());
     await page.getByRole("button", { name: "Retry failed requests" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
     await expect(page.getByText("1 completed · 0 failed · 1 total")).toBeVisible();
     expect(calls).toEqual(["once", "retry-me", "retry-me"]);
 
     const batches = await page.request.get("/v1/batches", { headers: auth });
     expect((await batches.json()).data).toHaveLength(2);
-    page.once("dialog", (dialog) => void dialog.accept());
     await page.getByRole("button", { name: "Delete completed" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
     await expect(page.getByText("No batches found.")).toBeVisible();
     expect((await page.request.get(`/v1/files/${input.id}`, { headers: auth })).status()).toBe(404);
 
@@ -164,8 +165,8 @@ test("the production workspace manages Files and Batches through the Rust API", 
     });
     await page.getByRole("button", { name: "Create batch" }).click();
     await expect.poll(() => calls).toContain("hold");
-    page.once("dialog", (dialog) => void dialog.accept());
     await page.getByRole("button", { name: "Cancel batch" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
     await expect(page.getByText("Cancellation requested.")).toBeVisible();
     release();
     await expect(page.getByRole("cell", { name: "cancelled", exact: true })).toBeVisible();
@@ -180,11 +181,11 @@ test("the production workspace manages Files and Batches through the Rust API", 
       mimeType: "text/plain",
       buffer: Buffer.from("private fixture"),
     });
-    await page.getByRole("combobox", { name: "Purpose", exact: true }).selectOption("user_data");
+    await selectDashboardOption(page, "Purpose", "user_data");
     await page.getByRole("button", { name: "Upload", exact: true }).click();
     await expect(page.getByText("Uploaded notes.txt.")).toBeVisible();
-    page.once("dialog", (dialog) => void dialog.accept());
     await page.getByRole("button", { name: "Delete file" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
     await expect(page.getByText("Deleted notes.txt.")).toBeVisible();
     await page.reload();
     await expect(page.getByLabel("Client API key")).toHaveValue("");

@@ -23,9 +23,6 @@
 //!   keys in sorted order where the legacy keeps insertion order.
 //! - Values the legacy crashes on (a `null` message, content block or system
 //!   block) are skipped instead; a non-numeric `max_tokens` is dropped.
-//! - The opt-in environment switches are not ported: the system prompt suffix
-//!   and its echo stripper (`OMNIROUTE_SYSTEM_INSTRUCTION_APPEND`) and the
-//!   system preamble stripper (`OMNIROUTE_STRIP_SYSTEM_PREAMBLE`).
 //! - A finish chunk without usage is held until the usage chunk or the end of
 //!   the stream. The legacy keeps the whole choice and runs its delta a second
 //!   time on release, so a finish chunk that also carries text, reasoning or
@@ -36,8 +33,18 @@
 //!   stream translator maps them. Here both use the stream mapping (`length`
 //!   is `max_tokens`, `content_filter` is `refusal`, a Gemini abort reason is
 //!   `tool_use`, anything else `end_turn`).
-//! - The DeepSeek DSML text tool-call format (`utils/dsmlToolCalls.ts`) is not
-//!   recognised; such a block reaches the client as text.
+//! - The stream's DeepSeek DSML parser and opt-in preamble filtering also
+//!   apply to whole answers, to keep the two client paths consistent.
+//! - If a chunk matches part of a directive and then diverges, the matched
+//!   characters are returned once. The legacy repeats that chunk's prefix.
+
+mod delivery;
+mod dsml;
+mod preamble;
+mod tool_aliases;
+
+pub(crate) use delivery::{Delivery, EstimateSource};
+pub(crate) use tool_aliases::{normalize_tool_names, request_tool_names};
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -150,6 +157,16 @@ pub(crate) fn request_to_chat(
     stream: bool,
     options: RequestOptions,
 ) -> Value {
+    request_with_directive(model, body, stream, options, &preamble::directive())
+}
+
+fn request_with_directive(
+    model: &str,
+    body: &Value,
+    stream: bool,
+    options: RequestOptions,
+    directive: &str,
+) -> Value {
     let mut result = Map::new();
     result.insert("model".to_owned(), json!(model));
     result.insert("stream".to_owned(), json!(stream));
@@ -171,6 +188,7 @@ pub(crate) fn request_to_chat(
         body.get("system"),
         options.preserve_cache_control,
     ));
+    preamble::append(&mut messages, directive);
     for message in body
         .get("messages")
         .and_then(Value::as_array)
@@ -1070,10 +1088,25 @@ pub(crate) fn chat_response_to_message(
     if relayed_thinking {
         content.push(json!({ "type": "thinking", "thinking": reasoning }));
     }
+    let mut text_calls = Vec::new();
     match message.get("content").filter(|text| !text.is_null()) {
         Some(text) => {
-            let text = text.as_str().filter(|text| !text.is_empty());
-            content.push(json!({ "type": "text", "text": text.unwrap_or(EMPTY_RESPONSE) }));
+            let mut filter = preamble::Filter::configured();
+            let text = filter.push(text.as_str().unwrap_or_default().to_owned()) + &filter.flush();
+            let mut scanner = dsml::Scanner::default();
+            let visible = if scanner.passthrough(&text) {
+                text
+            } else {
+                let (mut visible, calls) = scanner.push(&text);
+                visible.push_str(&scanner.finish());
+                text_calls = calls;
+                visible
+            };
+            if !visible.is_empty() {
+                content.push(json!({ "type": "text", "text": visible }));
+            } else if text_calls.is_empty() {
+                content.push(json!({ "type": "text", "text": EMPTY_RESPONSE }));
+            }
         }
         None if suppress_thinking && !reasoning.is_empty() => {
             content.push(json!({ "type": "text", "text": reasoning }));
@@ -1117,10 +1150,14 @@ pub(crate) fn chat_response_to_message(
     // The legacy maps only `stop` and `tool_calls` here and passes any other
     // finish reason through. A Messages client must never see an OpenAI finish
     // reason, so the whole answer uses the mapping of the stream.
-    let stop = choice
+    let mut stop = choice
         .and_then(|choice| choice.get("finish_reason"))
         .and_then(Value::as_str)
         .map_or("end_turn", stop_reason);
+    for call in text_calls {
+        stop = "tool_use";
+        content.push(call.block(aliases));
+    }
     let usage = response.get("usage");
     let field = |key: &str| lenient_number(usage.and_then(|usage| usage.get(key)));
     let detail = |key: &str| {
@@ -1373,6 +1410,17 @@ struct TextToolCall {
     input: Value,
 }
 
+impl TextToolCall {
+    fn block(self, aliases: &[(String, String)]) -> Value {
+        json!({
+            "type": "tool_use",
+            "id": self.id,
+            "name": restore_tool_name(&self.name, aliases),
+            "input": self.input,
+        })
+    }
+}
+
 fn invoke_open() -> &'static Regex {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     PATTERN.get_or_init(|| {
@@ -1599,6 +1647,8 @@ pub(crate) struct MessagesStream {
     /// The tool calls by their chunk `index`, in arrival order.
     tools: Vec<(String, ToolBlock)>,
     text_calls: Vec<TextToolCall>,
+    preamble: preamble::Filter,
+    dsml: dsml::Scanner,
     /// An unfinished text tool call, kept for the next delta.
     text_call_buffer: String,
     markdown: MarkdownScan,
@@ -1616,7 +1666,10 @@ impl MessagesStream {
     /// `thinking` is the client's thinking intent (see
     /// [`chat_response_to_message`]); `aliases` the request-side tool aliases.
     pub(crate) fn new(thinking: Option<bool>, aliases: Vec<(String, String)>) -> Self {
-        Self::with_clock(thinking, aliases, now_ms)
+        Self {
+            preamble: preamble::Filter::configured(),
+            ..Self::with_clock(thinking, aliases, now_ms)
+        }
     }
 
     fn with_clock(
@@ -1637,6 +1690,8 @@ impl MessagesStream {
             text_index: 0,
             tools: Vec::new(),
             text_calls: Vec::new(),
+            preamble: preamble::Filter::default(),
+            dsml: dsml::Scanner::default(),
             text_call_buffer: String::new(),
             markdown: MarkdownScan::default(),
             markdown_buffer: String::new(),
@@ -1717,6 +1772,7 @@ impl MessagesStream {
             .and_then(|delta| delta.get("content"))
             .and_then(Value::as_str)
             .map(strip_reasoning_placeholder)
+            .map(|text| self.preamble.push(text))
             .filter(|content| !content.is_empty());
         if let Some(content) = content {
             self.push_content(&content, &mut events);
@@ -1865,8 +1921,18 @@ impl MessagesStream {
 
     fn push_content(&mut self, content: &str, events: &mut Vec<Value>) {
         self.stop_thinking(events);
+        if self.dsml.passthrough(content) {
+            self.push_visible(content, Vec::new(), events);
+            return;
+        }
+        let (visible, dsml) = self.dsml.push(content);
+        self.push_visible(&visible, dsml, events);
+    }
+
+    fn push_visible(&mut self, content: &str, dsml: Vec<TextToolCall>, events: &mut Vec<Value>) {
         let combined = std::mem::take(&mut self.markdown_buffer) + content;
-        let (cleaned, calls) = self.extract_text_calls(&combined);
+        let (cleaned, mut calls) = self.extract_text_calls(&combined);
+        calls.extend(dsml);
         if !calls.is_empty() {
             self.stop_text(events);
             self.text_calls.extend(calls);
@@ -2007,6 +2073,14 @@ impl MessagesStream {
     fn emit_finish(&mut self, reason: &str, events: &mut Vec<Value>) {
         self.finished = true;
         self.stop_thinking(events);
+        let remaining = self.preamble.flush();
+        if !remaining.is_empty() {
+            self.push_content(&remaining, events);
+        }
+        let tail = self.dsml.finish();
+        if !tail.is_empty() {
+            self.push_visible(&tail, Vec::new(), events);
+        }
         // A reasoning-only answer to a client that opted out of thinking is
         // relayed as text: a client reading the text block would otherwise see
         // an empty answer.
@@ -2037,12 +2111,7 @@ impl MessagesStream {
             events.push(json!({
                 "type": "content_block_start",
                 "index": index,
-                "content_block": {
-                    "type": "tool_use",
-                    "id": call.id,
-                    "name": restore_tool_name(&call.name, &self.aliases),
-                    "input": call.input,
-                },
+                "content_block": call.block(&self.aliases),
             }));
             events.push(block_stop(index));
         }
@@ -2113,6 +2182,11 @@ mod tests {
                 if expected == "tool_00000000_0000_4000_8000_000000000000" {
                     return actual.len() == expected.len() && actual.starts_with("tool_");
                 }
+                if expected == "call_dsml_0000000000" {
+                    return actual.strip_prefix("call_dsml_").is_some_and(|suffix| {
+                        suffix.len() == 10 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    });
+                }
                 actual.starts_with(['{', '['])
                     && match (
                         serde_json::from_str::<Value>(actual),
@@ -2150,11 +2224,12 @@ mod tests {
                 ensure_user_turn: case["ensureUserTurn"] == true,
                 responses_target: case["responsesTarget"] == true,
             };
-            let actual = request_to_chat(
+            let actual = request_with_directive(
                 case["model"].as_str().unwrap(),
                 &case["body"],
                 case["stream"] == true,
                 options,
+                js_trim(case["directive"].as_str().unwrap_or_default()),
             );
             assert!(
                 same(&actual, &case["out"]),
@@ -2213,6 +2288,10 @@ mod tests {
                 aliases_of(case),
                 oracle_clock,
             );
+            stream.preamble = preamble::Filter::new(
+                case["directive"].as_str().unwrap_or_default().to_owned(),
+                case["stripSystem"] == true,
+            );
             let chunks = case["chunks"].as_array().unwrap();
             let outs = case["outs"].as_array().unwrap();
             for (step, (chunk, expected)) in chunks.iter().zip(outs).enumerate() {
@@ -2240,6 +2319,114 @@ mod tests {
                 case["finishReason"].as_str(),
                 "stream case {name}"
             );
+        }
+    }
+
+    #[test]
+    fn dsml_each_possible_chunk_cut_matches_the_whole_answer() {
+        let text = "Before <｜DSML｜:read><path>📚</path></|DSML|:Read> after";
+        let message = chat_response_to_message(
+            &json!({"choices":[{"message":{"content":text},"finish_reason":"stop"}]}),
+            &[],
+            None,
+            oracle_clock(),
+        )
+        .unwrap();
+        assert_eq!(message["stop_reason"], "tool_use");
+        assert_eq!(message["content"][0]["text"], "Before  after");
+        assert_eq!(message["content"][1]["name"], "Read");
+        assert_eq!(message["content"][1]["input"], json!({"path":"📚"}));
+        for (cut, _) in text.char_indices() {
+            let mut stream = MessagesStream::with_clock(None, Vec::new(), oracle_clock);
+            let mut events = Vec::new();
+            for part in [&text[..cut], &text[cut..]] {
+                events.extend(stream.push(Some(&json!({"choices":[{"delta":{"content":part}}]}))));
+            }
+            events.extend(stream.push(Some(
+                &json!({"choices":[{"delta":{},"finish_reason":"stop"}]}),
+            )));
+            events.extend(stream.push(Some(
+                &json!({"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4}}),
+            )));
+            assert!(stream.finish().is_empty());
+            let visible: String = events
+                .iter()
+                .filter_map(|event| event["delta"]["text"].as_str())
+                .collect();
+            assert_eq!(visible, "Before  after", "cut {cut}");
+            let tools: Vec<_> = events
+                .iter()
+                .filter(|event| event["content_block"]["type"] == "tool_use")
+                .collect();
+            assert_eq!(tools.len(), 1, "cut {cut}");
+            assert_eq!(
+                tools[0]["content_block"]["input"],
+                message["content"][1]["input"]
+            );
+            assert_eq!(tools[0]["content_block"]["name"], "Read");
+            assert_eq!(events[events.len() - 2]["delta"]["stop_reason"], "tool_use");
+            assert_eq!(events[events.len() - 2]["usage"]["output_tokens"], 4);
+        }
+    }
+
+    #[test]
+    fn dsml_orphan_closers_and_incomplete_calls_never_leak() {
+        for text in [
+            "safe</parameter>\n</invoke>\n</｜DSML｜tool_calls>\n",
+            "safe<｜DSML｜:read><path>unfinished",
+            "safe<|DS",
+        ] {
+            let mut scanner = dsml::Scanner::default();
+            let mut visible = String::new();
+            for ch in text.chars() {
+                let (output, calls) = scanner.push(&ch.to_string());
+                assert!(calls.is_empty());
+                visible.push_str(&output);
+            }
+            visible.push_str(&scanner.finish());
+            assert_eq!(visible, "safe");
+        }
+        for text in [
+            "normal </parameter> and 2 <",
+            "ordinary <|token",
+            "<|endoftext|>",
+            "x </invoke>",
+        ] {
+            let mut scanner = dsml::Scanner::default();
+            let mut visible = String::new();
+            for ch in text.chars() {
+                let (output, calls) = scanner.push(&ch.to_string());
+                assert!(calls.is_empty());
+                visible.push_str(&output);
+            }
+            assert_eq!(visible + &scanner.finish(), text);
+        }
+    }
+
+    #[test]
+    fn partial_directive_divergence_releases_the_matching_prefix_once() {
+        let mut filter = preamble::Filter::new("Speak plainly".to_owned(), false);
+        assert_eq!(filter.push("Spe".to_owned()), "");
+        assert_eq!(filter.push("aking".to_owned()), "Speaking");
+        assert_eq!(filter.push("Speak plainly".to_owned()), "Speak plainly");
+        assert_eq!(filter.flush(), "");
+    }
+
+    #[test]
+    fn nvidia_definition_choice_and_history_match_the_default_executor() {
+        for case in cases(&oracle(), "nvidia") {
+            let body = &case["body"];
+            let mut request =
+                request_with_directive("m", body, false, RequestOptions::default(), "");
+            normalize_tool_names(&mut request, Some("nvidia"));
+            assert_eq!(request, case["chat"]);
+            let aliases = request_tool_names(body, Some("nvidia"));
+            for pair in case["aliases"].as_array().unwrap() {
+                assert_eq!(
+                    restore_tool_name(pair[0].as_str().unwrap(), &aliases),
+                    pair[1]
+                );
+            }
         }
     }
 

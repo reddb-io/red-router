@@ -13,20 +13,23 @@ import {
   type OrchState,
   type OrchWork,
 } from "./api/orchestration";
-
-const buttonClass =
-  "rounded border border-border px-3 py-1.5 text-sm text-text-main hover:bg-surface disabled:opacity-50";
-const chipClass = (on: boolean) =>
-  `rounded-full border px-2 py-0.5 text-xs ${on ? "border-primary bg-primary/10 text-text-main" : "border-border text-text-muted"}`;
-
-/** Legacy theme-aware status colors of the canvas. */
+import {
+  Button,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  Surface,
+  TextInput,
+} from "./components";
+/** Semantic status colors for the canvas. */
 const STATE_COLOR: Record<OrchState, string> = {
-  queued: "#94a3b8",
-  running: "#f59e0b",
-  waiting_approval: "#8b5cf6",
-  succeeded: "#22c55e",
-  failed: "#ef4444",
-  cancelled: "#94a3b8",
+  queued: "var(--reddb-color-ink-muted)",
+  running: "var(--reddb-color-feedback-warning-foreground)",
+  waiting_approval: "var(--reddb-color-feedback-info-foreground)",
+  succeeded: "var(--reddb-color-feedback-success-foreground)",
+  failed: "var(--reddb-color-feedback-danger-foreground)",
+  cancelled: "var(--reddb-color-ink-muted)",
 };
 const STATE_LABEL: Record<OrchState, string> = {
   queued: "Queued",
@@ -124,103 +127,102 @@ export default function Orchestration() {
   return (
     <div className="flex flex-col gap-4">
       <header>
-        <h1 className="text-xl font-semibold text-text-main">Orchestration</h1>
-        <p className="text-sm text-text-muted">
+        <PageTitle className="text-foreground">Orchestration</PageTitle>
+        <p className="text-sm text-ink-muted">
           Live view of the work the router orchestrates: cloud agent tasks, A2A tasks and the Conductor fleet,
           refreshed every {POLL_MS / 1000} seconds. Finished work leaves the view after ten minutes unless completed
           work is shown.
         </p>
       </header>
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-feedback-danger-foreground">{error}</p>}
 
       <div className="flex flex-wrap items-center gap-2">
-        <input
-          className="w-56 rounded border border-border bg-surface px-3 py-1.5 text-sm text-text-main"
+        <TextInput
+          className="w-56"
           placeholder="Filter work"
           value={q}
           onChange={(event) => setQ(event.target.value)}
         />
         {ORCH_STATES.map((state) => (
-          <button key={state} className={chipClass(states.has(state))} onClick={() => setStates(toggle(states, state))}>
+          <Button variant="secondary" size="sm" aria-pressed={states.has(state)} key={state} onClick={() => setStates(toggle(states, state))}>
             {STATE_LABEL[state]}
-          </button>
+          </Button>
         ))}
         {ORCH_SOURCES.map((source) => (
-          <button
+          <Button variant="secondary" size="sm" aria-pressed={sources.has(source.id)}
             key={source.id}
-            className={chipClass(sources.has(source.id))}
             onClick={() => setSources(toggle(sources, source.id))}
           >
             {source.label}
-          </button>
+          </Button>
         ))}
-        <label className="flex items-center gap-1 text-sm text-text-muted">
-          <input type="checkbox" checked={showCompleted} onChange={(event) => setShowCompleted(event.target.checked)} />
+        <FieldLabel className="flex items-center gap-1 text-sm text-ink-muted">
+          <TextInput type="checkbox" checked={showCompleted} onChange={(event) => setShowCompleted(event.target.checked)} />
           Show completed
-        </label>
-        <button className={buttonClass} onClick={() => setTick((value) => value + 1)}>
+        </FieldLabel>
+        <Button variant="secondary" type="submit" onClick={() => setTick((value) => value + 1)}>
           Refresh
-        </button>
+        </Button>
       </div>
 
-      {!snapshot && <p className="text-sm text-text-muted">Loading…</p>}
+      {!snapshot && <LoadingStatus>Loading…</LoadingStatus>}
       {snapshot && snapshot.sources.length === 0 && (
-        <p className="text-sm text-text-muted">No orchestrated work right now.</p>
+        <p className="text-sm text-ink-muted">No orchestrated work right now.</p>
       )}
       {snapshot && snapshot.sources.length > 0 && (
         <div className="flex gap-4 overflow-x-auto pb-2">
           <div className="flex shrink-0 flex-col items-center justify-start pt-2">
-            <div className="rounded-lg border border-border bg-surface px-4 py-3 text-sm font-medium text-text-main">
+            <Surface className="px-4 py-3 text-sm font-medium text-foreground">
               RedRouter
-            </div>
+            </Surface>
           </div>
           {snapshot.sources.map((view) => (
             <section
               key={view.source}
-              className="flex w-72 shrink-0 flex-col gap-2 border-l-2 border-border pl-3"
+              className="flex w-72 shrink-0 flex-col gap-2 border-l-2 border-elevation-base-border pl-3"
             >
-              <div className="rounded-lg border border-border bg-surface px-3 py-2">
+              <Surface className="px-3 py-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-medium text-text-main">{view.label}</span>
+                  <span className="font-medium text-foreground">{view.label}</span>
                   {view.issue && (
-                    <span className="text-xs text-red-500" title={view.error}>
+                    <span className="text-xs text-feedback-danger-foreground" title={view.error}>
                       {view.issue === "offline" ? "offline" : "unavailable"}
                     </span>
                   )}
                 </div>
-                <div className="mt-1 flex flex-wrap gap-2 text-xs text-text-muted">
+                <div className="mt-1 flex flex-wrap gap-2 text-xs text-ink-muted">
                   {ORCH_STATES.filter((state) => view.counts[state]).map((state) => (
                     <span key={state} className="flex items-center gap-1">
                       <Dot state={state} /> {view.counts[state]}
                     </span>
                   ))}
                 </div>
-              </div>
+              </Surface>
               {view.work.map((work) => (
-                <button
+                <Button variant="secondary" type="submit"
                   key={work.id}
-                  className="ml-3 flex flex-col gap-1 rounded border border-border px-3 py-2 text-left text-sm hover:bg-surface"
-                  style={{ borderLeft: `3px solid ${STATE_COLOR[work.state]}` }}
+                  className="ml-3 flex flex-col gap-1 text-left"
+                  style={{ borderInlineStart: `3px solid ${STATE_COLOR[work.state]}` }}
                   onClick={() => setSelected(work)}
                 >
-                  <span className="flex items-center gap-2 text-text-main">
+                  <span className="flex items-center gap-2 text-foreground">
                     <Dot state={work.state} />
                     <span className="truncate">{work.label}</span>
                   </span>
-                  {work.sublabel && <span className="truncate text-xs text-text-muted">{work.sublabel}</span>}
+                  {work.sublabel && <span className="truncate text-xs text-ink-muted">{work.sublabel}</span>}
                   {work.activity && (
-                    <span className="truncate border-l border-border pl-2 text-xs text-text-muted">
+                    <span className="truncate border-l border-elevation-base-border pl-2 text-xs text-ink-muted">
                       {work.activity.sublabel ? `${work.activity.sublabel}: ` : ""}
                       {work.activity.label}
                     </span>
                   )}
-                  {work.mirrorOf && <span className="text-xs text-text-muted">mirrored from A2A</span>}
-                </button>
+                  {work.mirrorOf && <span className="text-xs text-ink-muted">mirrored from A2A</span>}
+                </Button>
               ))}
               {view.overflow && (
-                <div className="ml-3 rounded border border-dashed border-border px-3 py-2 text-xs text-text-muted">
+                <Surface className="ml-3 border-dashed px-3 py-2 text-xs text-ink-muted">
                   +{Object.values(view.overflow).reduce((sum, count) => sum + (count ?? 0), 0)} more
-                </div>
+                </Surface>
               )}
             </section>
           ))}
@@ -228,49 +230,49 @@ export default function Orchestration() {
       )}
 
       {selected && (
-        <aside className="flex flex-col gap-2 rounded border border-border p-3 text-sm">
+        <aside className="flex flex-col gap-2 rounded border border-elevation-base-border p-3 text-sm">
           <div className="flex items-center gap-2">
             <Dot state={selected.state} />
-            <h2 className="font-medium text-text-main">{selected.label}</h2>
-            <span className="text-text-muted">{STATE_LABEL[selected.state]}</span>
-            <button className={buttonClass} onClick={() => setSelected(null)}>
+            <SectionTitle className="text-foreground">{selected.label}</SectionTitle>
+            <span className="text-ink-muted">{STATE_LABEL[selected.state]}</span>
+            <Button variant="secondary" type="submit" onClick={() => setSelected(null)}>
               Close
-            </button>
+            </Button>
           </div>
           <dl className="grid grid-cols-[8rem_1fr] gap-1">
-            <dt className="text-text-muted">Source</dt>
+            <dt className="text-ink-muted">Source</dt>
             <dd>{ORCH_SOURCES.find((source) => source.id === selected.source)?.label}</dd>
-            <dt className="text-text-muted">Id</dt>
+            <dt className="text-ink-muted">Id</dt>
             <dd className="break-all">{selected.sourceId}</dd>
             {selected.sublabel && (
               <>
-                <dt className="text-text-muted">Detail</dt>
+                <dt className="text-ink-muted">Detail</dt>
                 <dd className="break-all">{selected.sublabel}</dd>
               </>
             )}
             {selected.startedAt && (
               <>
-                <dt className="text-text-muted">Started</dt>
+                <dt className="text-ink-muted">Started</dt>
                 <dd>{since(selected.startedAt, loadedAt)}</dd>
               </>
             )}
             {selected.updatedAt && (
               <>
-                <dt className="text-text-muted">Updated</dt>
+                <dt className="text-ink-muted">Updated</dt>
                 <dd>{since(selected.updatedAt, loadedAt)}</dd>
               </>
             )}
             {selected.cost !== undefined && (
               <>
-                <dt className="text-text-muted">Cost</dt>
+                <dt className="text-ink-muted">Cost</dt>
                 <dd>{selected.cost}</dd>
               </>
             )}
           </dl>
           {cancellable(selected) && (
-            <button className={buttonClass} disabled={busy} onClick={() => void cancel(selected)}>
+            <Button variant="secondary" type="submit" disabled={busy} onClick={() => void cancel(selected)}>
               Cancel
-            </button>
+            </Button>
           )}
         </aside>
       )}

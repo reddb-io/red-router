@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ResourcePage } from "./api/batchClient";
-import { Button } from "./components";
-
-export const fieldClass =
-  "mt-1 block w-full rounded border border-border bg-surface px-3 py-2 text-sm text-text";
+import { Button, Feedback } from "./components";
 
 export function reason(cause: unknown) {
   return cause instanceof Error ? cause.message : "Request failed.";
@@ -23,9 +20,9 @@ export function fileSize(bytes: number) {
 
 export function ErrorMessage({ message }: { message: string }) {
   return message ? (
-    <p role="alert" className="rounded border border-error/30 bg-error/5 p-3 text-sm text-error">
+    <Feedback as="p" role="alert">
       {message}
-    </p>
+    </Feedback>
   ) : null;
 }
 

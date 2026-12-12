@@ -1435,7 +1435,7 @@ fn balanced_json_end(text: &str, start: usize) -> Option<usize> {
 /// tool envelope (`to=functions.name {json}`) into visible text has the
 /// marker and its JSON removed. An envelope whose JSON never closes cuts the
 /// text there.
-fn strip_internal_tool_envelope(content: &str) -> String {
+pub(crate) fn strip_internal_tool_envelope(content: &str) -> String {
     let mut sanitized = strip_obfuscation_zero_width(content);
     while let Some(marker) = TOOL_ENVELOPE_MARKER.find(&sanitized) {
         let (start, end) = (marker.start(), marker.end());

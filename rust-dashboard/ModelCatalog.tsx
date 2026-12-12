@@ -12,7 +12,23 @@ import {
   type CatalogFilters,
   type CatalogSort,
 } from "./catalogModels";
-import { Button } from "./components";
+import {
+  Button,
+  DataTable,
+  Disclosure,
+  DisclosureContent,
+  DisclosureSummary,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  SelectField,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
 
 type Provider = { id: string; name: string | null };
 type Catalog = {
@@ -34,7 +50,6 @@ type SearchPage = {
   input_modalities: string[];
 };
 const ALL_PROVIDERS = "__all__";
-const fieldClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 
 async function read(path: string, init?: RequestInit) {
   const response = await rustAdminFetch(path, init);
@@ -202,7 +217,7 @@ export default function ModelCatalog() {
   const price = (value?: number) => (value == null ? "—" : `$${value}`);
   return (
     <section className="space-y-4 p-6">
-      <h1 className="text-2xl font-semibold">Model catalog</h1>
+      <PageTitle>Model catalog</PageTitle>
       <CustomModels providers={catalog?.providers ?? []} />
       <ModelAliases />
       <ModelCapabilityOverrides />
@@ -211,7 +226,7 @@ export default function ModelCatalog() {
         access.
       </p>
       {error && (
-        <div role="alert" className="text-error">
+        <Feedback role="alert">
           <p>{error}</p>
           {!catalog && (
             <Button
@@ -225,11 +240,11 @@ export default function ModelCatalog() {
               Retry catalog
             </Button>
           )}
-        </div>
+        </Feedback>
       )}
       {notice && <p role="status">{notice}</p>}
       {!catalog ? (
-        !error && <p>Loading catalog…</p>
+        !error && <LoadingStatus>Loading catalog…</LoadingStatus>
       ) : (
         <>
           <p>
@@ -237,17 +252,16 @@ export default function ModelCatalog() {
             {catalog.manifest.providerModels} provider models · {catalog.snapshot.source}
           </p>
           {catalog.snapshot.last_error && (
-            <p role="alert">Last refresh failed: {catalog.snapshot.last_error}</p>
+            <Feedback as="p" role="alert">Last refresh failed: {catalog.snapshot.last_error}</Feedback>
           )}
-          <button type="button" disabled={busy} onClick={() => void refresh()}>
+          <Button variant="secondary" type="button" disabled={busy} onClick={() => void refresh()}>
             Refresh catalog
-          </button>
-          <label className="block" htmlFor="catalog-provider">
+          </Button>
+          <FieldLabel className="block" htmlFor="catalog-provider">
             Provider
-          </label>
-          <select
+          </FieldLabel>
+          <SelectField
             id="catalog-provider"
-            className={fieldClass}
             value={providerId}
             onChange={(event) => {
               setProviderId(event.target.value);
@@ -264,23 +278,21 @@ export default function ModelCatalog() {
                 {provider.name || provider.id} ({provider.id})
               </option>
             ))}
-          </select>
+          </SelectField>
           {providerId && (
             <>
-              <label className="block">
+              <FieldLabel className="block">
                 Filter models
-                <input
-                  className={fieldClass}
+                <TextInput
                   value={filters.query}
                   onChange={(event) => filter({ query: event.target.value })}
                 />
-              </label>
+              </FieldLabel>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <label>
+                <FieldLabel>
                   Model type
-                  <select
+                  <SelectField
                     aria-label="Model type"
-                    className={fieldClass}
                     value={filters.type}
                     onChange={(event) => filter({ type: event.target.value })}
                   >
@@ -288,13 +300,12 @@ export default function ModelCatalog() {
                     {types.map((type) => (
                       <option key={type}>{type}</option>
                     ))}
-                  </select>
-                </label>
-                <label>
+                  </SelectField>
+                </FieldLabel>
+                <FieldLabel>
                   Capability
-                  <select
+                  <SelectField
                     aria-label="Capability"
-                    className={fieldClass}
                     value={filters.capability}
                     onChange={(event) =>
                       filter({ capability: event.target.value as CatalogFilters["capability"] })
@@ -306,13 +317,12 @@ export default function ModelCatalog() {
                         {label}
                       </option>
                     ))}
-                  </select>
-                </label>
-                <label>
+                  </SelectField>
+                </FieldLabel>
+                <FieldLabel>
                   Input modality
-                  <select
+                  <SelectField
                     aria-label="Input modality"
-                    className={fieldClass}
                     value={filters.inputModality}
                     onChange={(event) => filter({ inputModality: event.target.value })}
                   >
@@ -320,13 +330,12 @@ export default function ModelCatalog() {
                     {inputModalities.map((modality) => (
                       <option key={modality}>{modality}</option>
                     ))}
-                  </select>
-                </label>
-                <label>
+                  </SelectField>
+                </FieldLabel>
+                <FieldLabel>
                   Minimum context
-                  <select
+                  <SelectField
                     aria-label="Minimum context"
-                    className={fieldClass}
                     value={filters.minContext}
                     onChange={(event) => filter({ minContext: Number(event.target.value) })}
                   >
@@ -336,13 +345,12 @@ export default function ModelCatalog() {
                         {size.toLocaleString()} tokens
                       </option>
                     ))}
-                  </select>
-                </label>
-                <label>
+                  </SelectField>
+                </FieldLabel>
+                <FieldLabel>
                   Sort by
-                  <select
+                  <SelectField
                     aria-label="Sort by"
-                    className={fieldClass}
                     value={sort}
                     onChange={(event) => {
                       setModelsError("");
@@ -355,13 +363,12 @@ export default function ModelCatalog() {
                     <option value="output">Output limit</option>
                     <option value="input-price">Input price</option>
                     <option value="output-price">Output price</option>
-                  </select>
-                </label>
-                <label>
+                  </SelectField>
+                </FieldLabel>
+                <FieldLabel>
                   Sort direction
-                  <select
+                  <SelectField
                     aria-label="Sort direction"
-                    className={fieldClass}
                     value={descending ? "desc" : "asc"}
                     onChange={(event) => {
                       setModelsError("");
@@ -371,8 +378,8 @@ export default function ModelCatalog() {
                   >
                     <option value="asc">Ascending</option>
                     <option value="desc">Descending</option>
-                  </select>
-                </label>
+                  </SelectField>
+                </FieldLabel>
               </div>
               <Button
                 variant="outline"
@@ -385,7 +392,7 @@ export default function ModelCatalog() {
                 Clear filters
               </Button>
               {modelsError ? (
-                <div role="alert">
+                <Feedback role="alert">
                   <p>{modelsError}</p>
                   <Button
                     onClick={() => {
@@ -401,67 +408,68 @@ export default function ModelCatalog() {
                   >
                     Retry models
                   </Button>
-                </div>
+                </Feedback>
               ) : !models ? (
-                <p>Loading models…</p>
+                <LoadingStatus>Loading models…</LoadingStatus>
               ) : (
                 <div className="overflow-x-auto">
-                  <p className="my-3 text-sm text-text-muted">
+                  <p className="my-3 text-sm text-ink-muted">
                     {matchedCount} of {totalCount} models · Page {pagination.page + 1} of{" "}
                     {pagination.pageCount}
                   </p>
-                  <table className="w-full text-left" aria-label="Model catalog">
-                    <thead>
-                      <tr>
-                        <th>Model</th>
-                        <th>Context</th>
-                        <th>Output limit</th>
-                        <th>Input / 1M</th>
-                        <th>Output / 1M</th>
-                        <th>Modalities</th>
-                        <th>Capabilities</th>
-                      </tr>
-                    </thead>
+                  <DataTable className="w-full text-left" aria-label="Model catalog">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHeading>Model</TableHeading>
+                        <TableHeading>Context</TableHeading>
+                        <TableHeading>Output limit</TableHeading>
+                        <TableHeading>Input / 1M</TableHeading>
+                        <TableHeading>Output / 1M</TableHeading>
+                        <TableHeading>Modalities</TableHeading>
+                        <TableHeading>Capabilities</TableHeading>
+                      </TableRow>
+                    </TableHeader>
                     <tbody>
                       {pagination.rows.map((model) => (
-                        <tr key={JSON.stringify([model.provider_id, model.id])}>
-                          <td>
+                        <TableRow key={JSON.stringify([model.provider_id, model.id])}>
+                          <TableCell>
                             {model.name || model.id}
                             <br />
                             <small>{model.id}</small>
                             {model.provider_id && (
-                              <p className="text-sm text-text-muted">
+                              <p className="text-sm text-ink-muted">
                                 {model.provider_name || model.provider_id} · {model.provider_id}
                               </p>
                             )}
-                            <details className="my-2 max-w-xl">
-                              <summary className="cursor-pointer text-sm text-primary">
+                            <Disclosure className="my-2 max-w-xl">
+                              <DisclosureSummary className="text-sm text-primary">
                                 Details for {model.id}
-                              </summary>
-                              <ModelDetails model={model} />
-                            </details>
-                          </td>
-                          <td>{number(model.limit?.context)}</td>
-                          <td>{number(model.limit?.output)}</td>
-                          <td>{price(model.cost?.input)}</td>
-                          <td>{price(model.cost?.output)}</td>
-                          <td>
+                              </DisclosureSummary>
+                                <DisclosureContent><ModelDetails model={model} />
+                                </DisclosureContent>
+                              </Disclosure>
+                          </TableCell>
+                          <TableCell>{number(model.limit?.context)}</TableCell>
+                          <TableCell>{number(model.limit?.output)}</TableCell>
+                          <TableCell>{price(model.cost?.input)}</TableCell>
+                          <TableCell>{price(model.cost?.output)}</TableCell>
+                          <TableCell>
                             {model.modalities
                               ? `${model.modalities.input.join(", ")} → ${model.modalities.output.join(", ")}`
                               : "—"}
-                          </td>
-                          <td>
+                          </TableCell>
+                          <TableCell>
                             {Object.entries(catalogCapabilities)
                               .filter(
                                 ([key]) => model[key as keyof typeof catalogCapabilities] === true
                               )
                               .map(([, label]) => label)
                               .join(", ") || "—"}
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                       ))}
                     </tbody>
-                  </table>
+                  </DataTable>
                   {matchedCount === 0 && <p>No matching models.</p>}
                   <div className="mt-4 flex gap-3">
                     <Button
@@ -539,10 +547,10 @@ function ModelDetails({ model }: { model: Model }) {
     ],
   ];
   return (
-    <dl className="mt-3 grid grid-cols-2 gap-2 rounded border border-border p-3 text-sm">
+    <dl className="mt-3 grid grid-cols-2 gap-2 rounded border border-elevation-base-border p-3 text-sm">
       {entries.map(([label, value]) => (
         <div key={label} className="break-words">
-          <dt className="text-text-muted">{label}</dt>
+          <dt className="text-ink-muted">{label}</dt>
           <dd>{value}</dd>
         </div>
       ))}

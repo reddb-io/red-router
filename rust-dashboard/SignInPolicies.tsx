@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
+import { Feedback, FieldLabel, SectionTitle, Surface, TextInput } from "./components";
+
 
 type Policies = { require_login: boolean; oidc_jit_admin: boolean };
 
@@ -55,45 +57,45 @@ export default function SignInPolicies() {
   }
 
   return (
-    <section className="space-y-3 rounded border border-border p-4">
-      <h2 className="text-lg font-semibold">Sign-in policies</h2>
+    <Surface as="section" className="space-y-3 p-4">
+      <SectionTitle>Sign-in policies</SectionTitle>
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && <p role="status">{notice}</p>}
       {policies && (
         <>
-          <label className="block">
-            <input
+          <FieldLabel className="block">
+            <TextInput
               type="checkbox"
               disabled={busy}
               checked={policies.require_login}
               onChange={(event) => void change("require_login", event.target.checked)}
             />{" "}
             Require login (tenant users may sign in to the tenant portal)
-          </label>
-          <p className="text-text-muted">
+          </FieldLabel>
+          <p className="text-ink-muted">
             Off, tenant sign-in and invitation acceptance are unavailable, as in the legacy router.
             The management API and this dashboard always stay authenticated.
           </p>
-          <label className="block">
-            <input
+          <FieldLabel className="block">
+            <TextInput
               type="checkbox"
               disabled={busy}
               checked={policies.oidc_jit_admin}
               onChange={(event) => void change("oidc_jit_admin", event.target.checked)}
             />{" "}
             Bind OIDC identities that pass the claim policy as instance administrators
-          </label>
-          <p className="text-text-muted">
+          </FieldLabel>
+          <p className="text-ink-muted">
             The legacy router admits every identity that passes the required claims or allowed
             subjects as the instance administrator. On, such an identity without a binding gets an
             administrator binding at its first sign-in; disable that binding to revoke it.
           </p>
         </>
       )}
-    </section>
+    </Surface>
   );
 }

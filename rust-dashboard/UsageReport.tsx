@@ -2,6 +2,21 @@ import { useEffect, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
 import ActivityHeatmap from "./ActivityHeatmap";
 import UsageAnalytics from "./UsageAnalytics";
+import {
+  Button,
+  DataTable,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  SelectField,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
+
 
 type Entry = {
   event_id: string;
@@ -87,10 +102,9 @@ function UsageBreakdown({ keyId, until }: { keyId: string; until: number }) {
 
   return (
     <div className="flex flex-col gap-2">
-      <label>
+      <FieldLabel>
         Breakdown by{" "}
-        <select
-          className="rounded border border-border bg-surface px-3 py-2"
+        <SelectField
           value={by}
           onChange={(event) => setBy(event.target.value as BreakdownBy)}
         >
@@ -98,47 +112,47 @@ function UsageBreakdown({ keyId, until }: { keyId: string; until: number }) {
           <option value="provider">Provider</option>
           <option value="key">API key</option>
           <option value="day">Day (UTC)</option>
-        </select>
-      </label>
+        </SelectField>
+      </FieldLabel>
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
-      {!error && !groups && <p>Loading breakdown…</p>}
+      {!error && !groups && <LoadingStatus>Loading breakdown…</LoadingStatus>}
       {groups && groups.length === 0 && <p>No usage in this period.</p>}
       {groups && groups.length > 0 && (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr>
-                <th>{by === "day" ? "Day" : by === "key" ? "API key" : by === "provider" ? "Provider" : "Model"}</th>
-                <th>Requests</th>
-                <th>Input tokens</th>
-                <th>Output tokens</th>
-                <th>Spend</th>
-              </tr>
-            </thead>
+          <DataTable className="w-full text-left text-sm">
+            <TableHeader>
+              <TableRow>
+                <TableHeading>{by === "day" ? "Day" : by === "key" ? "API key" : by === "provider" ? "Provider" : "Model"}</TableHeading>
+                <TableHeading>Requests</TableHeading>
+                <TableHeading>Input tokens</TableHeading>
+                <TableHeading>Output tokens</TableHeading>
+                <TableHeading>Spend</TableHeading>
+              </TableRow>
+            </TableHeader>
             <tbody>
               {groups.map((group) => (
-                <tr key={group.group}>
-                  <td>
+                <TableRow key={group.group}>
+                  <TableCell>
                     {group.label}
                     {group.label !== group.group && <small> ({group.group})</small>}
-                  </td>
-                  <td>
+                  </TableCell>
+                  <TableCell>
                     {group.request_count.toLocaleString()}
                     {group.priced_request_count < group.request_count && (
                       <small> ({group.priced_request_count.toLocaleString()} priced)</small>
                     )}
-                  </td>
-                  <td>{group.tokens_input.toLocaleString()}</td>
-                  <td>{group.tokens_output.toLocaleString()}</td>
-                  <td>{money(group.amount_microusd)}</td>
-                </tr>
+                  </TableCell>
+                  <TableCell>{group.tokens_input.toLocaleString()}</TableCell>
+                  <TableCell>{group.tokens_output.toLocaleString()}</TableCell>
+                  <TableCell>{money(group.amount_microusd)}</TableCell>
+                </TableRow>
               ))}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       )}
     </div>
@@ -206,7 +220,7 @@ export default function UsageReport() {
 
   return (
     <section className="mx-auto flex max-w-6xl flex-col gap-4 p-6">
-      <h1 className="text-2xl font-semibold">Usage report</h1>
+      <PageTitle>Usage report</PageTitle>
       <p>Last 30 days · UTC · amounts exclude requests without known pricing.</p>
       <form
         className="flex flex-wrap gap-2"
@@ -215,23 +229,22 @@ export default function UsageReport() {
           navigate({ keyId: filter.trim(), cursor: null });
         }}
       >
-        <label>
+        <FieldLabel>
           API key ID{" "}
-          <input
-            className="rounded border border-border bg-surface px-3 py-2"
+          <TextInput
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
           />
-        </label>
-        <button className="rounded border border-border px-3 py-2" type="submit">
+        </FieldLabel>
+        <Button type="submit">
           Filter
-        </button>
+        </Button>
       </form>
-      {loading && <p>Loading usage…</p>}
+      {loading && <LoadingStatus>Loading usage…</LoadingStatus>}
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {!loading && !error && report && (
         <>
@@ -253,53 +266,53 @@ export default function UsageReport() {
           <UsageAnalytics keyId={selection.keyId} until={until} />
           <ActivityHeatmap keyId={selection.keyId} until={until} />
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr>
-                  <th>Time (UTC)</th>
-                  <th>Key</th>
-                  <th>Tenant</th>
-                  <th>Provider / model</th>
-                  <th>Usage</th>
-                  <th>Spend</th>
-                </tr>
-              </thead>
+            <DataTable className="w-full text-left text-sm">
+              <TableHeader>
+                <TableRow>
+                  <TableHeading>Time (UTC)</TableHeading>
+                  <TableHeading>Key</TableHeading>
+                  <TableHeading>Tenant</TableHeading>
+                  <TableHeading>Provider / model</TableHeading>
+                  <TableHeading>Usage</TableHeading>
+                  <TableHeading>Spend</TableHeading>
+                </TableRow>
+              </TableHeader>
               <tbody>
                 {report.entries.map((entry) => (
-                  <tr key={entry.event_id}>
-                    <td>{new Date(entry.created_at_unix_ms).toISOString()}</td>
-                    <td>
+                  <TableRow key={entry.event_id}>
+                    <TableCell>{new Date(entry.created_at_unix_ms).toISOString()}</TableCell>
+                    <TableCell>
                       {entry.key_name} ({entry.key_id})
-                    </td>
-                    <td>{entry.tenant_id}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{entry.tenant_id}</TableCell>
+                    <TableCell>
                       {entry.provider} / {entry.model}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {UNIT_LABELS[entry.usage_kind]
                         ? `${entry.search_units.toLocaleString()} ${UNIT_LABELS[entry.usage_kind]}`
                         : `${entry.tokens_input.toLocaleString()} in / ${entry.tokens_output.toLocaleString()} out / ${entry.tokens_reasoning.toLocaleString()} reasoning`}
-                    </td>
-                    <td>{entry.pricing_known ? money(entry.amount_microusd) : "Unpriced"}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell>{entry.pricing_known ? money(entry.amount_microusd) : "Unpriced"}</TableCell>
+                  </TableRow>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
           {report.entries.length === 0 && <p>No usage in this period.</p>}
           <div className="flex gap-4">
             {selection.cursor && (
-              <button type="button" onClick={() => navigate({ ...selection, cursor: null })}>
+              <Button variant="secondary" type="button" onClick={() => navigate({ ...selection, cursor: null })}>
                 First page
-              </button>
+              </Button>
             )}
             {report.next_cursor && (
-              <button
+              <Button variant="secondary"
                 type="button"
                 onClick={() => navigate({ ...selection, cursor: report.next_cursor })}
               >
                 Next page
-              </button>
+              </Button>
             )}
           </div>
         </>

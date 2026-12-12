@@ -5,6 +5,7 @@
 @import "../theme/theme-application.css";
 @import "../theme/scheme-light.css";
 @import "../theme/scheme-dark.css";
+@import "../theme/print.css";
 @import "../tokens/density-tiny.css";
 @import "../tokens/density-compact.css";
 @import "../tokens/density-comfortable.css";

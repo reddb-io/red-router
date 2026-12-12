@@ -19,6 +19,8 @@ use super::*;
 
 #[path = "music_media.rs"]
 pub(super) mod music;
+#[path = "vertex_media.rs"]
+pub(super) mod vertex_media;
 
 /// The legacy `getConfiguredTimeout()` default of the fal queue.
 const FAL_TIMEOUT_MS: f64 = 120_000.0;
@@ -3194,9 +3196,9 @@ mod tests {
 
     /// A transport answering from the oracle's script and recording each
     /// request; a missing or failing answer is a failed fetch.
-    struct Replay {
-        script: VecDeque<Option<Answer>>,
-        seen: Vec<Exchange>,
+    pub(super) struct Replay {
+        pub(super) script: VecDeque<Option<Answer>>,
+        pub(super) seen: Vec<Exchange>,
     }
 
     impl Transport for Replay {

@@ -38,9 +38,14 @@ registerHooks({
 });
 
 const { openaiToClaudeRequest } = await import(`${base}/open-sse/translator/request/openai-to-claude.ts`);
+const { prepareClaudeRequest } = await import(`${base}/open-sse/translator/helpers/claudeHelper.ts`);
+const { shouldPreserveCacheControl } = await import(`${base}/open-sse/utils/cacheControlPolicy.ts`);
 const { claudeToOpenAIResponse } = await import(`${base}/open-sse/translator/response/claude-to-openai.ts`);
 const { translateNonStreamingResponse } = await import(`${base}/open-sse/handlers/responseTranslator.ts`);
-const { sanitizeOpenAIResponse } = await import(`${base}/open-sse/handlers/responseSanitizer.ts`);
+const { sanitizeOpenAIResponse, sanitizeStreamingChunk, shouldParseTextualReasoningTags } = await import(`${base}/open-sse/handlers/responseSanitizer.ts`);
+const { resolveSuppressThinkClose } = await import(`${base}/open-sse/utils/thinkCloseMarker.ts`);
+const { hasValuableContent } = await import(`${base}/open-sse/utils/streamHelpers.ts`);
+const { isStripReasoningRequested } = await import(`${base}/open-sse/handlers/chatCore/headers.ts`);
 const { normalizeOpenAICompatibleFinishReason } = await import(`${base}/open-sse/utils/finishReason.ts`);
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -67,9 +72,7 @@ function translate(model, body, cap, prefixed) {
 }
 function req(name, model, body, cap = null) {
   const row = { name, model, cap, body, out: translate(model, body, cap, false).out };
-  // The legacy `proxy_` tool-name prefix is not ported yet: these rows are the
-  // prefixed translation and its response-side map, kept for the follow-up
-  // and not replayed by the Rust test.
+  // Pin the default proxy_ translation and its per-attempt map alongside the opt-out form.
   const hasTools =
     (Array.isArray(body.tools) && body.tools.length > 0) ||
     (Array.isArray(body.messages) && body.messages.some((message) => Array.isArray(message?.tool_calls)));
@@ -420,13 +423,16 @@ req("tool-choice-without-tools", OLD, { messages: hello, tool_choice: "required"
 // ---------------------------------------------------------------- response
 
 const responses = [];
-function res(name, body) {
+function res(name, body, chat) {
   const translated = translateNonStreamingResponse(clone(body), "claude", "openai");
   // The translator keeps a few Claude spellings; the client reads the answer
   // after the sanitizer normalised the finish reason and the usage fields.
-  const sanitized = clone(sanitizeOpenAIResponse(clone(translated), { stripReasoning: false, parseTextualReasoningTags: false }));
+  const sanitized = clone(sanitizeOpenAIResponse(clone(translated), {
+    stripReasoning: isStripReasoningRequested(chat?.headers),
+    parseTextualReasoningTags: shouldParseTextualReasoningTags(chat?.provider, chat?.model),
+  }));
   delete sanitized.created;
-  responses.push({ name, body, out: sanitized });
+  responses.push({ name, body, out: sanitized, chat });
 }
 const usage = { input_tokens: 7, output_tokens: 4 };
 const answer = (extra) => ({ id: "msg_123", type: "message", role: "assistant", model: "claude-target", content: [{ type: "text", text: "Hello" }], stop_reason: "end_turn", stop_sequence: null, usage, ...extra });
@@ -463,26 +469,52 @@ res("usage-empty", answer({ usage: {} }));
 res("usage-output-only", answer({ usage: { output_tokens: 4 } }));
 res("id-missing-model-missing", (() => { const value = answer({}); delete value.model; return value; })());
 
+// The routed client stage uses the selected provider/model as well as the
+// upstream model read by translateNonStreamingResponse itself.
+const m3 = { provider: "minimax-cn", model: "MiniMax-M3" };
+const generic = { provider: "claude", model: OLD };
+const tags = "  <think>first</think> <THOUGHT a='b'> second </THOUGHT>  Answer  ";
+const taggedText = (text) => ({ type: "text", text });
+const structured = { type: "thinking", thinking: "native", signature: SIGNATURE };
+res("chat-preserve-literal-tags", answer({ content: [taggedText(tags)] }), generic);
+res("chat-m3-multiple", answer({ content: [taggedText(tags)] }), m3);
+res("chat-native-plus-inline", answer({ model: m3.model, content: [structured, taggedText(tags)] }), m3);
+res("chat-native-precedes-route-tags", answer({ content: [structured, taggedText(tags)] }), m3);
+res("chat-unterminated", answer({ content: [taggedText("§12§ <thinking>尾巴")] }), m3);
+res("chat-content-prefix", answer({ content: [taggedText("plan</think> <content>answer</content>")] }), m3);
+res("chat-move-prefix", answer({ content: [taggedText("prefix <internal_thought>notes</internal_thought> <content>answer")] }), m3);
+res("chat-generic-joiners", answer({ content: [taggedText(" \u200bA\u200dB\n\n\n👩‍💻 (prior reasoning summary unavailable)end ")] }), generic);
+res("chat-internal-envelope", answer({ content: [taggedText('A to=functions.read {"body":{"brace":"}"}} B')] }), generic);
+res("chat-replay-sentinel", answer({ content: [{ ...structured, thinking: "(prior reasoning summary unavailable)" }, taggedText("OK")] }), generic);
+res("chat-tool-joiners", answer({ content: [{ type: "tool_use", id: "t", name: "clock", input: { text: "A\u200bB 👩‍💻" } }], stop_reason: "tool_use" }), generic);
+res("chat-strip-reasoning", answer({ content: [taggedText(tags)] }), { ...m3, headers: { "x-omniroute-strip-reasoning": " YES " } });
+res("chat-keep-reasoning", answer({ content: [structured] }), { ...generic, headers: { "x-omniroute-strip-reasoning": "on" } });
+
 // ---------------------------------------------------------------- stream
 
 const streams = [];
-function sse(name, events) {
+function sse(name, events, chat) {
   // The base state of the legacy `initState` (translator/index.ts, which is too
   // heavy to import here).
   const state = { messageId: null, model: null, textBlockStarted: false, thinkingBlockStarted: false, inThinkingBlock: false, currentBlockIndex: null, toolCalls: new Map(), finishReason: null, finishReasonSent: false, usage: null, contentBlockIndex: -1, requestedThinking: false };
   // Chat Completions clients get no `</think>` content marker by default
   // (legacy `resolveSuppressThinkClose`).
-  state.suppressThinkClose = true;
+  state.provider = chat?.provider;
+  state.suppressThinkClose = resolveSuppressThinkClose({
+    clientResponseFormat: "openai",
+    thinkingMarkerHeader: chat?.headers?.["x-omniroute-thinking-marker"],
+  });
   const chunks = [];
   for (const event of events) {
     const produced = claudeToOpenAIResponse(clone(event), state);
     for (const chunk of produced ?? []) {
-      const copy = clone(chunk);
+      const copy = clone(chat ? sanitizeStreamingChunk(chunk) : chunk);
+      if (chat && !hasValuableContent(copy, "openai")) continue;
       delete copy.created;
       chunks.push(copy);
     }
   }
-  streams.push({ name, events, chunks });
+  streams.push({ name, events, chunks, chat });
 }
 const start = (usageStart = { input_tokens: 5, output_tokens: 1 }) => ({ type: "message_start", message: { id: "msg_1", type: "message", role: "assistant", model: "claude-target", content: [], stop_reason: null, usage: usageStart } });
 const blockStart = (index, block) => ({ type: "content_block_start", index, content_block: block });
@@ -551,5 +583,73 @@ sse("usage-absent", [{ type: "message_start", message: { id: "msg_1", model: "cl
 sse("usage-openai-names-in-start", [start({ prompt_tokens: 8, completion_tokens: 2 }), blockStart(0, { type: "text", text: "" }), textDelta(0, "x"), blockStop(0), messageDelta("end_turn", { output_tokens: 3 }), stop]);
 sse("unknown-events", [start(), { type: "unknown_event", data: 1 }, blockStart(0, { type: "text", text: "" }), textDelta(0, "x"), blockStop(0), messageDelta("end_turn"), { type: "another" }, stop]);
 
-writeFileSync(out, `${JSON.stringify({ requests, responses, streams })}\n`);
-console.log(`anthropic-translation: ${requests.length} requests, ${responses.length} responses, ${streams.length} streams`);
+// The Chat client sees chunks after sanitizeStreamingChunk and hasValuableContent.
+const marker = (value) => ({ ...generic, headers: { "x-omniroute-thinking-marker": value } });
+const marked = [start(), blockStart(0, { type: "thinking", thinking: "" }), thinkingDelta(0, "plan"), blockStop(0)];
+const reply = [blockStart(1, { type: "text", text: "" }), textDelta(1, "A"), textDelta(1, " B"), blockStop(1), messageDelta("end_turn"), stop];
+for (const value of ["on", "1", "TRUE", " keep ", "off", "yes"]) sse("chat-marker-" + value.trim(), [...marked, ...reply], marker(value));
+sse("chat-marker-default", [...marked, ...reply], generic);
+sse("chat-marker-thinking-only", [...marked, messageDelta("max_tokens"), stop], marker("on"));
+sse("chat-marker-tool", [...marked, toolStart(1, "t", "clock"), jsonDelta(1, '{"a":"A\u200bB"}'), blockStop(1), messageDelta("tool_use"), stop], marker("on"));
+const inline = (parts) => {
+  const first = start();
+  first.message.model = m3.model;
+  return [first, blockStart(0, { type: "text", text: "" }), ...parts.map((part) => textDelta(0, part)), blockStop(0), messageDelta("end_turn"), stop];
+};
+sse("chat-m3-split", inline(["<th", "ink>why", " so?", "</thin", "k>Answer goes ", "here"]), m3);
+sse("chat-m3-tail", inline(["<think>", "abc"]), m3);
+sse("chat-m3-double", inline(["<think>one</think>A<think>two</think>B"]), m3);
+sse("chat-m3-partial", inline(["write <thi", "s example <th"]), m3);
+sse("chat-agy-bypass", inline(["<think>visible</think>A"]), { provider: "agy" });
+sse("chat-delta-cleanup", [start(), blockStart(0, { type: "thinking", thinking: "" }), thinkingDelta(0, "a\u200db"), blockStop(0), textDelta(1, " A\u200bB\n\n\n👩‍💻 "), blockStop(1), messageDelta("end_turn"), stop], generic);
+
+// Exercise the actual routed translation, including the provider-aware
+// defaults before prepareClaudeRequest and its cache policy afterwards.
+const prepared = [];
+function routed(name, provider, body, mode = "auto", cli = false) {
+  globalThis.__anthropicTranslationCap = null;
+  const preserve = shouldPreserveCacheControl({
+    userAgent: cli ? "claude-cli/1.0" : "sdk",
+    isCombo: false,
+    targetProvider: provider,
+    targetFormat: "claude",
+    settings: { alwaysPreserveClientCache: mode },
+  });
+  const translated = openaiToClaudeRequest(SONNET, clone(body), body.stream === true, { _provider: provider });
+  delete translated._toolNameMap;
+  const result = prepareClaudeRequest(translated, provider, preserve, SONNET, {
+    fallbackToHeuristicWhenNoMarkers: true,
+  });
+  prepared.push({ name, provider, model: SONNET, body, mode, cli, out: clone(result) });
+}
+const history = [
+  { role: "user", content: "first" }, { role: "assistant", content: "one" },
+  { role: "user", content: "second" }, { role: "assistant", content: "two" },
+  { role: "user", content: "third" },
+];
+const cacheBody = {
+  system: [{ type: "text", text: "earlier", cache_control: { type: "ephemeral", ttl: "1h" } }],
+  messages: [{ role: "system", content: "rules" }, ...history],
+  tools: [weatherTool, { name: "clock" }],
+};
+for (const provider of ["claude", "anthropic-compatible-team", "vertex", "vertex-partner", "kimi-coding", "opencode-go"]) {
+  routed(`${provider}-default`, provider, cacheBody);
+  routed(`${provider}-preserve`, provider, cacheBody, "always");
+}
+routed("claude-auto-cli", "claude", cacheBody, "auto", true);
+routed("vertex-auto-cli", "vertex", cacheBody, "auto", true);
+routed("claude-never-cli", "claude", cacheBody, "never", true);
+routed("claude-no-markers", "claude", { system: "rules", messages: hello }, "always");
+routed("vertex-no-markers", "vertex", { system: "rules", messages: hello }, "always");
+routed("claude-history", "claude", { messages: history, stream: true });
+routed("claude-tool-result", "claude", {
+  messages: [
+    ...hello,
+    { role: "assistant", tool_calls: [{ id: "call_1", type: "function", function: { name: "weather", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "call_1", content: "clear" },
+  ],
+  tools: [weatherTool],
+});
+
+writeFileSync(out, `${JSON.stringify({ requests, responses, streams, prepared })}\n`);
+console.log(`anthropic-translation: ${requests.length} requests, ${responses.length} responses, ${streams.length} streams, ${prepared.length} prepared requests`);

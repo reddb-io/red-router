@@ -1,5 +1,18 @@
 import { useEffect, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
+import {
+  Button,
+  DataTable,
+  Feedback,
+  LoadingStatus,
+  SectionTitle,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+} from "./components";
+
 
 type Account = {
   provider_id: string;
@@ -82,32 +95,31 @@ export default function CredentialHealth() {
   const report = current?.report;
 
   return (
-    <section className="space-y-3 rounded border border-border p-4" aria-label="Credential health">
+    <Surface as="section" className="space-y-3 p-4" aria-label="Credential health">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold">Credential health</h2>
-          <p className="text-sm text-text-muted">
+          <SectionTitle>Credential health</SectionTitle>
+          <p className="text-sm text-ink-muted">
             A background sweep probes every enabled account hourly. A failed probe is retried after
             5, 10 and 30 minutes, then every 2 hours; for 5 minutes after it, combos skip the
             account.
           </p>
         </div>
-        <button
+        <Button variant="secondary"
           type="button"
-          className="rounded border border-border px-3 py-2"
           disabled={sweeping}
           onClick={sweep}
         >
           {sweeping ? "Sweeping…" : "Run sweep now"}
-        </button>
+        </Button>
       </div>
       {notice && <p role="status">{notice}</p>}
       {current?.error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {current.error}
-        </p>
+        </Feedback>
       )}
-      {!current && <p>Loading credential health…</p>}
+      {!current && <LoadingStatus>Loading credential health…</LoadingStatus>}
       {report && report.accounts.length === 0 && (
         <p>No account has been probed yet. The first sweep runs 30 seconds after the daemon starts.</p>
       )}
@@ -118,25 +130,25 @@ export default function CredentialHealth() {
             {report.summary.total} probed
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr>
-                  <th>Account</th>
-                  <th>Status</th>
-                  <th>Checked (UTC)</th>
-                  <th>Next check (UTC)</th>
-                  <th>Latency</th>
-                </tr>
-              </thead>
+            <DataTable className="w-full text-left text-sm">
+              <TableHeader>
+                <TableRow>
+                  <TableHeading>Account</TableHeading>
+                  <TableHeading>Status</TableHeading>
+                  <TableHeading>Checked (UTC)</TableHeading>
+                  <TableHeading>Next check (UTC)</TableHeading>
+                  <TableHeading>Latency</TableHeading>
+                </TableRow>
+              </TableHeader>
               <tbody>
                 {report.accounts.map((account) => (
-                  <tr key={account.provider_id}>
-                    <td>
+                  <TableRow key={account.provider_id}>
+                    <TableCell>
                       {account.provider_id}
                       <small> ({account.provider})</small>
-                    </td>
-                    <td>
-                      <span className={account.status === "active" ? "text-success" : "text-error"}>
+                    </TableCell>
+                    <TableCell>
+                      <span className={account.status === "active" ? "text-feedback-success-foreground" : "text-feedback-danger-foreground"}>
                         {account.status === "active" ? "Healthy" : "Failing"}
                       </span>
                       {account.status === "error" && (
@@ -146,18 +158,18 @@ export default function CredentialHealth() {
                           {account.fresh ? " · combos skip it" : ""}
                         </small>
                       )}
-                      {account.warning && <small className="text-warning"> {account.warning}</small>}
-                    </td>
-                    <td>{utc(account.checked_at_unix_ms)}</td>
-                    <td>{utc(account.next_check_at_unix_ms)}</td>
-                    <td>{account.latency_ms.toLocaleString()} ms</td>
-                  </tr>
+                      {account.warning && <small className="text-feedback-warning-foreground"> {account.warning}</small>}
+                    </TableCell>
+                    <TableCell>{utc(account.checked_at_unix_ms)}</TableCell>
+                    <TableCell>{utc(account.next_check_at_unix_ms)}</TableCell>
+                    <TableCell>{account.latency_ms.toLocaleString()} ms</TableCell>
+                  </TableRow>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         </>
       )}
-    </section>
+    </Surface>
   );
 }

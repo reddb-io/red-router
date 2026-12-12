@@ -411,6 +411,49 @@ CREDENTIAL_PATTERNS = "red_routerd::credential_patterns::CREDENTIAL_PATTERNS"
 CredentialPattern = "red_routerd::credential_patterns::CredentialPattern"
 
 [[module]]
+ts = "open-sse/utils/directivePreambleStripper.ts"
+status = "ported"
+rust = "messages_client_translation/preamble.rs"
+module = "red_routerd::messages_client_translation::preamble"
+ported_at = "2026-12-12T01:56:20Z"
+ts_base = "76df1761d065c0d3f9c331fafa032c3603b4056f"
+tests = [
+    "tests/unit/directive-preamble-strip.test.ts",
+    "tests/unit/system-preamble-strip.test.ts",
+]
+notes = "Messages owns one filter per answer; both opt-ins share the same buffered state. Pass through on divergence exactly once and bound unresolved prose. See the messages-client oracle."
+
+[module.ts_blobs]
+"open-sse/utils/directivePreambleStripper.ts" = "5bf9afbc62d9791005dc57f028e8f3ec59ebd29c"
+"tests/unit/directive-preamble-strip.test.ts" = "f15e1bbd772a64f9722dab674b5486ebf9c05919"
+"tests/unit/system-preamble-strip.test.ts" = "4ffedbc3df539b5989f7b882c61510c90628a8c6"
+
+[module.symbols]
+PreambleStripper = "red_routerd::messages_client_translation::preamble::Filter"
+createDirectivePreambleStripper = "red_routerd::messages_client_translation::preamble::Filter::new"
+createSystemPreambleStripper = "red_routerd::messages_client_translation::preamble::Filter::new"
+
+[[module]]
+ts = "open-sse/utils/dsmlToolCalls.ts"
+status = "ported"
+rust = "messages_client_translation/dsml.rs"
+module = "red_routerd::messages_client_translation::dsml"
+ported_at = "2026-12-12T01:56:53Z"
+ts_base = "76df1761d065c0d3f9c331fafa032c3603b4056f"
+tests = ["tests/unit/dsml-tool-calls.test.ts"]
+notes = "The streaming scanner returns (text, Vec<TextToolCall>) and retains holdback internally. Scanner::passthrough replaces the standalone detection heuristic with a fragment-safe fast path. Whole answers use the same decoder in Messages."
+
+[module.ts_blobs]
+"open-sse/utils/dsmlToolCalls.ts" = "244b71ea8e4d939cf8aca06a062318b19857b7a3"
+"tests/unit/dsml-tool-calls.test.ts" = "6c338b1050c714ed93e372d3327f3a2546f65126"
+
+[module.symbols]
+DsmlToolCall = "-"
+ParseDsmlResult = "-"
+hasDsmlToolCalls = "-"
+parseDsmlToolCalls = "red_routerd::messages_client_translation::dsml::Scanner::push"
+
+[[module]]
 ts = "open-sse/utils/errorPathRedaction.ts"
 status = "ported"
 rust = "error_path_redaction.rs"
@@ -555,6 +598,24 @@ notes = "A missing or non-string base URL is None; trim drops whitespace and a b
 [module.symbols]
 normalizeBaseUrl = "red_routerd::url_sanitize::normalize_base_url"
 stripTrailingSlashes = "red_routerd::url_sanitize::strip_trailing_slashes"
+
+[[module]]
+ts = "src/app/api/quota/keys/[id]/models/route.ts"
+status = "ported"
+rust = "control_plane.rs"
+module = "red_routerd::control_plane"
+ported_at = "2026-12-12T03:11:27Z"
+ts_base = "76df1761d065c0d3f9c331fafa032c3603b4056f"
+test_provenance = ["tests/unit/quota-key-models-route.test.ts"]
+notes = "The handler in control_plane.rs delegates to the quota_share scope and shared listing. Axum has no Next dynamic cache flag. Instance admin only. Derives authorized virtual IDs using the same runtime model listing as /v1/models. Disabled/ordinary keys see an empty list. Failures to read policy or catalog return a sanitized 503. HTTP checks in tests/cases/quota_pools.rs."
+
+[module.ts_blobs]
+"src/app/api/quota/keys/[id]/models/route.ts" = "4c2435bde17b44c9cb19534989dc2cece8eacb83"
+"tests/unit/quota-key-models-route.test.ts" = "e1303de998445d5d083bb2e3e22e99ec9fb9aa3d"
+
+[module.symbols]
+GET = "red_routerd::control_plane::key_models_route"
+dynamic = "-"
 
 [[module]]
 ts = "src/app/api/v1/models/catalogCapabilities.ts"

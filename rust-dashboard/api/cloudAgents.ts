@@ -1,4 +1,4 @@
-import { rustAdminFetch } from "./browserClient";
+import { rustManagementJson as request } from "./browserClient";
 
 export const CLOUD_AGENT_PROVIDERS = [
   { id: "jules", name: "Jules" },
@@ -50,16 +50,6 @@ export interface NewCloudAgentTask {
   prompt: string;
   source: { repoName: string; repoUrl: string; branch?: string };
   options?: { autoCreatePr?: boolean; planApprovalRequired?: boolean };
-}
-
-async function request(path: string, init?: RequestInit): Promise<unknown> {
-  const response = await rustAdminFetch(path, init);
-  const body = await response.json().catch(() => null);
-  if (!response.ok)
-    throw new Error(
-      body?.error?.message || body?.error || body?.message || `Request failed (${response.status})`
-    );
-  return body;
 }
 
 const post = (value: unknown): RequestInit => ({

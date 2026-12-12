@@ -346,3 +346,142 @@ async fn custom_video_models_and_video_combos_generate() {
     provider_task.abort();
     database.close().await.unwrap();
 }
+
+// A key cannot escape a cooldown through an ungranted account of the same
+// provider. An unrelated key must not learn that a restricted account exists.
+#[tokio::test]
+async fn media_cooldowns_preserve_connection_grants_and_retry_after() {
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("media-cooldown.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, true)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let put = |path: &str, body: serde_json::Value| {
+        let request = client
+            .put(format!("{base}/api/admin/{path}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&body);
+        async move { request.send().await.unwrap().status() }
+    };
+    assert_eq!(put("provider-nodes/media-node",serde_json::json!({
+        "name":"Media", "prefix":"media-gw", "protocol":"openai","base_url":"http://127.0.0.1:9/v1"
+    })).await,StatusCode::OK);
+    for suffix in ["cold", "free"] {
+        assert_eq!(
+            put(
+                &format!("providers/custom-{suffix}"),
+                serde_json::json!({
+                    "node_id":"media-node", "api_key":format!("custom-{suffix}-secret")
+                })
+            )
+            .await,
+            StatusCode::OK
+        );
+        assert_eq!(put(&format!("providers/fal-{suffix}"),serde_json::json!({
+            "provider":"fal-ai","upstream_url":"http://127.0.0.1:9/fal","api_key":format!("fal-{suffix}-secret")
+        })).await,StatusCode::OK);
+    }
+    assert_eq!(put("providers/elsewhere",serde_json::json!({
+        "provider":"openai", "api_key":"unrelated-secret","upstream_url":"http://127.0.0.1:9/v1/chat/completions"
+    })).await,StatusCode::OK);
+    assert_eq!(client.post(format!("{base}/api/admin/provider-models")).bearer_auth(ADMIN_KEY)
+        .json(&serde_json::json!({"provider":"media-gw","metadata":{"id":"clip"},"supported_endpoints":["videos"]}))
+        .send().await.unwrap().status(),StatusCode::OK);
+
+    let limited = "media-limited-key-1234567890123456789012";
+    let unrelated = "media-unrelated-key-12345678901234567890";
+    for (name, key, grants) in [
+        (
+            "limited",
+            limited,
+            serde_json::json!(["custom-cold", "fal-cold"]),
+        ),
+        ("unrelated", unrelated, serde_json::json!(["elsewhere"])),
+    ] {
+        assert_eq!(
+            put(
+                &format!("client-keys/{name}"),
+                serde_json::json!({
+                    "label":name, "api_key":key, "allowed_provider_ids":grants
+                })
+            )
+            .await,
+            StatusCode::OK
+        );
+    }
+    gateway_task.abort();
+
+    // Load an existing cooldown, exactly like a second router replica.
+    let pool = sqlx::SqlitePool::connect(&url).await.unwrap();
+    let until = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        + 3_600_000;
+    for id in ["custom-cold", "fal-cold"] {
+        sqlx::query("INSERT INTO redrouter_provider_availability (provider_id,cooldown_until_unix_ms,backoff_level,last_status,model_lockouts_json,revision) VALUES (?, ?,1,429,'[]',1) ON CONFLICT (provider_id) DO UPDATE SET cooldown_until_unix_ms=excluded.cooldown_until_unix_ms,backoff_level=1,last_status=429")
+            .bind(id).bind(i64::try_from(until).unwrap()).execute(&pool).await.unwrap();
+    }
+    pool.close().await;
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, true)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    for (path, model, provider, missing) in [
+        ("videos/generations", "media-gw/clip", "media-gw", 400),
+        ("images/edits", "media-node/edit", "media-node", 400),
+        ("videos/generations", "veo3.1/lite", "fal-ai", 400),
+        ("music/generations", "ace-step", "fal-ai", 400),
+        ("images/edits", "fal-ai/fal-ai/flux-2-flex", "fal-ai", 401),
+    ] {
+        let mut payload = serde_json::json!({"model":model,"prompt":"dawn"});
+        if path == "images/edits" {
+            payload["image"] = serde_json::json!("data:image/png;base64,AQID");
+        }
+        for (key, expected) in [(limited, 429), (unrelated, missing)] {
+            let response = client
+                .post(format!("{base}/v1/{path}"))
+                .bearer_auth(key)
+                .json(&payload)
+                .send()
+                .await
+                .unwrap();
+            let status = response.status().as_u16();
+            let retry = response
+                .headers()
+                .get("retry-after")
+                .map(|v| v.to_str().unwrap().parse::<u64>().unwrap());
+            let body: serde_json::Value = response.json().await.unwrap();
+            assert_eq!(status, expected, "{path} {model}: {body}");
+            if key == limited {
+                assert!(retry.is_some_and(|s| s > 0));
+                assert_eq!(body["error"]["retry_after"].as_u64(), retry);
+                assert!(body["error"]["reset_at"].is_string());
+                assert!(
+                    body["error"]["message"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with(&format!(
+                            "[{provider}] All accounts rate limited (reset after "
+                        )),
+                    "{model}: {body}"
+                );
+            } else {
+                assert!(retry.is_none());
+                assert!(
+                    body["error"]["message"]
+                        .as_str()
+                        .unwrap()
+                        .starts_with("No credentials for"),
+                    "{body}"
+                );
+            }
+        }
+    }
+    gateway_task.abort();
+    database.close().await.unwrap();
+}

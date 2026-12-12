@@ -218,6 +218,15 @@ async fn staged_vertex_service_account_mints_its_bearer_and_serves_gemini() {
                     let path = uri.path().to_owned();
                     let logged = body.clone();
                     observed.lock().unwrap().push((uri.to_string(), headers, body));
+                    if path.ends_with("/lyria-002:predict") {
+                        return Json(serde_json::json!({"predictions":[{"bytesBase64Encoded":"d2F2"}]}));
+                    }
+                    if path.ends_with("/veo-3.0-generate-001:predictLongRunning") {
+                        return Json(serde_json::json!({"name":"projects/sa-project/operations/movie"}));
+                    }
+                    if path.ends_with("/veo-3.0-generate-001:fetchPredictOperation") {
+                        return Json(serde_json::json!({"done":true,"response":{"videos":[{"bytesBase64Encoded":"bXA0"}]}}));
+                    }
                     // rawPredict answers one Messages JSON body even for a stream.
                     if path.ends_with(":rawPredict") {
                         return Json(serde_json::json!({
@@ -353,7 +362,16 @@ async fn staged_vertex_service_account_mints_its_bearer_and_serves_gemini() {
     let response = client
         .post(format!("{base}/v1/chat/completions"))
         .bearer_auth(CLIENT_KEY)
-        .json(&serde_json::json!({"model":"vertex-claude","stream":true,"max_tokens":64,"messages":[{"role":"user","content":"hi"}]}))
+        .json(&serde_json::json!({
+            "model":"vertex-claude","stream":true,"max_tokens":64,
+            "messages":[
+                {"role":"system","content":"Be brief"},
+                {"role":"user","content":"hi"},
+                {"role":"assistant","content":"hello"},
+                {"role":"user","content":"hi again"}
+            ],
+            "tools":[{"type":"function","function":{"name":"clock","parameters":{"type":"object"}}}]
+        }))
         .send()
         .await
         .unwrap();
@@ -491,8 +509,44 @@ async fn staged_vertex_service_account_mints_its_bearer_and_serves_gemini() {
         "{text}"
     );
     assert_eq!(answer["usage"]["total_tokens"], 7, "{text}");
+    // Both generation routes share the chat account's minted bearer. Veo
+    // submits only once and polls the same regional publisher endpoint.
+    for (path, model, data) in [
+        (
+            "music",
+            "lyria-002",
+            serde_json::json!([{"format":"wav","b64_json":"d2F2"}]),
+        ),
+        (
+            "videos",
+            "vertex/veo-3.0-generate-001",
+            serde_json::json!([{"format":"mp4","b64_json":"bXA0"}]),
+        ),
+    ] {
+        let response = client
+            .post(format!("{base}/v1/{path}/generations"))
+            .bearer_auth(CLIENT_KEY)
+            .json(&serde_json::json!({"model":model,"prompt":"waves","duration":6,"seed":0}))
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        let body: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{model}: {body}");
+        assert_eq!(body["data"], data, "{model}: {body}");
+    }
+    assert_eq!(mints.load(Ordering::SeqCst), 1);
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 7);
+    assert_eq!(requests.len(), 10);
+    for ((uri, headers, body), (action, payload)) in requests[7..].iter().zip([
+        ("lyria-002:predict",serde_json::json!({"instances":[{"prompt":"waves","seed":0}],"parameters":{}})),
+        ("veo-3.0-generate-001:predictLongRunning",serde_json::json!({"instances":[{"prompt":"waves"}],"parameters":{"sampleCount":1,"durationSeconds":6}})),
+        ("veo-3.0-generate-001:fetchPredictOperation",serde_json::json!({"operationName":"projects/sa-project/operations/movie"})),
+    ]) {
+        assert_eq!(uri, &format!("/v1/projects/sa-project/locations/europe-west4/publishers/google/models/{action}"));
+        assert_eq!(headers[header::AUTHORIZATION], "Bearer ya29.minted");
+        assert_eq!(body, &payload);
+    }
     let (uri, headers, body) = &requests[6];
     assert_eq!(
         uri,
@@ -540,6 +594,23 @@ sunny
     assert_eq!(headers[header::AUTHORIZATION], "Bearer ya29.minted");
     assert_eq!(body["anthropic_version"], "vertex-2023-10-16");
     assert!(body.get("model").is_none(), "{body}");
+    // Opus 4.5 accepts an explicit hour. The translator still uses Vertex's
+    // implicit lifetime, independently of the old-model executor downgrade.
+    for pointer in [
+        "/system/0/cache_control",
+        "/tools/0/cache_control",
+        "/messages/0/content/0/cache_control",
+        "/messages/1/content/0/cache_control",
+    ] {
+        assert_eq!(
+            body.pointer(pointer),
+            Some(&serde_json::json!({"type":"ephemeral"})),
+            "{pointer}: {body}"
+        );
+    }
+    assert!(body
+        .pointer("/messages/2/content/0/cache_control")
+        .is_none());
     let (uri, _, body) = &requests[2];
     assert_eq!(
         uri,

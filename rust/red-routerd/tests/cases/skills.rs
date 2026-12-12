@@ -6,7 +6,18 @@ async fn skills_are_installed_listed_switched_and_deleted() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("skills.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    exercise_skills_dashboard(Backend::Sqlite, &url).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_dashboard_skills() {
+    let (backend, url) = disposable_dashboard_backend();
+    exercise_skills_dashboard(backend, &url).await;
+}
+
+async fn exercise_skills_dashboard(backend: Backend, url: &str) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
     let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
         .await
         .unwrap();

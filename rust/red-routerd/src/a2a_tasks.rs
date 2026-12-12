@@ -1,15 +1,14 @@
 //! The A2A task store and routes (legacy `src/lib/a2a/taskManager.ts`,
 //! `taskExecution.ts`, `src/lib/db/a2aTasks.ts`, `src/app/a2a/route.ts`, the
-//! `/api/a2a/*` routes and the Agent Card routes), on the SQLite store like
-//! the request log.
+//! `/api/a2a/*` routes and the Agent Card routes).
 //!
 //! Tasks are durable: the legacy kept live tasks in process memory and
 //! mirrored them to `a2a_tasks`/`a2a_task_events`; here the store is the
 //! only copy, so a task stays readable by id after its five-minute lifetime
 //! and across restarts. A task that is still `submitted` or `working` past
 //! its lifetime fails (`Task expired` when read, `TTL expired` by the
-//! minute sweep), and the first sweep after a start fails the tasks the
-//! previous process left unfinished (`Interrupted by a restart`). History
+//! minute sweep). Only on standalone SQLite does the first sweep fail the
+//! tasks a previous process left unfinished (`Interrupted by a restart`). History
 //! older than `OMNIROUTE_A2A_HISTORY_RETENTION_DAYS` (default 30) is purged
 //! once a day.
 //!
@@ -30,10 +29,9 @@
 //! leave alone, and serves the delegation of `POST /api/a2a/tasks`.
 use super::*;
 use crate::a2a::{self, Message, SkillResult};
+use crate::usage_store::UsageRow;
 use axum::body::{Body, Bytes};
 use serde_json::{json, Value};
-use sqlx::any::AnyRow;
-use sqlx::AnyPool;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -46,6 +44,21 @@ pub(crate) const CREATE_TASKS_STATE_INDEX: &str =
     "CREATE INDEX IF NOT EXISTS redrouter_a2a_tasks_state ON redrouter_a2a_tasks (state)";
 pub(crate) const CREATE_EVENTS: &str = "CREATE TABLE IF NOT EXISTS redrouter_a2a_task_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, event_type TEXT NOT NULL, data_json TEXT, created_at TEXT NOT NULL)";
 pub(crate) const CREATE_EVENTS_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_a2a_task_events_task ON redrouter_a2a_task_events (task_id, seq)";
+
+/// SQLite keeps its original AUTOINCREMENT sequence for existing imports.
+/// The shared stores serialize events per task and assign their own sequence.
+pub(crate) const PORTABLE_SCHEMA: &[&str] = &[
+    CREATE_TASKS,
+    CREATE_TASKS_CREATED_INDEX,
+    CREATE_TASKS_STATE_INDEX,
+    "CREATE TABLE IF NOT EXISTS redrouter_a2a_task_events (event_id TEXT PRIMARY KEY, seq BIGINT NOT NULL, task_id TEXT NOT NULL, event_type TEXT NOT NULL, data_json TEXT, created_at TEXT NOT NULL)",
+    CREATE_EVENTS_INDEX,
+    super::cloud_agents_api::CREATE_TASKS,
+    super::cloud_agents_api::CREATE_TASKS_INDEX,
+    super::cloud_agents_api::CREATE_CREDENTIALS,
+    super::conductor_api::CREATE_STATE,
+    super::plugins_api::CREATE,
+];
 
 const COLUMNS: &str = "id, state, skill_id, input_json, output_json, metadata_json, api_key_id, created_at, updated_at, completed_at, expires_at";
 /// The owner of the environment client key.
@@ -90,26 +103,26 @@ fn parse_json(raw: Option<String>) -> Option<Value> {
     raw.and_then(|text| serde_json::from_str(&text).ok())
 }
 
-fn read_row(row: &AnyRow) -> Result<Task, &'static str> {
+fn read_row(row: &UsageRow) -> Result<Task, &'static str> {
     let invalid = |_| "cannot read A2A task";
-    let skill: String = row.try_get("skill_id").map_err(invalid)?;
+    let skill: String = row.get("skill_id").map_err(invalid)?;
     Ok(Task {
-        id: row.try_get("id").map_err(invalid)?,
-        state: row.try_get("state").map_err(invalid)?,
-        input: parse_json(row.try_get("input_json").map_err(invalid)?)
+        id: row.get("id").map_err(invalid)?,
+        state: row.get("state").map_err(invalid)?,
+        input: parse_json(row.get("input_json").map_err(invalid)?)
             .unwrap_or_else(|| json!({"skill": skill, "messages": []})),
         skill,
-        artifacts: parse_json(row.try_get("output_json").map_err(invalid)?)
+        artifacts: parse_json(row.get("output_json").map_err(invalid)?)
             .filter(Value::is_array)
             .unwrap_or_else(|| json!([])),
-        metadata: parse_json(row.try_get("metadata_json").map_err(invalid)?)
+        metadata: parse_json(row.get("metadata_json").map_err(invalid)?)
             .filter(Value::is_object)
             .unwrap_or_else(|| json!({})),
-        owner: row.try_get("api_key_id").map_err(invalid)?,
-        created_at: row.try_get("created_at").map_err(invalid)?,
-        updated_at: row.try_get("updated_at").map_err(invalid)?,
-        completed_at: row.try_get("completed_at").map_err(invalid)?,
-        expires_at: row.try_get("expires_at").map_err(invalid)?,
+        owner: row.get("api_key_id").map_err(invalid)?,
+        created_at: row.get("created_at").map_err(invalid)?,
+        updated_at: row.get("updated_at").map_err(invalid)?,
+        completed_at: row.get("completed_at").map_err(invalid)?,
+        expires_at: row.get("expires_at").map_err(invalid)?,
     })
 }
 
@@ -257,18 +270,21 @@ impl Filter {
         let mut clauses = Vec::new();
         let mut params = Vec::new();
         for (clause, value) in [
-            ("state = ?", &self.state),
-            ("skill_id = ?", &self.skill),
-            ("created_at >= ?", &self.from),
-            ("created_at <= ?", &self.to),
+            ("state =", &self.state),
+            ("skill_id =", &self.skill),
+            ("created_at >=", &self.from),
+            ("created_at <=", &self.to),
         ] {
             if let Some(value) = value {
-                clauses.push(clause.to_owned());
+                clauses.push(format!("{clause} ${}", params.len() + 1));
                 params.push(value.clone());
             }
         }
         if let Some(owner) = &self.owner {
-            clauses.push("(api_key_id IS NULL OR api_key_id = ?)".to_owned());
+            clauses.push(format!(
+                "(api_key_id IS NULL OR api_key_id = ${})",
+                params.len() + 1
+            ));
             params.push(owner.clone());
         }
         let sql = if clauses.is_empty() {
@@ -281,17 +297,45 @@ impl Filter {
 }
 
 impl ControlPlane {
-    pub(crate) async fn a2a_pool(&self) -> Result<&AnyPool, &'static str> {
-        // Like the request log, A2A tasks live on the SQLite store.
-        if self.0.native_usage.read().await.is_none() {
-            return Err("A2A storage unavailable");
-        }
-        self.0.database.sql_pool().ok_or("A2A storage unavailable")
+    pub(super) async fn agent_session(&self) -> Result<UsageSession, &'static str> {
+        UsageSession::read(&self.0.database)
+            .await
+            .map_err(|_| "Agent storage unavailable")
     }
 
     /// Whether the A2A endpoints run tasks (legacy `a2aEnabled`).
     pub(crate) async fn a2a_enabled(&self) -> bool {
         self.0.global_settings.read().await.a2a_enabled()
+    }
+
+    // Called inside the same task-scoped transaction as the state change.
+    async fn write_a2a_event(
+        db: &mut UsageSession,
+        task_id: &str,
+        event_type: &str,
+        data: Option<String>,
+    ) -> Result<(), &'static str> {
+        let insert = if db.dialect() == UsageDialect::Sqlite {
+            UsageQuery::dashboard("INSERT INTO redrouter_a2a_task_events (task_id,event_type,data_json,created_at) VALUES ($1,$2,$3,$4)")
+        } else {
+            let previous = UsageQuery::dashboard("SELECT seq FROM redrouter_a2a_task_events WHERE task_id = $1 ORDER BY seq DESC LIMIT 1")
+                .bind(task_id).fetch_optional(db).await?
+                .map(|row| row.get::<i64>("seq")).transpose()?.unwrap_or(0);
+            let seq = previous
+                .checked_add(1)
+                .ok_or("A2A event sequence exhausted")?;
+            UsageQuery::dashboard("INSERT INTO redrouter_a2a_task_events (event_id, seq, task_id, event_type, data_json, created_at) VALUES ($1,$2,$3,$4,$5,$6)")
+                .bind(format!("{task_id}:{seq}")).bind(seq)
+        };
+        insert
+            .bind(task_id)
+            .bind(event_type)
+            .bind(data)
+            .bind(now_iso())
+            .execute(db)
+            .await
+            .map(|_| ())
+            .map_err(|_| "cannot write A2A task event")
     }
 
     async fn append_a2a_event(
@@ -300,30 +344,26 @@ impl ControlPlane {
         event_type: &str,
         data: Option<String>,
     ) -> Result<(), &'static str> {
-        sqlx::query("INSERT INTO redrouter_a2a_task_events (task_id, event_type, data_json, created_at) VALUES (?, ?, ?, ?)")
-            .bind(task_id)
-            .bind(event_type)
-            .bind(data)
-            .bind(now_iso())
-            .execute(self.a2a_pool().await?)
-            .await
-            .map(|_| ())
-            .map_err(|_| "cannot write A2A task event")
+        let scope = format!("a2a:{task_id}");
+        usage_transaction!(&self.0.database, &scope, async |db| {
+            Self::write_a2a_event(db, task_id, event_type, data).await
+        })
+        .await
     }
 
     async fn a2a_events(&self, task_id: &str) -> Result<Vec<Event>, &'static str> {
-        let rows = sqlx::query("SELECT event_type, data_json, created_at FROM redrouter_a2a_task_events WHERE task_id = ? ORDER BY seq")
+        let rows = UsageQuery::dashboard("SELECT event_type, data_json, created_at FROM redrouter_a2a_task_events WHERE task_id = $1 ORDER BY seq")
             .bind(task_id)
-            .fetch_all(self.a2a_pool().await?)
+            .fetch_all(&mut self.agent_session().await?)
             .await
             .map_err(|_| "cannot read A2A task events")?;
         rows.iter()
             .map(|row| {
                 let invalid = |_| "cannot read A2A task events";
                 Ok(Event {
-                    event_type: row.try_get("event_type").map_err(invalid)?,
-                    data: row.try_get("data_json").map_err(invalid)?,
-                    created_at: row.try_get("created_at").map_err(invalid)?,
+                    event_type: row.get("event_type").map_err(invalid)?,
+                    data: row.get("data_json").map_err(invalid)?,
+                    created_at: row.get("created_at").map_err(invalid)?,
                 })
             })
             .collect()
@@ -360,36 +400,38 @@ impl ControlPlane {
             completed_at: None,
             expires_at: memories::iso(now + a2a::TASK_TTL_MS).ok_or("cannot read the clock")?,
         };
-        sqlx::query(&format!(
-            "INSERT INTO redrouter_a2a_tasks ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        ))
-        .bind(&task.id)
-        .bind(&task.state)
-        .bind(&task.skill)
-        .bind(task.input.to_string())
-        .bind(None::<String>)
-        .bind(task.metadata.to_string())
-        .bind(&task.owner)
-        .bind(&task.created_at)
-        .bind(&task.updated_at)
-        .bind(None::<String>)
-        .bind(&task.expires_at)
-        .execute(self.a2a_pool().await?)
-        .await
-        .map_err(|_| "cannot write A2A task")?;
-        self.append_a2a_event(&task.id, "state:submitted", None)
-            .await?;
+        let scope = format!("a2a:{}", task.id);
+        usage_transaction!(&self.0.database, &scope, async |db| {
+            UsageQuery::dashboard(format!(
+                "INSERT INTO redrouter_a2a_tasks ({COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)"
+            ))
+            .bind(&task.id)
+            .bind(&task.state)
+            .bind(&task.skill)
+            .bind(task.input.to_string())
+            .bind(None::<String>)
+            .bind(task.metadata.to_string())
+            .bind(task.owner.as_deref())
+            .bind(&task.created_at)
+            .bind(&task.updated_at)
+            .bind(None::<String>)
+            .bind(&task.expires_at)
+            .execute(db)
+            .await
+            .map_err(|_| "cannot write A2A task")?;
+            Self::write_a2a_event(db, &task.id, "state:submitted", None).await
+        }).await?;
         broadcast(&task.id, "submitted");
         Ok(task)
     }
 
     /// A stored task by id, whoever owns it.
     pub(crate) async fn a2a_task(&self, id: &str) -> Result<Option<Task>, &'static str> {
-        sqlx::query(&format!(
-            "SELECT {COLUMNS} FROM redrouter_a2a_tasks WHERE id = ?"
+        UsageQuery::dashboard(format!(
+            "SELECT {COLUMNS} FROM redrouter_a2a_tasks WHERE id = $1"
         ))
         .bind(id)
-        .fetch_optional(self.a2a_pool().await?)
+        .fetch_optional(&mut self.agent_session().await?)
         .await
         .map_err(|_| "cannot read A2A task")?
         .as_ref()
@@ -404,16 +446,45 @@ impl ControlPlane {
         &self,
         conductor_id: &str,
     ) -> Result<Option<Task>, &'static str> {
-        sqlx::query(&format!(
-            "SELECT {COLUMNS} FROM redrouter_a2a_tasks WHERE skill_id = 'conductor' AND COALESCE(CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.conductor.task_id') END, CASE WHEN json_valid(input_json) THEN json_extract(input_json, '$.metadata.conductor.task_id') END) = ? ORDER BY created_at DESC LIMIT 1"
-        ))
-        .bind(conductor_id)
-        .fetch_optional(self.a2a_pool().await?)
-        .await
-        .map_err(|_| "cannot read A2A task")?
-        .as_ref()
-        .map(read_row)
-        .transpose()
+        let mut db = self.agent_session().await?;
+        if db.dialect() == UsageDialect::Sqlite {
+            // Preserve the existing JSON1 fast path for standalone imports.
+            return UsageQuery::dashboard(format!(
+                "SELECT {COLUMNS} FROM redrouter_a2a_tasks WHERE skill_id = 'conductor' AND COALESCE(CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.conductor.task_id') END, CASE WHEN json_valid(input_json) THEN json_extract(input_json, '$.metadata.conductor.task_id') END) = $1 ORDER BY created_at DESC, id DESC LIMIT 1"
+            ))
+            .bind(conductor_id)
+            .fetch_optional(&mut db)
+            .await
+            .map_err(|_| "cannot read A2A task")?
+            .as_ref()
+            .map(read_row)
+            .transpose();
+        }
+        // Metadata is stored as text to remain readable after cutover, even
+        // if an older row contains malformed JSON. Walk bounded pages of
+        // Conductor tasks until the newest matching hub id is found.
+        let mut offset = 0_i64;
+        loop {
+            let rows = UsageQuery::dashboard(format!("SELECT {COLUMNS} FROM redrouter_a2a_tasks WHERE skill_id = 'conductor' ORDER BY created_at DESC, id DESC LIMIT 128 OFFSET {offset}"))
+                .fetch_all(&mut db).await.map_err(|_| "cannot read A2A task")?;
+            for row in &rows {
+                let task = read_row(row)?;
+                if task
+                    .metadata
+                    .pointer("/conductor/task_id")
+                    .filter(|id| !id.is_null())
+                    .or_else(|| task.input.pointer("/metadata/conductor/task_id"))
+                    .and_then(Value::as_str)
+                    == Some(conductor_id)
+                {
+                    return Ok(Some(task));
+                }
+            }
+            if rows.len() < 128 {
+                return Ok(None);
+            }
+            offset += 128;
+        }
     }
 
     /// Legacy `updateTask`: move a task along the state machine, appending
@@ -425,7 +496,6 @@ impl ControlPlane {
         artifacts: Option<&Value>,
         message: Option<&str>,
     ) -> Result<Task, TransitionError> {
-        let pool = self.a2a_pool().await.map_err(TransitionError::Storage)?;
         let Some(mut task) = self.a2a_task(id).await.map_err(TransitionError::Storage)? else {
             return Err(TransitionError::NotFound);
         };
@@ -448,18 +518,18 @@ impl ControlPlane {
             .is_some_and(|stored| !stored.is_empty())
             .then(|| task.artifacts.to_string());
         // The state guard makes concurrent transitions race safely.
-        let updated = sqlx::query("UPDATE redrouter_a2a_tasks SET state = ?, output_json = ?, metadata_json = ?, updated_at = ?, completed_at = ? WHERE id = ? AND state = ?")
-            .bind(&task.state)
-            .bind(output)
-            .bind(task.metadata.to_string())
-            .bind(&task.updated_at)
-            .bind(&task.completed_at)
-            .bind(id)
-            .bind(&from)
-            .execute(pool)
-            .await
-            .map_err(|_| TransitionError::Storage("cannot write A2A task"))?;
-        if updated.rows_affected() == 0 {
+        let data = message.map(|message| json!({"message": message}).to_string());
+        let scope = format!("a2a:{id}");
+        let updated = usage_transaction!(&self.0.database, &scope, async |db| {
+            let affected = UsageQuery::dashboard("UPDATE redrouter_a2a_tasks SET state = $1, output_json = $2, updated_at = $3, completed_at = $4 WHERE id = $5 AND state = $6")
+                .bind(&task.state).bind(output).bind(&task.updated_at)
+                .bind(task.completed_at.as_deref()).bind(id).bind(&from)
+                .execute(db).await.map_err(|_| "cannot write A2A task")?;
+            if affected == 0 { return Ok(false); }
+            Self::write_a2a_event(db, id, &format!("state:{to}"), data).await?;
+            Ok(true)
+        }).await.map_err(TransitionError::Storage)?;
+        if !updated {
             let current = self
                 .a2a_task(id)
                 .await
@@ -469,19 +539,15 @@ impl ControlPlane {
                 "Invalid transition: {current} → {to}"
             )));
         }
-        let data = message.map(|message| json!({"message": message}).to_string());
-        self.append_a2a_event(id, &format!("state:{to}"), data)
-            .await
-            .map_err(TransitionError::Storage)?;
         broadcast(id, to);
         Ok(task)
     }
 
     pub(crate) async fn store_a2a_metadata(&self, task: &Task) -> Result<(), &'static str> {
-        sqlx::query("UPDATE redrouter_a2a_tasks SET metadata_json = ? WHERE id = ?")
+        UsageQuery::dashboard("UPDATE redrouter_a2a_tasks SET metadata_json = $1 WHERE id = $2")
             .bind(task.metadata.to_string())
             .bind(&task.id)
-            .execute(self.a2a_pool().await?)
+            .execute(&mut self.agent_session().await?)
             .await
             .map(|_| ())
             .map_err(|_| "cannot write A2A task")
@@ -523,28 +589,23 @@ impl ControlPlane {
         limit: i64,
         offset: i64,
     ) -> Result<(Vec<Task>, i64), &'static str> {
-        let pool = self.a2a_pool().await?;
+        let mut db = self.agent_session().await?;
         let (clause, params) = filter.sql();
-        let count_sql = format!("SELECT COUNT(*) FROM redrouter_a2a_tasks{clause}");
-        let mut count = sqlx::query_scalar::<_, i64>(&count_sql);
-        for param in &params {
-            count = count.bind(param);
-        }
-        let total = count
-            .fetch_one(pool)
-            .await
-            .map_err(|_| "cannot read A2A tasks")?;
-        let sql = format!(
-            "SELECT {COLUMNS} FROM redrouter_a2a_tasks{clause} ORDER BY created_at DESC LIMIT ? OFFSET ?"
-        );
-        let mut page = sqlx::query(&sql);
-        for param in &params {
+        let mut count = UsageQuery::dashboard(format!(
+            "SELECT COUNT(*) AS total FROM redrouter_a2a_tasks{clause}"
+        ));
+        let mut page = UsageQuery::dashboard(format!("SELECT {COLUMNS} FROM redrouter_a2a_tasks{clause} ORDER BY created_at DESC, id DESC LIMIT {limit} OFFSET {offset}"));
+        for param in params {
+            count = count.bind(&param);
             page = page.bind(param);
         }
+        let total = count
+            .fetch_one(&mut db)
+            .await
+            .map_err(|_| "cannot read A2A tasks")?
+            .get::<i64>("total")?;
         let rows = page
-            .bind(limit)
-            .bind(offset)
-            .fetch_all(pool)
+            .fetch_all(&mut db)
             .await
             .map_err(|_| "cannot read A2A tasks")?;
         let tasks = rows.iter().map(read_row).collect::<Result<Vec<_>, _>>()?;
@@ -552,28 +613,40 @@ impl ControlPlane {
     }
 
     async fn a2a_stats(&self) -> Result<Stats, &'static str> {
-        let pool = self.a2a_pool().await?;
+        let mut db = self.agent_session().await?;
         let mut counts: BTreeMap<String, i64> = a2a::STATES
             .iter()
             .map(|state| ((*state).to_owned(), 0))
             .collect();
-        let rows =
-            sqlx::query("SELECT state, COUNT(*) AS count FROM redrouter_a2a_tasks GROUP BY state")
-                .fetch_all(pool)
-                .await
-                .map_err(|_| "cannot read A2A tasks")?;
+        let rows = UsageQuery::dashboard(
+            "SELECT state, COUNT(*) AS task_count FROM redrouter_a2a_tasks GROUP BY state",
+        )
+        .fetch_all(&mut db)
+        .await
+        .map_err(|_| "cannot read A2A tasks")?;
         let mut total = 0;
         for row in rows {
-            let state: String = row.try_get("state").map_err(|_| "cannot read A2A tasks")?;
-            let count: i64 = row.try_get("count").map_err(|_| "cannot read A2A tasks")?;
+            let state: String = row.get("state").map_err(|_| "cannot read A2A tasks")?;
+            // RedWire can return the expression name for a grouped count
+            // even though the SELECT names its result column task_count.
+            let count: i64 = row
+                .get("task_count")
+                .or_else(|error| match db.dialect() {
+                    UsageDialect::Red => row.get("COUNT(*)"),
+                    _ => Err(error),
+                })
+                .map_err(|_| "cannot read A2A tasks")?;
             total += count;
             *counts.entry(state).or_default() += count;
         }
-        let last_task_at: Option<String> =
-            sqlx::query_scalar("SELECT MAX(updated_at) FROM redrouter_a2a_tasks")
-                .fetch_one(pool)
-                .await
-                .map_err(|_| "cannot read A2A tasks")?;
+        let last_task_at = UsageQuery::dashboard(
+            "SELECT updated_at FROM redrouter_a2a_tasks ORDER BY updated_at DESC LIMIT 1",
+        )
+        .fetch_optional(&mut db)
+        .await
+        .map_err(|_| "cannot read A2A tasks")?
+        .map(|row| row.get::<String>("updated_at"))
+        .transpose()?;
         Ok(Stats {
             counts,
             total,
@@ -583,19 +656,17 @@ impl ControlPlane {
 
     /// Fail every unfinished task that matches `clause` (one bind: a time).
     async fn fail_unfinished(&self, clause: &str, bound: &str, message: &str) {
-        let Ok(pool) = self.a2a_pool().await else {
+        let Ok(mut db) = self.agent_session().await else {
             return;
         };
-        let Ok(ids) = sqlx::query_scalar::<_, String>(&format!(
+        let Ok(rows) = UsageQuery::dashboard(format!(
             "SELECT id FROM redrouter_a2a_tasks WHERE state IN ('submitted', 'working') AND skill_id <> 'conductor' AND {clause}"
-        ))
-        .bind(bound)
-        .fetch_all(pool)
-        .await
-        else {
-            return;
-        };
-        for id in ids {
+        )).bind(bound).fetch_all(&mut db).await else { return; };
+        drop(db);
+        for row in rows {
+            let Ok(id) = row.get::<String>("id") else {
+                continue;
+            };
             let _ = self
                 .transition_a2a_task(&id, "failed", None, Some(message))
                 .await;
@@ -607,24 +678,12 @@ impl ControlPlane {
     async fn purge_a2a_history(&self, retention_days: i64) -> Result<u64, &'static str> {
         let cutoff = memories::iso(memories::now_ms() - retention_days * 86_400_000)
             .ok_or("cannot read the clock")?;
-        let pool = self.a2a_pool().await?;
-        let mut transaction = pool.begin().await.map_err(|_| "cannot purge A2A history")?;
-        sqlx::query("DELETE FROM redrouter_a2a_task_events WHERE task_id IN (SELECT id FROM redrouter_a2a_tasks WHERE created_at < ?)")
-            .bind(&cutoff)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|_| "cannot purge A2A history")?;
-        let deleted = sqlx::query("DELETE FROM redrouter_a2a_tasks WHERE created_at < ?")
-            .bind(&cutoff)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|_| "cannot purge A2A history")?
-            .rows_affected();
-        transaction
-            .commit()
-            .await
-            .map_err(|_| "cannot purge A2A history")?;
-        Ok(deleted)
+        usage_transaction!(&self.0.database, "a2a:retention", async |db| {
+            UsageQuery::dashboard("DELETE FROM redrouter_a2a_task_events WHERE task_id IN (SELECT id FROM redrouter_a2a_tasks WHERE created_at < $1)")
+                .bind(&cutoff).execute(db).await.map_err(|_| "cannot purge A2A history")?;
+            UsageQuery::dashboard("DELETE FROM redrouter_a2a_tasks WHERE created_at < $1")
+                .bind(&cutoff).execute(db).await.map_err(|_| "cannot purge A2A history")
+        }).await
     }
 
     /// The A2A sweep (legacy `cleanupExpired`): first the tasks a previous
@@ -645,14 +704,21 @@ impl ControlPlane {
                     return;
                 };
                 let plane = ControlPlane(inner);
-                if first {
+                // A replica joining a shared store must not fail the other
+                // replicas' active tasks. Their TTL still applies.
+                if first
+                    && matches!(
+                        UsageDialect::of(&plane.0.database),
+                        Ok(UsageDialect::Sqlite)
+                    )
+                {
                     plane
-                        .fail_unfinished("created_at < ?", &started, "Interrupted by a restart")
+                        .fail_unfinished("created_at < $1", &started, "Interrupted by a restart")
                         .await;
-                    first = false;
                 }
+                first = false;
                 plane
-                    .fail_unfinished("expires_at < ?", &now_iso(), "TTL expired")
+                    .fail_unfinished("expires_at < $1", &now_iso(), "TTL expired")
                     .await;
                 if last_purge.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(86_400))
                 {
@@ -696,7 +762,7 @@ async fn collect_memory_hits(control: &ControlPlane, task: &Task) -> Vec<Value> 
         return Vec::new();
     };
     let recall = async {
-        let pool = control.memory_pool().await.ok()?;
+        let pool = control.memory_database().ok()?;
         let filter = memories::ListFilter {
             api_key_id: Some(owner.to_owned()),
             query: Some(query.to_owned()),
@@ -1239,15 +1305,10 @@ pub async fn agent_card_v1(State(state): State<ProxyState>, headers: HeaderMap) 
     with_fleet_skills(&state, card).await
 }
 
-fn storage_error(error: &str) -> Response {
-    let message = if error == "A2A storage unavailable" {
-        "A2A tasks require the SQLite store"
-    } else {
-        "A2A task storage unavailable"
-    };
+fn storage_error(_error: &str) -> Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
-        Json(json!({"error": message})),
+        Json(json!({"error": "A2A task storage unavailable"})),
     )
         .into_response()
 }
@@ -1637,9 +1698,23 @@ mod tests {
         .sql();
         assert_eq!(
             sql,
-            " WHERE state = ? AND (api_key_id IS NULL OR api_key_id = ?)"
+            " WHERE state = $1 AND (api_key_id IS NULL OR api_key_id = $2)"
         );
         assert_eq!(params, vec!["working".to_owned(), "k1".to_owned()]);
+        let (sql, params) = Filter {
+            state: Some("working".into()),
+            skill: Some("smart-routing".into()),
+            from: Some("2026-01-01T00:00:00Z".into()),
+            to: Some("2026-01-02T00:00:00Z".into()),
+            owner: Some("owner'with-quote".into()),
+        }
+        .sql();
+        assert_eq!(
+            sql,
+            " WHERE state = $1 AND skill_id = $2 AND created_at >= $3 AND created_at <= $4 AND (api_key_id IS NULL OR api_key_id = $5)"
+        );
+        assert_eq!(params.len(), 5);
+        assert_eq!(params[4], "owner'with-quote");
         assert_eq!(Filter::default().sql().0, "");
         assert_eq!(parse_int(Some(" 12abc"), 50), 12);
         assert_eq!(parse_int(Some("x"), 50), 50);

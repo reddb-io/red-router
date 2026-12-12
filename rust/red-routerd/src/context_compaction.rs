@@ -21,9 +21,7 @@
 //!
 //! Like the legacy passes, compaction runs when prompt compression is on
 //! and the model is not excluded, whatever the key's own opt-out, and never
-//! on a native Codex Responses passthrough. Divergence: the legacy
-//! operator-tunable `thresholdRatio` (`compression.proactiveConfig`) is not
-//! ported; the default 0.7 applies.
+//! on a native Codex Responses passthrough. The ratio is captured once per request.
 
 use crate::output_token_budget::{estimate_final_input_tokens, estimate_tokens, image_block};
 use serde_json::{json, Map, Value};
@@ -31,8 +29,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-/// Legacy `getProactiveCompressionRatio` default.
-const PROACTIVE_RATIO: f64 = 0.7;
 /// Legacy `trimToolMessages` limit, in UTF-16 code units.
 const TOOL_RESULT_MAX_CHARS: usize = 2000;
 const TRUNCATED: &str = "\n... [truncated]";
@@ -592,7 +588,7 @@ fn compress_adapted(body: &Value, target: u64, anchor: Option<&str>) -> Option<V
 
 /// The legacy `allMessages` of the proactive check: the (adapted) messages,
 /// the Gemini contents or an envelope's contents.
-fn all_messages_tokens(body: &Value) -> u64 {
+pub(crate) fn all_messages_tokens(body: &Value) -> u64 {
     let adapted = crate::compression_body::adapt(body).map(|adapted| adapted.body);
     let truthy = |value: Option<&Value>| {
         !matches!(value, None | Some(Value::Null) | Some(Value::Bool(false)))
@@ -618,13 +614,14 @@ pub(crate) fn compact_for_target(
     body: &Value,
     context_limit: u64,
     anchor: Option<&str>,
+    threshold_ratio: f64,
 ) -> Option<Value> {
     let tools = body
         .get("tools")
         .filter(|tools| tools.is_array())
         .map_or(0, |tools| estimate_tokens(Some(tools)));
     let limit = context_limit.max(1);
-    let threshold = ((limit.saturating_sub(tools)) as f64 * PROACTIVE_RATIO)
+    let threshold = ((limit.saturating_sub(tools)) as f64 * threshold_ratio)
         .floor()
         .max(1.0) as u64;
     let mut compacted = None;
@@ -751,11 +748,12 @@ mod tests {
         }
         let body = json!({"messages": messages});
         // About 2000 tokens: inside 70% of a 10000 window, above 70% of 2000.
-        assert!(compact_for_target(&body, 10_000, None).is_none());
-        let compacted = compact_for_target(&body, 2_000, Some("conversation")).unwrap();
+        assert!(compact_for_target(&body, 10_000, None, 0.7).is_none());
+        assert!(compact_for_target(&body, 10_000, None, 0.1).is_some());
+        let compacted = compact_for_target(&body, 2_000, Some("conversation"), 0.7).unwrap();
         assert!(estimate_final_input_tokens(&compacted) < 2_000);
         // The anchored cut is reused while it fits.
-        let again = compact_for_target(&body, 2_000, Some("conversation")).unwrap();
+        let again = compact_for_target(&body, 2_000, Some("conversation"), 0.7).unwrap();
         assert_eq!(again, compacted);
     }
 
@@ -767,7 +765,7 @@ mod tests {
             input.push(json!({"type": "message", "role": "assistant", "content": format!("{turn} {}", "a".repeat(400))}));
         }
         let body = json!({"model": "gpt-5", "input": input});
-        let compacted = compact_for_target(&body, 2_000, None).unwrap();
+        let compacted = compact_for_target(&body, 2_000, None, 0.7).unwrap();
         let kept = compacted["input"].as_array().unwrap();
         assert!(kept.len() < 20);
         assert!(compacted.get("messages").is_none());

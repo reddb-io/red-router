@@ -2657,8 +2657,18 @@ impl Translation {
         let Ok(event) = decode_frame(frame) else {
             return;
         };
+        // One network read may contain several events. Only the signatures
+        // captured by this event belong to its newly issued Messages ids.
+        let previous = self.state.signatures.len();
         match self.state.event(&event) {
-            Ok(chunks) => self.publish(chunks),
+            Ok(mut chunks) => {
+                if let Some(context) = self.signatures.as_mut() {
+                    let mut current = self.state.signatures.split_off(previous);
+                    context.issue_ids(&mut chunks, &mut current);
+                    self.state.signatures.append(&mut current);
+                }
+                self.publish(chunks);
+            }
             // Legacy `formatTranslatedStreamError`: the public `{error}`
             // chunk and `[DONE]`, and the stream ends.
             Err(failure) => {

@@ -1,5 +1,5 @@
 //! Music generation (legacy `/v1/music/generations` route and
-//! `handleMusicGeneration`): the `kie-music`, `fal-ai-music`,
+//! `handleMusicGeneration`): the `vertex-lyria`, `kie-music`, `fal-ai-music`,
 //! `minimax-music` and `comfyui` branches.
 //!
 //! KIE, fal and ComfyUI run on their media-only accounts; MiniMax, a chat
@@ -40,9 +40,9 @@ const REGISTRY: [(&str, &[&str]); 6] = [
     ("comfyui", &["stable-audio-open", "musicgen-medium"]),
 ];
 
-/// The providers served natively; Vertex Lyria (no native Vertex
-/// credential) and Udio (a web-session cookie) find no credentials.
-const SERVED: [&str; 4] = ["kie", "fal-ai", "minimax", "comfyui"];
+/// The non-Vertex accounts. Vertex uses the routed chat credential (OAuth
+/// bearer or Express key). Udio needs a browser session.
+const MEDIA_ACCOUNTS: [&str; 4] = ["kie", "fal-ai", "minimax", "comfyui"];
 
 /// Legacy `parseMusicModel` (`parseModelFromRegistry`): a provider prefix,
 /// otherwise a bare registry model.
@@ -111,13 +111,15 @@ pub(crate) async fn generate(state: ProxyState, request: Request) -> Response {
         );
     };
     let routed = routed.to_owned();
-    let account = if SERVED.contains(&provider) {
-        let tenant = policy
-            .identity()
-            .map_or("red", |identity| identity.tenant_id.as_ref());
-        match control.media_account(tenant, provider).await {
-            Ok(account) => account,
-            Err(reason) => return crate::error(StatusCode::SERVICE_UNAVAILABLE, reason),
+    let account = if provider == VERTEX {
+        match routed_media_target(&control, policy, VERTEX, &routed, provider).await {
+            Ok(target) => target.map(|target| Credential::Target(Box::new(target))),
+            Err(refusal) => return *refusal,
+        }
+    } else if MEDIA_ACCOUNTS.contains(&provider) {
+        match control.media_account(policy, provider, &routed).await {
+            Ok(account) => account.map(Credential::Media),
+            Err(refusal) => return *refusal,
         }
     } else {
         None
@@ -141,24 +143,37 @@ pub(crate) async fn generate(state: ProxyState, request: Request) -> Response {
         Ok(usage) => usage,
         Err(refusal) => return *refusal,
     };
-    let mut transport = Http {
-        allow_private: account.allow_private,
-        pinned: None,
+    let generated = match account {
+        Credential::Target(target) => {
+            vertex_media::generate(
+                &target,
+                control.0.allow_private,
+                vertex_media::Kind::Lyria,
+                &input,
+            )
+            .await
+        }
+        Credential::Media(account) => {
+            let mut transport = Http {
+                allow_private: account.allow_private,
+                pinned: None,
+            };
+            let base = if provider == "minimax" {
+                minimax_endpoint(&account.base_url)
+            } else {
+                account.base_url
+            };
+            run(
+                provider,
+                &mut transport,
+                &base,
+                account.api_key.as_str(),
+                &routed,
+                &input,
+            )
+            .await
+        }
     };
-    let base = if provider == "minimax" {
-        minimax_endpoint(&account.base_url)
-    } else {
-        account.base_url.clone()
-    };
-    let generated = run(
-        provider,
-        &mut transport,
-        &base,
-        account.api_key.as_str(),
-        &routed,
-        &input,
-    )
-    .await;
     let generated = match generated {
         Ok(generated) => generated,
         Err((status, message)) => {

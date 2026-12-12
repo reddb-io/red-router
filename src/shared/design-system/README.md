@@ -1,31 +1,35 @@
 # RedRouter design foundation
 
-This is a styles-only adoption of `reddb-io/design-system` release `2026.09`.
-The source and producer revisions are fixed in `design-system.manifest.json`.
-`design-system.lock.json` records SHA-256 hashes of every delivered file, including
-fonts and their OFL licenses. Do not format or edit `vendor/` by hand.
+The static Rust dashboard consumes the React distribution of
+`reddb-io/design-system` **v2026.12.31**, commit
+`c5296c51d8670b4a284d8a80031302feffa4dba4`. The producer uses the same commit.
+`design-system.manifest.json` selects public exports. The producer follows their
+imports and writes a local package under `vendor/`. The lock records SHA-256
+digests for the package, selected sources, generated barrels, styles, fonts and licenses.
 
-`scripts/dev/sync-design-system.mjs` uses the official DS producer's style planning,
-writing and package-assembly functions against the pinned release. Run it with
-`node --import tsx scripts/dev/sync-design-system.mjs /path/to/design-system`
-from a checkout of the reviewed producer revision. Synchronization does not build
-the DS. Normal RedRouter CI/build/install needs no sibling checkout or DS network fetch.
+## Refreshing the package
 
-The manifest intentionally routes no Kits or Layers. The delivered package has
-no runtime dependencies: React imports CSS directly, not Svelte components.
+1. Review the upstream tag and pin the version, peeled commit and producer commit.
+2. Use a clean design-system checkout at that revision with its producer dependencies
+   installed (including TypeScript and the Svelte parser used by the selector).
+3. Run `node --import tsx scripts/dev/sync-design-system.mjs /path/to/design-system`.
+   The release is read with LF line endings. Keep the delivered package unformatted.
+4. Review its exports and dependency versions. Refresh the root npm lock and run
+   `node --import tsx --test tests/unit/redrouter-design-foundation.test.ts` and
+   `npm run build:rust-dashboard`.
 
-`contracts/` holds the Kits' `*.variants.ts` appearance seams (`tailwind-variants`
-only, no Svelte), copied verbatim from the same pinned release and hashed in
-`design-system.lock.json`. React primitives (`Button`, `Badge`, `Card`, `Input`,
-`Select`) render through them, so classes come from the DS and are never restated.
-List a contract in `design-system.manifest.json` → `contracts` and re-run the sync
-to add one; do not edit the copies by hand.
-`bridge.css` temporarily maps existing RedRouter tokens to canonical DS roles.
-The root selects the Application Theme, comfortable Density and the persisted
-light/dark Color Scheme. White-label overrides remain supported.
+The root project resolves `@reddb-io/design-system` from this local directory.
+Normal installation and builds do not need a second checkout. Production runs
+the Rust daemon and static assets. No Svelte renderer or server-side JS runs
+in the dashboard.
 
-This is not complete component adoption. Existing React controls, hard-coded
-screen styles, Material Symbols and provider logos remain separate. Provider
-icons are compiled from the build-only `@lobehub/icons` dependency; their unused
-UI peers must not be installed by a production consumer. Moving those logos to
-a licensed static catalog and introducing canonical React components are later work.
+## Integration
+
+The dashboard uses the official React controls, keyboard-managed tabs, icon wrapper and the Data Kit Heatmap. Application
+navigation, headings, the login hero, native dialogs, tables with heterogeneous
+rows, disclosures, grouped choices, URL navigation and file fields use the public recipes
+to retain their product-specific DOM and keyboard behavior. The earlier flat
+copies of variant files and mounted Svelte chart have been retired.
+`bridge.css` maps older RedRouter theme variables to the DS tokens.
+The brand image stays in `public/providers/red-router.svg`. Vite delivers the
+self-hosted font assets and their OFL licenses.

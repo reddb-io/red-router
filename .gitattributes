@@ -9,3 +9,6 @@
 # This file must stay LF too: git parses it as-is, and a trailing CR would
 # corrupt every pattern (e.g. "*.sh\r" matches nothing).
 .gitattributes text eol=lf
+
+# The design-system lock hashes the upstream bytes, including line endings.
+/src/shared/design-system/vendor/** -text

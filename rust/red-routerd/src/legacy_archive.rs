@@ -237,18 +237,21 @@ pub async fn usage_page(
     {
         return Err("invalid legacy usage query");
     }
+    // Only the standalone SQLite importer can stage the historical ledger.
+    // Absence is a capability result, not a failed read of the active ledger.
+    let not_staged = || LegacyUsagePage {
+        available: false,
+        entries: Vec::new(),
+        next_cursor: None,
+    };
     if !database.is_sqlite().await {
-        return Err("legacy usage unavailable");
+        return Ok(not_staged());
     }
     let pool = database.sql_pool().ok_or("legacy usage unavailable")?;
     let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='redrouter_legacy_request_cost_ledger'")
         .fetch_one(pool).await.map_err(|_| "legacy usage unavailable")?;
     if exists == 0 {
-        return Ok(LegacyUsagePage {
-            available: false,
-            entries: Vec::new(),
-            next_cursor: None,
-        });
+        return Ok(not_staged());
     }
     let mut query = sqlx::QueryBuilder::<sqlx::Any>::new("SELECT __legacy_rowid,api_key_id,tenant_id,provider,model,timestamp,tokens_input,tokens_output,tokens_reasoning,amount_usd,pricing_known,success FROM main.redrouter_legacy_request_cost_ledger WHERE 1=1");
     if let Some(tenant) = tenant {
@@ -314,4 +317,32 @@ pub async fn usage_page(
         entries,
         next_cursor,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::{Backend, Database};
+
+    #[tokio::test]
+    async fn archive_absence_is_distinct_from_an_invalid_query_or_failed_read() {
+        let sqlite = Database::connect(Backend::Sqlite, "sqlite::memory:")
+            .await
+            .unwrap();
+        // Unsupported staging must not attempt to read sqlite_master remotely.
+        let postgres = Database::Sql(
+            sqlx::any::AnyPoolOptions::new()
+                .connect_lazy("postgres://127.0.0.1/redrouter")
+                .unwrap(),
+        );
+        for database in [&sqlite, &postgres] {
+            let page = usage_page(database, None, None, None, 50).await.unwrap();
+            assert!(!page.available);
+            assert!(page.entries.is_empty());
+            assert!(page.next_cursor.is_none());
+            assert!(usage_page(database, None, None, None, 0).await.is_err());
+        }
+        sqlite.sql_pool().unwrap().close().await;
+        assert!(usage_page(&sqlite, None, None, None, 50).await.is_err());
+    }
 }

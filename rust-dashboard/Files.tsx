@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   deleteFile,
@@ -11,13 +12,25 @@ import {
 import {
   date,
   ErrorMessage,
-  fieldClass,
   fileSize,
   PageFooter,
   reason,
   useResourcePages,
 } from "./batchShared";
-import { Button, Card } from "./components";
+import {
+  Button,
+  Card,
+  DataTable,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  SelectField,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
 
 const purposes = ["batch", "assistants", "fine-tune", "vision", "user_data", "evals"];
 
@@ -28,6 +41,7 @@ export function Files({
   apiKey: string;
   onUseInBatch: (id: string) => void;
 }) {
+  const { askConfirmation } = useDashboardDialogs();
   const [filter, setFilter] = useState("");
   const [purpose, setPurpose] = useState("batch");
   const [upload, setUpload] = useState<File | null>(null);
@@ -89,8 +103,8 @@ export function Files({
     });
   }
 
-  function remove(file: BatchFile) {
-    if (!window.confirm(`Delete ${file.filename}? Its contents will be removed.`)) return;
+  async function remove(file: BatchFile) {
+    if (!await askConfirmation(`Delete ${file.filename}? Its contents will be removed.`)) return;
     void action(async () => {
       await deleteFile(apiKey, file.id);
       if (selected?.id === file.id) {
@@ -118,46 +132,43 @@ export function Files({
     <>
       <ErrorMessage message={problem || error} />
       {notice && (
-        <p role="status" className="text-sm text-success">
+        <Feedback as="p" tone="success" role="status">
           {notice}
-        </p>
+        </Feedback>
       )}
       <Card title="Upload a file">
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
-          <label className="min-w-52 flex-1 text-sm">
+          <FieldLabel className="min-w-52 flex-1 text-sm">
             File to upload
-            <input
+            <TextInput
               ref={input}
               type="file"
               required
-              className={fieldClass}
               onChange={(event) => setUpload(event.target.files?.[0] ?? null)}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Purpose
-            <select
-              className={fieldClass}
+            <SelectField
               value={purpose}
               onChange={(event) => setPurpose(event.target.value)}
             >
               {purposes.map((item) => (
                 <option key={item}>{item}</option>
               ))}
-            </select>
-          </label>
-          <label className="w-36 text-sm">
+            </SelectField>
+          </FieldLabel>
+          <FieldLabel className="w-36 text-sm">
             Expiry in days
-            <input
+            <TextInput
               type="number"
               min="1"
               step="1"
-              className={fieldClass}
               placeholder="Default"
               value={expiry}
               onChange={(event) => setExpiry(event.target.value)}
             />
-          </label>
+          </FieldLabel>
           <Button type="submit" loading={pending} disabled={!upload}>
             Upload
           </Button>
@@ -243,10 +254,9 @@ export function Files({
           </Button>
         }
       >
-        <label className="mb-4 block max-w-xs text-sm">
+        <FieldLabel className="mb-4 block max-w-xs text-sm">
           Filter by purpose
-          <select
-            className={fieldClass}
+          <SelectField
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
           >
@@ -254,50 +264,48 @@ export function Files({
             {[...purposes, "batch_output"].map((item) => (
               <option key={item}>{item}</option>
             ))}
-          </select>
-        </label>
+          </SelectField>
+        </FieldLabel>
         {!page ? (
           busy && (
-            <p role="status" className="text-sm text-ink-muted">
-              Loading files…
-            </p>
+            <LoadingStatus>Loading files…</LoadingStatus>
           )
         ) : page.data.length === 0 ? (
           <p className="text-sm text-ink-muted">No files found.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table aria-label="Uploaded files" className="w-full border-collapse text-left text-sm">
-              <thead className="text-ink-muted">
-                <tr>
-                  <th className="p-2">Filename</th>
-                  <th className="p-2">Purpose</th>
-                  <th className="p-2">Size</th>
-                  <th className="p-2">Uploaded</th>
-                </tr>
-              </thead>
+            <DataTable aria-label="Uploaded files" className="w-full border-collapse text-left text-sm">
+              <TableHeader className="text-ink-muted">
+                <TableRow>
+                  <TableHeading className="p-2">Filename</TableHeading>
+                  <TableHeading className="p-2">Purpose</TableHeading>
+                  <TableHeading className="p-2">Size</TableHeading>
+                  <TableHeading className="p-2">Uploaded</TableHeading>
+                </TableRow>
+              </TableHeader>
               <tbody>
                 {page.data.map((file) => (
-                  <tr key={file.id} className="border-t border-border">
-                    <td className="p-2">
-                      <button
+                  <TableRow key={file.id} className="border-t border-elevation-base-border">
+                    <TableCell className="p-2">
+                      <Button variant="ghost"
                         type="button"
-                        className="break-all text-left font-medium text-primary hover:underline"
+                        className="break-all text-left"
                         disabled={pending}
                         onClick={() => inspect(file.id)}
                       >
                         {file.filename}
-                      </button>
+                      </Button>
                       <span className="block break-all font-mono text-xs text-ink-muted">
                         {file.id}
                       </span>
-                    </td>
-                    <td className="p-2">{file.purpose}</td>
-                    <td className="whitespace-nowrap p-2">{fileSize(file.bytes)}</td>
-                    <td className="whitespace-nowrap p-2">{date(file.created_at)}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell className="p-2">{file.purpose}</TableCell>
+                    <TableCell className="whitespace-nowrap p-2">{fileSize(file.bytes)}</TableCell>
+                    <TableCell className="whitespace-nowrap p-2">{date(file.created_at)}</TableCell>
+                  </TableRow>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         )}
         {page && (

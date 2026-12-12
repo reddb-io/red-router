@@ -763,8 +763,7 @@ pub async fn connect(State(state): State<ProxyState>, request: Request) -> Respo
             .await;
         return locked_out(decision.retry_after_seconds);
     }
-    let digest: [u8; 32] = Sha256::digest(password.as_bytes()).into();
-    if !bool::from(control.0.admin_hash.ct_eq(&digest)) {
+    if !control.matches_admin_key(&password).await {
         let failure = guard.record_failure(&client, now);
         control
             .audit_cli_connect("cli.connect.failed", "anonymous", None)

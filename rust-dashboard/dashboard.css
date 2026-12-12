@@ -1,2 +1,10 @@
-@import "../src/app/globals.css";
+@import "tailwindcss" source(none);
+@import "../src/shared/design-system/vendor/styles/application.css";
+@source "../src/shared/design-system/vendor/kits";
 @source "./";
+
+@layer base {
+  body {
+    @apply bg-background font-sans text-body text-foreground;
+  }
+}

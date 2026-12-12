@@ -44,8 +44,9 @@ control plane is enabled.
 
 ## Rust-owned provider, client-key and combo control plane
 
-Set `RED_ROUTER_ADMIN_KEY` (32–512 bytes) and `STORAGE_ENCRYPTION_KEY` (16–512
-bytes) to enable the management API. `RED_ROUTER_CLIENT_KEY` is an optional migration
+Set a non-blank `RED_ROUTER_ADMIN_KEY` and a `STORAGE_ENCRYPTION_KEY` (16–512
+bytes) to enable the management API. The administrator key must fit the
+16 KiB bearer token size limit. `RED_ROUTER_CLIENT_KEY` is an optional migration
 fallback until the first durable client key is created; after that, only Rust-owned
 keys are accepted. If it is omitted, the empty database starts with an unobservable
 random fallback and inference remains closed until a key is created. On an empty database, `RED_ROUTER_UPSTREAM_URL`,
@@ -55,6 +56,13 @@ provider; `RED_ROUTER_PROVIDER_AUTH_SCHEME`, `RED_ROUTER_PROVIDER_LABEL`,
 describe that bootstrap connection. Subsequent provider changes do not require
 those environment secrets. `RED_ROUTER_PROVIDER_PROTOCOL` optionally selects the
 bootstrap connection protocol; it has no effect on an already saved provider.
+
+For first-time setup on this computer, start with RED_ROUTER_LOCAL_SETUP=1,
+a loopback listener and STORAGE_ENCRYPTION_KEY. Leave RED_ROUTER_ADMIN_KEY
+unset. The dashboard asks for an administrator password once. The selected
+database stores its encrypted verifier. Keep the setup mode and storage key
+at restart to use the chosen password.
+
 
 - `GET /api/admin/provider-nodes` and `PUT`/`DELETE /api/admin/provider-nodes/{id}`
   manage tenant-owned reusable API definitions: `name`, `prefix`, explicit `protocol`,

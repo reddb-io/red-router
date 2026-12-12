@@ -2,6 +2,16 @@ import { useEffect, useState, type FormEvent } from "react";
 import { rustAdminFetch } from "./api/browserClient";
 import LegacyOidcAdoption from "./LegacyOidcAdoption";
 import SignInPolicies from "./SignInPolicies";
+import {
+  Button,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  TextArea,
+  TextInput,
+} from "./components";
+
 
 type Browser = {
   public_origin: string;
@@ -49,7 +59,6 @@ const empty: Draft = {
   subjects: "",
   claims: "{}",
 };
-const fieldClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 
 async function request(path: string, init?: RequestInit) {
   const response = await rustAdminFetch(path, init);
@@ -184,52 +193,51 @@ export default function OidcSettings() {
   }
 
   const field = (label: string, name: keyof Draft, type = "text") => (
-    <label className="block">
+    <FieldLabel className="block">
       {label}
-      <input
-        className={fieldClass}
+      <TextInput
         type={type}
         value={String(draft[name])}
         onChange={(event) => update({ [name]: event.target.value })}
       />
-    </label>
+    </FieldLabel>
   );
   return (
     <section className="mx-auto max-w-3xl space-y-4 p-6">
-      <h1 className="text-2xl font-semibold">Single sign-on</h1>
+      <PageTitle>Single sign-on</PageTitle>
       <p>
         Configure the OpenID Connect identity provider for the dashboard.
       </p>
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && <p role="status">{notice}</p>}
       <LegacyOidcAdoption
         onAdopted={() => setNotice("Legacy OIDC settings adopted. Reload the page to edit them.")}
       />
       {loading ? (
-        <p>Loading…</p>
+        <LoadingStatus>Loading…</LoadingStatus>
       ) : (
         loaded && (
           <form onSubmit={(event) => void save(event)} className="space-y-4">
-            <label className="block">
-              <input
+            <FieldLabel className="block">
+              <TextInput
                 type="checkbox"
                 checked={draft.enabled}
                 onChange={(event) => update({ enabled: event.target.checked })}
               />{" "}
               Enable OIDC
-            </label>
+            </FieldLabel>
             {field("Issuer URL", "issuer", "url")}
-            <button
+            <Button variant="secondary"
               type="button"
               disabled={busy || !draft.issuer.trim()}
               onClick={() => void discover()}
             >
               Discover endpoints
-            </button>
+            </Button>
             {field("Audience", "audience")}
             {field("JWKS URL", "jwks", "url")}
             {field("Public dashboard origin", "origin", "url")}
@@ -242,25 +250,23 @@ export default function OidcSettings() {
             {field("Authorization endpoint", "authorization", "url")}
             {field("Token endpoint", "token", "url")}
             {field("Scopes (space separated)", "scopes")}
-            <label className="block">
+            <FieldLabel className="block">
               Allowed subjects (one per line)
-              <textarea
-                className={fieldClass}
+              <TextArea
                 value={draft.subjects}
                 onChange={(event) => update({ subjects: event.target.value })}
               />
-            </label>
-            <label className="block">
+            </FieldLabel>
+            <FieldLabel className="block">
               Required claims (JSON)
-              <textarea
-                className={fieldClass}
+              <TextArea
                 value={draft.claims}
                 onChange={(event) => update({ claims: event.target.value })}
               />
-            </label>
-            <button type="submit" disabled={busy}>
+            </FieldLabel>
+            <Button type="submit" disabled={busy}>
               Save OIDC settings
-            </button>
+            </Button>
           </form>
         )
       )}

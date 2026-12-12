@@ -103,10 +103,10 @@ pub mod memory_vectors;
 pub mod modality_bridge_api;
 #[path = "muse_code_refresh.rs"]
 mod muse_code_refresh;
-#[path = "plugins_api.rs"]
-pub mod plugins_api;
 #[path = "playground_history.rs"]
 pub mod playground_history;
+#[path = "plugins_api.rs"]
+pub mod plugins_api;
 #[path = "pricing.rs"]
 pub mod pricing;
 #[path = "proxy_health.rs"]
@@ -186,7 +186,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     io::{Cursor, Read},
     path::Path as FilePath,
-    sync::{Arc, Mutex as StdMutex},
+    sync::{Arc, Mutex as StdMutex, OnceLock},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use subtle::ConstantTimeEq;
@@ -374,7 +374,8 @@ struct Inner {
     context_relay_generations: StdMutex<HashSet<String>>,
     mutation: tokio::sync::Mutex<()>,
     node_header_cache: tokio::sync::Mutex<HashMap<String, (String, HeaderMap)>>,
-    admin_hash: [u8; 32],
+    admin_hash: OnceLock<[u8; 32]>,
+    local_setup: bool,
     encryption_key: Zeroizing<String>,
     allow_private: bool,
     /// The Conductor hub configuration, caches and bridge switch.
@@ -609,6 +610,29 @@ struct DirectAccount {
     synced_models: Option<Arc<SyncedModelInventory>>,
     model_rules: Option<Arc<provider_rules::ModelRules>>,
     live: Arc<tokio::sync::OnceCell<LiveProvider>>,
+}
+
+impl DirectAccount {
+    fn configured_protocol(&self) -> Option<ProviderProtocol> {
+        ProviderProtocol::from_configuration(
+            &self.record.upstream_url,
+            crate::media_providers::proxy_protocol(&self.record.provider, &self.record.protocol),
+        )
+        .ok()
+    }
+
+    /// Apply account-level model exclusions and a verified local host's
+    /// inventory equally to discovery and direct inference.
+    fn permits_model(&self, requested: &str, model: &str, now: i64) -> bool {
+        self.model_rules
+            .as_ref()
+            .is_none_or(|rules| !rules.excludes(requested) && !rules.excludes(model))
+            && (!uses_local_account_inventory(&self.record.provider)
+                || self
+                    .synced_models
+                    .as_ref()
+                    .is_none_or(|inventory| inventory.permits_local_model(requested, model, now)))
+    }
 }
 
 struct SyncedModelInventory {
@@ -1522,6 +1546,16 @@ impl ComboTarget {
         self.kind.as_deref() == Some("combo-ref")
     }
 
+    /// After flattening, a leaf selects either a pinned account ID or a
+    /// whole provider family. These names are separate namespaces.
+    fn selects_account(&self, id: &str, provider: &str) -> bool {
+        if self.is_provider_pool() {
+            self.provider_id == provider
+        } else {
+            self.provider_id == id
+        }
+    }
+
     /// A legacy combo target: `provider_id` names a provider type whose
     /// enabled accounts all serve the target, in account priority order.
     fn is_provider_pool(&self) -> bool {
@@ -1564,7 +1598,7 @@ fn expand_provider_pools(
             .filter(|provider| {
                 provider.enabled
                     && provider.tenant_id == tenant_id
-                    && provider.provider == target.provider_id
+                    && target.selects_account(&provider.id, &provider.provider)
             })
             .collect();
         accounts.sort_by(|a, b| model_aliases::compare_accounts(a, b));
@@ -2047,6 +2081,12 @@ const ADMIN_CSRF_COOKIE: &str = "redrouter_admin_csrf";
 const ADMIN_CSRF_HEADER: &str = "x-red-router-csrf";
 const OIDC_FLOW_SECONDS: u64 = 10 * 60;
 const ADMIN_SESSION_SECONDS: u64 = 12 * 60 * 60;
+const MAX_BEARER_TOKEN_BYTES: usize = 16 * 1024;
+const LOCAL_ADMIN_AAD: &str = "redrouter-local-admin-v1";
+const LOCAL_ADMIN_SCOPE: &str = "redrouter/local-admin";
+const CREATE_LOCAL_ADMIN: &str = "CREATE TABLE IF NOT EXISTS redrouter_local_admin (record_key TEXT PRIMARY KEY, credential_ciphertext TEXT NOT NULL)";
+const READ_LOCAL_ADMIN: &str =
+    "SELECT credential_ciphertext FROM redrouter_local_admin WHERE record_key = 'admin'";
 
 struct BrowserLogin {
     location: String,
@@ -2545,6 +2585,28 @@ impl ControlPlane {
         .await
     }
 
+    pub async fn new_for_local_setup(
+        database: Arc<crate::storage::Database>,
+        encryption_key: &str,
+        allow_private: bool,
+    ) -> Result<Self, &'static str> {
+        Self::new_with_runtime_options(
+            database,
+            None,
+            encryption_key,
+            allow_private,
+            (crate::catalog::EXPECTED_SOURCE, pricing::PRICING_SOURCE),
+            MODEL_CATALOG_SYNC_INTERVAL,
+            OAuthRefreshRuntime {
+                cadence: OAUTH_REFRESH_INTERVAL,
+                quota_cadence: PROVIDER_QUOTA_POLL_INTERVAL,
+                snapshot_cadence: CONTROL_SNAPSHOT_SYNC_INTERVAL,
+                config: OAuthRefreshConfig::production()?,
+            },
+        )
+        .await
+    }
+
     #[doc(hidden)]
     pub async fn new_with_model_catalog_source(
         database: Arc<crate::storage::Database>,
@@ -2597,7 +2659,7 @@ impl ControlPlane {
     ) -> Result<Self, &'static str> {
         Self::new_with_runtime_options(
             database,
-            admin_key,
+            Some(admin_key),
             encryption_key,
             allow_private,
             (catalog_source, pricing_source),
@@ -2636,7 +2698,7 @@ impl ControlPlane {
         }
         Self::new_with_runtime_options(
             database,
-            admin_key,
+            Some(admin_key),
             encryption_key,
             allow_private,
             (crate::catalog::EXPECTED_SOURCE, pricing::PRICING_SOURCE),
@@ -2653,18 +2715,26 @@ impl ControlPlane {
 
     async fn new_with_runtime_options(
         database: Arc<crate::storage::Database>,
-        admin_key: &str,
+        admin_key: Option<&str>,
         encryption_key: &str,
         allow_private: bool,
         sources: (&str, &str),
         catalog_poll_interval: Duration,
         oauth_refresh: OAuthRefreshRuntime,
     ) -> Result<Self, &'static str> {
-        if !(32..=512).contains(&admin_key.len()) {
-            return Err("RED_ROUTER_ADMIN_KEY must be 32-512 bytes");
+        if let Some(key) = admin_key {
+            validate_admin_key(key)?;
         }
         if !(16..=512).contains(&encryption_key.len()) {
             return Err("STORAGE_ENCRYPTION_KEY must be 16-512 bytes");
+        }
+        let local_setup = admin_key.is_none();
+        let admin_hash = OnceLock::new();
+        if let Some(key) = admin_key {
+            let _ = admin_hash.set(Sha256::digest(key.as_bytes()).into());
+        } else {
+            let mut db = UsageSession::read(&database).await?;
+            UsageQuery::new(CREATE_LOCAL_ADMIN).execute(&mut db).await?;
         }
         if !(Duration::from_millis(10)..=Duration::from_secs(3_600))
             .contains(&catalog_poll_interval)
@@ -2914,13 +2984,17 @@ impl ControlPlane {
             context_relay_generations: StdMutex::new(HashSet::new()),
             mutation: tokio::sync::Mutex::new(()),
             node_header_cache: tokio::sync::Mutex::new(HashMap::new()),
-            admin_hash: Sha256::digest(admin_key.as_bytes()).into(),
+            admin_hash,
+            local_setup,
             encryption_key: Zeroizing::new(encryption_key.to_owned()),
             allow_private,
             conductor: conductor_api::Bridge::from_env(),
             plugins: plugins_api::Runtime::from_env(),
             issue_agent: StdMutex::new(issue_agent_api::IssueAgentConfig::from_env()),
         }));
+        if local_setup {
+            plane.admin_hash().await?;
+        }
         plane.refresh().await?;
         plane.refresh_clients().await?;
         // Record the inventory revision before building pools. A concurrent
@@ -2940,11 +3014,11 @@ impl ControlPlane {
         if plane.0.database.supports_coordinated_refresh() {
             plane.spawn_oauth_refresh_sync(oauth_refresh_cadence);
             plane.spawn_model_auto_sync();
+            plane.spawn_memory_cleanup();
         }
         if sqlite {
             plane.spawn_provider_quota_sync(quota_cadence);
             plane.spawn_usage_maintenance(USAGE_MAINTENANCE_INTERVAL);
-            plane.spawn_memory_cleanup();
         }
         // Restored availability and breaker state feeds the webhook alerts too.
         plane.watch_restored().await;
@@ -5640,27 +5714,24 @@ impl ControlPlane {
                 .iter()
                 .filter(|account| policy.provider_allowed(Some(&account.record.id)))
                 .filter_map(|account| {
-                    ProviderProtocol::from_configuration(
-                        &account.record.upstream_url,
-                        &account.record.protocol,
-                    )
-                    .ok()
-                    .map(|protocol| (account, protocol))
-                })
-                .filter(|(_, protocol)| {
-                    matches!(
-                        protocol,
-                        ProviderProtocol::OpenAi
-                            | ProviderProtocol::Anthropic
-                            | ProviderProtocol::Antigravity
-                    )
+                    // Use the same native/translated Chat route as dispatch,
+                    // including Responses and Gemini upstream accounts.
+                    let attempt = combo_protocols::attempt_protocol(
+                        ProviderProtocol::OpenAi,
+                        account.configured_protocol()?,
+                    )?;
+                    Some((account, attempt))
                 })
                 .collect();
             if eligible.is_empty() {
                 continue;
             }
-            let catalog_models = catalog.models_for_provider(provider)?;
-            let mut candidates: BTreeSet<&str> = catalog_models.keys().copied().collect();
+            // A public-only key may discover configured and synced models,
+            // but a descriptive models.dev entry alone is not a publication.
+            let mut candidates = BTreeSet::new();
+            if !policy.public_models_only() {
+                candidates.extend(catalog.models_for_provider(provider)?.keys().copied());
+            }
             for configured in overrides.configured_models(tenant, provider) {
                 candidates.insert(&configured.id);
             }
@@ -5668,16 +5739,16 @@ impl ControlPlane {
             let mut discovered: BTreeMap<&str, &provider_discovery::DiscoveredModel> =
                 BTreeMap::new();
             let mut discovered_chat = BTreeSet::new();
-            for (account, _) in &eligible {
+            for (account, attempt) in &eligible {
                 if let Some(inventory) = account
                     .synced_models
                     .as_ref()
                     .filter(|inventory| inventory.fresh(now))
                 {
                     for (id, model) in &inventory.models {
-                        if account.model_rules.as_ref().is_some_and(|rules| {
-                            rules.excludes(id) || rules.excludes(&format!("{provider}/{id}"))
-                        }) {
+                        if !combo_protocols::valid_target_model(*attempt, provider, id)
+                            || !account.permits_model(&format!("{provider}/{id}"), id, now)
+                        {
                             continue;
                         }
                         discovered
@@ -5700,13 +5771,9 @@ impl ControlPlane {
                 if !model_aliases::valid_model_name(id)
                     || overrides.is_hidden(tenant, provider, id)
                     || !policy.model_alias_target_allowed(&public, id, Some(provider))
-                    || !eligible.iter().any(|(account, protocol)| {
-                        (*protocol != ProviderProtocol::Antigravity
-                            || crate::valid_gemini_model(id))
-                            && account
-                                .model_rules
-                                .as_ref()
-                                .is_none_or(|rules| !rules.excludes(id) && !rules.excludes(&public))
+                    || !eligible.iter().any(|(account, attempt)| {
+                        combo_protocols::valid_target_model(*attempt, provider, id)
+                            && account.permits_model(&public, id, now)
                     })
                 {
                     continue;
@@ -6170,20 +6237,7 @@ impl ControlPlane {
             return Err("provider route forbidden");
         }
         let now = unix_time_ms()?;
-        accounts.retain(|account| {
-            account
-                .model_rules
-                .as_ref()
-                .is_none_or(|rules| !rules.excludes(requested) && !rules.excludes(model))
-        });
-        if uses_local_account_inventory(provider) {
-            accounts.retain(|account| {
-                account
-                    .synced_models
-                    .as_ref()
-                    .is_none_or(|inventory| inventory.permits_local_model(requested, model, now))
-            });
-        }
+        accounts.retain(|account| account.permits_model(requested, model, now));
         if accounts.is_empty() {
             return Err("provider route has no available accounts");
         }
@@ -6197,30 +6251,17 @@ impl ControlPlane {
         let mut initialized = futures_util::stream::iter(accounts.into_iter().enumerate())
             .map(|(index, account)| async move {
                 let model = account_model(bare_request, &account, model);
-                let configured = ProviderProtocol::from_configuration(
-                    &account.record.upstream_url,
-                    crate::media_providers::proxy_protocol(
-                        &account.record.provider,
-                        &account.record.protocol,
-                    ),
-                )
-                .ok()?;
+                let configured = account.configured_protocol()?;
                 let protocol = match (request_protocol, configured) {
-                    (ProviderProtocol::OpenAi, ProviderProtocol::Anthropic) => {
-                        ProviderProtocol::OpenAiToAnthropic
-                    }
-                    (ProviderProtocol::OpenAi, ProviderProtocol::Antigravity) => {
-                        ProviderProtocol::OpenAiToAntigravity
-                    }
-                    // Legacy translator: every Gemini-format provider serves chat.
-                    (ProviderProtocol::OpenAi, ProviderProtocol::Gemini) => {
-                        ProviderProtocol::OpenAiToGemini
-                    }
-                    // Legacy translator: a Responses-format provider serves chat
-                    // through the Responses translation (`responses_adapter`).
-                    (ProviderProtocol::OpenAi, ProviderProtocol::OpenAiResponses) => {
-                        ProviderProtocol::OpenAiToResponses
-                    }
+                    // Chat, Messages and Responses use the same translation
+                    // matrix as discovery and conversational combos.
+                    (
+                        client @ (ProviderProtocol::OpenAi
+                        | ProviderProtocol::Anthropic
+                        | ProviderProtocol::OpenAiResponses
+                        | ProviderProtocol::Gemini),
+                        account,
+                    ) => combo_protocols::attempt_protocol(client, account)?,
                     // Legacy imageRegistry: these providers serve images beside chat.
                     (ProviderProtocol::OpenAiImages, ProviderProtocol::OpenAi)
                         if crate::image_generation::serves_images(&account.record.provider) =>
@@ -6298,17 +6339,6 @@ impl ControlPlane {
                         ProviderProtocol::CohereRerank
                     }
                     (requested, actual) if requested == actual => requested,
-                    // Legacy translator hub: a Messages client reaches every
-                    // conversational account in the OpenAI chat form
-                    // (`client_translation`).
-                    (ProviderProtocol::Anthropic, account) => {
-                        combo_protocols::translation(ProviderProtocol::Anthropic, account)?
-                    }
-                    // And a Responses client: a Responses account matched
-                    // above and keeps its passthrough.
-                    (ProviderProtocol::OpenAiResponses, account) => {
-                        combo_protocols::translation(ProviderProtocol::OpenAiResponses, account)?
-                    }
                     _ => return None,
                 };
                 // A Vertex account also carries Claude, Mistral and MaaS models.
@@ -9032,17 +9062,71 @@ impl ControlPlane {
         .map(|_| ())
     }
 
+    async fn admin_hash(&self) -> Result<Option<&[u8; 32]>, &'static str> {
+        if self.0.admin_hash.get().is_none() && self.0.local_setup {
+            let mut db = UsageSession::read(&self.0.database).await?;
+            if let Some(row) = UsageQuery::new(READ_LOCAL_ADMIN)
+                .fetch_optional(&mut db)
+                .await?
+            {
+                let ciphertext: String = row.get("credential_ciphertext")?;
+                let plaintext =
+                    decrypt_async(&ciphertext, LOCAL_ADMIN_AAD, self.0.encryption_key.as_str())
+                        .await
+                        .map_err(|_| "cannot read local administrator credential")?;
+                let mut digest = [0; 32];
+                hex::decode_to_slice(plaintext.as_str(), &mut digest)
+                    .map_err(|_| "invalid local administrator credential")?;
+                let _ = self.0.admin_hash.set(digest);
+            }
+        }
+        Ok(self.0.admin_hash.get())
+    }
+
+    async fn matches_admin_key(&self, candidate: &str) -> bool {
+        let digest: [u8; 32] = Sha256::digest(candidate.as_bytes()).into();
+        self.admin_hash()
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|hash| bool::from(hash.ct_eq(&digest)))
+    }
+
+    async fn set_first_local_admin(&self, key: &str) -> Result<bool, &'static str> {
+        let digest: [u8; 32] = Sha256::digest(key.as_bytes()).into();
+        let encrypted = encrypt_async(
+            &hex::encode(digest),
+            LOCAL_ADMIN_AAD,
+            self.0.encryption_key.as_str(),
+        )
+        .await
+        .map_err(|_| "cannot store local administrator credential")?;
+        let created = usage_transaction!(&self.0.database, LOCAL_ADMIN_SCOPE, async |db| {
+            if UsageQuery::new(READ_LOCAL_ADMIN).fetch_optional(db).await?.is_some() {
+                return Ok(false);
+            }
+            UsageQuery::new("INSERT INTO redrouter_local_admin (record_key, credential_ciphertext) VALUES ('admin', $1)")
+                .bind(&encrypted).execute(db).await?;
+            Ok(true)
+        }).await?;
+        if created {
+            let _ = self.0.admin_hash.set(digest);
+        }
+        Ok(created)
+    }
+
     async fn create_local_admin_session(
         &self,
         candidate: &str,
         origin: String,
         secure: bool,
     ) -> Result<LocalAdminSession, &'static str> {
-        if !(32..=512).contains(&candidate.len()) {
-            return Err("invalid admin authentication");
-        }
+        let hash = self
+            .admin_hash()
+            .await?
+            .ok_or("invalid admin authentication")?;
         let digest: [u8; 32] = Sha256::digest(candidate.as_bytes()).into();
-        if !bool::from(self.0.admin_hash.ct_eq(&digest)) {
+        if !bool::from(hash.ct_eq(&digest)) {
             return Err("invalid admin authentication");
         }
         let now = unix_time_seconds()?;
@@ -9055,7 +9139,7 @@ impl ControlPlane {
                 .ok_or("system clock is out of range")?,
             revision: 0,
             origin: Some(origin),
-            bootstrap_hash: Some(hex::encode(self.0.admin_hash)),
+            bootstrap_hash: Some(hex::encode(hash)),
         };
         let session = serde_json::to_string(&session).map_err(|_| "cannot encode admin session")?;
         let session_cookie = encrypt_async(
@@ -9088,26 +9172,17 @@ impl ControlPlane {
             .filter(|combo| combo.enabled && combo.tenant_id == tenant_id)
         {
             let combo_protocol = ProviderProtocol::parse(&combo.protocol)?;
-            // The combo serves the account as it is, or translates each
-            // attempt for it (`combo_protocols`); a translated target also
-            // needs a model its protocol can name.
-            let attempt = combo_protocols::attempt_protocol(combo_protocol, protocol);
-            if attempt == Some(combo_protocol) {
-                continue;
-            }
             let view = combo_view(combo)?;
-            let targets = resolve_nested_combo_targets(
-                &combo.id,
-                &combo.tenant_id,
-                &combo.protocol,
-                &view.targets,
-                &records,
-            )?;
-            if targets.iter().any(|target| {
-                target.provider_id == id
-                    && attempt.is_none_or(|attempt| {
-                        !combo_protocols::valid_target_model(attempt, provider, &target.model)
-                    })
+            let resolved =
+                resolve_nested_combo_targets(&combo.id, &combo.tenant_id, &view.targets, &records)?;
+            if resolved.targets.iter().any(|target| {
+                target.selects_account(id, provider)
+                    && !combo_protocols::accepts_target(
+                        combo_protocol,
+                        protocol,
+                        provider,
+                        &target.model,
+                    )
             }) {
                 return Err("provider protocol is incompatible with an enabled combo");
             }
@@ -9421,75 +9496,6 @@ impl ControlPlane {
             .read()
             .await
             .combo_connection_aware_expansion();
-        if input.strategy != "priority"
-            && input.targets.iter().any(ComboTarget::is_provider_pool)
-            && connection_aware_expansion(
-                &input.strategy,
-                input.connection_aware_expansion.as_ref(),
-                global_expansion,
-            )
-            .is_none()
-        {
-            return Err(
-                "provider-pool targets require a priority combo or connection-aware expansion",
-            );
-        }
-        resolve_nested_combo_targets(
-            id,
-            &tenant_id,
-            &input.protocol,
-            &input.targets,
-            &combo_records,
-        )?;
-        if input.enabled {
-            let protocol = ProviderProtocol::parse(&input.protocol)?;
-            // The combo serves the account as it is, or translates each
-            // attempt for it (`combo_protocols`): a chat combo mixes accounts
-            // of every protocol a chat request translates to. A translated
-            // target also needs a model its protocol can name.
-            let accepts = |provider: &StoredProvider, model: &str| {
-                ProviderProtocol::from_configuration(&provider.upstream_url, &provider.protocol)
-                    .ok()
-                    .and_then(|account| combo_protocols::attempt_protocol(protocol, account))
-                    .is_some_and(|attempt| {
-                        attempt == protocol
-                            || combo_protocols::valid_target_model(
-                                attempt,
-                                &provider.provider,
-                                model,
-                            )
-                    })
-            };
-            if !input.targets.iter().all(|target| {
-                if target.is_combo_reference() {
-                    return true;
-                }
-                if target.is_provider_pool() {
-                    // A pool needs at least one enabled account, and the combo
-                    // must reach every account it can expand into.
-                    let mut accounts = providers
-                        .iter()
-                        .filter(|provider| {
-                            provider.provider == target.provider_id
-                                && provider.tenant_id == tenant_id
-                                && provider.enabled
-                        })
-                        .peekable();
-                    return accounts.peek().is_some()
-                        && accounts.all(|account| accepts(account, &target.model));
-                }
-                providers
-                    .iter()
-                    .find(|provider| {
-                        provider.id == target.provider_id
-                            && provider.tenant_id == tenant_id
-                            && provider.enabled
-                    })
-                    .is_some_and(|account| accepts(account, &target.model))
-            }) {
-                return Err("combo targets require enabled providers the combo protocol reaches");
-            }
-        }
         let targets_json = if input.auto.is_some()
             || input.context_relay.is_some()
             || input.fusion.is_some()
@@ -9523,7 +9529,14 @@ impl ControlPlane {
         let mut prospective = combo_records.clone();
         prospective.retain(|combo| combo.id != id);
         prospective.push(record.clone());
-        validate_combo_graphs(&prospective)?;
+        validate_combo_graphs(
+            &prospective,
+            Some(ComboChange {
+                id,
+                providers: &providers,
+                global_expansion,
+            }),
+        )?;
         self.0.database.upsert_combo(&record).await?;
         let before = existing.as_ref().map(combo_view).transpose()?;
         let after_view = combo_view(&record)?;
@@ -9580,7 +9593,7 @@ impl ControlPlane {
         if let Some(candidate) = prospective.iter_mut().find(|candidate| candidate.id == id) {
             *candidate = disabled.clone();
         }
-        validate_combo_graphs(&prospective)?;
+        validate_combo_graphs(&prospective, None)?;
         self.0.database.disable_combo(id, disabled_revision).await?;
         let after = combo_view(&disabled)?;
         self.record_audit_event(
@@ -12116,10 +12129,10 @@ impl ControlPlane {
                 resolve_nested_combo_targets(
                     &record.id,
                     &record.tenant_id,
-                    &record.protocol,
                     &view.targets,
                     &records,
                 )?
+                .targets
             };
             let concrete_targets = expand_provider_pools(
                 concrete_targets,
@@ -13984,6 +13997,11 @@ impl ControlPlane {
         self.0.global_settings.read().await.cache_control_mode()
     }
 
+    /// Claude bridge context headroom, used only in final client responses.
+    pub(crate) async fn usage_token_buffer(&self) -> Option<u64> {
+        self.0.global_settings.read().await.usage_token_buffer()
+    }
+
     /// The operator's custom system prompt, when enabled.
     pub(crate) async fn custom_system_prompt(&self) -> Option<String> {
         self.0
@@ -14314,12 +14332,9 @@ impl ControlPlane {
                 .get(header::AUTHORIZATION)
                 .and_then(|value| value.to_str().ok())
                 .and_then(|value| value.strip_prefix("Bearer "))
-                .filter(|value| !value.is_empty() && value.len() <= 16 * 1024)?;
-            if (32..=512).contains(&candidate.len()) {
-                let digest: [u8; 32] = Sha256::digest(candidate.as_bytes()).into();
-                if bool::from(self.0.admin_hash.ct_eq(&digest)) {
-                    return Some(AuthenticatedActor::bound("bootstrap-admin".to_owned()));
-                }
+                .filter(|value| !value.is_empty() && value.len() <= MAX_BEARER_TOKEN_BYTES)?;
+            if self.matches_admin_key(candidate).await {
+                return Some(AuthenticatedActor::bound("bootstrap-admin".to_owned()));
             }
             let (verifier, _) = self.oidc_runtime_snapshot().await;
             return match verifier {
@@ -14374,7 +14389,7 @@ impl ControlPlane {
             return None;
         }
         let expected_origin = if let Some(bootstrap_hash) = session.bootstrap_hash.as_deref() {
-            let current_hash = hex::encode(self.0.admin_hash);
+            let current_hash = hex::encode(self.admin_hash().await.ok().flatten()?);
             if session.subject != "bootstrap-admin"
                 || session.revision != 0
                 || bootstrap_hash.len() != current_hash.len()
@@ -15287,19 +15302,24 @@ fn combo_view(record: &StoredCombo) -> Result<ComboView, &'static str> {
 
 const MAX_COMBO_NESTING_DEPTH: usize = 3;
 
-fn resolve_nested_combo_targets(
+struct ResolvedComboTargets<'a> {
+    targets: Vec<ComboTarget>,
+    nested_ids: Vec<&'a str>,
+}
+
+/// Legacy `comboStructure.ts::resolveNestedComboTargets`: flatten in
+/// declared order before checking the actual targets for compatibility.
+fn resolve_nested_combo_targets<'a>(
     root_id: &str,
-    tenant_id: &str,
-    protocol: &str,
+    tenant_id: &'a str,
     root_targets: &[ComboTarget],
-    records: &[StoredCombo],
-) -> Result<Vec<ComboTarget>, &'static str> {
+    records: &'a [StoredCombo],
+) -> Result<ResolvedComboTargets<'a>, &'static str> {
     struct Expansion<'a> {
         tenant_id: &'a str,
-        protocol: &'a str,
         records: &'a [StoredCombo],
         visiting: HashSet<String>,
-        resolved: Vec<ComboTarget>,
+        resolved: ResolvedComboTargets<'a>,
     }
 
     fn expand(
@@ -15313,15 +15333,15 @@ fn resolve_nested_combo_targets(
         }
         for target in targets {
             let Some(nested_id) = target.combo_reference() else {
-                if state.resolved.iter().any(|existing| {
+                if state.resolved.targets.iter().any(|existing| {
                     existing.provider_id == target.provider_id && existing.model == target.model
                 }) {
                     return Err("nested combo expansion contains duplicate targets");
                 }
-                if state.resolved.len() == 8 {
+                if state.resolved.targets.len() == 8 {
                     return Err("nested combo expansion exceeds eight targets");
                 }
-                state.resolved.push(target.clone());
+                state.resolved.targets.push(target.clone());
                 continue;
             };
             if depth >= MAX_COMBO_NESTING_DEPTH {
@@ -15335,14 +15355,11 @@ fn resolve_nested_combo_targets(
             if !nested.enabled {
                 return Err("nested combo is disabled");
             }
-            // A nested combo flattens where the parent reaches every account
-            // it can hold (`combo_protocols::accepts_nested`).
-            if nested.tenant_id != state.tenant_id
-                || !combo_protocols::accepts_nested_named(state.protocol, &nested.protocol)
-            {
+            if nested.tenant_id != state.tenant_id {
                 return Err("nested combo tenant or protocol mismatch");
             }
             let view = combo_view(nested)?;
+            state.resolved.nested_ids.push(&nested.id);
             expand(nested_id, &view.targets, depth + 1, state)?;
         }
         state.visiting.remove(combo_id);
@@ -15351,28 +15368,95 @@ fn resolve_nested_combo_targets(
 
     let mut state = Expansion {
         tenant_id,
-        protocol,
         records,
         visiting: HashSet::new(),
-        resolved: Vec::new(),
+        resolved: ResolvedComboTargets {
+            targets: Vec::new(),
+            nested_ids: Vec::new(),
+        },
     };
     expand(root_id, root_targets, 0, &mut state)?;
-    if state.resolved.is_empty() {
+    if state.resolved.targets.is_empty() {
         return Err("combo has no concrete targets");
     }
     Ok(state.resolved)
 }
 
-fn validate_combo_graphs(records: &[StoredCombo]) -> Result<(), &'static str> {
-    for record in records.iter().filter(|record| record.enabled) {
+struct ComboChange<'a> {
+    id: &'a str,
+    providers: &'a [StoredProvider],
+    global_expansion: bool,
+}
+
+fn validate_combo_graphs(
+    records: &[StoredCombo],
+    change: Option<ComboChange<'_>>,
+) -> Result<(), &'static str> {
+    for record in records {
+        let changed = change.as_ref().is_some_and(|edit| record.id == edit.id);
+        if !record.enabled && !changed {
+            continue;
+        }
         let view = combo_view(record)?;
-        resolve_nested_combo_targets(
-            &record.id,
-            &record.tenant_id,
-            &record.protocol,
-            &view.targets,
-            records,
-        )?;
+        let resolved =
+            resolve_nested_combo_targets(&record.id, &record.tenant_id, &view.targets, records)?;
+        // Revalidate ancestors before writing a child edit. Otherwise a
+        // newly incompatible leaf breaks route compilation after the write.
+        let Some(edit) = &change else { continue };
+        if changed || resolved.nested_ids.contains(&edit.id) {
+            validate_combo_targets(&view, &resolved.targets, edit)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_combo_targets(
+    combo: &ComboView,
+    targets: &[ComboTarget],
+    edit: &ComboChange<'_>,
+) -> Result<(), &'static str> {
+    if combo.strategy != "priority"
+        && targets.iter().any(ComboTarget::is_provider_pool)
+        && connection_aware_expansion(
+            &combo.strategy,
+            combo.connection_aware_expansion.as_ref(),
+            edit.global_expansion,
+        )
+        .is_none()
+    {
+        return Err("provider-pool targets require a priority combo or connection-aware expansion");
+    }
+    if !combo.enabled {
+        return Ok(());
+    }
+    let protocol = ProviderProtocol::parse(&combo.protocol)?;
+    for target in targets {
+        // Check all enabled pool members, even when connection-aware
+        // expansion currently caps dispatch below the pool size.
+        let mut accounts = edit
+            .providers
+            .iter()
+            .filter(|account| {
+                account.enabled
+                    && account.tenant_id == combo.tenant_id
+                    && target.selects_account(&account.id, &account.provider)
+            })
+            .peekable();
+        if accounts.peek().is_none()
+            || !accounts.all(|account| {
+                ProviderProtocol::from_configuration(&account.upstream_url, &account.protocol)
+                    .is_ok_and(|protocol_for_account| {
+                        combo_protocols::accepts_target(
+                            protocol,
+                            protocol_for_account,
+                            &account.provider,
+                            &target.model,
+                        )
+                    })
+            })
+        {
+            return Err("combo targets require enabled providers the combo protocol reaches");
+        }
     }
     Ok(())
 }
@@ -17334,16 +17418,65 @@ fn local_login_origin(headers: &HeaderMap) -> Option<(String, bool)> {
     Some((origin, parsed.scheme() == "https"))
 }
 
-pub async fn auth_config(State(state): State<ProxyState>) -> Response {
-    let (control_plane_enabled, oidc_browser_login) = match &state.control_plane {
-        Some(control) => (true, control.oidc_browser_enabled().await),
-        None => (false, false),
+fn validate_admin_key(key: &str) -> Result<(), &'static str> {
+    if key.trim().is_empty() {
+        return Err("Administrator password cannot be blank");
+    }
+    if key.len() > MAX_BEARER_TOKEN_BYTES {
+        return Err("Administrator password exceeds the bearer token size limit");
+    }
+    Ok(())
+}
+
+fn local_setup_host(headers: &HeaderMap, peer: Option<std::net::SocketAddr>) -> bool {
+    if !peer.is_some_and(|addr| addr.ip().is_loopback())
+        || [
+            "forwarded",
+            "x-forwarded-for",
+            "x-forwarded-host",
+            "x-forwarded-proto",
+        ]
+        .iter()
+        .any(|name| headers.contains_key(*name))
+    {
+        return false;
+    }
+    let Some(host) = headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    let Ok(authority) = host.parse::<axum::http::uri::Authority>() else {
+        return false;
+    };
+    matches!(authority.host(), "localhost" | "127.0.0.1" | "[::1]")
+}
+
+pub async fn auth_config(
+    State(state): State<ProxyState>,
+    peer: Option<axum::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
+    headers: HeaderMap,
+) -> Response {
+    let (control_plane_enabled, oidc_browser_login, setup_required) = match &state.control_plane {
+        Some(control) => (
+            true,
+            control.oidc_browser_enabled().await,
+            control.0.local_setup
+                && local_setup_host(
+                    &headers,
+                    peer.map(|axum::Extension(axum::extract::ConnectInfo(addr))| addr),
+                )
+                && matches!(control.admin_hash().await, Ok(None)),
+        ),
+        None => (false, false, false),
     };
     let mut response = Json(serde_json::json!({
         "backend":"rust",
         "control_plane_enabled":control_plane_enabled,
         "oidc_browser_login":oidc_browser_login,
-        "password_login":control_plane_enabled
+        "password_login":control_plane_enabled && !setup_required,
+        "local_setup_required":setup_required
     }))
     .into_response();
     response.headers_mut().insert(
@@ -17351,6 +17484,73 @@ pub async fn auth_config(State(state): State<ProxyState>) -> Response {
         HeaderValue::from_static("no-store, max-age=0"),
     );
     response
+}
+
+pub async fn local_admin_setup(
+    State(state): State<ProxyState>,
+    peer: Option<axum::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
+    headers: HeaderMap,
+    Json(input): Json<LocalAdminLoginInput>,
+) -> Response {
+    let Some(control) = state
+        .control_plane
+        .as_ref()
+        .filter(|control| control.0.local_setup)
+    else {
+        return api_error(
+            StatusCode::NOT_FOUND,
+            "Local administrator setup is disabled",
+        );
+    };
+    let Some((origin, secure)) = local_login_origin(&headers) else {
+        return api_error(
+            StatusCode::FORBIDDEN,
+            "Local setup requires the loopback dashboard",
+        );
+    };
+    if !local_setup_host(
+        &headers,
+        peer.map(|axum::Extension(axum::extract::ConnectInfo(addr))| addr),
+    ) || origin.split_once("://").map(|(_, authority)| authority)
+        != headers
+            .get(header::HOST)
+            .and_then(|value| value.to_str().ok())
+    {
+        return api_error(
+            StatusCode::FORBIDDEN,
+            "Local setup requires the loopback dashboard",
+        );
+    }
+    match control.admin_hash().await {
+        Ok(None) => {}
+        Ok(Some(_)) => {
+            return api_error(
+                StatusCode::CONFLICT,
+                "Administrator setup is already complete",
+            )
+        }
+        Err(_) => {
+            return api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Administrator setup unavailable",
+            )
+        }
+    }
+    let password = Zeroizing::new(input.admin_key);
+    if let Err(message) = validate_admin_key(&password) {
+        return api_error(StatusCode::BAD_REQUEST, message);
+    }
+    match control.set_first_local_admin(&password).await {
+        Ok(true) => local_admin_session_response(control, &password, origin, secure).await,
+        Ok(false) => api_error(
+            StatusCode::CONFLICT,
+            "Administrator setup is already complete",
+        ),
+        Err(_) => api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Administrator setup unavailable",
+        ),
+    }
 }
 
 pub async fn local_admin_login(
@@ -17365,8 +17565,17 @@ pub async fn local_admin_login(
         return api_error(StatusCode::FORBIDDEN, "Invalid dashboard login origin");
     };
     let admin_key = Zeroizing::new(input.admin_key);
+    local_admin_session_response(control, &admin_key, origin, secure).await
+}
+
+async fn local_admin_session_response(
+    control: &ControlPlane,
+    admin_key: &str,
+    origin: String,
+    secure: bool,
+) -> Response {
     let session = match control
-        .create_local_admin_session(admin_key.as_str(), origin, secure)
+        .create_local_admin_session(admin_key, origin, secure)
         .await
     {
         Ok(session) => session,
@@ -17632,6 +17841,53 @@ pub async fn list(State(state): State<ProxyState>, headers: HeaderMap) -> Respon
             StatusCode::SERVICE_UNAVAILABLE,
             "Provider storage unavailable",
         ),
+    }
+}
+
+/// Management preview of the saved key's virtual models. Never authenticate as
+/// that key or include its regular (non-pool) catalog.
+pub async fn key_models_route(
+    State(state): State<ProxyState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(control) = &state.control_plane else {
+        return api_error(StatusCode::NOT_FOUND, "Management API is disabled");
+    };
+    if control.authorized_admin_actor(&headers).await.is_none() {
+        return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
+    }
+    let Ok(stored) = control.client_policies().await else {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Client key policy unavailable",
+        );
+    };
+    let clients = stored.as_deref().unwrap_or(state.clients.as_ref());
+    if !clients.contains_stored_id(&id) {
+        return api_error(StatusCode::NOT_FOUND, "API key not found");
+    }
+    let empty = || Json(serde_json::json!({"models": []})).into_response();
+    let Some(policy) = clients.by_owner(&id) else {
+        return empty();
+    };
+    let scope = match control.quota_key_listing(&id).await {
+        Ok(Some(scope)) => scope,
+        Ok(None) => return empty(),
+        Err(_) => {
+            return api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "API key quota policy unavailable",
+            )
+        }
+    };
+    let catalog = control.model_catalog().await;
+    match crate::quota_listed_models(control, policy, &catalog, &scope).await {
+        Ok(models) => {
+            let ids: Vec<_> = models.into_iter().map(|model| model.id).collect();
+            Json(serde_json::json!({"models": ids})).into_response()
+        }
+        Err(response) => *response,
     }
 }
 
@@ -18946,8 +19202,14 @@ pub async fn put_global_setting(
     let Some(actor) = control.authorized_admin_actor(&headers).await else {
         return api_error(StatusCode::UNAUTHORIZED, "Invalid admin key");
     };
+    // Accept the legacy spelling, but persist and report one canonical key.
+    let key = if key == "usageTokenBuffer" {
+        crate::global_settings::USAGE_TOKEN_BUFFER
+    } else {
+        key.as_str()
+    };
     match control
-        .configure_global_setting_as(&key, value, &actor)
+        .configure_global_setting_as(key, value, &actor)
         .await
     {
         Ok(value) => Json(serde_json::json!({"key": key, "value": value})).into_response(),
@@ -20807,8 +21069,10 @@ mod tests {
             combo_reference("child"),
             direct_combo_target("third", "model-c"),
         ];
-        let resolved =
-            resolve_nested_combo_targets("root", "red", "openai", &root_targets, &[child]).unwrap();
+        let records = [child];
+        let result = resolve_nested_combo_targets("root", "red", &root_targets, &records).unwrap();
+        assert_eq!(result.nested_ids, ["child"]);
+        let resolved = result.targets;
         assert_eq!(
             resolved
                 .iter()
@@ -20827,7 +21091,7 @@ mod tests {
         let cycle_a = stored_combo("cycle-a", vec![combo_reference("cycle-b")], true);
         let cycle_b = stored_combo("cycle-b", vec![combo_reference("cycle-a")], true);
         assert_eq!(
-            validate_combo_graphs(&[cycle_a, cycle_b]),
+            validate_combo_graphs(&[cycle_a, cycle_b], None),
             Err("circular combo reference")
         );
 
@@ -20837,7 +21101,7 @@ mod tests {
         let level_one = stored_combo("level-one", vec![combo_reference("level-two")], true);
         let root = stored_combo("root", vec![combo_reference("level-one")], true);
         assert_eq!(
-            validate_combo_graphs(&[leaf, level_three, level_two, level_one, root]),
+            validate_combo_graphs(&[leaf, level_three, level_two, level_one, root], None),
             Err("maximum combo nesting depth exceeded")
         );
 
@@ -20852,8 +21116,59 @@ mod tests {
             true,
         );
         assert_eq!(
-            validate_combo_graphs(&[child, parent]),
+            validate_combo_graphs(&[child, parent], None),
             Err("nested combo is disabled")
+        );
+    }
+
+    #[test]
+    fn nested_combo_pool_checks_each_enabled_account_in_its_tenant() {
+        let mut pool = direct_combo_target("pool", "claude");
+        pool.kind = Some(PROVIDER_POOL_TARGET.to_owned());
+        let mut child = stored_combo("child", vec![pool], true);
+        child.protocol = "anthropic".into();
+        let mut parent = stored_combo("parent", vec![combo_reference("child")], true);
+        parent.protocol = "openai-to-anthropic".into();
+        let mut records = [child, parent];
+        let account = |id: &str, tenant: &str, protocol: &str, enabled| StoredProvider {
+            node_id: None,
+            protocol: protocol.to_owned(),
+            priority: 0,
+            default_model: None,
+            max_concurrent: None,
+            health_check_interval_minutes: None,
+            id: id.into(),
+            tenant_id: tenant.into(),
+            provider: "pool".into(),
+            upstream_url: "https://example.com/v1/messages".into(),
+            credential_ciphertext: "encrypted".into(),
+            enabled,
+            updated_at: 1,
+        };
+        let validate = |providers: &[StoredProvider]| {
+            validate_combo_graphs(
+                &records,
+                Some(ComboChange {
+                    id: "parent",
+                    providers,
+                    global_expansion: false,
+                }),
+            )
+        };
+        let mut providers = [
+            account("other", "other", "openai", true),
+            account("inactive", "red", "openai", false),
+            account("eligible", "red", "anthropic", true),
+        ];
+        assert!(validate(&providers[..2]).is_err());
+        assert_eq!(validate(&providers), Ok(()));
+        providers[1].enabled = true;
+        assert!(validate(&providers).is_err());
+
+        records[0].tenant_id = "other".into();
+        assert_eq!(
+            validate_combo_graphs(&records, None),
+            Err("nested combo tenant or protocol mismatch")
         );
     }
 

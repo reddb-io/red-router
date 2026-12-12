@@ -1409,12 +1409,7 @@ async fn analytics_summary(context: &ToolContext, since: Option<&str>) -> Result
     if control.0.native_usage.read().await.is_none() {
         return Err("Compression analytics require SQL storage".to_owned());
     }
-    let pool = control
-        .0
-        .database
-        .sql_pool()
-        .ok_or_else(|| "Compression analytics require SQL storage".to_owned())?;
-    crate::control_plane::compression_analytics::summary(pool, since, now_ms())
+    crate::control_plane::compression_analytics::summary(&control.0.database, since, now_ms())
         .await
         .map_err(str::to_owned)
 }

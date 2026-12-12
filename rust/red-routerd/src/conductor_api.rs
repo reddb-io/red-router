@@ -290,18 +290,20 @@ impl ControlPlane {
     }
 
     async fn conductor_cursor(&self) -> Result<Option<String>, &'static str> {
-        sqlx::query_scalar("SELECT value FROM redrouter_conductor_state WHERE name = ?")
+        UsageQuery::new("SELECT value FROM redrouter_conductor_state WHERE name = $1")
             .bind(CURSOR)
-            .fetch_optional(self.a2a_pool().await?)
+            .fetch_optional(&mut self.agent_session().await?)
             .await
-            .map_err(|_| "cannot read the Conductor cursor")
+            .map_err(|_| "cannot read the Conductor cursor")?
+            .map(|row| row.get::<String>("value"))
+            .transpose()
     }
 
     async fn set_conductor_cursor(&self, value: &str) -> Result<(), &'static str> {
-        sqlx::query("INSERT INTO redrouter_conductor_state (name, value) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value")
+        UsageQuery::new("INSERT INTO redrouter_conductor_state (name, value) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET value = $2")
             .bind(CURSOR)
             .bind(value)
-            .execute(self.a2a_pool().await?)
+            .execute(&mut self.agent_session().await?)
             .await
             .map(|_| ())
             .map_err(|_| "cannot write the Conductor cursor")

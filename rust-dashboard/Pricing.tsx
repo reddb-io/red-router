@@ -1,6 +1,20 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useEffect, useMemo, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
-import { Button, Card } from "./components";
+import {
+  Button,
+  Card,
+  DataTable,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
 
 type PriceRecord = Record<string, unknown>;
 type Pricing = Record<string, Record<string, PriceRecord>>;
@@ -26,8 +40,6 @@ const EMPTY_DRAFT: Draft = {
   reasoning: "",
 };
 const MAX_ROWS = 200;
-const inputClass =
-  "w-full rounded-lg border border-black/10 dark:border-white/10 bg-surface px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-primary/40";
 
 async function request(path: string, init?: RequestInit): Promise<unknown> {
   const response = await rustAdminFetch(path, init);
@@ -50,6 +62,7 @@ function price(value: unknown): string {
 
 /** Legacy Costs → Pricing: operator price overrides per provider and model (USD per 1M tokens). */
 export default function PricingPage() {
+  const { askConfirmation } = useDashboardDialogs();
   const [pricing, setPricing] = useState<Pricing>({});
   const [sources, setSources] = useState<Sources>({});
   const [loaded, setLoaded] = useState(false);
@@ -152,12 +165,12 @@ export default function PricingPage() {
     );
   }
 
-  function reset(provider?: string, model?: string) {
+  async function reset(provider?: string, model?: string) {
     const query = new URLSearchParams();
     if (provider) query.set("provider", provider);
     if (model) query.set("model", model);
     const suffix = query.toString() ? `?${query}` : "";
-    if (!provider && !window.confirm("Reset every pricing override?")) return;
+    if (!provider && !await askConfirmation("Reset every pricing override?")) return;
     void run(
       () => request(`/api/admin/pricing${suffix}`, { method: "DELETE" }),
       provider ? `Reset pricing for ${provider}${model ? `/${model}` : ""}.` : "Reset all overrides."
@@ -166,8 +179,8 @@ export default function PricingPage() {
 
   return (
     <div className="space-y-4">
+      <PageTitle>Pricing</PageTitle>
       <Card
-        title="Pricing"
         subtitle="Prices in USD per 1M tokens. Overrides win over the synchronized prices in usage accounting; models without a price here use the models.dev catalog price."
         action={
           <Button variant="outline" icon="restart_alt" disabled={busy} onClick={() => reset()}>
@@ -176,9 +189,9 @@ export default function PricingPage() {
         }
       >
         {error && (
-          <p role="alert" className="mb-3 text-error">
+          <Feedback as="p" role="alert" className="mb-3">
             {error}
-          </p>
+          </Feedback>
         )}
         {notice && (
           <p role="status" className="mb-3">
@@ -186,34 +199,31 @@ export default function PricingPage() {
           </p>
         )}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
-          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
+          <FieldLabel className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
             Provider
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.provider}
               onChange={(e) => setDraft({ ...draft, provider: e.target.value })}
               placeholder="openai"
             />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
+          </FieldLabel>
+          <FieldLabel className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
             Model
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.model}
               onChange={(e) => setDraft({ ...draft, model: e.target.value })}
               placeholder="gpt-4o"
             />
-          </label>
+          </FieldLabel>
           {TOKEN_FIELDS.map(([field, label]) => (
-            <label key={field} className="flex flex-col gap-1 text-xs font-medium text-text-muted">
+            <FieldLabel key={field} className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
               {label}
-              <input
-                className={inputClass}
+              <TextInput
                 inputMode="decimal"
                 value={draft[field]}
                 onChange={(e) => setDraft({ ...draft, [field]: e.target.value })}
               />
-            </label>
+            </FieldLabel>
           ))}
         </div>
         <div className="mt-3 flex gap-2">
@@ -228,8 +238,8 @@ export default function PricingPage() {
       <Card
         title="Prices"
         action={
-          <input
-            className={`${inputClass} max-w-xs`}
+          <TextInput
+            className="max-w-xs"
             aria-label="Filter prices"
             placeholder="Filter provider or model"
             value={filter}
@@ -238,37 +248,37 @@ export default function PricingPage() {
         }
       >
         {!loaded ? (
-          <p className="text-text-muted">Loading pricing…</p>
+          <LoadingStatus>Loading pricing…</LoadingStatus>
         ) : rows.length === 0 ? (
-          <p className="text-text-muted">No prices stored yet.</p>
+          <p className="text-ink-muted">No prices stored yet.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-text-muted">
-                  <th className="py-2 pr-3">Provider / model</th>
+            <DataTable className="w-full text-sm">
+              <TableHeader>
+                <TableRow className="text-left text-ink-muted">
+                  <TableHeading className="py-2 pr-3">Provider / model</TableHeading>
                   {TOKEN_FIELDS.map(([field, label]) => (
-                    <th key={field} className="py-2 pr-3">
+                    <TableHeading key={field} className="py-2 pr-3">
                       {label}
-                    </th>
+                    </TableHeading>
                   ))}
-                  <th className="py-2 pr-3">Source</th>
-                  <th className="py-2" />
-                </tr>
-              </thead>
+                  <TableHeading className="py-2 pr-3">Source</TableHeading>
+                  <TableHeading className="py-2" />
+                </TableRow>
+              </TableHeader>
               <tbody>
                 {rows.slice(0, MAX_ROWS).map(({ provider, model, record, source }) => (
-                  <tr key={`${provider}/${model}`} className="border-t border-border">
-                    <td className="py-2 pr-3 font-mono text-xs">
+                  <TableRow key={`${provider}/${model}`} className="border-t border-elevation-base-border">
+                    <TableCell className="py-2 pr-3 font-mono text-xs">
                       {provider}/{model}
-                    </td>
+                    </TableCell>
                     {TOKEN_FIELDS.map(([field]) => (
-                      <td key={field} className="py-2 pr-3">
+                      <TableCell key={field} className="py-2 pr-3">
                         {price(record[field]) || "—"}
-                      </td>
+                      </TableCell>
                     ))}
-                    <td className="py-2 pr-3">{source === "user" ? "override" : source}</td>
-                    <td className="flex gap-1 py-2">
+                    <TableCell className="py-2 pr-3">{source === "user" ? "override" : source}</TableCell>
+                    <TableCell className="flex gap-1 py-2">
                       <Button variant="ghost" icon="edit" onClick={() => edit(provider, model, record)}>
                         Edit
                       </Button>
@@ -282,13 +292,13 @@ export default function PricingPage() {
                           Reset
                         </Button>
                       )}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
             {rows.length > MAX_ROWS && (
-              <p className="mt-2 text-text-muted">
+              <p className="mt-2 text-ink-muted">
                 Showing {MAX_ROWS} of {rows.length} prices; filter to narrow the list.
               </p>
             )}

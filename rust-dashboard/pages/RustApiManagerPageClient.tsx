@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "../DashboardDialogs";
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -16,6 +17,25 @@ import {
   type RustTokenLimitInterval,
   type RustUsageSummary,
 } from "../api/browserClient";
+import {
+  Badge,
+  Button,
+  DataTable,
+  Feedback,
+  FieldLabel,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextArea,
+  LoadingStatus,
+  TextInput,
+} from "../components";
+
 
 type Draft = {
   legacyModelMatching: boolean;
@@ -93,10 +113,7 @@ const EMPTY_DRAFT: Draft = {
   reservationTokens: "",
   reservationSpend: "",
 };
-
-const inputClass =
-  "w-full rounded-lg border border-black/10 dark:border-white/10 bg-surface px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-primary/40";
-const labelClass = "flex flex-col gap-1 text-xs font-medium text-text-muted";
+const labelClass = "flex flex-col gap-1 text-xs font-medium text-ink-muted";
 
 function list(value: string): string[] {
   return [
@@ -260,159 +277,146 @@ function PolicyFields({ draft, onChange }: { draft: Draft; onChange: (next: Draf
   const exclusiveLease = list(draft.scopes).includes(LEASE_SCOPE);
   return (
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-      <label className={labelClass}>
+      <FieldLabel className={labelClass}>
         Label
-        <input
-          className={inputClass}
+        <TextInput
           value={draft.label}
           onChange={(e) => set("label", e.target.value)}
         />
-      </label>
-      <label className={labelClass}>
+      </FieldLabel>
+      <FieldLabel className={labelClass}>
         Model ID format
-        <select
-          className={inputClass}
+        <SelectField
           value={draft.modelIdFormat}
           onChange={(e) => set("modelIdFormat", e.target.value as Draft["modelIdFormat"])}
         >
           <option value="prefixed">Provider-prefixed</option>
           <option value="flat">Flat</option>
-        </select>
-      </label>
-      <label className={labelClass}>
+        </SelectField>
+      </FieldLabel>
+      <FieldLabel className={labelClass}>
         Expiration
-        <input
-          className={inputClass}
+        <TextInput
           type="datetime-local"
           value={draft.expiresAt}
           onChange={(e) => set("expiresAt", e.target.value)}
         />
-      </label>
-      <div className="rounded-lg border border-black/10 dark:border-white/10 p-3 md:col-span-2 xl:col-span-3">
-        <label className="flex items-center gap-2 text-sm font-medium text-text">
-          <input
+      </FieldLabel>
+      <Surface className="p-3 md:col-span-2 xl:col-span-3">
+        <FieldLabel className="flex items-center gap-2 text-sm font-medium text-foreground">
+          <TextInput
             type="checkbox"
             checked={draft.scheduleEnabled}
             onChange={(e) => set("scheduleEnabled", e.target.checked)}
           />
           Restrict access by local schedule
-        </label>
+        </FieldLabel>
         {draft.scheduleEnabled && (
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <label className={labelClass}>
+            <FieldLabel className={labelClass}>
               From
-              <input
-                className={inputClass}
+              <TextInput
                 type="time"
                 value={draft.scheduleFrom}
                 onChange={(e) => set("scheduleFrom", e.target.value)}
               />
-            </label>
-            <label className={labelClass}>
+            </FieldLabel>
+            <FieldLabel className={labelClass}>
               Until
-              <input
-                className={inputClass}
+              <TextInput
                 type="time"
                 value={draft.scheduleUntil}
                 onChange={(e) => set("scheduleUntil", e.target.value)}
               />
-            </label>
-            <label className={labelClass}>
+            </FieldLabel>
+            <FieldLabel className={labelClass}>
               Days (Sunday=0)
-              <input
-                className={inputClass}
+              <TextInput
                 value={draft.scheduleDays}
                 onChange={(e) => set("scheduleDays", e.target.value)}
                 placeholder="1,2,3,4,5"
               />
-              <span className="text-xs text-text-muted">
+              <span className="text-xs text-ink-muted">
                 An empty list blocks access on every day.
               </span>
-            </label>
-            <label className={labelClass}>
+            </FieldLabel>
+            <FieldLabel className={labelClass}>
               IANA timezone
-              <input
-                className={inputClass}
+              <TextInput
                 value={draft.scheduleTz}
                 onChange={(e) => set("scheduleTz", e.target.value)}
                 placeholder="America/Sao_Paulo"
               />
-            </label>
+            </FieldLabel>
           </div>
         )}
-      </div>
-      <label className={labelClass}>
+      </Surface>
+      <FieldLabel className={labelClass}>
         Scopes (comma or newline)
-        <textarea
-          className={inputClass}
+        <TextArea
           rows={3}
           value={draft.scopes}
           onChange={(e) => set("scopes", e.target.value)}
         />
-      </label>
-      <div className="flex flex-col gap-1 rounded-lg border border-black/10 dark:border-white/10 p-3">
-        <label className="flex items-center gap-2 text-sm font-medium text-text">
-          <input
+      </FieldLabel>
+      <Surface className="flex flex-col gap-1 p-3">
+        <FieldLabel className="flex items-center gap-2 text-sm font-medium text-foreground">
+          <TextInput
             type="checkbox"
             checked={exclusiveLease}
             onChange={(e) => set("scopes", withScope(draft.scopes, LEASE_SCOPE, e.target.checked))}
           />
           Exclusive lease (lease:exclusive)
-        </label>
-        <span className="text-xs text-text-muted">
+        </FieldLabel>
+        <span className="text-xs text-ink-muted">
           The key acquires managed session leases at /v1/session-leases: each lease owner gets a
           dedicated provider connection, and its chat requests present the lease owner and
           generation headers.
         </span>
         {exclusiveLease && !list(draft.allowedProviderIds).length && (
-          <span className="text-xs text-red-500">
+          <span className="text-xs text-feedback-danger-foreground">
             Exclusive lease keys require explicit provider connection grants.
           </span>
         )}
-      </div>
-      <label className={labelClass}>
+      </Surface>
+      <FieldLabel className={labelClass}>
         Endpoint grants
-        <textarea
-          className={inputClass}
+        <TextArea
           rows={3}
           value={draft.allowedEndpoints}
           onChange={(e) => set("allowedEndpoints", e.target.value)}
         />
-      </label>
-      <label className={labelClass}>
+      </FieldLabel>
+      <FieldLabel className={labelClass}>
         Provider connection grants
-        <textarea
-          className={inputClass}
+        <TextArea
           rows={3}
           value={draft.allowedProviderIds}
           onChange={(e) => set("allowedProviderIds", e.target.value)}
         />
-      </label>
-      <label className={labelClass}>
+      </FieldLabel>
+      <FieldLabel className={labelClass}>
         Key groups (guardrail assignments, in order)
-        <textarea
-          className={inputClass}
+        <TextArea
           rows={2}
           value={draft.groups}
           onChange={(e) => set("groups", e.target.value)}
         />
-      </label>
-      <label className={labelClass}>
+      </FieldLabel>
+      <FieldLabel className={labelClass}>
         Model access
-        <select
+        <SelectField
           aria-label="Model access"
-          className={inputClass}
           value={draft.modelAccessMode}
           onChange={(e) => set("modelAccessMode", e.target.value as Draft["modelAccessMode"])}
         >
           <option value="all">All models</option>
           <option value="restricted">Only allowed models</option>
-        </select>
-      </label>
-      <label className={labelClass}>
+        </SelectField>
+      </FieldLabel>
+      <FieldLabel className={labelClass}>
         Allowed models
-        <textarea
-          className={inputClass}
+        <TextArea
           rows={3}
           disabled={draft.modelAccessMode === "all"}
           value={draft.allowedModels}
@@ -429,133 +433,123 @@ function PolicyFields({ draft, onChange }: { draft: Draft; onChange: (next: Draf
             model names. These rules remain in effect when you save.
           </span>
         )}
-      </label>
-      <label className={labelClass}>
+      </FieldLabel>
+      <FieldLabel className={labelClass}>
         Combo access
-        <select
+        <SelectField
           aria-label="Combo access"
-          className={inputClass}
           value={draft.comboAccessMode}
           onChange={(e) => set("comboAccessMode", e.target.value as Draft["comboAccessMode"])}
         >
           <option value="all">All combos</option>
           <option value="restricted">Only selected combos</option>
           <option value="models">Apply model permissions to combo targets</option>
-        </select>
+        </SelectField>
         <span>Combo grants do not bypass provider, organization, endpoint or usage limits.</span>
-      </label>
+      </FieldLabel>
       {draft.comboAccessMode === "restricted" && (
-        <label className={labelClass}>
+        <FieldLabel className={labelClass}>
           Allowed combos
-          <textarea
+          <TextArea
             aria-label="Allowed combos"
-            className={inputClass}
             rows={3}
             value={draft.allowedCombos}
             onChange={(e) => set("allowedCombos", e.target.value)}
             placeholder="team-agents"
           />
           <span>One combo name per line. An empty list blocks all combos.</span>
-        </label>
+        </FieldLabel>
       )}
-      <label className={labelClass}>
+      <FieldLabel className={labelClass}>
         Blocked models
-        <textarea
-          className={inputClass}
+        <TextArea
           rows={3}
           value={draft.blockedModels}
           onChange={(e) => set("blockedModels", e.target.value)}
         />
-      </label>
+      </FieldLabel>
       <div className="grid grid-cols-2 gap-2">
-        <label className={labelClass}>
+        <FieldLabel className={labelClass}>
           Concurrent
-          <input
-            className={inputClass}
+          <TextInput
             inputMode="numeric"
             value={draft.maxConcurrent}
             onChange={(e) => set("maxConcurrent", e.target.value)}
           />
-        </label>
-        <label className={labelClass}>
+        </FieldLabel>
+        <FieldLabel className={labelClass}>
           Requests/min
-          <input
-            className={inputClass}
+          <TextInput
             inputMode="numeric"
             value={draft.maxRpm}
             onChange={(e) => set("maxRpm", e.target.value)}
           />
-        </label>
-        <label className={labelClass}>
+        </FieldLabel>
+        <FieldLabel className={labelClass}>
           Requests/day
-          <input
-            className={inputClass}
+          <TextInput
             inputMode="numeric"
             value={draft.maxRpd}
             onChange={(e) => set("maxRpd", e.target.value)}
           />
-        </label>
-        <label className={labelClass}>
+        </FieldLabel>
+        <FieldLabel className={labelClass}>
           Tokens/min
-          <input
-            className={inputClass}
+          <TextInput
             inputMode="numeric"
             value={draft.maxTpm}
             onChange={(e) => set("maxTpm", e.target.value)}
           />
-        </label>
+        </FieldLabel>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <label className={labelClass}>
+        <FieldLabel className={labelClass}>
           Tokens/day
-          <input
-            className={inputClass}
+          <TextInput
             inputMode="numeric"
             value={draft.maxTokensPerDay}
             onChange={(e) => set("maxTokensPerDay", e.target.value)}
           />
-        </label>
-        <label className={labelClass}>
+        </FieldLabel>
+        <FieldLabel className={labelClass}>
           USD/month
-          <input
-            className={inputClass}
+          <TextInput
             inputMode="decimal"
             value={draft.maxMonthlySpend}
             onChange={(e) => set("maxMonthlySpend", e.target.value)}
           />
-        </label>
-        <label className={labelClass}>
+        </FieldLabel>
+        <FieldLabel className={labelClass}>
           Reserve tokens
-          <input
-            className={inputClass}
+          <TextInput
             inputMode="numeric"
             value={draft.reservationTokens}
             onChange={(e) => set("reservationTokens", e.target.value)}
           />
-        </label>
-        <label className={labelClass}>
+        </FieldLabel>
+        <FieldLabel className={labelClass}>
           Reserve USD
-          <input
-            className={inputClass}
+          <TextInput
             inputMode="decimal"
             value={draft.reservationSpend}
             onChange={(e) => set("reservationSpend", e.target.value)}
           />
-        </label>
+        </FieldLabel>
       </div>
-      <label className="flex items-center gap-2 self-end rounded-lg border border-black/10 dark:border-white/10 px-3 py-2 text-sm">
-        <input
+      <FieldLabel className="flex items-center gap-2 self-end rounded-lg border border-elevation-base-border px-3 py-2 text-sm">
+        <TextInput
           type="checkbox"
           checked={draft.enabled}
           onChange={(e) => set("enabled", e.target.checked)}
         />
         Enabled
-      </label>
+      </FieldLabel>
     </div>
   );
 }
 
 export default function RustApiManagerPageClient() {
+  const { askConfirmation } = useDashboardDialogs();
   const [keys, setKeys] = useState<RustClientKey[]>([]);
   const [usage, setUsage] = useState<RustUsageSummary | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
@@ -627,7 +621,7 @@ export default function RustApiManagerPageClient() {
   };
 
   const revoke = async (key: RustClientKey) => {
-    if (!window.confirm(`Revoke ${key.label}? Existing clients will stop immediately.`)) return;
+    if (!await askConfirmation(`Revoke ${key.label}? Existing clients will stop immediately.`)) return;
     setSaving(true);
     setError(null);
     try {
@@ -690,7 +684,7 @@ export default function RustApiManagerPageClient() {
   };
 
   const removeTokenLimit = async (limit: RustTokenLimit) => {
-    if (!tokenLimitKey || !window.confirm(`Delete the ${limit.scopeValue} token limit?`)) return;
+    if (!tokenLimitKey || !await askConfirmation(`Delete the ${limit.scopeValue} token limit?`)) return;
     setSaving(true);
     setError(null);
     try {
@@ -705,7 +699,7 @@ export default function RustApiManagerPageClient() {
   };
 
   if (loading) {
-    return <div className="p-6 text-sm text-text-muted">Loading API keys…</div>;
+    return <LoadingStatus className="p-6">Loading API keys…</LoadingStatus>;
   }
 
   return (
@@ -713,123 +707,113 @@ export default function RustApiManagerPageClient() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="mb-1 flex items-center gap-2">
-            <h1 className="text-2xl font-semibold text-text">API keys</h1>
+            <PageTitle className="text-foreground">API keys</PageTitle>
           </div>
-          <p className="max-w-3xl text-sm text-text-muted">
+          <p className="max-w-3xl text-sm text-ink-muted">
             Create named keys for your applications and control their model access, schedules and
             usage limits. Copy each secret when it is created; it cannot be revealed again.
           </p>
         </div>
-        <button
-          className="rounded-lg border border-black/10 dark:border-white/10 px-3 py-2 text-sm hover:bg-surface"
+        <Button variant="secondary" type="submit"
           onClick={() => void refresh()}
           disabled={saving}
         >
           Refresh
-        </button>
+        </Button>
       </div>
 
       {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400"
-        >
+        <Feedback
+          role="alert">
           {error}
-        </div>
+        </Feedback>
       )}
       {secret && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-          <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">
+        <Surface className="border-feedback-warning-border bg-feedback-warning-surface p-4">
+          <p className="text-sm font-semibold text-feedback-warning-foreground">
             Copy this key now. It cannot be revealed again.
           </p>
           <div className="mt-2 flex gap-2">
-            <code className="min-w-0 flex-1 overflow-x-auto rounded bg-black/10 px-3 py-2 text-sm">
+            <code className="min-w-0 flex-1 overflow-x-auto rounded bg-foreground/10 px-3 py-2 text-sm">
               {secret}
             </code>
-            <button
-              className="rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white"
+            <Button variant="warning" type="submit"
               onClick={() => void navigator.clipboard.writeText(secret)}
             >
               Copy
-            </button>
-            <button className="rounded-lg px-3 py-2 text-sm" onClick={() => setSecret(null)}>
+            </Button>
+            <Button variant="secondary" type="submit" onClick={() => setSecret(null)}>
               Dismiss
-            </button>
+            </Button>
           </div>
-        </div>
+        </Surface>
       )}
 
       {totals.length > 0 && (
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           {totals.map(([name, value]) => (
-            <div
+            <Surface
               key={name}
-              className="rounded-xl border border-black/10 dark:border-white/10 bg-surface p-3"
+              className="p-3"
             >
-              <div className="text-xs text-text-muted">{name}</div>
-              <div className="mt-1 text-lg font-semibold text-text">{value}</div>
-            </div>
+              <div className="text-xs text-ink-muted">{name}</div>
+              <div className="mt-1 text-lg font-semibold text-foreground">{value}</div>
+            </Surface>
           ))}
         </section>
       )}
 
-      <section className="rounded-xl border border-black/10 dark:border-white/10 bg-surface/50 p-4">
-        <h2 className="mb-1 text-base font-semibold text-text">
+      <Surface as="section" className="p-4">
+        <SectionTitle className="mb-1 text-foreground">
           {editing ? `Edit ${editing.label}` : "Issue a client key"}
-        </h2>
-        <p className="mb-4 text-xs text-text-muted">
+        </SectionTitle>
+        <p className="mb-4 text-xs text-ink-muted">
           Empty grant lists mean unrestricted access within the key&apos;s tenant. Token or spend
           quotas require conservative reservation values.
         </p>
         <PolicyFields draft={draft} onChange={setDraft} />
         <div className="mt-4 flex justify-end gap-2">
           {editing && (
-            <button
-              className="rounded-lg px-4 py-2 text-sm hover:bg-surface"
+            <Button variant="ghost" type="submit"
               onClick={() => {
                 setEditing(null);
                 setDraft(EMPTY_DRAFT);
               }}
             >
               Cancel
-            </button>
+            </Button>
           )}
-          <button
-            className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          <Button type="submit"
             disabled={saving}
             onClick={() => void (editing ? save() : create())}
           >
             {saving ? "Saving…" : editing ? "Save policy" : "Issue key"}
-          </button>
+          </Button>
         </div>
-      </section>
+      </Surface>
 
-      <section className="overflow-hidden rounded-xl border border-black/10 dark:border-white/10 bg-surface/50">
-        <div className="border-b border-black/10 dark:border-white/10 px-4 py-3 text-sm font-semibold text-text">
+      <Surface as="section" className="overflow-hidden">
+        <div className="border-b border-elevation-base-border px-4 py-3 text-sm font-semibold text-foreground">
           {keys.length} durable key{keys.length === 1 ? "" : "s"}
         </div>
         {keys.length === 0 ? (
-          <div className="p-6 text-sm text-text-muted">No client keys yet.</div>
+          <div className="p-6 text-sm text-ink-muted">No client keys yet.</div>
         ) : (
           keys.map((key) => (
             <article
               key={key.id}
-              className="flex flex-col gap-3 border-b border-black/5 dark:border-white/5 p-4 last:border-0 lg:flex-row lg:items-center"
+              className="flex flex-col gap-3 border-b border-elevation-sunken-border p-4 last:border-0 lg:flex-row lg:items-center"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <strong className="text-sm text-text">{key.label}</strong>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${key.enabled ? "bg-emerald-500/10 text-emerald-600" : "bg-zinc-500/10 text-text-muted"}`}
-                  >
+                  <strong className="text-sm text-foreground">{key.label}</strong>
+                  <Badge className={key.enabled ? "bg-feedback-success-surface text-feedback-success-foreground" : "text-ink-muted"}>
                     {key.enabled ? "enabled" : "disabled"}
-                  </span>
-                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary">
-                    {key.tenant_id}
-                  </span>
+                  </Badge>
+                  <Badge variant="outline">{key.tenant_id}</Badge>
                 </div>
-                <code className="mt-1 block truncate text-xs text-text-muted">{key.id}</code>
-                <p className="mt-2 text-xs text-text-muted">
+                <code className="mt-1 block truncate text-xs text-ink-muted">{key.id}</code>
+                <p className="mt-2 text-xs text-ink-muted">
                   {key.allowed_endpoints.length
                     ? key.allowed_endpoints.join(", ")
                     : "all endpoints"}{" "}
@@ -853,14 +837,12 @@ export default function RustApiManagerPageClient() {
                 </p>
               </div>
               <div className="flex gap-2">
-                <button
-                  className="rounded-lg border border-black/10 dark:border-white/10 px-3 py-2 text-sm hover:bg-surface"
+                <Button variant="secondary" type="submit"
                   onClick={() => void openTokenLimits(key)}
                 >
                   Model quotas
-                </button>
-                <button
-                  className="rounded-lg border border-black/10 dark:border-white/10 px-3 py-2 text-sm hover:bg-surface"
+                </Button>
+                <Button variant="secondary" type="submit"
                   onClick={() => {
                     setEditing(key);
                     setDraft(keyDraft(key));
@@ -868,35 +850,33 @@ export default function RustApiManagerPageClient() {
                   }}
                 >
                   Edit
-                </button>
-                <button
-                  className="rounded-lg border border-red-500/30 px-3 py-2 text-sm text-red-600 hover:bg-red-500/10"
+                </Button>
+                <Button variant="danger" type="submit"
                   disabled={saving}
                   onClick={() => void revoke(key)}
                 >
                   Revoke
-                </button>
+                </Button>
               </div>
             </article>
           ))
         )}
-      </section>
+      </Surface>
 
       {tokenLimitKey && (
-        <section className="rounded-xl border border-black/10 dark:border-white/10 bg-surface/50 p-4">
+        <Surface as="section" className="p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-base font-semibold text-text">
+              <SectionTitle className="text-foreground">
                 Model token quotas · {tokenLimitKey.label}
-              </h2>
-              <p className="mt-1 max-w-3xl text-xs text-text-muted">
+              </SectionTitle>
+              <p className="mt-1 max-w-3xl text-xs text-ink-muted">
                 The key must stay disabled while a model quota is changed. A global token or spend
                 quota and a conservative token reservation are required before the server accepts a
                 model limit.
               </p>
             </div>
-            <button
-              className="rounded-lg px-3 py-2 text-sm hover:bg-surface"
+            <Button variant="ghost" type="submit"
               onClick={() => {
                 setTokenLimitKey(null);
                 setTokenLimits([]);
@@ -904,14 +884,13 @@ export default function RustApiManagerPageClient() {
               }}
             >
               Close
-            </button>
+            </Button>
           </div>
 
           <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <label className={labelClass}>
+            <FieldLabel className={labelClass}>
               Exact model ID
-              <input
-                className={inputClass}
+              <TextInput
                 value={tokenLimitDraft.model}
                 disabled={Boolean(tokenLimitDraft.id)}
                 placeholder="openai/gpt-5"
@@ -919,22 +898,20 @@ export default function RustApiManagerPageClient() {
                   setTokenLimitDraft({ ...tokenLimitDraft, model: event.target.value })
                 }
               />
-            </label>
-            <label className={labelClass}>
+            </FieldLabel>
+            <FieldLabel className={labelClass}>
               Token limit
-              <input
-                className={inputClass}
+              <TextInput
                 inputMode="numeric"
                 value={tokenLimitDraft.tokenLimit}
                 onChange={(event) =>
                   setTokenLimitDraft({ ...tokenLimitDraft, tokenLimit: event.target.value })
                 }
               />
-            </label>
-            <label className={labelClass}>
+            </FieldLabel>
+            <FieldLabel className={labelClass}>
               Reset interval
-              <select
-                className={inputClass}
+              <SelectField
                 value={tokenLimitDraft.resetInterval}
                 disabled={Boolean(tokenLimitDraft.id)}
                 onChange={(event) =>
@@ -947,74 +924,70 @@ export default function RustApiManagerPageClient() {
                 <option value="daily">Daily</option>
                 <option value="weekly">Weekly (Monday)</option>
                 <option value="monthly">Monthly</option>
-              </select>
-            </label>
-            <label className={labelClass}>
+              </SelectField>
+            </FieldLabel>
+            <FieldLabel className={labelClass}>
               Reset time (UTC)
-              <input
-                className={inputClass}
+              <TextInput
                 type="time"
                 value={tokenLimitDraft.resetTime}
                 onChange={(event) =>
                   setTokenLimitDraft({ ...tokenLimitDraft, resetTime: event.target.value })
                 }
               />
-            </label>
+            </FieldLabel>
           </div>
           <div className="mt-3 flex justify-end gap-2">
             {tokenLimitDraft.id && (
-              <button
-                className="rounded-lg px-3 py-2 text-sm hover:bg-surface"
+              <Button variant="ghost" type="submit"
                 onClick={() => setTokenLimitDraft(EMPTY_TOKEN_LIMIT_DRAFT)}
               >
                 Cancel edit
-              </button>
+              </Button>
             )}
-            <button
-              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            <Button type="submit"
               disabled={saving || tokenLimitKey.enabled}
               onClick={() => void saveTokenLimit()}
             >
               {tokenLimitDraft.id ? "Update model quota" : "Add model quota"}
-            </button>
+            </Button>
           </div>
           {tokenLimitKey.enabled && (
-            <p role="status" className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+            <Feedback as="p" tone="warning" role="status" className="mt-2 text-xs">
               Disable this key before changing model quotas.
-            </p>
+            </Feedback>
           )}
 
           <div className="mt-4 overflow-x-auto">
             {tokenLimitsLoading ? (
-              <p className="text-sm text-text-muted">Loading model quotas…</p>
+              <LoadingStatus>Loading model quotas…</LoadingStatus>
             ) : tokenLimits.length === 0 ? (
-              <p className="text-sm text-text-muted">No model token quotas configured.</p>
+              <p className="text-sm text-ink-muted">No model token quotas configured.</p>
             ) : (
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr>
-                    <th className="py-2 pr-3">Model</th>
-                    <th className="py-2 pr-3">Window</th>
-                    <th className="py-2 pr-3">Used / limit</th>
-                    <th className="py-2 pr-3">Next reset</th>
-                    <th className="py-2 text-right">Actions</th>
-                  </tr>
-                </thead>
+              <DataTable className="w-full text-left text-sm">
+                <TableHeader>
+                  <TableRow>
+                    <TableHeading className="py-2 pr-3">Model</TableHeading>
+                    <TableHeading className="py-2 pr-3">Window</TableHeading>
+                    <TableHeading className="py-2 pr-3">Used / limit</TableHeading>
+                    <TableHeading className="py-2 pr-3">Next reset</TableHeading>
+                    <TableHeading className="py-2 text-right">Actions</TableHeading>
+                  </TableRow>
+                </TableHeader>
                 <tbody>
                   {tokenLimits.map((limit) => (
-                    <tr key={limit.id} className="border-t border-black/5 dark:border-white/5">
-                      <td className="py-2 pr-3 font-mono text-xs">{limit.scopeValue}</td>
-                      <td className="py-2 pr-3">
+                    <TableRow key={limit.id} className="border-t border-elevation-sunken-border">
+                      <TableCell className="py-2 pr-3 font-mono text-xs">{limit.scopeValue}</TableCell>
+                      <TableCell className="py-2 pr-3">
                         {limit.resetInterval} · {limit.resetTime} UTC
-                      </td>
-                      <td className="py-2 pr-3">
+                      </TableCell>
+                      <TableCell className="py-2 pr-3">
                         {limit.tokensUsed.toLocaleString()} / {limit.tokenLimit.toLocaleString()}
-                      </td>
-                      <td className="py-2 pr-3">{new Date(limit.nextResetAt).toLocaleString()}</td>
-                      <td className="py-2 text-right">
+                      </TableCell>
+                      <TableCell className="py-2 pr-3">{new Date(limit.nextResetAt).toLocaleString()}</TableCell>
+                      <TableCell className="py-2 text-right">
                         <div className="flex justify-end gap-2">
-                          <button
-                            className="rounded border border-black/10 dark:border-white/10 px-2 py-1 text-xs"
+                          <Button variant="secondary" size="sm" type="submit"
                             disabled={tokenLimitKey.enabled}
                             onClick={() =>
                               setTokenLimitDraft({
@@ -1027,23 +1000,22 @@ export default function RustApiManagerPageClient() {
                             }
                           >
                             Edit
-                          </button>
-                          <button
-                            className="rounded border border-red-500/30 px-2 py-1 text-xs text-red-600"
+                          </Button>
+                          <Button variant="danger" size="sm" type="submit"
                             disabled={saving || tokenLimitKey.enabled}
                             onClick={() => void removeTokenLimit(limit)}
                           >
                             Delete
-                          </button>
+                          </Button>
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             )}
           </div>
-        </section>
+        </Surface>
       )}
     </main>
   );

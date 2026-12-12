@@ -29,7 +29,18 @@ fn node_on_path() -> Option<std::path::PathBuf> {
 #[tokio::test]
 async fn plugins_are_stored_configured_and_refused_without_node() {
     let (directory, url) = plugin_store("plugins.sqlite");
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    exercise_plugins_dashboard(Backend::Sqlite, &url, directory).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_dashboard_plugins() {
+    let (backend, url) = disposable_dashboard_backend();
+    exercise_plugins_dashboard(backend, &url, TempDir::new().unwrap()).await;
+}
+
+async fn exercise_plugins_dashboard(backend: Backend, url: &str, directory: TempDir) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
     let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
         .await
         .unwrap();

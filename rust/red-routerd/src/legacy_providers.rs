@@ -5,6 +5,8 @@ use sqlx::{sqlite::SqliteConnectOptions, Connection, Row, SqliteConnection};
 use std::path::Path;
 use zeroize::Zeroizing;
 
+pub(crate) mod keyless;
+
 /// The native terminal availability status (the HTTP status the Rust
 /// availability record keeps) for a terminal legacy `test_status`; transient
 /// health states import with fresh availability.
@@ -382,9 +384,29 @@ pub struct ProviderImport {
     pub source_enabled: bool,
 }
 
-#[derive(serde::Serialize)]
+#[derive(Default, serde::Serialize)]
 pub struct ProviderStage {
     pub staged: u64,
+    /// Native accounts created disabled, separate from the encrypted archive.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub keyless_disabled: Vec<String>,
+    #[serde(skip_serializing_if = "KeylessReview::is_empty")]
+    pub keyless_review: KeylessReview,
+}
+
+#[derive(Default, serde::Serialize)]
+pub struct KeylessReview {
+    /// Successful calls whose API key can no longer be linked to a tenant.
+    pub unassigned_speech_calls: i64,
+    /// Candidate tenant/provider pairs already covered by explicit connections.
+    pub skipped_source: u64,
+    pub skipped_destination: u64,
+}
+
+impl KeylessReview {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.unassigned_speech_calls == 0 && self.skipped_source == 0 && self.skipped_destination == 0
+    }
 }
 
 /// Convert a staged Codex OAuth record into Rust-owned encrypted credentials.
@@ -1304,6 +1326,23 @@ pub async fn stage(
     destination: &Path,
     storage_key: &str,
 ) -> Result<ProviderStage, &'static str> {
+    stage_inner(source, destination, storage_key, false).await
+}
+
+pub(crate) async fn stage_for_cutover(
+    source: &Path,
+    destination: &Path,
+    storage_key: &str,
+) -> Result<ProviderStage, &'static str> {
+    stage_inner(source, destination, storage_key, true).await
+}
+
+async fn stage_inner(
+    source: &Path,
+    destination: &Path,
+    storage_key: &str,
+    cutover: bool,
+) -> Result<ProviderStage, &'static str> {
     use futures_util::TryStreamExt;
     if !(16..=512).contains(&storage_key.len()) {
         return Err("invalid storage encryption key");
@@ -1387,7 +1426,12 @@ pub async fn stage(
                 .bind(&id).bind(ciphertext).execute(&mut *target).await.map_err(|_| "cannot stage legacy provider record")?;
             staged += 1;
         }
-        Ok(ProviderStage { staged })
+        drop(rows);
+        let mut report = ProviderStage { staged, ..ProviderStage::default() };
+        if cutover {
+            keyless::materialize(&mut snapshot, &mut target, &names, storage_key, &mut report).await?;
+        }
+        Ok(report)
     }.await;
     match result {
         Ok(report) => {
@@ -1473,10 +1517,17 @@ pub async fn import(
         let text = |field: &str| row.try_get::<Option<String>, _>(field).map_err(|_| "invalid legacy provider");
         let number = |field: &str| row.try_get::<Option<i64>, _>(field).map_err(|_| "invalid legacy provider");
         let provider = text("provider")?.ok_or("invalid legacy provider")?;
+        let auth_type = text("auth_type")?;
+        // SPEECH_PROVIDER_COMPATIBILITY_ALIASES in audioRegistry.ts. Never
+        // reinterpret a keyed connection as an anonymous account by alias.
+        let provider = if provider == "google-tts" && auth_type.as_deref() == Some("none") {
+            crate::speech_providers::GTTS.to_owned()
+        } else {
+            provider
+        };
         // A keyless speech engine (Coqui, Tortoise, gTTS, Edge TTS, the local
         // device) imports without a credential, whatever key it kept.
         let keyless = crate::speech_providers::keyless(&provider);
-        let auth_type = text("auth_type")?;
         if auth_type.as_deref() != Some("apikey") && !(keyless && auth_type.as_deref() == Some("none")) { return Err("legacy OAuth or provider authentication requires migration"); }
         let source_enabled = match number("is_active")? { Some(0) => false, Some(1) => true, _ => return Err("invalid legacy provider status") };
         // rate_limited_until is a transient cooldown; the imported (disabled)

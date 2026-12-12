@@ -1,3 +1,5 @@
+import { steps as stepsAppearance } from "@reddb-io/design-system/base/recipes";
+import { Icon, type IconName } from "./Icon";
 import { useEffect, useState } from "react";
 import {
   listRustClientKeys,
@@ -10,7 +12,7 @@ import {
   type RustCombo,
   type RustProvider,
 } from "./api/browserClient";
-import { Card } from "./components";
+import { Card, Feedback, Link, PageTitle } from "./components";
 
 export type SetupStepState = "done" | "todo" | "attention" | "optional";
 
@@ -121,11 +123,13 @@ export function setupSteps({ ready, providers, keys, combos, auth }: SetupInput)
   ];
 }
 
-const stateLabels: Record<SetupStepState, { label: string; icon: string; className: string }> = {
-  done: { label: "Done", icon: "check_circle", className: "text-success" },
+const setupStyle = stepsAppearance();
+
+const stateLabels: Record<SetupStepState, { label: string; icon: IconName; className: string }> = {
+  done: { label: "Done", icon: "check_circle", className: "text-feedback-success-foreground" },
   todo: { label: "To do", icon: "radio_button_unchecked", className: "text-primary" },
-  attention: { label: "Needs attention", icon: "error", className: "text-warning" },
-  optional: { label: "Optional", icon: "circle", className: "text-text-muted" },
+  attention: { label: "Needs attention", icon: "error", className: "text-feedback-warning-foreground" },
+  optional: { label: "Optional", icon: "circle", className: "text-ink-muted" },
 };
 
 export default function Setup() {
@@ -161,45 +165,40 @@ export default function Setup() {
   return (
     <section className="space-y-6 p-6">
       <div>
-        <h1 className="text-2xl font-semibold">Setup</h1>
-        <p className="mt-1 text-sm text-text-muted">
+        <PageTitle>Setup</PageTitle>
+        <p className="mt-1 text-sm text-ink-muted">
           Get the gateway serving requests: connect a provider, issue a client key and send a first request.
         </p>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
-      {!input && !error && <p className="text-sm text-text-muted">Checking your gateway…</p>}
+      {!input && !error && <p className="text-sm text-ink-muted">Checking your gateway…</p>}
       {input && (
         <Card
           title="Getting started"
           subtitle={`${completed} of ${required.length} essential steps complete.`}
         >
-          <ol className="space-y-3" aria-label="Setup steps">
+          <ol className={setupStyle.list()} aria-label="Setup steps">
             {steps.map((step) => {
               const state = stateLabels[step.state];
               return (
-                <li key={step.id} className="flex flex-wrap items-start gap-3 rounded border border-border p-3">
-                  <span
-                    className={`material-symbols-outlined mt-0.5 text-[20px] leading-none ${state.className}`}
-                    aria-hidden="true"
-                  >
-                    {state.icon}
-                  </span>
+                <li key={step.id} className={setupStyle.item({ class: setupStyle.content({ class: "flex-wrap items-start" }) })}>
+                  <span className={setupStyle.marker({ class: state.className })}><Icon name={state.icon} /></span>
                   <div className="min-w-0 flex-1">
                     <p className="font-medium">
                       {step.title} <span className={`ms-1 text-xs ${state.className}`}>{state.label}</span>
                     </p>
-                    <p className="mt-1 text-sm text-text-muted">{step.detail}</p>
+                    <p className="mt-1 text-sm text-ink-muted">{step.detail}</p>
                   </div>
-                  <a
+                  <Link
                     href={step.href}
-                    className="inline-flex min-h-10 items-center rounded border border-border px-3 py-2 text-sm font-medium hover:bg-muted/50"
+                    className="inline-flex min-h-10 items-center rounded border border-elevation-base-border px-3 py-2 text-sm font-medium hover:bg-muted/50"
                   >
                     {step.action}
-                  </a>
+                  </Link>
                 </li>
               );
             })}

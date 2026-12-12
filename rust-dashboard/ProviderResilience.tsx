@@ -17,8 +17,24 @@ import {
   type RustProviderQuotaWindow,
   type RustRuntimeSettings,
 } from "./api/browserClient";
-
-const fieldClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
+import {
+  Button,
+  DataTable,
+  Feedback,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
 
 type HealthDraft = {
   failureThreshold: string;
@@ -344,37 +360,37 @@ export default function ProviderResilience() {
     setQuotaForm(quotaDraft(quotas.find((item) => item.provider_id === providerId)));
   }
 
-  if (loading) return <div className="p-6">Loading provider resilience…</div>;
+  if (loading) return <LoadingStatus className="p-6">Loading provider resilience…</LoadingStatus>;
 
   return (
     <section className="mx-auto max-w-7xl space-y-6 p-6">
       <div>
-        <h1 className="text-2xl font-semibold">Provider resilience and quotas</h1>
-        <p className="mt-1 text-text-muted">
+        <PageTitle>Provider resilience and quotas</PageTitle>
+        <p className="mt-1 text-ink-muted">
           Manage circuit breakers, connection cooldowns and provider quotas.
           Changes are durable and affect routing on every proxy replica.
         </p>
       </div>
 
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && <p role="status">{notice}</p>}
 
       <CredentialHealth />
 
-      <form className="space-y-4 rounded border border-border p-4" onSubmit={saveRuntimeSettings}>
+      <form className="space-y-4 rounded border border-elevation-base-border p-4" onSubmit={saveRuntimeSettings}>
         <div>
-          <h2 className="text-lg font-semibold">Global routing resilience</h2>
-          <p className="text-sm text-text-muted">
+          <SectionTitle>Global routing resilience</SectionTitle>
+          <p className="text-sm text-ink-muted">
             Skip connections whose fresh session or weekly quota is at or below the cutoff before
             reserving usage or calling the provider. Unknown and expired telemetry remains eligible.
           </p>
         </div>
-        <label className="block">
-          <input
+        <FieldLabel className="block">
+          <TextInput
             type="checkbox"
             checked={runtimeSettingsForm.quotaPreflightEnabled}
             onChange={(event) =>
@@ -385,11 +401,10 @@ export default function ProviderResilience() {
             }
           />{" "}
           Enable quota preflight
-        </label>
-        <label className="block max-w-xs">
+        </FieldLabel>
+        <FieldLabel className="block max-w-xs">
           Minimum remaining quota (%)
-          <input
-            className={fieldClass}
+          <TextInput
             type="number"
             min="0"
             max="100"
@@ -403,14 +418,13 @@ export default function ProviderResilience() {
               })
             }
           />
-        </label>
+        </FieldLabel>
         <div className="grid gap-4 md:grid-cols-2">
-          <fieldset className="space-y-3 rounded border border-border p-3">
-            <legend className="px-1 font-medium">OAuth connections</legend>
-            <label className="block">
+          <FieldGroup className="space-y-3 rounded border border-elevation-base-border p-3">
+            <FieldLegend className="px-1 font-medium">OAuth connections</FieldLegend>
+            <FieldLabel className="block">
               Base cooldown (seconds)
-              <input
-                className={fieldClass}
+              <TextInput
                 type="number"
                 min="0"
                 max="300"
@@ -423,11 +437,10 @@ export default function ProviderResilience() {
                   })
                 }
               />
-            </label>
-            <label className="block">
+            </FieldLabel>
+            <FieldLabel className="block">
               Maximum backoff steps
-              <input
-                className={fieldClass}
+              <TextInput
                 type="number"
                 min="0"
                 max="16"
@@ -440,9 +453,9 @@ export default function ProviderResilience() {
                   })
                 }
               />
-            </label>
-            <label className="block">
-              <input
+            </FieldLabel>
+            <FieldLabel className="block">
+              <TextInput
                 type="checkbox"
                 checked={runtimeSettingsForm.oauthRetryHints}
                 onChange={(event) =>
@@ -453,12 +466,11 @@ export default function ProviderResilience() {
                 }
               />{" "}
               Trust upstream retry hints
-            </label>
-            <p className="border-t border-border pt-3 text-sm font-medium">Circuit breaker</p>
-            <label className="block">
+            </FieldLabel>
+            <p className="border-t border-elevation-base-border pt-3 text-sm font-medium">Circuit breaker</p>
+            <FieldLabel className="block">
               Failures before open
-              <input
-                className={fieldClass}
+              <TextInput
                 type="number"
                 min="1"
                 max="1000"
@@ -471,11 +483,10 @@ export default function ProviderResilience() {
                   })
                 }
               />
-            </label>
-            <label className="block">
+            </FieldLabel>
+            <FieldLabel className="block">
               Failures before degraded
-              <input
-                className={fieldClass}
+              <TextInput
                 type="number"
                 min="1"
                 max="1000"
@@ -488,11 +499,10 @@ export default function ProviderResilience() {
                   })
                 }
               />
-            </label>
-            <label className="block">
+            </FieldLabel>
+            <FieldLabel className="block">
               Reset timeout (seconds)
-              <input
-                className={fieldClass}
+              <TextInput
                 type="number"
                 min="1"
                 max="86400"
@@ -505,14 +515,13 @@ export default function ProviderResilience() {
                   })
                 }
               />
-            </label>
-          </fieldset>
-          <fieldset className="space-y-3 rounded border border-border p-3">
-            <legend className="px-1 font-medium">API-key connections</legend>
-            <label className="block">
+            </FieldLabel>
+          </FieldGroup>
+          <FieldGroup className="space-y-3 rounded border border-elevation-base-border p-3">
+            <FieldLegend className="px-1 font-medium">API-key connections</FieldLegend>
+            <FieldLabel className="block">
               Base cooldown (seconds)
-              <input
-                className={fieldClass}
+              <TextInput
                 type="number"
                 min="0"
                 max="300"
@@ -525,11 +534,10 @@ export default function ProviderResilience() {
                   })
                 }
               />
-            </label>
-            <label className="block">
+            </FieldLabel>
+            <FieldLabel className="block">
               Maximum backoff steps
-              <input
-                className={fieldClass}
+              <TextInput
                 type="number"
                 min="0"
                 max="16"
@@ -542,9 +550,9 @@ export default function ProviderResilience() {
                   })
                 }
               />
-            </label>
-            <label className="block">
-              <input
+            </FieldLabel>
+            <FieldLabel className="block">
+              <TextInput
                 type="checkbox"
                 checked={runtimeSettingsForm.apikeyRetryHints}
                 onChange={(event) =>
@@ -555,12 +563,11 @@ export default function ProviderResilience() {
                 }
               />{" "}
               Trust upstream retry hints
-            </label>
-            <p className="border-t border-border pt-3 text-sm font-medium">Circuit breaker</p>
-            <label className="block">
+            </FieldLabel>
+            <p className="border-t border-elevation-base-border pt-3 text-sm font-medium">Circuit breaker</p>
+            <FieldLabel className="block">
               Failures before open
-              <input
-                className={fieldClass}
+              <TextInput
                 type="number"
                 min="1"
                 max="1000"
@@ -573,11 +580,10 @@ export default function ProviderResilience() {
                   })
                 }
               />
-            </label>
-            <label className="block">
+            </FieldLabel>
+            <FieldLabel className="block">
               Failures before degraded
-              <input
-                className={fieldClass}
+              <TextInput
                 type="number"
                 min="1"
                 max="1000"
@@ -590,11 +596,10 @@ export default function ProviderResilience() {
                   })
                 }
               />
-            </label>
-            <label className="block">
+            </FieldLabel>
+            <FieldLabel className="block">
               Reset timeout (seconds)
-              <input
-                className={fieldClass}
+              <TextInput
                 type="number"
                 min="1"
                 max="86400"
@@ -607,22 +612,21 @@ export default function ProviderResilience() {
                   })
                 }
               />
-            </label>
-          </fieldset>
+            </FieldLabel>
+          </FieldGroup>
         </div>
-        <button type="submit" disabled={busy}>
+        <Button type="submit" disabled={busy}>
           Save global policy
-        </button>
+        </Button>
       </form>
 
       {providers.length === 0 ? (
         <p>Add a provider before configuring resilience.</p>
       ) : (
         <>
-          <label className="block max-w-xl">
+          <FieldLabel className="block max-w-xl">
             Provider connection
-            <select
-              className={fieldClass}
+            <SelectField
               value={selectedId}
               disabled={busy}
               onChange={(event) => selectProvider(event.target.value)}
@@ -632,32 +636,32 @@ export default function ProviderResilience() {
                   {provider.label} ({provider.id})
                 </option>
               ))}
-            </select>
-          </label>
+            </SelectField>
+          </FieldLabel>
 
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <article className="rounded border border-border p-4">
-              <h2 className="font-semibold">Connection</h2>
+            <Surface as="article" className="p-4">
+              <SectionTitle>Connection</SectionTitle>
               <p>{currentProvider?.enabled ? "Enabled" : "Disabled"}</p>
-              <p className="text-sm text-text-muted">{currentProvider?.provider}</p>
-            </article>
-            <article className="rounded border border-border p-4">
-              <h2 className="font-semibold">Circuit</h2>
+              <p className="text-sm text-ink-muted">{currentProvider?.provider}</p>
+            </Surface>
+            <Surface as="article" className="p-4">
+              <SectionTitle>Circuit</SectionTitle>
               <p>{selectedHealth?.state ?? "closed"}</p>
-              <p className="text-sm text-text-muted">
+              <p className="text-sm text-ink-muted">
                 {selectedHealth?.failure_count ?? 0} failures ·{" "}
                 {selectedHealth?.retry_after_ms ?? 0} ms retry
               </p>
-            </article>
-            <article className="rounded border border-border p-4">
-              <h2 className="font-semibold">Account state</h2>
+            </Surface>
+            <Surface as="article" className="p-4">
+              <SectionTitle>Account state</SectionTitle>
               <p>{selectedHealth?.terminal_status ?? "available"}</p>
-              <p className="text-sm text-text-muted">
+              <p className="text-sm text-ink-muted">
                 cooldown {selectedHealth?.connection_retry_after_ms ?? 0} ms
               </p>
-            </article>
-            <article className="rounded border border-border p-4">
-              <h2 className="font-semibold">Quota</h2>
+            </Surface>
+            <Surface as="article" className="p-4">
+              <SectionTitle>Quota</SectionTitle>
               <p>
                 {selectedQuota?.limit_reached
                   ? "Exhausted"
@@ -665,49 +669,48 @@ export default function ProviderResilience() {
                     ? "Available"
                     : "Unknown"}
               </p>
-              <p className="text-sm text-text-muted">
+              <p className="text-sm text-ink-muted">
                 {selectedQuota
                   ? `expires ${formatDate(selectedQuota.expires_at_unix_ms)}`
                   : "No snapshot"}
               </p>
-            </article>
+            </Surface>
           </div>
 
           {(selectedHealth?.model_lockouts.length ?? 0) > 0 && (
-            <div className="overflow-x-auto rounded border border-border p-4">
-              <h2 className="mb-3 font-semibold">Model lockouts</h2>
-              <table className="w-full text-left">
-                <thead>
-                  <tr>
-                    <th className="p-2">Model</th>
-                    <th className="p-2">Status</th>
-                    <th className="p-2">Retry</th>
-                    <th className="p-2">Until</th>
-                  </tr>
-                </thead>
+            <Surface className="overflow-x-auto p-4">
+              <SectionTitle className="mb-3">Model lockouts</SectionTitle>
+              <DataTable className="w-full text-left">
+                <TableHeader>
+                  <TableRow>
+                    <TableHeading className="p-2">Model</TableHeading>
+                    <TableHeading className="p-2">Status</TableHeading>
+                    <TableHeading className="p-2">Retry</TableHeading>
+                    <TableHeading className="p-2">Until</TableHeading>
+                  </TableRow>
+                </TableHeader>
                 <tbody>
                   {selectedHealth?.model_lockouts.map((lockout) => (
-                    <tr key={lockout.model}>
-                      <td className="border-t border-border p-2">{lockout.model}</td>
-                      <td className="border-t border-border p-2">{lockout.status}</td>
-                      <td className="border-t border-border p-2">{lockout.retry_after_ms} ms</td>
-                      <td className="border-t border-border p-2">
+                    <TableRow key={lockout.model}>
+                      <TableCell className="border-t border-elevation-base-border p-2">{lockout.model}</TableCell>
+                      <TableCell className="border-t border-elevation-base-border p-2">{lockout.status}</TableCell>
+                      <TableCell className="border-t border-elevation-base-border p-2">{lockout.retry_after_ms} ms</TableCell>
+                      <TableCell className="border-t border-elevation-base-border p-2">
                         {formatDate(lockout.until_unix_ms)}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
                 </tbody>
-              </table>
-            </div>
+              </DataTable>
+            </Surface>
           )}
 
           <div className="grid gap-6 lg:grid-cols-2">
-            <form className="space-y-4 rounded border border-border p-4" onSubmit={saveHealth}>
-              <h2 className="text-lg font-semibold">Circuit-breaker policy</h2>
-              <label className="block">
+            <form className="space-y-4 rounded border border-elevation-base-border p-4" onSubmit={saveHealth}>
+              <SectionTitle>Circuit-breaker policy</SectionTitle>
+              <FieldLabel className="block">
                 Failures before opening
-                <input
-                  className={fieldClass}
+                <TextInput
                   type="number"
                   min="1"
                   required
@@ -716,11 +719,10 @@ export default function ProviderResilience() {
                     setHealthForm({ ...healthForm, failureThreshold: event.target.value })
                   }
                 />
-              </label>
-              <label className="block">
+              </FieldLabel>
+              <FieldLabel className="block">
                 Failures before degradation
-                <input
-                  className={fieldClass}
+                <TextInput
                   type="number"
                   min="1"
                   required
@@ -729,11 +731,10 @@ export default function ProviderResilience() {
                     setHealthForm({ ...healthForm, degradationThreshold: event.target.value })
                   }
                 />
-              </label>
-              <label className="block">
+              </FieldLabel>
+              <FieldLabel className="block">
                 Reset timeout (seconds)
-                <input
-                  className={fieldClass}
+                <TextInput
                   type="number"
                   min="1"
                   required
@@ -742,12 +743,12 @@ export default function ProviderResilience() {
                     setHealthForm({ ...healthForm, resetTimeoutSeconds: event.target.value })
                   }
                 />
-              </label>
+              </FieldLabel>
               <div className="flex flex-wrap gap-3">
-                <button type="submit" disabled={busy}>
+                <Button type="submit" disabled={busy}>
                   Save circuit policy
-                </button>
-                <button
+                </Button>
+                <Button variant="secondary"
                   type="button"
                   disabled={busy}
                   onClick={() =>
@@ -758,25 +759,24 @@ export default function ProviderResilience() {
                   }
                 >
                   Reset runtime health
-                </button>
+                </Button>
               </div>
             </form>
 
-            <form className="space-y-4 rounded border border-border p-4" onSubmit={saveQuota}>
+            <form className="space-y-4 rounded border border-elevation-base-border p-4" onSubmit={saveQuota}>
               <div>
-                <h2 className="text-lg font-semibold">Provider quota</h2>
-                <p className="text-sm text-text-muted">
+                <SectionTitle>Provider quota</SectionTitle>
+                <p className="text-sm text-ink-muted">
                   Session: {formatWindow(selectedQuota?.session)}
                 </p>
-                <p className="text-sm text-text-muted">
+                <p className="text-sm text-ink-muted">
                   Weekly: {formatWindow(selectedQuota?.weekly)}
                 </p>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <label>
+                <FieldLabel>
                   Session remaining (%)
-                  <input
-                    className={fieldClass}
+                  <TextInput
                     type="number"
                     min="0"
                     max="100"
@@ -786,22 +786,20 @@ export default function ProviderResilience() {
                       setQuotaForm({ ...quotaForm, sessionRemaining: event.target.value })
                     }
                   />
-                </label>
-                <label>
+                </FieldLabel>
+                <FieldLabel>
                   Session reset
-                  <input
-                    className={fieldClass}
+                  <TextInput
                     type="datetime-local"
                     value={quotaForm.sessionReset}
                     onChange={(event) =>
                       setQuotaForm({ ...quotaForm, sessionReset: event.target.value })
                     }
                   />
-                </label>
-                <label>
+                </FieldLabel>
+                <FieldLabel>
                   Weekly remaining (%)
-                  <input
-                    className={fieldClass}
+                  <TextInput
                     type="number"
                     min="0"
                     max="100"
@@ -811,23 +809,21 @@ export default function ProviderResilience() {
                       setQuotaForm({ ...quotaForm, weeklyRemaining: event.target.value })
                     }
                   />
-                </label>
-                <label>
+                </FieldLabel>
+                <FieldLabel>
                   Weekly reset
-                  <input
-                    className={fieldClass}
+                  <TextInput
                     type="datetime-local"
                     value={quotaForm.weeklyReset}
                     onChange={(event) =>
                       setQuotaForm({ ...quotaForm, weeklyReset: event.target.value })
                     }
                   />
-                </label>
+                </FieldLabel>
               </div>
-              <label className="block">
+              <FieldLabel className="block">
                 Snapshot TTL (seconds)
-                <input
-                  className={fieldClass}
+                <TextInput
                   type="number"
                   min="1"
                   required
@@ -836,9 +832,9 @@ export default function ProviderResilience() {
                     setQuotaForm({ ...quotaForm, ttlSeconds: event.target.value })
                   }
                 />
-              </label>
-              <label className="block">
-                <input
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={quotaForm.limitReached}
                   onChange={(event) =>
@@ -846,12 +842,12 @@ export default function ProviderResilience() {
                   }
                 />{" "}
                 Force exhausted state
-              </label>
+              </FieldLabel>
               <div className="flex flex-wrap gap-3">
-                <button type="submit" disabled={busy}>
+                <Button type="submit" disabled={busy}>
                   Save manual snapshot
-                </button>
-                <button
+                </Button>
+                <Button variant="secondary"
                   type="button"
                   disabled={busy}
                   onClick={() =>
@@ -864,8 +860,8 @@ export default function ProviderResilience() {
                   }
                 >
                   Refresh from provider
-                </button>
-                <button
+                </Button>
+                <Button variant="secondary"
                   type="button"
                   disabled={busy || !selectedQuota}
                   onClick={() =>
@@ -876,37 +872,37 @@ export default function ProviderResilience() {
                   }
                 >
                   Clear snapshot
-                </button>
+                </Button>
               </div>
             </form>
           </div>
 
           {(selectedQuota?.models?.length ?? 0) > 0 && (
-            <div className="overflow-x-auto rounded border border-border p-4">
-              <h2 className="mb-3 font-semibold">Model quotas</h2>
-              <table className="w-full text-left">
-                <thead>
-                  <tr>
-                    <th className="p-2">Model</th>
-                    <th className="p-2">Session</th>
-                    <th className="p-2">Weekly</th>
-                    <th className="p-2">State</th>
-                  </tr>
-                </thead>
+            <Surface className="overflow-x-auto p-4">
+              <SectionTitle className="mb-3">Model quotas</SectionTitle>
+              <DataTable className="w-full text-left">
+                <TableHeader>
+                  <TableRow>
+                    <TableHeading className="p-2">Model</TableHeading>
+                    <TableHeading className="p-2">Session</TableHeading>
+                    <TableHeading className="p-2">Weekly</TableHeading>
+                    <TableHeading className="p-2">State</TableHeading>
+                  </TableRow>
+                </TableHeader>
                 <tbody>
                   {selectedQuota?.models?.map((model) => (
-                    <tr key={model.model_id}>
-                      <td className="border-t border-border p-2">{model.model_id}</td>
-                      <td className="border-t border-border p-2">{formatWindow(model.session)}</td>
-                      <td className="border-t border-border p-2">{formatWindow(model.weekly)}</td>
-                      <td className="border-t border-border p-2">
+                    <TableRow key={model.model_id}>
+                      <TableCell className="border-t border-elevation-base-border p-2">{model.model_id}</TableCell>
+                      <TableCell className="border-t border-elevation-base-border p-2">{formatWindow(model.session)}</TableCell>
+                      <TableCell className="border-t border-elevation-base-border p-2">{formatWindow(model.weekly)}</TableCell>
+                      <TableCell className="border-t border-elevation-base-border p-2">
                         {model.limit_reached ? "Exhausted" : "Available"}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
                 </tbody>
-              </table>
-            </div>
+              </DataTable>
+            </Surface>
           )}
         </>
       )}

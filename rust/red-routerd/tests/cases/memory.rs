@@ -8,7 +8,21 @@ async fn memories_are_injected_into_chat_requests_and_extracted_from_answers() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("memory.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    exercise_memory_dashboard(Backend::Sqlite, &url).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_dashboard_memory() {
+    let (backend, url) = disposable_dashboard_backend();
+    exercise_memory_dashboard(backend, &url).await;
+}
+
+async fn exercise_memory_dashboard(backend: Backend, url: &str) {
+    // A shared disposable database may already have other clients. The
+    // credential must resolve specifically to the owner of these memories.
+    const MEMORY_CLIENT_KEY: &str = "memory-dashboard-client-key-1234567890";
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
     let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
         .await
         .unwrap();
@@ -53,7 +67,7 @@ async fn memories_are_injected_into_chat_requests_and_extracted_from_answers() {
         ),
         (
             "/api/admin/client-keys/memory-client",
-            serde_json::json!({"label":"Memory", "api_key":RUST_CLIENT_KEY, "enabled":true}),
+            serde_json::json!({"label":"Memory", "api_key":MEMORY_CLIENT_KEY, "enabled":true}),
         ),
         (
             "/api/admin/combos/memory-combo",
@@ -72,7 +86,7 @@ async fn memories_are_injected_into_chat_requests_and_extracted_from_answers() {
     let ask = |opt_out: bool| {
         let mut request = client
             .post(format!("{base}/v1/chat/completions"))
-            .bearer_auth(RUST_CLIENT_KEY)
+            .bearer_auth(MEMORY_CLIENT_KEY)
             .json(&serde_json::json!({
                 "model":"memory-combo",
                 "messages":[{"role":"user","content":"I prefer dark mode. What is new?"}]

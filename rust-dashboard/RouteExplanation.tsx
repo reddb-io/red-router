@@ -1,5 +1,16 @@
 import { useEffect, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
+import {
+  Button,
+  Disclosure,
+  DisclosureContent,
+  DisclosureSummary,
+  Feedback,
+  LoadingStatus,
+  SectionTitle,
+  Surface,
+} from "./components";
+
 
 type Target = {
   id: string;
@@ -46,9 +57,9 @@ function isExplanation(value: unknown): value is Explanation {
 }
 
 const TONE: Record<Factor["status"], string> = {
-  positive: "text-success",
-  warning: "text-warning",
-  negative: "text-error",
+  positive: "text-feedback-success-foreground",
+  warning: "text-feedback-warning-foreground",
+  negative: "text-feedback-danger-foreground",
   neutral: "",
 };
 
@@ -88,21 +99,21 @@ export default function RouteExplanation({ id, onClose }: { id: string; onClose:
   const error = current?.error ?? "";
 
   return (
-    <section
+    <Surface as="section"
       aria-label="Route explanation"
-      className="flex flex-col gap-3 rounded border border-border bg-surface p-4"
+      className="flex flex-col gap-3 p-4"
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Route explanation</h2>
-        <button type="button" className="rounded border border-border px-3 py-1" onClick={onClose}>
+        <SectionTitle>Route explanation</SectionTitle>
+        <Button variant="secondary" size="sm" type="button" onClick={onClose}>
           Close
-        </button>
+        </Button>
       </div>
-      {!explanation && !error && <p>Loading explanation…</p>}
+      {!explanation && !error && <LoadingStatus>Loading explanation…</LoadingStatus>}
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {explanation && (
         <>
@@ -115,7 +126,7 @@ export default function RouteExplanation({ id, onClose }: { id: string; onClose:
               {explanation.target_stats.avg_latency_ms.toLocaleString()} ms
             </small>
           </p>
-          <h3 className="font-semibold">Attempts</h3>
+          <SectionTitle as="h3">Attempts</SectionTitle>
           <ol className="list-decimal pl-6">
             {explanation.attempts.map((target) => (
               <li key={target.id}>
@@ -127,7 +138,7 @@ export default function RouteExplanation({ id, onClose }: { id: string; onClose:
               </li>
             ))}
           </ol>
-          <h3 className="font-semibold">Factors</h3>
+          <SectionTitle as="h3">Factors</SectionTitle>
           <ul className="pl-2">
             {explanation.factors.map((factor) => (
               <li key={factor.name}>
@@ -137,22 +148,23 @@ export default function RouteExplanation({ id, onClose }: { id: string; onClose:
               </li>
             ))}
           </ul>
-          <h3 className="font-semibold">Recommendations</h3>
+          <SectionTitle as="h3">Recommendations</SectionTitle>
           <ul className="list-disc pl-6">
             {explanation.recommendations.map((text) => (
               <li key={text}>{text}</li>
             ))}
           </ul>
-          <details>
-            <summary>Limitations</summary>
-            <ul className="list-disc pl-6">
+          <Disclosure>
+            <DisclosureSummary>Limitations</DisclosureSummary>
+              <DisclosureContent><ul className="list-disc pl-6">
               {explanation.limitations.map((text) => (
                 <li key={text}>{text}</li>
               ))}
             </ul>
-          </details>
+              </DisclosureContent>
+            </Disclosure>
         </>
       )}
-    </section>
+    </Surface>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { providerModelRules, type ProviderModelRulesView } from "./api/browserClient";
-import { Button, Card } from "./components";
+import { Button, Card, Feedback, FieldLabel, TextArea } from "./components";
 
 export default function ProviderModelRules({ id }: { id: string }) {
   return <Editor key={id} id={id} />;
@@ -40,17 +40,17 @@ function Editor({ id }: { id: string }) {
 
   return (
     <Card title="Excluded models" subtitle="Prevent this account from serving selected models.">
-      <p className="text-sm text-text-muted">Enter one model or pattern per line. Use * for any sequence and ? for one character.</p>
-      <label className="mt-3 flex flex-col gap-1 text-sm">
+      <p className="text-sm text-ink-muted">Enter one model or pattern per line. Use * for any sequence and ? for one character.</p>
+      <FieldLabel className="mt-3 flex flex-col gap-1 text-sm">
         Excluded model patterns
-        <textarea className="rounded-lg border border-border bg-surface p-2" rows={4} value={draft}
+        <TextArea rows={4} value={draft}
           disabled={!view || busy} onChange={(event) => setDraft(event.target.value)} />
-      </label>
+      </FieldLabel>
       <div className="mt-3 flex gap-2">
         <Button disabled={!view || busy} onClick={() => void save()}>Save exclusions</Button>
         {error && <Button variant="secondary" disabled={busy} onClick={() => setReload((value) => value + 1)}>Reload exclusions</Button>}
       </div>
-      {error && <p role="alert" className="mt-2 text-sm text-error">{error}</p>}
+      {error && <Feedback as="p" role="alert" className="mt-2">{error}</Feedback>}
       {message && <p role="status" className="mt-2 text-sm">{message}</p>}
     </Card>
   );

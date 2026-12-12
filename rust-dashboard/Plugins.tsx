@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useEffect, useState } from "react";
 import {
   getPlugin,
@@ -12,10 +13,20 @@ import {
   type PluginDetail,
   type PluginSummary,
 } from "./api/plugins";
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
-const buttonClass =
-  "rounded border border-border px-3 py-1.5 text-sm text-text-main hover:bg-surface disabled:opacity-50";
+import {
+  Button,
+  DataTable,
+  FieldLabel,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
 
 /** A config value typed for its schema field. */
 function typed(type: string, raw: string): unknown {
@@ -25,6 +36,7 @@ function typed(type: string, raw: string): unknown {
 }
 
 export default function Plugins() {
+  const { askConfirmation } = useDashboardDialogs();
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [market, setMarket] = useState<MarketplacePlugin[] | null>(null);
   const [detail, setDetail] = useState<PluginDetail | null>(null);
@@ -88,20 +100,19 @@ export default function Plugins() {
   return (
     <div className="flex flex-col gap-6">
       <header>
-        <h1 className="text-xl font-semibold text-text-main">Plugins</h1>
-        <p className="text-sm text-text-muted">
+        <PageTitle className="text-foreground">Plugins</PageTitle>
+        <p className="text-sm text-ink-muted">
           Request hooks installed from a local directory. Each active plugin runs in its own Node.js
           process; without Node.js plugins are kept but cannot be activated.
         </p>
       </header>
-      {error && <p className="text-sm text-red-500">{error}</p>}
-      {notice && <p className="text-sm text-green-600">{notice}</p>}
+      {error && <p className="text-sm text-feedback-danger-foreground">{error}</p>}
+      {notice && <p className="text-sm text-feedback-success-foreground">{notice}</p>}
 
       <section className="flex flex-col gap-3">
         <div className="flex items-center gap-3">
-          <h2 className="font-medium text-text-main">Installed ({plugins.length})</h2>
-          <button
-            className={buttonClass}
+          <SectionTitle className="text-foreground">Installed ({plugins.length})</SectionTitle>
+          <Button variant="secondary" type="submit"
             disabled={busy}
             onClick={() =>
               void run(async () => {
@@ -112,31 +123,30 @@ export default function Plugins() {
             }
           >
             Scan plugin directory
-          </button>
+          </Button>
         </div>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-text-muted">
-              <th>Plugin</th>
-              <th>Version</th>
-              <th>Status</th>
-              <th>Hooks</th>
-              <th />
-            </tr>
-          </thead>
+        <DataTable className="w-full text-sm">
+          <TableHeader>
+            <TableRow className="text-left text-ink-muted">
+              <TableHeading>Plugin</TableHeading>
+              <TableHeading>Version</TableHeading>
+              <TableHeading>Status</TableHeading>
+              <TableHeading>Hooks</TableHeading>
+              <TableHeading />
+            </TableRow>
+          </TableHeader>
           <tbody>
             {plugins.map((plugin) => (
-              <tr key={plugin.id} className="align-top">
-                <td>
-                  <div className="text-text-main">{plugin.name}</div>
-                  <div className="text-text-muted">{plugin.description ?? ""}</div>
-                </td>
-                <td>{plugin.version}</td>
-                <td>{plugin.status}</td>
-                <td className="break-all">{plugin.hooks.join(", ")}</td>
-                <td className="flex gap-2">
-                  <button
-                    className={buttonClass}
+              <TableRow key={plugin.id} className="align-top">
+                <TableCell>
+                  <div className="text-foreground">{plugin.name}</div>
+                  <div className="text-ink-muted">{plugin.description ?? ""}</div>
+                </TableCell>
+                <TableCell>{plugin.version}</TableCell>
+                <TableCell>{plugin.status}</TableCell>
+                <TableCell className="break-all">{plugin.hooks.join(", ")}</TableCell>
+                <TableCell className="flex gap-2">
+                  <Button variant="secondary" type="submit"
                     disabled={busy}
                     onClick={() =>
                       void run(
@@ -146,49 +156,47 @@ export default function Plugins() {
                     }
                   >
                     {plugin.status === "active" ? "Deactivate" : "Activate"}
-                  </button>
-                  <button className={buttonClass} disabled={busy} onClick={() => void open(plugin.name)}>
+                  </Button>
+                  <Button variant="secondary" type="submit" disabled={busy} onClick={() => void open(plugin.name)}>
                     Configure
-                  </button>
-                  <button
-                    className={buttonClass}
+                  </Button>
+                  <Button variant="secondary" type="submit"
                     disabled={busy}
-                    onClick={() => {
-                      if (window.confirm(`Uninstall ${plugin.name}? Its directory is deleted.`))
+                    onClick={async () => {
+                      if (await askConfirmation(`Uninstall ${plugin.name}? Its directory is deleted.`))
                         void run(() => uninstallPlugin(plugin.name), "Plugin uninstalled.");
                     }}
                   >
                     Uninstall
-                  </button>
-                </td>
-              </tr>
+                  </Button>
+                </TableCell>
+              </TableRow>
             ))}
           </tbody>
-        </table>
+        </DataTable>
         {detail && (
-          <div className="flex flex-col gap-2 rounded border border-border p-3 text-sm">
+          <Surface className="flex flex-col gap-2 p-3 text-sm">
             <div className="flex items-center gap-2">
-              <h3 className="font-medium text-text-main">
+              <SectionTitle as="h3" className="text-foreground">
                 {detail.name} {detail.version} · {detail.status}
-              </h3>
-              <button className={buttonClass} onClick={() => setDetail(null)}>
+              </SectionTitle>
+              <Button variant="secondary" type="submit" onClick={() => setDetail(null)}>
                 Close
-              </button>
+              </Button>
             </div>
-            <p className="break-all text-text-muted">{detail.pluginDir}</p>
-            {detail.errorMessage && <p className="text-red-500">{detail.errorMessage}</p>}
+            <p className="break-all text-ink-muted">{detail.pluginDir}</p>
+            {detail.errorMessage && <p className="text-feedback-danger-foreground">{detail.errorMessage}</p>}
             {Object.keys(detail.configSchema).length === 0 && (
-              <p className="text-text-muted">This plugin declares no configuration.</p>
+              <p className="text-ink-muted">This plugin declares no configuration.</p>
             )}
             {Object.entries(detail.configSchema).map(([key, field]) => (
-              <label key={key} className="flex flex-col gap-1">
-                <span className="text-text-main">
+              <FieldLabel key={key} className="flex flex-col gap-1">
+                <span className="text-foreground">
                   {key}
                   {field.description ? ` — ${field.description}` : ""}
                 </span>
                 {field.type === "select" || field.type === "boolean" ? (
-                  <select
-                    className={inputClass}
+                  <SelectField
                     value={draft[key] ?? ""}
                     onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
                   >
@@ -198,10 +206,9 @@ export default function Plugins() {
                         {option}
                       </option>
                     ))}
-                  </select>
+                  </SelectField>
                 ) : (
-                  <input
-                    className={inputClass}
+                  <TextInput
                     type={field.type === "number" ? "number" : "text"}
                     min={field.min}
                     max={field.max}
@@ -209,32 +216,30 @@ export default function Plugins() {
                     onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
                   />
                 )}
-              </label>
+              </FieldLabel>
             ))}
             {Object.keys(detail.configSchema).length > 0 && (
-              <button className={buttonClass} disabled={busy} onClick={() => void saveConfig(detail)}>
+              <Button variant="secondary" type="submit" disabled={busy} onClick={() => void saveConfig(detail)}>
                 Save configuration
-              </button>
+              </Button>
             )}
-          </div>
+          </Surface>
         )}
       </section>
 
       <section className="flex flex-col gap-2">
-        <h2 className="font-medium text-text-main">Install from a directory</h2>
-        <p className="text-sm text-text-muted">
+        <SectionTitle className="text-foreground">Install from a directory</SectionTitle>
+        <p className="text-sm text-ink-muted">
           An absolute path on the server holding a plugin.json (or plugin subdirectories). The plugin
           is copied into the plugin directory; a newer version upgrades the installed one.
         </p>
         <div className="flex gap-2">
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="/path/to/plugin"
             value={directory}
             onChange={(event) => setDirectory(event.target.value)}
           />
-          <button
-            className={buttonClass}
+          <Button variant="secondary" type="submit"
             disabled={busy || !directory.trim()}
             onClick={() =>
               void run(async () => {
@@ -244,27 +249,26 @@ export default function Plugins() {
             }
           >
             Install
-          </button>
+          </Button>
         </div>
       </section>
 
       <section className="flex flex-col gap-2">
         <div className="flex items-center gap-3">
-          <h2 className="font-medium text-text-main">Marketplace</h2>
-          <button
-            className={buttonClass}
+          <SectionTitle className="text-foreground">Marketplace</SectionTitle>
+          <Button variant="secondary" type="submit"
             disabled={busy}
             onClick={() => void run(async () => setMarket(await listMarketplace()), "")}
           >
             Browse
-          </button>
+          </Button>
         </div>
         {market && (
           <ul className="text-sm">
             {market.map((entry) => (
               <li key={entry.name}>
-                <span className="text-text-main">{entry.name}</span> {entry.version} —{" "}
-                <span className="text-text-muted">{entry.description}</span>
+                <span className="text-foreground">{entry.name}</span> {entry.version} —{" "}
+                <span className="text-ink-muted">{entry.description}</span>
               </li>
             ))}
           </ul>

@@ -10,14 +10,21 @@ async fn relay_tokens_call_chat_as_their_client_key() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("relay.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let control = ControlPlane::new(
-        Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap()),
-        ADMIN_KEY,
-        STORAGE_KEY,
-        true,
-    )
-    .await
-    .unwrap();
+    exercise_relay_tokens(Backend::Sqlite, &url).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_relay_tokens_call_chat_as_their_client_key() {
+    let (backend, url) = disposable_dashboard_backend();
+    exercise_relay_tokens(backend, &url).await;
+}
+
+async fn exercise_relay_tokens(backend: Backend, url: &str) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, true)
+        .await
+        .unwrap();
     let (base, gateway_task) = gateway(control).await;
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let (upstream, requests, _, _, upstream_task) =
@@ -130,14 +137,25 @@ async fn relay_tokens_call_chat_as_their_client_key() {
     let message = unknown.json::<serde_json::Value>().await.unwrap()["error"]["message"].clone();
     assert_eq!(message, "Invalid relay token");
     // The unknown token is logged as the legacy `auth_failed` row.
-    let logs = sqlx::SqlitePool::connect(&url).await.unwrap();
-    let (status, code): (String, i64) = sqlx::query_as(
-        "SELECT status, status_code FROM redrouter_relay_logs WHERE token_id = 'unknown'",
-    )
-    .fetch_one(&logs)
-    .await
-    .unwrap();
-    assert_eq!((status.as_str(), code), ("auth_failed", 401));
+    let check = "SELECT status, status_code FROM redrouter_relay_logs WHERE token_id = 'unknown' AND status = 'auth_failed' AND status_code = 401";
+    match database.as_ref() {
+        Database::Sql(pool) => {
+            let row: (String, i64) = sqlx::query_as(check).fetch_one(pool).await.unwrap();
+            assert_eq!(row, ("auth_failed".to_string(), 401));
+        }
+        Database::Remote(remote) => {
+            let mut connection = remote.lock().await;
+            let result = connection
+                .as_mut()
+                .unwrap()
+                .query_with(check, &[])
+                .await
+                .unwrap();
+            assert!(!result.rows.is_empty());
+        }
+        #[cfg(feature = "reddb-embedded")]
+        _ => unreachable!(),
+    }
 
     // The token's allowed models narrow the key further.
     let patch = |body: serde_json::Value| {

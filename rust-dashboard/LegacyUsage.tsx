@@ -1,5 +1,20 @@
 import { useEffect, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
+import {
+  Button,
+  DataTable,
+  EmptyState,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
+
 
 type Entry = {
   row_id: string;
@@ -55,35 +70,31 @@ export default function LegacyUsage() {
   };
   return (
     <section className="mx-auto flex max-w-6xl flex-col gap-4 p-6">
-      <h1 className="text-2xl font-semibold">Historical usage</h1>
+      <PageTitle>Historical usage</PageTitle>
       <p>
         Cost ledger staged from the previous RedRouter. It is not yet included in current quotas,
         totals or exports.
       </p>
-      <form
-        className="flex flex-wrap gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          navigate({ key: filter.trim(), cursor: null });
-        }}
-      >
-        <label>
-          API key ID{" "}
-          <input
-            className="rounded border border-border bg-surface px-3 py-2"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-          />
-        </label>
-        <button className="rounded border border-border px-3 py-2" type="submit">
-          Filter
-        </button>
-      </form>
-      {loading && <p>Loading historical usage…</p>}
+      {page?.available && (
+        <form
+          className="flex flex-wrap gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            navigate({ key: filter.trim(), cursor: null });
+          }}
+        >
+          <FieldLabel>
+            API key ID{" "}
+            <TextInput value={filter} onChange={(event) => setFilter(event.target.value)} />
+          </FieldLabel>
+          <Button type="submit">Filter</Button>
+        </form>
+      )}
+      {loading && <LoadingStatus>Loading historical usage…</LoadingStatus>}
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {!loading &&
         !error &&
@@ -91,57 +102,60 @@ export default function LegacyUsage() {
         (page.available ? (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Key</th>
-                    <th>Tenant</th>
-                    <th>Provider / model</th>
-                    <th>Tokens</th>
-                    <th>Cost (USD)</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
+              <DataTable className="w-full text-left text-sm">
+                <TableHeader>
+                  <TableRow>
+                    <TableHeading>Time</TableHeading>
+                    <TableHeading>Key</TableHeading>
+                    <TableHeading>Tenant</TableHeading>
+                    <TableHeading>Provider / model</TableHeading>
+                    <TableHeading>Tokens</TableHeading>
+                    <TableHeading>Cost (USD)</TableHeading>
+                    <TableHeading>Status</TableHeading>
+                  </TableRow>
+                </TableHeader>
                 <tbody>
                   {page.entries.map((entry) => (
-                    <tr key={entry.row_id}>
-                      <td>{entry.timestamp}</td>
-                      <td>{entry.key_id}</td>
-                      <td>{entry.tenant_id ?? "Unattributed"}</td>
-                      <td>
+                    <TableRow key={entry.row_id}>
+                      <TableCell>{entry.timestamp}</TableCell>
+                      <TableCell>{entry.key_id}</TableCell>
+                      <TableCell>{entry.tenant_id ?? "Unattributed"}</TableCell>
+                      <TableCell>
                         {entry.provider} / {entry.model}
-                      </td>
-                      <td>
+                      </TableCell>
+                      <TableCell>
                         {entry.tokens_input} in / {entry.tokens_output} out /{" "}
                         {entry.tokens_reasoning} reasoning
-                      </td>
-                      <td>{entry.pricing_known ? `$${entry.amount_usd}` : "Unpriced"}</td>
-                      <td>{entry.success ? "Success" : "Failed"}</td>
-                    </tr>
+                      </TableCell>
+                      <TableCell>{entry.pricing_known ? `$${entry.amount_usd}` : "Unpriced"}</TableCell>
+                      <TableCell>{entry.success ? "Success" : "Failed"}</TableCell>
+                    </TableRow>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
             {page.entries.length === 0 && <p>No historical usage found.</p>}
             <div className="flex gap-4">
               {selection.cursor && (
-                <button type="button" onClick={() => navigate({ ...selection, cursor: null })}>
+                <Button variant="secondary" type="button" onClick={() => navigate({ ...selection, cursor: null })}>
                   First page
-                </button>
+                </Button>
               )}
               {page.next_cursor && (
-                <button
+                <Button variant="secondary"
                   type="button"
                   onClick={() => navigate({ ...selection, cursor: page.next_cursor })}
                 >
                   Next page
-                </button>
+                </Button>
               )}
             </div>
           </>
         ) : (
-          <p>No legacy usage archive has been staged.</p>
+          <EmptyState>
+            No legacy usage archive is available here. Importing historical usage requires
+            standalone SQLite. For current requests, open Usage.
+          </EmptyState>
         ))}
     </section>
   );

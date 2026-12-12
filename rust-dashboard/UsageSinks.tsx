@@ -1,6 +1,22 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useCallback, useEffect, useState } from "react";
 import { listRustClientKeys, rustUsageSinkFetch, type RustClientKey } from "./api/browserClient";
 import type { TransportDescriptor, UsageSink } from "./types/usageSinks";
+import {
+  Button,
+  Feedback,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TextArea,
+  TextInput,
+} from "./components";
+
 
 type Draft = {
   id: string | null;
@@ -14,8 +30,6 @@ type Draft = {
   selectedKeys: boolean;
   config: Record<string, string>;
 };
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 
 type SinkResponse = {
   sinks?: UsageSink[];
@@ -60,6 +74,7 @@ function newDraft(types: TransportDescriptor[], windowSizes: number[], sink?: Us
 }
 
 export default function UsageSinks() {
+  const { askConfirmation } = useDashboardDialogs();
   const [types, setTypes] = useState<TransportDescriptor[]>([]);
   const [windowSizes, setWindowSizes] = useState<number[]>([]);
   const [sinks, setSinks] = useState<UsageSink[]>([]);
@@ -146,13 +161,13 @@ export default function UsageSinks() {
     });
   };
 
-  const update = (
+  const update = async (
     sink: UsageSink,
     method: "DELETE" | "PATCH" | "POST",
     body?: unknown,
     suffix = ""
   ) => {
-    if (method === "DELETE" && !window.confirm(`Delete usage destination “${sink.name}”?`)) return;
+    if (method === "DELETE" && !await askConfirmation(`Delete usage destination “${sink.name}”?`)) return;
     void perform(async () => {
       const result = await json(`/api/usage-sinks/${encodeURIComponent(sink.id)}${suffix}`, {
         method,
@@ -171,51 +186,48 @@ export default function UsageSinks() {
     });
   };
 
-  if (loading) return <div className="p-6">Loading usage destinations…</div>;
+  if (loading) return <LoadingStatus className="p-6">Loading usage destinations…</LoadingStatus>;
   return (
     <section className="mx-auto flex max-w-5xl flex-col gap-4 p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold">Usage destinations</h1>
-        <button
+        <PageTitle>Usage destinations</PageTitle>
+        <Button
           type="button"
-          className="rounded bg-primary px-4 py-2 text-white"
           disabled={busy || types.length === 0}
           onClick={() => setDraft(newDraft(types, windowSizes))}
         >
           Add destination
-        </button>
+        </Button>
       </div>
       <p>Export attributed usage to BigQuery, a signed webhook, RedDB, Amazon SQS, or Kafka.</p>
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && <p role="status">{notice}</p>}
       {draft && (
         <form
-          className="flex flex-col gap-4 rounded border border-border p-4"
+          className="flex flex-col gap-4 rounded border border-elevation-base-border p-4"
           onSubmit={(event) => {
             event.preventDefault();
             save();
           }}
         >
-          <h2 className="text-lg font-semibold">
+          <SectionTitle>
             {draft.id ? "Edit destination" : "New destination"}
-          </h2>
-          <label>
+          </SectionTitle>
+          <FieldLabel>
             Name
-            <input
-              className={inputClass}
+            <TextInput
               required
               value={draft.name}
               onChange={(event) => setDraft({ ...draft, name: event.target.value })}
             />
-          </label>
-          <label>
+          </FieldLabel>
+          <FieldLabel>
             Destination type
-            <select
-              className={inputClass}
+            <SelectField
               value={draft.type}
               disabled={Boolean(draft.id)}
               onChange={(event) => {
@@ -234,23 +246,21 @@ export default function UsageSinks() {
                   {type.label}
                 </option>
               ))}
-            </select>
-          </label>
+            </SelectField>
+          </FieldLabel>
           {!draft.id && (
-            <label>
+            <FieldLabel>
               Tenant ID (optional)
-              <input
-                className={inputClass}
+              <TextInput
                 value={draft.tenantId}
                 onChange={(event) => setDraft({ ...draft, tenantId: event.target.value })}
               />
-            </label>
+            </FieldLabel>
           )}
           {(descriptor?.modes?.length ?? 0) > 1 && (
-            <label>
+            <FieldLabel>
               Delivery mode
-              <select
-                className={inputClass}
+              <SelectField
                 value={draft.mode}
                 onChange={(event) =>
                   setDraft({ ...draft, mode: event.target.value as "instant" | "window" })
@@ -258,14 +268,13 @@ export default function UsageSinks() {
               >
                 <option value="instant">Each usage event</option>
                 <option value="window">Aggregated windows</option>
-              </select>
-            </label>
+              </SelectField>
+            </FieldLabel>
           )}
           {draft.mode === "window" && (
-            <label>
+            <FieldLabel>
               Window size
-              <select
-                className={inputClass}
+              <SelectField
                 value={draft.windowSec}
                 onChange={(event) => setDraft({ ...draft, windowSec: Number(event.target.value) })}
               >
@@ -274,14 +283,14 @@ export default function UsageSinks() {
                     {seconds < 3600 ? `${seconds / 60} minutes` : "1 hour"}
                   </option>
                 ))}
-              </select>
-            </label>
+              </SelectField>
+            </FieldLabel>
           )}
           {descriptor?.fields.map((field) => (
-            <label key={field.key}>
+            <FieldLabel key={field.key}>
               {field.labelFallback}
               {field.type === "boolean" ? (
-                <input
+                <TextInput
                   type="checkbox"
                   checked={draft.config[field.key] === "true"}
                   onChange={(event) =>
@@ -292,8 +301,7 @@ export default function UsageSinks() {
                   }
                 />
               ) : field.type === "select" ? (
-                <select
-                  className={inputClass}
+                <SelectField
                   required={field.required}
                   value={draft.config[field.key] ?? ""}
                   onChange={(event) =>
@@ -308,10 +316,9 @@ export default function UsageSinks() {
                       {option.labelFallback}
                     </option>
                   ))}
-                </select>
+                </SelectField>
               ) : field.type === "textarea" ? (
-                <textarea
-                  className={inputClass}
+                <TextArea
                   autoComplete="off"
                   required={field.required && !(draft.id && field.secret)}
                   placeholder={
@@ -328,8 +335,7 @@ export default function UsageSinks() {
                   }
                 />
               ) : (
-                <input
-                  className={inputClass}
+                <TextInput
                   type={field.secret ? "password" : field.type === "number" ? "number" : "text"}
                   autoComplete="off"
                   required={field.required && !(draft.id && field.secret)}
@@ -348,25 +354,25 @@ export default function UsageSinks() {
                 />
               )}
               {field.helpFallback && (
-                <span className="block text-sm text-text-muted">{field.helpFallback}</span>
+                <span className="block text-sm text-ink-muted">{field.helpFallback}</span>
               )}
-            </label>
+            </FieldLabel>
           ))}
-          <fieldset>
-            <legend>API keys</legend>
-            <label>
-              <input
+          <FieldGroup>
+            <FieldLegend>API keys</FieldLegend>
+            <FieldLabel>
+              <TextInput
                 type="checkbox"
                 checked={draft.selectedKeys}
                 onChange={(event) => setDraft({ ...draft, selectedKeys: event.target.checked })}
               />{" "}
               Limit to selected keys
-            </label>
+            </FieldLabel>
             {draft.selectedKeys && (
               <div>
                 {keys.map((key) => (
-                  <label key={key.id} className="block">
-                    <input
+                  <FieldLabel key={key.id} className="block">
+                    <TextInput
                       type="checkbox"
                       checked={draft.keyIds.includes(key.id)}
                       onChange={(event) =>
@@ -379,13 +385,13 @@ export default function UsageSinks() {
                       }
                     />{" "}
                     {key.label} ({key.id})
-                  </label>
+                  </FieldLabel>
                 ))}
                 {draft.keyIds
                   .filter((id) => !keys.some((key) => key.id === id))
                   .map((id) => (
-                    <label key={id} className="block">
-                      <input
+                    <FieldLabel key={id} className="block">
+                      <TextInput
                         type="checkbox"
                         checked
                         onChange={() =>
@@ -396,65 +402,64 @@ export default function UsageSinks() {
                         }
                       />{" "}
                       Unavailable key ({id})
-                    </label>
+                    </FieldLabel>
                   ))}
               </div>
             )}
-          </fieldset>
-          <label>
-            <input
+          </FieldGroup>
+          <FieldLabel>
+            <TextInput
               type="checkbox"
               checked={draft.enabled}
               onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })}
             />{" "}
             Enabled
-          </label>
+          </FieldLabel>
           <div className="flex gap-3">
-            <button
+            <Button
               type="submit"
               disabled={busy || !draft.name.trim()}
-              className="rounded bg-primary px-4 py-2 text-white"
             >
               Save destination
-            </button>
-            <button type="button" disabled={busy} onClick={() => setDraft(null)}>
+            </Button>
+            <Button variant="secondary" type="button" disabled={busy} onClick={() => setDraft(null)}>
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       )}
       {sinks.length === 0 && !error && <p>No usage destinations configured.</p>}
       {sinks.map((sink) => (
-        <article key={sink.id} className="flex flex-col gap-2 rounded border border-border p-4">
-          <h2 className="font-semibold">{sink.name}</h2>
+        <Surface as="article" key={sink.id} className="flex flex-col gap-2 p-4">
+          <SectionTitle>{sink.name}</SectionTitle>
           <p>
             {sink.typeLabel} · {sink.enabled ? "Enabled" : "Paused"} ·{" "}
             {sink.mode === "window" ? `${(sink.windowSec ?? 0) / 60} minute windows` : "Each event"}
           </p>
           <p>{sink.summary}</p>
           <div className="flex flex-wrap gap-4">
-            <button
+            <Button variant="secondary"
               type="button"
               disabled={busy}
               onClick={() => setDraft(newDraft(types, windowSizes, sink))}
             >
               Edit
-            </button>
-            <button
+            </Button>
+            <Button variant="secondary"
               type="button"
               disabled={busy}
               onClick={() => update(sink, "PATCH", { enabled: !sink.enabled })}
             >
               {sink.enabled ? "Pause" : "Enable"}
-            </button>
-            <button type="button" disabled={busy} onClick={() => update(sink, "POST", {}, "/test")}>
+            </Button>
+            <Button variant="secondary" type="button" disabled={busy} onClick={() => update(sink, "POST", {}, "/test")}>
               Send test
-            </button>
-            <button type="button" disabled={busy} onClick={() => update(sink, "DELETE")}>
+            </Button>
+            <Button variant="secondary" type="button" disabled={busy} onClick={() => update(sink, "DELETE")}>
               Delete
-            </button>
+            </Button>
           </div>
-        </article>
+        </Surface>
       ))}
     </section>
   );

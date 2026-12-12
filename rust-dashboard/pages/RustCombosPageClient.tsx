@@ -1,7 +1,21 @@
+import { useDashboardDialogs } from "../DashboardDialogs";
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button, Card } from "../components";
+import {
+  Badge,
+  Button,
+  Card,
+  Feedback,
+  FieldLabel,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TextArea,
+  LoadingStatus,
+  TextInput,
+} from "../components";
 import {
   clearRustComboRoutePin,
   disableRustCombo,
@@ -103,27 +117,10 @@ const STRATEGIES: Array<{ value: RustComboStrategy; label: string }> = [
   { value: "lkgp", label: "Last known good" },
 ];
 
-// The provider protocols a combo of each client protocol can hold: a chat
-// combo translates each attempt for its own account, every other protocol
-// keeps to its one provider protocol (combo_protocols.rs in the daemon).
-const HELD_PROVIDER_PROTOCOLS: Partial<Record<RustComboProtocol, RustComboProtocol[]>> = {
-  openai: ["openai", "anthropic", "openai-responses", "antigravity", "gemini"],
-  "openai-to-anthropic": ["anthropic"],
-  "openai-to-responses": ["openai-responses"],
-  "openai-to-antigravity": ["antigravity"],
-  "openai-to-gemini": ["gemini"],
-  anthropic: ["anthropic"],
-  "openai-responses": ["openai-responses"],
-  antigravity: ["antigravity"],
-  gemini: ["gemini"],
-};
-
-/** Whether a combo of `parent` protocol can flatten a nested combo of `nested` protocol. */
-function nestedProtocolAllowed(parent: RustComboProtocol, nested: RustComboProtocol): boolean {
-  if (parent === nested) return true;
-  const reachable = HELD_PROVIDER_PROTOCOLS[parent];
-  const held = HELD_PROVIDER_PROTOCOLS[nested];
-  return Boolean(reachable && held?.every((protocol) => reachable.includes(protocol)));
+// The daemon checks the actual accounts and pools after flattening. A
+// child's client protocol alone cannot tell us which providers it contains.
+function canReferenceCombo(combo: RustCombo, parentId: string, tenant?: string): boolean {
+  return combo.enabled && combo.id !== parentId && (!tenant || combo.tenant_id === tenant);
 }
 
 const EMPTY_TARGET: TargetDraft = {
@@ -164,10 +161,7 @@ const EMPTY_DRAFT: Draft = {
   },
   targets: [{ ...EMPTY_TARGET }],
 };
-
-const inputClass =
-  "w-full rounded-lg border border-black/10 bg-surface px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-primary/40 dark:border-white/10";
-const labelClass = "flex flex-col gap-1 text-xs font-medium text-text-muted";
+const labelClass = "flex flex-col gap-1 text-xs font-medium text-ink-muted";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Combo request failed";
@@ -273,13 +267,14 @@ function comboInput(draft: Draft, providers: RustProvider[], combos: RustCombo[]
     if (target.kind === "combo-ref") {
       const comboId = target.comboId.trim();
       const nested = combos.find((combo) => combo.id === comboId);
-      if (!nested || comboId === id) {
+      if (!comboId || comboId === id) {
         throw new Error(`Target ${index + 1} must select another configured combo`);
       }
-      if (!nested.enabled || !nestedProtocolAllowed(draft.protocol, nested.protocol)) {
-        throw new Error(
-          `Nested combo ${comboId} must be enabled and hold only accounts this combo's protocol reaches`
-        );
+      // Preserve saved references missing from a partial list. Rust checks
+      // the complete graph, including existence and tenant ownership.
+      const tenant = combos.find((combo) => combo.id === id)?.tenant_id;
+      if (nested && !canReferenceCombo(nested, id, tenant)) {
+        throw new Error(`Nested combo ${comboId} must be enabled and belong to the same tenant`);
       }
       if (draft.strategy === "weighted") {
         throw new Error("Weighted combos cannot contain nested combo references");
@@ -470,6 +465,7 @@ function healthSummary(health?: RustProviderHealth): string | null {
 }
 
 export default function RustCombosPageClient() {
+  const { askConfirmation } = useDashboardDialogs();
   const [combos, setCombos] = useState<RustCombo[]>([]);
   const [providers, setProviders] = useState<RustProvider[]>([]);
   const [quotas, setQuotas] = useState<Record<string, RustProviderQuota>>({});
@@ -480,6 +476,10 @@ export default function RustCombosPageClient() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const parentId = draft.id.trim();
+  const parentTenant = combos.find((combo) => combo.id === parentId)?.tenant_id;
+  const nestedOptions = combos.filter((combo) => canReferenceCombo(combo, parentId, parentTenant));
 
   const providerById = useMemo(
     () => new Map(providers.map((provider) => [provider.id, provider])),
@@ -565,7 +565,7 @@ export default function RustCombosPageClient() {
   };
 
   const disable = async (combo: RustCombo) => {
-    if (!window.confirm(`Disable combo “${combo.id}”?`)) return;
+    if (!await askConfirmation(`Disable combo “${combo.id}”?`)) return;
     setSaving(true);
     setError(null);
     try {
@@ -614,19 +614,18 @@ export default function RustCombosPageClient() {
   return (
     <div className="flex flex-col gap-5 p-4 md:p-6">
       <div>
-        <h1 className="text-2xl font-semibold text-text">Routing combos</h1>
-        <p className="mt-1 max-w-3xl text-sm text-text-muted">
+        <PageTitle className="text-foreground">Routing combos</PageTitle>
+        <p className="mt-1 max-w-3xl text-sm text-ink-muted">
           Configure target order, fallback, quotas and resilience for each combo.
         </p>
       </div>
 
       {error && (
-        <div
-          className="rounded-lg border border-feedback-danger-border bg-feedback-danger-surface p-3 text-sm text-feedback-danger-foreground"
-          role="alert"
-        >
+        <Feedback
+
+          role="alert">
           {error}
-        </div>
+        </Feedback>
       )}
 
       <Card
@@ -634,21 +633,19 @@ export default function RustCombosPageClient() {
         subtitle="One public model ID can route across up to eight provider connections."
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className={labelClass}>
+          <FieldLabel className={labelClass}>
             Combo ID
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.id}
               maxLength={128}
               disabled={editingId !== null}
               placeholder="fast-coding"
               onChange={(event) => setDraft((current) => ({ ...current, id: event.target.value }))}
             />
-          </label>
-          <label className={labelClass}>
+          </FieldLabel>
+          <FieldLabel className={labelClass}>
             Client protocol
-            <select
-              className={inputClass}
+            <SelectField
               value={draft.protocol}
               onChange={(event) =>
                 setDraft((current) => ({
@@ -662,12 +659,11 @@ export default function RustCombosPageClient() {
                   {protocol.label}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className={labelClass}>
+            </SelectField>
+          </FieldLabel>
+          <FieldLabel className={labelClass}>
             Strategy
-            <select
-              className={inputClass}
+            <SelectField
               value={draft.strategy}
               onChange={(event) =>
                 setDraft((current) => ({
@@ -685,11 +681,11 @@ export default function RustCombosPageClient() {
                   {strategy.label}
                 </option>
               ))}
-            </select>
-          </label>
+            </SelectField>
+          </FieldLabel>
           <div className="flex flex-col justify-end gap-2">
-            <label className="flex items-center gap-2 text-sm text-text">
-              <input
+            <FieldLabel className="flex items-center gap-2 text-sm text-foreground">
+              <TextInput
                 type="checkbox"
                 checked={draft.fallback}
                 onChange={(event) =>
@@ -697,9 +693,9 @@ export default function RustCombosPageClient() {
                 }
               />
               Try remaining targets after retryable failure
-            </label>
-            <label className="flex items-center gap-2 text-sm text-text">
-              <input
+            </FieldLabel>
+            <FieldLabel className="flex items-center gap-2 text-sm text-foreground">
+              <TextInput
                 type="checkbox"
                 checked={draft.enabled}
                 onChange={(event) =>
@@ -707,15 +703,15 @@ export default function RustCombosPageClient() {
                 }
               />
               Enabled after save
-            </label>
+            </FieldLabel>
           </div>
         </div>
 
         {draft.strategy === "auto" && (
-          <div className="mt-4 rounded-lg border border-black/10 p-3 dark:border-white/10">
+          <Surface className="mt-4 p-3">
             <div className="mb-3">
-              <strong className="text-sm text-text">Automatic routing weights</strong>
-              <p className="text-xs text-text-muted">
+              <strong className="text-sm text-foreground">Automatic routing weights</strong>
+              <p className="text-xs text-ink-muted">
                 Values are normalized automatically. Set a signal to zero to ignore it.
               </p>
             </div>
@@ -728,10 +724,9 @@ export default function RustCombosPageClient() {
                   ["load", "Live concurrency"],
                 ] as const
               ).map(([field, label]) => (
-                <label className={labelClass} key={field}>
+                <FieldLabel className={labelClass} key={field}>
                   {label}
-                  <input
-                    className={inputClass}
+                  <TextInput
                     type="number"
                     min={0}
                     max={1}
@@ -744,26 +739,25 @@ export default function RustCombosPageClient() {
                       }))
                     }
                   />
-                </label>
+                </FieldLabel>
               ))}
             </div>
-          </div>
+          </Surface>
         )}
 
         {draft.strategy === "context-relay" && (
-          <div className="mt-4 rounded-lg border border-black/10 p-3 dark:border-white/10">
+          <Surface className="mt-4 p-3">
             <div className="mb-3">
-              <strong className="text-sm text-text">Context relay handoff</strong>
-              <p className="text-xs text-text-muted">
+              <strong className="text-sm text-foreground">Context relay handoff</strong>
+              <p className="text-xs text-ink-muted">
                 Session affinity is persisted; these settings control structured summary
                 generation and quota-triggered handoff.
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <label className={labelClass}>
+              <FieldLabel className={labelClass}>
                 Quota warning threshold
-                <input
-                  className={inputClass}
+                <TextInput
                   type="number"
                   min={0.5}
                   max={0.94}
@@ -779,11 +773,10 @@ export default function RustCombosPageClient() {
                     }))
                   }
                 />
-              </label>
-              <label className={labelClass}>
+              </FieldLabel>
+              <FieldLabel className={labelClass}>
                 Maximum messages to summarize
-                <input
-                  className={inputClass}
+                <TextInput
                   type="number"
                   min={5}
                   max={100}
@@ -799,11 +792,10 @@ export default function RustCombosPageClient() {
                     }))
                   }
                 />
-              </label>
-              <label className={labelClass}>
+              </FieldLabel>
+              <FieldLabel className={labelClass}>
                 Relay mode
-                <select
-                  className={inputClass}
+                <SelectField
                   value={draft.contextRelay.relayMode}
                   onChange={(event) =>
                     setDraft((current) => ({
@@ -817,12 +809,11 @@ export default function RustCombosPageClient() {
                 >
                   <option value="standard">Standard</option>
                   <option value="schema-locked">Schema locked</option>
-                </select>
-              </label>
-              <label className={labelClass}>
+                </SelectField>
+              </FieldLabel>
+              <FieldLabel className={labelClass}>
                 Summary model override
-                <input
-                  className={inputClass}
+                <TextInput
                   type="text"
                   maxLength={200}
                   placeholder="Leave blank to use the active model"
@@ -837,11 +828,10 @@ export default function RustCombosPageClient() {
                     }))
                   }
                 />
-              </label>
-              <label className={`${labelClass} sm:col-span-2`}>
+              </FieldLabel>
+              <FieldLabel className={`${labelClass} sm:col-span-2`}>
                 Handoff providers (comma separated)
-                <input
-                  className={inputClass}
+                <TextInput
                   type="text"
                   placeholder="codex"
                   value={draft.contextRelay.handoffProviders}
@@ -855,25 +845,24 @@ export default function RustCombosPageClient() {
                     }))
                   }
                 />
-              </label>
+              </FieldLabel>
             </div>
-          </div>
+          </Surface>
         )}
 
         {draft.strategy === "fusion" && (
-          <div className="mt-4 rounded-lg border border-black/10 p-3 dark:border-white/10">
+          <Surface className="mt-4 p-3">
             <div className="mb-3">
-              <strong className="text-sm text-text">Fusion panel</strong>
-              <p className="text-xs text-text-muted">
+              <strong className="text-sm text-foreground">Fusion panel</strong>
+              <p className="text-xs text-ink-muted">
                 The panel is queried concurrently and one configured target synthesizes the
                 final answer.
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <label className={labelClass}>
+              <FieldLabel className={labelClass}>
                 Judge model override
-                <input
-                  className={inputClass}
+                <TextInput
                   value={draft.fusion.judgeModel}
                   maxLength={256}
                   placeholder="provider-id/model-id"
@@ -884,11 +873,10 @@ export default function RustCombosPageClient() {
                     }))
                   }
                 />
-              </label>
-              <label className={labelClass}>
+              </FieldLabel>
+              <FieldLabel className={labelClass}>
                 Minimum panel answers
-                <input
-                  className={inputClass}
+                <TextInput
                   type="number"
                   min={1}
                   max={8}
@@ -901,11 +889,10 @@ export default function RustCombosPageClient() {
                     }))
                   }
                 />
-              </label>
-              <label className={labelClass}>
+              </FieldLabel>
+              <FieldLabel className={labelClass}>
                 Straggler grace (ms)
-                <input
-                  className={inputClass}
+                <TextInput
                   type="number"
                   min={100}
                   max={30000}
@@ -918,11 +905,10 @@ export default function RustCombosPageClient() {
                     }))
                   }
                 />
-              </label>
-              <label className={labelClass}>
+              </FieldLabel>
+              <FieldLabel className={labelClass}>
                 Panel timeout (ms)
-                <input
-                  className={inputClass}
+                <TextInput
                   type="number"
                   min={1000}
                   max={120000}
@@ -935,25 +921,24 @@ export default function RustCombosPageClient() {
                     }))
                   }
                 />
-              </label>
+              </FieldLabel>
             </div>
-          </div>
+          </Surface>
         )}
 
         {draft.strategy === "pipeline" && (
-          <div className="mt-4 rounded-lg border border-black/10 p-3 dark:border-white/10">
+          <Surface className="mt-4 p-3">
             <div className="mb-3">
-              <strong className="text-sm text-text">Sequential pipeline</strong>
-              <p className="text-xs text-text-muted">
+              <strong className="text-sm text-foreground">Sequential pipeline</strong>
+              <p className="text-xs text-ink-muted">
                 Each target receives the previous stage output. The last target keeps the client
                 streaming and tool contract.
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className={labelClass}>
+              <FieldLabel className={labelClass}>
                 Transient retries per stage
-                <input
-                  className={inputClass}
+                <TextInput
                   type="number"
                   min={0}
                   max={10}
@@ -966,11 +951,10 @@ export default function RustCombosPageClient() {
                     }))
                   }
                 />
-              </label>
-              <label className={labelClass}>
+              </FieldLabel>
+              <FieldLabel className={labelClass}>
                 Retry delay (ms)
-                <input
-                  className={inputClass}
+                <TextInput
                   type="number"
                   min={0}
                   max={60000}
@@ -983,9 +967,9 @@ export default function RustCombosPageClient() {
                     }))
                   }
                 />
-              </label>
+              </FieldLabel>
             </div>
-          </div>
+          </Surface>
         )}
 
         <div className="mt-4 flex flex-col gap-3">
@@ -993,12 +977,12 @@ export default function RustCombosPageClient() {
             const provider = providerById.get(target.providerId);
             const models = provider ? (catalogs[provider.provider]?.models ?? []) : [];
             return (
-              <div
+              <Surface
                 key={`${index}-${target.providerId}`}
-                className="rounded-lg border border-black/10 p-3 dark:border-white/10"
+                className="p-3"
               >
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <strong className="text-sm text-text">Target {index + 1}</strong>
+                  <strong className="text-sm text-foreground">Target {index + 1}</strong>
                   <div className="flex gap-1">
                     <Button
                       variant="secondary"
@@ -1031,10 +1015,9 @@ export default function RustCombosPageClient() {
                   </div>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  <label className={labelClass}>
+                  <FieldLabel className={labelClass}>
                     Target type
-                    <select
-                      className={inputClass}
+                    <SelectField
                       value={target.kind}
                       onChange={(event) =>
                         setTarget(index, {
@@ -1045,37 +1028,31 @@ export default function RustCombosPageClient() {
                     >
                       <option value="model">Provider model</option>
                       <option value="combo-ref">Nested combo (flatten)</option>
-                    </select>
-                  </label>
+                    </SelectField>
+                  </FieldLabel>
                   {target.kind === "combo-ref" ? (
-                    <label className={labelClass}>
+                    <FieldLabel className={labelClass}>
                       Referenced combo
-                      <select
-                        className={inputClass}
+                      <SelectField
                         value={target.comboId}
                         onChange={(event) => setTarget(index, { comboId: event.target.value })}
                       >
                         <option value="">Select combo</option>
-                        {combos
-                          .filter(
-                            (combo) =>
-                              combo.id !== draft.id &&
-                              combo.enabled &&
-                              nestedProtocolAllowed(draft.protocol, combo.protocol)
-                          )
-                          .map((combo) => (
-                            <option key={combo.id} value={combo.id}>
-                              {combo.id} · {combo.strategy}
-                            </option>
-                          ))}
-                      </select>
-                    </label>
+                        {target.comboId && !combos.some((combo) => combo.id === target.comboId) && (
+                          <option value={target.comboId}>{target.comboId} (current reference)</option>
+                        )}
+                        {nestedOptions.map((combo) => (
+                          <option key={combo.id} value={combo.id}>
+                            {combo.id} · {combo.strategy}
+                          </option>
+                        ))}
+                      </SelectField>
+                    </FieldLabel>
                   ) : (
                     <>
-                      <label className={labelClass}>
+                      <FieldLabel className={labelClass}>
                         Provider connection
-                        <select
-                          className={inputClass}
+                        <SelectField
                           value={target.providerId}
                           onChange={(event) => {
                             setTarget(index, { providerId: event.target.value, model: "" });
@@ -1093,12 +1070,11 @@ export default function RustCombosPageClient() {
                               {candidate.enabled ? "" : " · disabled"}
                             </option>
                           ))}
-                        </select>
-                      </label>
-                      <label className={labelClass}>
+                        </SelectField>
+                      </FieldLabel>
+                      <FieldLabel className={labelClass}>
                         Exact provider model ID
-                        <input
-                          className={inputClass}
+                        <TextInput
                           list={`rust-combo-models-${index}`}
                           value={target.model}
                           maxLength={256}
@@ -1113,14 +1089,13 @@ export default function RustCombosPageClient() {
                             </option>
                           ))}
                         </datalist>
-                      </label>
+                      </FieldLabel>
                     </>
                   )}
                   {target.kind === "model" && draft.strategy === "weighted" && (
-                    <label className={labelClass}>
+                    <FieldLabel className={labelClass}>
                       Weight (all targets total 100)
-                      <input
-                        className={inputClass}
+                      <TextInput
                         type="number"
                         min={1}
                         max={100}
@@ -1128,13 +1103,12 @@ export default function RustCombosPageClient() {
                         value={target.weight}
                         onChange={(event) => setTarget(index, { weight: event.target.value })}
                       />
-                    </label>
+                    </FieldLabel>
                   )}
                   {target.kind === "model" && draft.strategy === "pipeline" && (
-                    <label className={`${labelClass} sm:col-span-2 lg:col-span-3`}>
+                    <FieldLabel className={`${labelClass} sm:col-span-2 lg:col-span-3`}>
                       Stage instruction (optional)
-                      <textarea
-                        className={inputClass}
+                      <TextArea
                         rows={3}
                         maxLength={20000}
                         value={target.prompt}
@@ -1145,15 +1119,14 @@ export default function RustCombosPageClient() {
                         }
                         onChange={(event) => setTarget(index, { prompt: event.target.value })}
                       />
-                    </label>
+                    </FieldLabel>
                   )}
                   {target.kind === "model" &&
                     (draft.strategy === "cost-optimized" || draft.strategy === "auto") && (
                       <>
-                        <label className={labelClass}>
+                        <FieldLabel className={labelClass}>
                           Input USD / million
-                          <input
-                            className={inputClass}
+                          <TextInput
                             type="number"
                             min={0}
                             step="any"
@@ -1163,11 +1136,10 @@ export default function RustCombosPageClient() {
                               setTarget(index, { inputCost: event.target.value })
                             }
                           />
-                        </label>
-                        <label className={labelClass}>
+                        </FieldLabel>
+                        <FieldLabel className={labelClass}>
                           Output USD / million
-                          <input
-                            className={inputClass}
+                          <TextInput
                             type="number"
                             min={0}
                             step="any"
@@ -1177,15 +1149,14 @@ export default function RustCombosPageClient() {
                               setTarget(index, { outputCost: event.target.value })
                             }
                           />
-                        </label>
+                        </FieldLabel>
                       </>
                     )}
                   {target.kind === "model" &&
                     (draft.strategy === "context-optimized" || draft.strategy === "auto") && (
-                      <label className={labelClass}>
+                      <FieldLabel className={labelClass}>
                         Context window tokens
-                        <input
-                          className={inputClass}
+                        <TextInput
                           type="number"
                           min={1}
                           max={10000000}
@@ -1196,11 +1167,11 @@ export default function RustCombosPageClient() {
                             setTarget(index, { contextWindow: event.target.value })
                           }
                         />
-                      </label>
+                      </FieldLabel>
                     )}
                 </div>
                 {provider && (
-                  <div className="mt-2 flex flex-wrap gap-2 text-xs text-text-muted">
+                  <div className="mt-2 flex flex-wrap gap-2 text-xs text-ink-muted">
                     <span>{provider.provider}</span>
                     {quotaSummary(quotas[provider.id]) && (
                       <span>· {quotaSummary(quotas[provider.id])}</span>
@@ -1211,7 +1182,7 @@ export default function RustCombosPageClient() {
                     {models.length > 0 && <span>· {models.length} catalog models</span>}
                   </div>
                 )}
-              </div>
+              </Surface>
             );
           })}
         </div>
@@ -1241,19 +1212,17 @@ export default function RustCombosPageClient() {
       </Card>
 
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold text-text">Routes</h2>
-        <span className="text-xs text-text-muted">{combos.length} configured</span>
+        <SectionTitle className="text-foreground">Routes</SectionTitle>
+        <span className="text-xs text-ink-muted">{combos.length} configured</span>
       </div>
 
       {loading ? (
         <Card>
-          <p className="text-sm text-text-muted" role="status">
-            Loading combos…
-          </p>
+          <LoadingStatus>Loading combos…</LoadingStatus>
         </Card>
       ) : combos.length === 0 ? (
         <Card>
-          <p className="text-sm text-text-muted">No combos configured yet.</p>
+          <p className="text-sm text-ink-muted">No combos configured yet.</p>
         </Card>
       ) : (
         combos.map((combo) => (
@@ -1262,45 +1231,45 @@ export default function RustCombosPageClient() {
             title={combo.id}
             subtitle={`${combo.protocol} · ${STRATEGIES.find((entry) => entry.value === combo.strategy)?.label ?? combo.strategy} · tenant ${combo.tenant_id}`}
             action={
-              <span
-                className={`rounded-full px-2 py-1 text-xs ${
+              <Badge
+                className={`${
                   combo.enabled
                     ? "bg-feedback-success-surface text-feedback-success-foreground"
-                    : "bg-black/5 text-text-muted dark:bg-white/5"
+                    : "bg-foreground/5 text-ink-muted"
                 }`}
               >
                 {combo.enabled ? "Enabled" : "Disabled"}
-              </span>
+              </Badge>
             }
           >
             <div className="grid gap-2">
               {combo.targets.map((target, index) => {
                 if (target.kind === "combo-ref") {
                   return (
-                    <div
+                    <Surface
                       key={`combo-${target.combo_id}`}
-                      className="rounded-lg border border-black/10 px-3 py-2 text-sm dark:border-white/10"
+                      className="px-3 py-2 text-sm"
                     >
-                      <span className="font-mono text-text">
+                      <span className="font-mono text-foreground">
                         {index + 1}. combo / {target.combo_id}
                       </span>
-                      <div className="mt-1 text-xs text-text-muted">
+                      <div className="mt-1 text-xs text-ink-muted">
                         Expanded by the proxy
                       </div>
-                    </div>
+                    </Surface>
                   );
                 }
                 const provider = providerById.get(target.provider_id);
                 return (
-                  <div
+                  <Surface
                     key={`${target.provider_id}-${target.model}`}
-                    className="rounded-lg border border-black/10 px-3 py-2 text-sm dark:border-white/10"
+                    className="px-3 py-2 text-sm"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-text">
+                      <span className="font-mono text-foreground">
                         {index + 1}. {target.provider_id} / {target.model}
                       </span>
-                      <div className="flex flex-wrap gap-2 text-xs text-text-muted">
+                      <div className="flex flex-wrap gap-2 text-xs text-ink-muted">
                         {target.weight !== undefined && <span>weight {target.weight}</span>}
                         {quotaSummary(quotas[target.provider_id]) && (
                           <span>{quotaSummary(quotas[target.provider_id])}</span>
@@ -1311,20 +1280,20 @@ export default function RustCombosPageClient() {
                       </div>
                     </div>
                     {provider && (
-                      <div className="mt-1 text-xs text-text-muted">{provider.label}</div>
+                      <div className="mt-1 text-xs text-ink-muted">{provider.label}</div>
                     )}
-                  </div>
+                  </Surface>
                 );
               })}
             </div>
             {combo.auto && (
-              <div className="mt-3 rounded-lg bg-black/[0.03] p-3 text-xs text-text-muted dark:bg-white/[0.04]">
+              <div className="mt-3 rounded-lg bg-foreground/[0.03] p-3 text-xs text-ink-muted">
                 Auto weights: quota {combo.auto.weights.quota}, cost {combo.auto.weights.cost},
                 context {combo.auto.weights.context}, load {combo.auto.weights.load}
               </div>
             )}
             {combo.context_relay && (
-              <div className="mt-3 rounded-lg bg-black/[0.03] p-3 text-xs text-text-muted dark:bg-white/[0.04]">
+              <div className="mt-3 rounded-lg bg-foreground/[0.03] p-3 text-xs text-ink-muted">
                 Context relay: threshold {combo.context_relay.handoffThreshold}, up to{" "}
                 {combo.context_relay.maxMessagesForSummary} messages,{" "}
                 {combo.context_relay.relayMode}
@@ -1334,20 +1303,20 @@ export default function RustCombosPageClient() {
               </div>
             )}
             {combo.fusion && (
-              <div className="mt-3 rounded-lg bg-black/[0.03] p-3 text-xs text-text-muted dark:bg-white/[0.04]">
+              <div className="mt-3 rounded-lg bg-foreground/[0.03] p-3 text-xs text-ink-muted">
                 Fusion: minimum {combo.fusion.minPanel} answers, {combo.fusion.stragglerGraceMs} ms
                 grace, {combo.fusion.panelTimeoutMs} ms timeout
                 {combo.fusion.judgeModel ? `, judge ${combo.fusion.judgeModel}` : ""}
               </div>
             )}
             {combo.pipeline && (
-              <div className="mt-3 rounded-lg bg-black/[0.03] p-3 text-xs text-text-muted dark:bg-white/[0.04]">
+              <div className="mt-3 rounded-lg bg-foreground/[0.03] p-3 text-xs text-ink-muted">
                 Pipeline: {combo.pipeline.maxRetries} transient retries per stage,{" "}
                 {combo.pipeline.retryDelayMs} ms delay
               </div>
             )}
             {combo.last_known_good && (
-              <div className="mt-3 rounded-lg bg-black/[0.03] p-3 text-xs text-text-muted dark:bg-white/[0.04]">
+              <div className="mt-3 rounded-lg bg-foreground/[0.03] p-3 text-xs text-ink-muted">
                 Last known good: {combo.last_known_good.provider_id} / {combo.last_known_good.model}
               </div>
             )}

@@ -2,6 +2,26 @@
 
 Status: first code-backed pass on `codex/remote-backend-parity`, based on the Rust router at `d37c0321` (2026-12-03). The target is one RedRouter product contract with SQLite for standalone use and PostgreSQL or RedDB for connected deployments. A backend-specific implementation may use different SQL or a native RedDB model, but must preserve the product result, ownership, isolation, durability and concurrency semantics. No durable operation may silently fall back to a local SQLite file when the selected authority is remote.
 
+## RedDB 1.54.0 (2026-12-12)
+
+The daemon pins `reddb-io-client` to the [v1.54.0 source](https://github.com/reddb-io/reddb/tree/56f06264c90e0bb5dd94511604c53de7b2b17fc2). All 11 RedDB packages in the lockfile resolve to this revision. The [release workflow](https://github.com/reddb-io/reddb/actions/runs/48798624447) failed and the [registry](https://crates.io/crates/reddb-io-client) still listed 1.53.2 at validation time. A cold build needs Git access to the public repository or a populated Cargo cache. Keep the exact pin when switching back to the registry.
+
+The local Windows server reported `reddb 1.54.0` and had SHA-256 `7C7706E755CA53E2D97C219CC15A263F24F57EEE995D1897229193BB2D0F6A43`. Its exact source revision could not be verified. All runs used a separate disposable database with authenticated RedWire over TLS. The [controlled comparison](REDDB_1.48.10_DASHBOARD_REPRO.md) records the differences between the two servers, including reads after restart. The router retains the compatibility queries for older remote servers.
+
+### Reproducing the local checks
+
+The Windows run used Rust 1.100.1, two Cargo jobs, the unoptimized test profile and cached OpenSSL libraries. The linker warned about missing OpenSSL debug symbols. Build with `cargo test --locked -j 2 --test control_plane --test storage --no-run` in `rust/red-routerd`. Set `RED_ROUTER_TEST_DISPOSABLE=1` and unset `RED_ROUTER_TEST_POSTGRES_URL` to select RedDB. Use only disposable authenticated RedWire TLS URLs with the CA parameter. Keep credentials out of logs.
+
+* Set `RED_ROUTER_TEST_REDDB_URL` for `remote_reddb_configuration_survives_reconnect` and the control-plane cases. Set `RED_ROUTER_TEST_REDDB_TLS_URL` for `remote_reddb_uses_tls_and_authentication` and `remote_reddb_dashboard_sql_contract`. Use a fresh database per storage scenario. The first two seed the same tenant and expect only the default tenant at startup.
+* List the remote cases with `cargo test --locked -j 2 --test control_plane -- --ignored --list remote_`. Run each name with `cargo test --locked -j 2 --test control_plane -- --ignored --exact NAME --test-threads=1` on an empty instance. Some fixtures use fixed keys, provider IDs and log counts. Serial execution alone does not isolate those records.
+* The batch recovery fixture opens a direct RedWire connection to seed an abandoned lease. It now honors the URL's transport, authentication and CA through the same test helper as the storage checks. A plain socket to the TLS listener previously failed before inserting the lease.
+
+### Results
+
+Across the initial run and targeted reruns, all 23 remote control-plane tests and all three RedDB storage tests passed. The first 12 control-plane checks passed together, including the relay 429, shared quota pools across router replicas, compression reports and administrator setup. Four of the next 11 passed immediately. Request logs, managed usage export, OAuth and catalog, synced pricing and both proxy cases failed in the shared database and passed unchanged on individual empty databases. Files and Batches passed after the TLS fixture fix. The two storage scenarios passed separately after the second scenario initially found the first scenario's tenant. The direct SQL test passed before and after refactoring the fixture. Only the affected tests were rerun after the test code changed.
+
+The production dashboard bundle passed 12 local Playwright checks in Chrome against the rebuilt Rust daemon, including the database preflight, navigation across 38 routes, Files and Batches, Playground history, provider configuration, model aliases and token rules. The runs used local upstreams and a single-server database. They did not exercise an external provider, an embedded RedDB build or cluster failover.
+
 ## Request logs and PostgreSQL export validation (2026-12-04)
 
 Commit `1371f8b7` adds request-log schema, writes, retention, search, route explanations, summaries and latency statistics to PostgreSQL and RedDB, and upgrades `reddb-io-client` to 1.48.3. The same full HTTP gateway test passed locally on SQLite, disposable PostgreSQL 17.9 and disposable RedDB 1.48.3. It covers fallback attempts, JSON and streaming usage settlement, filters, pagination, summary, latency, explanation and persisted rows after reopening the control plane. The first PostgreSQL run exposed SQLx `QueryBuilder<Any>` emitting `?` placeholders that its PostgreSQL driver did not translate; numbered `$n` placeholders fixed the gateway test. A separate native-quota gateway run exposed an empty provider ID in direct-route request logs. The logger now uses the selected attempt identity; the native-quota gateway test passed with that fix on PostgreSQL 17.9 and RedDB 1.48.3, including JSON and streaming requests.
@@ -74,7 +94,7 @@ The same HTTP scenario passed locally on SQLite, PostgreSQL 18.6 and RedDB 1.48.
 
 ## RedDB 1.48.10 compatibility (2026-12-05)
 
-The Rust daemon pins `reddb-io-client` 1.48.10. The local Windows fixture uses the matching server from the [RedDB 1.48.10 release](https://github.com/reddb-io/reddb/releases/tag/v1.48.10), verified against its SHA-256 manifest.
+The Rust daemon at this checkpoint pinned `reddb-io-client` 1.48.10. The local Windows fixture used the matching server from the [RedDB 1.48.10 release](https://github.com/reddb-io/reddb/releases/tag/v1.48.10), verified against its SHA-256 manifest.
 
 A disposable database file created on 1.48.5 reopened on 1.48.10. The fixture read the original row, inserted a second row and verified both after another restart on 1.48.10.
 

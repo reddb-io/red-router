@@ -209,25 +209,15 @@ async fn edit_on_node(
     let Some(image) = input.images.first() else {
         return fail(400, "Missing required field: image");
     };
-    // Legacy getProviderCredentials skips accounts other owners lease.
-    let leased = match control.leased_connections().await {
-        Ok(leased) => leased,
-        Err(_) => return storage_unavailable(),
-    };
-    let Some(target) = video_targets(control, policy, &node.prefix, model)
-        .await
-        .into_iter()
-        .find(|target| {
-            target
-                .provider_id
-                .as_deref()
-                .is_none_or(|id| !leased.contains(id))
-        })
-    else {
-        return fail(
-            400,
-            &format!("No credentials for custom image provider: {named}"),
-        );
+    let target = match routed_media_target(control, policy, &node.prefix, model, named).await {
+        Ok(Some(target)) => target,
+        Ok(None) => {
+            return fail(
+                400,
+                &format!("No credentials for custom image provider: {named}"),
+            )
+        }
+        Err(refusal) => return *refusal,
     };
     let usage = match begin_usage(
         state,

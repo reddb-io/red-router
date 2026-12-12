@@ -14,10 +14,20 @@ import {
   type MemoryStrategy,
   type MemoryType,
 } from "./api/memory";
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
-const buttonClass =
-  "rounded border border-border px-3 py-1.5 text-sm text-text-main hover:bg-surface disabled:opacity-50";
+import {
+  Button,
+  DataTable,
+  FieldLabel,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextArea,
+  TextInput,
+} from "./components";
 
 const emptyDraft = { apiKeyId: "", type: "factual" as MemoryType, key: "", content: "" };
 
@@ -107,25 +117,25 @@ export default function Memory() {
   return (
     <div className="flex flex-col gap-6">
       <header>
-        <h1 className="text-xl font-semibold text-text-main">Memory</h1>
-        <p className="text-sm text-text-muted">
+        <PageTitle className="text-foreground">Memory</PageTitle>
+        <p className="text-sm text-ink-muted">
           Facts each client key accumulates from its conversations. When memory is on, the most
           relevant ones are added to that key&apos;s chat requests, up to the token budget, which
           the upstream bills. Clients opt out per request with the{" "}
           <code>x-omniroute-no-memory: true</code> header.
         </p>
       </header>
-      {error && <p className="text-sm text-red-500">{error}</p>}
-      {notice && <p className="text-sm text-green-600">{notice}</p>}
+      {error && <p className="text-sm text-feedback-danger-foreground">{error}</p>}
+      {notice && <p className="text-sm text-feedback-success-foreground">{notice}</p>}
 
       {settingsDraft && (
         <section className="flex flex-col gap-3">
-          <h2 className="font-medium text-text-main">
+          <SectionTitle className="text-foreground">
             Settings ({settings?.enabled ? "on" : "off"})
-          </h2>
+          </SectionTitle>
           <div className="grid gap-3 md:grid-cols-4">
-            <label className="flex items-center gap-2 text-sm">
-              <input
+            <FieldLabel className="flex items-center gap-2 text-sm">
+              <TextInput
                 type="checkbox"
                 checked={settingsDraft.enabled}
                 onChange={(event) =>
@@ -133,11 +143,10 @@ export default function Memory() {
                 }
               />
               Memory enabled
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
+            </FieldLabel>
+            <FieldLabel className="flex flex-col gap-1 text-sm">
               Token budget (0-16000)
-              <input
-                className={inputClass}
+              <TextInput
                 type="number"
                 min={0}
                 max={16000}
@@ -146,11 +155,10 @@ export default function Memory() {
                   setSettingsDraft({ ...settingsDraft, maxTokens: Number(event.target.value) })
                 }
               />
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
+            </FieldLabel>
+            <FieldLabel className="flex flex-col gap-1 text-sm">
               Retention (days, 1-365)
-              <input
-                className={inputClass}
+              <TextInput
                 type="number"
                 min={1}
                 max={365}
@@ -159,11 +167,10 @@ export default function Memory() {
                   setSettingsDraft({ ...settingsDraft, retentionDays: Number(event.target.value) })
                 }
               />
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
+            </FieldLabel>
+            <FieldLabel className="flex flex-col gap-1 text-sm">
               Retrieval
-              <select
-                className={inputClass}
+              <SelectField
                 value={settingsDraft.strategy}
                 onChange={(event) =>
                   setSettingsDraft({
@@ -175,28 +182,26 @@ export default function Memory() {
                 <option value="recent">Most recent</option>
                 <option value="semantic">Keyword matches</option>
                 <option value="hybrid">Keyword matches and recent</option>
-              </select>
-            </label>
+              </SelectField>
+            </FieldLabel>
           </div>
           <div>
-            <button className={buttonClass} disabled={busy} onClick={() => void saveSettings()}>
+            <Button variant="secondary" type="submit" disabled={busy} onClick={() => void saveSettings()}>
               Save settings
-            </button>
+            </Button>
           </div>
         </section>
       )}
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-medium text-text-main">Add a memory</h2>
+        <SectionTitle className="text-foreground">Add a memory</SectionTitle>
         <div className="grid gap-3 md:grid-cols-4">
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="Client key id"
             value={draft.apiKeyId}
             onChange={(event) => setDraft({ ...draft, apiKeyId: event.target.value })}
           />
-          <select
-            className={inputClass}
+          <SelectField
             value={draft.type}
             onChange={(event) => setDraft({ ...draft, type: event.target.value as MemoryType })}
           >
@@ -205,35 +210,32 @@ export default function Memory() {
                 {type}
               </option>
             ))}
-          </select>
-          <input
-            className={inputClass}
+          </SelectField>
+          <TextInput
             placeholder="Key (same key updates)"
             value={draft.key}
             onChange={(event) => setDraft({ ...draft, key: event.target.value })}
           />
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="Content"
             value={draft.content}
             onChange={(event) => setDraft({ ...draft, content: event.target.value })}
           />
         </div>
         <div>
-          <button
-            className={buttonClass}
+          <Button variant="secondary" type="submit"
             disabled={busy || !draft.key || !draft.content}
             onClick={() => void add()}
           >
             Save memory
-          </button>
+          </Button>
         </div>
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-medium text-text-main">
+        <SectionTitle className="text-foreground">
           Memories{page ? ` (${page.stats.total}, about ${page.stats.tokensUsed} tokens)` : ""}
-        </h2>
+        </SectionTitle>
         <form
           className="grid gap-3 md:grid-cols-4"
           onSubmit={(event) => {
@@ -246,14 +248,12 @@ export default function Memory() {
             });
           }}
         >
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="Client key id"
             value={filterDraft.apiKeyId}
             onChange={(event) => setFilterDraft({ ...filterDraft, apiKeyId: event.target.value })}
           />
-          <select
-            className={inputClass}
+          <SelectField
             value={filterDraft.type}
             onChange={(event) => setFilterDraft({ ...filterDraft, type: event.target.value })}
           >
@@ -263,45 +263,43 @@ export default function Memory() {
                 {type}
               </option>
             ))}
-          </select>
-          <input
-            className={inputClass}
+          </SelectField>
+          <TextInput
             placeholder="Search content or key"
             value={filterDraft.q}
             onChange={(event) => setFilterDraft({ ...filterDraft, q: event.target.value })}
           />
-          <button className={buttonClass} type="submit">
+          <Button type="submit">
             Filter
-          </button>
+          </Button>
         </form>
         {page && page.stats.byType && (
-          <p className="text-sm text-text-muted">
+          <p className="text-sm text-ink-muted">
             {Object.entries(page.stats.byType)
               .map(([type, count]) => `${type}: ${count}`)
               .join(", ") || "No memories yet."}
           </p>
         )}
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-text-muted">
-              <th>Key</th>
-              <th>Type</th>
-              <th>Content</th>
-              <th>Client key</th>
-              <th>Uses</th>
-              <th>Updated</th>
-              <th />
-            </tr>
-          </thead>
+        <DataTable className="w-full text-sm">
+          <TableHeader>
+            <TableRow className="text-left text-ink-muted">
+              <TableHeading>Key</TableHeading>
+              <TableHeading>Type</TableHeading>
+              <TableHeading>Content</TableHeading>
+              <TableHeading>Client key</TableHeading>
+              <TableHeading>Uses</TableHeading>
+              <TableHeading>Updated</TableHeading>
+              <TableHeading />
+            </TableRow>
+          </TableHeader>
           <tbody>
             {(page?.data ?? []).map((memory) => (
-              <tr key={memory.id} className="align-top">
-                <td className="break-all">{memory.key}</td>
-                <td>{memory.type}</td>
-                <td className="w-1/3">
+              <TableRow key={memory.id} className="align-top">
+                <TableCell className="break-all">{memory.key}</TableCell>
+                <TableCell>{memory.type}</TableCell>
+                <TableCell className="w-1/3">
                   {editing?.id === memory.id ? (
-                    <textarea
-                      className={inputClass}
+                    <TextArea
                       value={editing.content}
                       onChange={(event) =>
                         setEditing({ id: memory.id, content: event.target.value })
@@ -310,63 +308,58 @@ export default function Memory() {
                   ) : (
                     memory.content
                   )}
-                </td>
-                <td className="break-all">{memory.apiKeyId || "-"}</td>
-                <td>{memory.accessCount}</td>
-                <td>{when(memory.updatedAt)}</td>
-                <td className="flex gap-2">
+                </TableCell>
+                <TableCell className="break-all">{memory.apiKeyId || "-"}</TableCell>
+                <TableCell>{memory.accessCount}</TableCell>
+                <TableCell>{when(memory.updatedAt)}</TableCell>
+                <TableCell className="flex gap-2">
                   {editing?.id === memory.id ? (
                     <>
-                      <button
-                        className={buttonClass}
+                      <Button variant="secondary" type="submit"
                         disabled={busy || !editing.content}
                         onClick={() => void saveEdit(memory)}
                       >
                         Save
-                      </button>
-                      <button className={buttonClass} onClick={() => setEditing(null)}>
+                      </Button>
+                      <Button variant="secondary" type="submit" onClick={() => setEditing(null)}>
                         Cancel
-                      </button>
+                      </Button>
                     </>
                   ) : (
-                    <button
-                      className={buttonClass}
+                    <Button variant="secondary" type="submit"
                       onClick={() => setEditing({ id: memory.id, content: memory.content })}
                     >
                       Edit
-                    </button>
+                    </Button>
                   )}
-                  <button
-                    className={buttonClass}
+                  <Button variant="secondary" type="submit"
                     disabled={busy}
                     onClick={() => void remove(memory)}
                   >
                     Delete
-                  </button>
-                </td>
-              </tr>
+                  </Button>
+                </TableCell>
+              </TableRow>
             ))}
           </tbody>
-        </table>
+        </DataTable>
         {page && page.totalPages > 1 && (
           <div className="flex items-center gap-3 text-sm">
-            <button
-              className={buttonClass}
+            <Button variant="secondary" type="submit"
               disabled={currentPage <= 1}
               onClick={() => setFilters({ ...filters, page: currentPage - 1 })}
             >
               Previous
-            </button>
+            </Button>
             <span>
               Page {currentPage} of {page.totalPages}
             </span>
-            <button
-              className={buttonClass}
+            <Button variant="secondary" type="submit"
               disabled={currentPage >= page.totalPages}
               onClick={() => setFilters({ ...filters, page: currentPage + 1 })}
             >
               Next
-            </button>
+            </Button>
           </div>
         )}
       </section>

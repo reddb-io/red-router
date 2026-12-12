@@ -13,13 +13,10 @@
 //!   cache creation (see `translation::Usage::chat`).
 //! - A tool call that received no argument fragment gets `{}` when its block
 //!   closes, so the arguments are always JSON.
-//! - The `</think>` content marker is never sent: the legacy suppresses it for
-//!   Chat Completions clients unless they opt in with a request header.
-//! - The textual `<think>` tag parser of a few Anthropic-compatible models is
-//!   not applied.
 //! - A stream that ends before any finish reason is an error, not a completed
 //!   answer.
-use crate::translation::{tokens, Usage};
+use crate::translation::chat_output::{sanitize_delta, Options, ThinkParser};
+use crate::translation::{tokens, ToolNames, Usage};
 use axum::body::Bytes;
 use futures_util::{stream, Stream, StreamExt};
 use serde_json::{json, Map, Value};
@@ -47,6 +44,12 @@ struct State {
     pending: VecDeque<Bytes>,
     /// Tool calls by the index of their content block.
     tools: HashMap<String, ToolCall>,
+    tool_names: ToolNames,
+    chat: Option<Options>,
+    provider: String,
+    think_parser: Option<ThinkParser>,
+    thinking_block: Option<String>,
+    pending_marker: bool,
     argument_bytes: usize,
     message_id: Option<String>,
     model: Option<String>,
@@ -89,13 +92,19 @@ fn convert_stop_reason(reason: &str) -> &'static str {
 }
 
 impl State {
-    fn new(source: Source, include_usage: bool) -> Self {
+    fn new(source: Source, include_usage: bool, tool_names: ToolNames) -> Self {
         Self {
             source,
             buffer: Vec::new(),
             data: String::new(),
             pending: VecDeque::new(),
             tools: HashMap::new(),
+            tool_names,
+            chat: None,
+            provider: String::new(),
+            think_parser: None,
+            thinking_block: None,
+            pending_marker: false,
             argument_bytes: 0,
             message_id: None,
             model: None,
@@ -130,13 +139,38 @@ impl State {
         value
     }
 
-    fn chunk(&mut self, delta: Value, finish: Option<&str>) {
+    fn chunk(&mut self, mut delta: Value, finish: Option<&str>) {
+        if self.chat.is_some() && !sanitize_delta(&mut delta) {
+            return;
+        }
         let mut value = self.envelope();
         value.insert(
             "choices".to_owned(),
             json!([{"index":0,"delta":delta,"finish_reason":finish}]),
         );
         self.frame(value);
+    }
+
+    fn text_parts(&mut self, (reasoning, content): (String, String)) {
+        if !reasoning.is_empty() {
+            self.chunk(json!({"reasoning_content":reasoning}), None);
+        }
+        if !content.is_empty() {
+            self.chunk(json!({"content":content}), None);
+        }
+    }
+
+    fn flush_text(&mut self) {
+        if let Some(parser) = &mut self.think_parser {
+            let parts = parser.flush();
+            self.text_parts(parts);
+        }
+    }
+
+    fn emit_marker(&mut self) {
+        if std::mem::take(&mut self.pending_marker) {
+            self.chunk(json!({"content":"</think>"}), None);
+        }
     }
 
     fn finish(&mut self, reason: &str) {
@@ -168,6 +202,10 @@ impl State {
         };
         self.message_id = Some(field("id").unwrap_or_else(|| format!("msg_{}", now_ms())));
         self.model = field("model");
+        if self.chat.is_some() {
+            self.think_parser =
+                ThinkParser::for_route(&self.provider, self.model.as_deref().unwrap_or(""));
+        }
         if let Some(usage) = message
             .and_then(|message| message.get("usage"))
             .filter(|usage| usage.is_object())
@@ -235,7 +273,12 @@ impl State {
                     .and_then(|block| block.get("type"))
                     .and_then(Value::as_str)
                 {
-                    Some("thinking") => self.chunk(json!({"reasoning_content":""}), None),
+                    Some("thinking") => {
+                        if self.chat.is_some_and(|chat| chat.marker) {
+                            self.thinking_block = Some(block_key());
+                        }
+                        self.chunk(json!({"reasoning_content":""}), None);
+                    }
                     Some("tool_use") => {
                         if self.tools.len() >= MAX_TOOL_CALLS {
                             return Err(invalid());
@@ -243,7 +286,14 @@ impl State {
                         let index = self.tools.len();
                         let mut function = Map::new();
                         if let Some(name) = block.and_then(|block| block.get("name")) {
-                            function.insert("name".to_owned(), name.clone());
+                            // Legacy SSE only restores exact aliases, unlike whole answers.
+                            let original = name
+                                .as_str()
+                                .and_then(|name| self.tool_names.stream_name(name));
+                            function.insert(
+                                "name".to_owned(),
+                                original.map_or_else(|| name.clone(), |name| json!(name)),
+                            );
                         }
                         function.insert("arguments".to_owned(), json!(""));
                         let mut call = Map::new();
@@ -280,7 +330,13 @@ impl State {
                 {
                     Some("text_delta") => {
                         if let Some(text) = text("text") {
-                            self.chunk(json!({"content":text}), None);
+                            self.emit_marker();
+                            if let Some(parser) = &mut self.think_parser {
+                                let parts = parser.push(text);
+                                self.text_parts(parts);
+                            } else {
+                                self.chunk(json!({"content":text}), None);
+                            }
                         }
                     }
                     Some("thinking_delta") => {
@@ -309,6 +365,16 @@ impl State {
                 }
             }
             Some("content_block_stop") => {
+                self.flush_text();
+                // #5123: never inject a text delta before a tool-only answer.
+                if self
+                    .thinking_block
+                    .as_ref()
+                    .is_some_and(|key| *key == block_key())
+                {
+                    self.thinking_block = None;
+                    self.pending_marker = true;
+                }
                 let empty = self
                     .tools
                     .get_mut(&block_key())
@@ -335,6 +401,10 @@ impl State {
                     .and_then(Value::as_str)
                     .filter(|reason| !reason.is_empty());
                 if let Some(reason) = reason {
+                    self.flush_text();
+                    if self.tools.is_empty() {
+                        self.emit_marker();
+                    }
                     if reason == "refusal" {
                         // The explanation of a refusal is the answer's content.
                         let explanation = delta
@@ -352,6 +422,7 @@ impl State {
             }
             Some("message_stop") => {
                 if !self.finish_reason_sent {
+                    self.flush_text();
                     let reason = match self.finish_reason.take() {
                         Some(reason) => reason,
                         None if self.tools.is_empty() => "stop".to_owned(),
@@ -383,8 +454,13 @@ impl State {
 pub(crate) fn translate(
     response: reqwest::Response,
     include_usage: bool,
+    tool_names: ToolNames,
+    chat: Option<Options>,
+    provider: String,
 ) -> impl Stream<Item = io::Result<Bytes>> {
-    let state = State::new(response.bytes_stream().boxed(), include_usage);
+    let mut state = State::new(response.bytes_stream().boxed(), include_usage, tool_names);
+    state.chat = chat;
+    state.provider = provider;
     stream::try_unfold(state, |mut state| async move {
         loop {
             if let Some(bytes) = state.pending.pop_front() {
@@ -446,7 +522,7 @@ mod tests {
     use super::*;
 
     fn state(include_usage: bool) -> State {
-        State::new(stream::empty().boxed(), include_usage)
+        State::new(stream::empty().boxed(), include_usage, ToolNames::default())
     }
 
     fn frames(state: &mut State) -> Vec<Value> {
@@ -482,6 +558,10 @@ mod tests {
         for case in cases {
             let name = case["name"].as_str().unwrap();
             let mut state = state(true);
+            if let Some(chat) = case.get("chat") {
+                state.chat = Some(crate::translation::chat_output::oracle_options(chat));
+                state.provider = chat["provider"].as_str().unwrap().to_owned();
+            }
             for event in case["events"].as_array().unwrap() {
                 state.event(event).unwrap();
             }

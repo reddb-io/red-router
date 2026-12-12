@@ -1,4 +1,4 @@
-import { rustAdminFetch } from "./browserClient";
+import { rustManagementJson as request } from "./browserClient";
 
 export interface PluginSummary {
   id: string;
@@ -43,16 +43,6 @@ export interface MarketplacePlugin {
   tags: string[];
   rating: number;
   verified: boolean;
-}
-
-async function request(path: string, init?: RequestInit): Promise<unknown> {
-  const response = await rustAdminFetch(path, init);
-  const body = await response.json().catch(() => null);
-  if (!response.ok)
-    throw new Error(
-      body?.error?.message || body?.error || body?.message || `Request failed (${response.status})`
-    );
-  return body;
 }
 
 const send = (method: string, value?: unknown): RequestInit => ({

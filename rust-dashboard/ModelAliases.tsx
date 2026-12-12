@@ -1,5 +1,20 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useEffect, useState } from "react";
-import { Button, Card } from "./components";
+import {
+  Button,
+  Card,
+  DataTable,
+  Feedback,
+  FieldLabel,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
 import {
   listModelAliases,
   readModelAlias,
@@ -27,8 +42,8 @@ const empty = (): AliasInput => ({
   protocol: "openai",
   enabled: true,
 });
-const field = "rounded border border-border bg-surface px-3 py-2 text-sm text-text";
 export default function ModelAliases() {
+  const { askConfirmation } = useDashboardDialogs();
   const [page, setPage] = useState<AliasPage | null>(null);
   const [filter, setFilter] = useState({ tenant: "", provider: "", offset: 0 });
   const [filterDraft, setFilterDraft] = useState({ tenant: "", provider: "" });
@@ -105,7 +120,7 @@ export default function ModelAliases() {
   }
   async function remove(row: ModelAlias) {
     if (
-      !window.confirm(
+      !await askConfirmation(
         `Remove the model alias “${row.alias}”? Clients using this name will no longer reach its configured model.`
       )
     )
@@ -129,7 +144,7 @@ export default function ModelAliases() {
       title="Model aliases"
       subtitle="Publish a stable model name for clients and map it to a provider’s upstream model."
     >
-      <p className="mb-3 text-sm text-text-muted">
+      <p className="mb-3 text-sm text-ink-muted">
         Aliases belong to an organization and use its enabled provider connections. API-key
         permissions and quotas still apply. Once aliases are configured, clients must use a
         configured alias or combo; unknown names are rejected.
@@ -157,9 +172,9 @@ export default function ModelAliases() {
         </Button>
       </div>
       {error && (
-        <p role="alert" className="mt-3 text-sm text-error">
+        <Feedback as="p" role="alert" className="mt-3">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && (
         <p role="status" className="mt-3 text-sm">
@@ -167,8 +182,8 @@ export default function ModelAliases() {
         </p>
       )}
       {editor && (
-        <div className="mt-4 rounded border border-border p-4">
-          <h3 className="mb-3 font-semibold">{editing ? "Edit model alias" : "New model alias"}</h3>
+        <Surface className="mt-4 p-4">
+          <SectionTitle as="h3" className="mb-3">{editing ? "Edit model alias" : "New model alias"}</SectionTitle>
           <div className="grid gap-3 md:grid-cols-3">
             {(
               [
@@ -178,10 +193,9 @@ export default function ModelAliases() {
                 ["model", "Upstream model ID"],
               ] as const
             ).map(([key, title]) => (
-              <label key={key} className="flex flex-col gap-1 text-sm">
+              <FieldLabel key={key} className="flex flex-col gap-1 text-sm">
                 {title}
-                <input
-                  className={field}
+                <TextInput
                   value={draft[key] ?? ""}
                   disabled={busy || (!!editing && (key === "tenant_id" || key === "alias"))}
                   placeholder={key === "tenant_id" ? "Current organization" : undefined}
@@ -189,12 +203,11 @@ export default function ModelAliases() {
                     setDraft((value) => ({ ...value, [key]: event.target.value }))
                   }
                 />
-              </label>
+              </FieldLabel>
             ))}
-            <label className="flex flex-col gap-1 text-sm">
+            <FieldLabel className="flex flex-col gap-1 text-sm">
               Alias protocol
-              <select
-                className={field}
+              <SelectField
                 value={draft.protocol}
                 disabled={busy}
                 onChange={(event) =>
@@ -206,10 +219,10 @@ export default function ModelAliases() {
                     {name}
                   </option>
                 ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input
+              </SelectField>
+            </FieldLabel>
+            <FieldLabel className="flex items-center gap-2 text-sm">
+              <TextInput
                 type="checkbox"
                 checked={draft.enabled}
                 disabled={busy}
@@ -218,7 +231,7 @@ export default function ModelAliases() {
                 }
               />
               Alias enabled
-            </label>
+            </FieldLabel>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button loading={busy} onClick={() => void save()}>
@@ -245,29 +258,27 @@ export default function ModelAliases() {
               </Button>
             )}
           </div>
-        </div>
+        </Surface>
       )}
       <div className="my-4 flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-sm">
+        <FieldLabel className="flex flex-col gap-1 text-sm">
           Filter alias organization
-          <input
-            className={field}
+          <TextInput
             value={filterDraft.tenant}
             onChange={(event) =>
               setFilterDraft((value) => ({ ...value, tenant: event.target.value }))
             }
           />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
+        </FieldLabel>
+        <FieldLabel className="flex flex-col gap-1 text-sm">
           Filter alias provider
-          <input
-            className={field}
+          <TextInput
             value={filterDraft.provider}
             onChange={(event) =>
               setFilterDraft((value) => ({ ...value, provider: event.target.value }))
             }
           />
-        </label>
+        </FieldLabel>
         <Button
           variant="outline"
           disabled={busy}
@@ -285,9 +296,9 @@ export default function ModelAliases() {
       {page && (
         <>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr>
+            <DataTable className="w-full text-left text-sm">
+              <TableHeader>
+                <TableRow>
                   {[
                     "Client name",
                     "Organization",
@@ -297,24 +308,24 @@ export default function ModelAliases() {
                     "State",
                     "Actions",
                   ].map((title) => (
-                    <th className="p-2" key={title}>
+                    <TableHeading className="p-2" key={title}>
                       {title}
-                    </th>
+                    </TableHeading>
                   ))}
-                </tr>
-              </thead>
+                </TableRow>
+              </TableHeader>
               <tbody>
                 {page.aliases.map((row) => (
-                  <tr key={row.id} className="border-t border-border">
-                    <td className="p-2 font-mono">{row.alias}</td>
-                    <td className="p-2">{row.tenant_id}</td>
-                    <td className="p-2">{row.provider}</td>
-                    <td className="p-2 font-mono">{row.model}</td>
-                    <td className="p-2">
+                  <TableRow key={row.id} className="border-t border-elevation-base-border">
+                    <TableCell className="p-2 font-mono">{row.alias}</TableCell>
+                    <TableCell className="p-2">{row.tenant_id}</TableCell>
+                    <TableCell className="p-2">{row.provider}</TableCell>
+                    <TableCell className="p-2 font-mono">{row.model}</TableCell>
+                    <TableCell className="p-2">
                       {protocols.find(([id]) => id === row.protocol)?.[1] ?? row.protocol}
-                    </td>
-                    <td className="p-2">{row.enabled ? "Enabled" : "Disabled"}</td>
-                    <td className="p-2">
+                    </TableCell>
+                    <TableCell className="p-2">{row.enabled ? "Enabled" : "Disabled"}</TableCell>
+                    <TableCell className="p-2">
                       <div className="flex gap-2">
                         <Button variant="outline" disabled={busy} onClick={() => edit(row)}>
                           Edit alias
@@ -323,14 +334,14 @@ export default function ModelAliases() {
                           Remove alias
                         </Button>
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
           {page.aliases.length === 0 && (
-            <p className="py-3 text-sm text-text-muted">No model aliases match these filters.</p>
+            <p className="py-3 text-sm text-ink-muted">No model aliases match these filters.</p>
           )}
           <div className="mt-3 flex items-center gap-2">
             <Button

@@ -4,6 +4,21 @@ import InFlightRequests from "./InFlightRequests";
 import ModelLatency from "./ModelLatency";
 import RequestSummary from "./RequestSummary";
 import RouteExplanation from "./RouteExplanation";
+import {
+  Button,
+  DataTable,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  SelectField,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
+
 
 type Usage = {
   tokens_input: number;
@@ -101,7 +116,7 @@ export default function RequestLog() {
 
   return (
     <section className="mx-auto flex max-w-6xl flex-col gap-4 p-6">
-      <h1 className="text-2xl font-semibold">Request log</h1>
+      <PageTitle>Request log</PageTitle>
       <p>
         Every upstream attempt of the last 7 days, newest first · UTC. Attempts of one request share
         a request ID, so a fallback reads as consecutive attempts.
@@ -123,26 +138,23 @@ export default function RequestLog() {
           });
         }}
       >
-        <label>
+        <FieldLabel>
           API key ID{" "}
-          <input
-            className="rounded border border-border bg-surface px-3 py-2"
+          <TextInput
             value={draft.keyId}
             onChange={(event) => setDraft({ ...draft, keyId: event.target.value })}
           />
-        </label>
-        <label>
+        </FieldLabel>
+        <FieldLabel>
           Request ID{" "}
-          <input
-            className="rounded border border-border bg-surface px-3 py-2"
+          <TextInput
             value={draft.requestId}
             onChange={(event) => setDraft({ ...draft, requestId: event.target.value })}
           />
-        </label>
-        <label>
+        </FieldLabel>
+        <FieldLabel>
           Outcome{" "}
-          <select
-            className="rounded border border-border bg-surface px-3 py-2"
+          <SelectField
             value={draft.outcome}
             onChange={(event) =>
               setDraft({ ...draft, outcome: event.target.value as Filters["outcome"] })
@@ -151,13 +163,12 @@ export default function RequestLog() {
             <option value="">All</option>
             <option value="ok">Succeeded</option>
             <option value="error">Failed</option>
-          </select>
-        </label>
-        <button className="rounded border border-border px-3 py-2" type="submit">
+          </SelectField>
+        </FieldLabel>
+        <Button type="submit">
           Filter
-        </button>
-        <button
-          className="rounded border border-border px-3 py-2"
+        </Button>
+        <Button variant="secondary"
           type="button"
           onClick={() => {
             setLoading(true);
@@ -166,39 +177,38 @@ export default function RequestLog() {
           }}
         >
           Refresh
-        </button>
+        </Button>
       </form>
       {explaining && <RouteExplanation id={explaining} onClose={() => setExplaining(null)} />}
-      {loading && <p>Loading requests…</p>}
+      {loading && <LoadingStatus>Loading requests…</LoadingStatus>}
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {!loading && !error && page && (
         <>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr>
-                  <th>Time (UTC)</th>
-                  <th>Request / attempt</th>
-                  <th>Model</th>
-                  <th>Account</th>
-                  <th>Status</th>
-                  <th>Latency</th>
-                  <th>Usage</th>
-                  <th>Cost</th>
-                </tr>
-              </thead>
+            <DataTable className="w-full text-left text-sm">
+              <TableHeader>
+                <TableRow>
+                  <TableHeading>Time (UTC)</TableHeading>
+                  <TableHeading>Request / attempt</TableHeading>
+                  <TableHeading>Model</TableHeading>
+                  <TableHeading>Account</TableHeading>
+                  <TableHeading>Status</TableHeading>
+                  <TableHeading>Latency</TableHeading>
+                  <TableHeading>Usage</TableHeading>
+                  <TableHeading>Cost</TableHeading>
+                </TableRow>
+              </TableHeader>
               <tbody>
                 {page.requests.map((entry) => (
-                  <tr key={entry.id}>
-                    <td>{new Date(entry.created_at_unix_ms).toISOString()}</td>
-                    <td>
-                      <button
+                  <TableRow key={entry.id}>
+                    <TableCell>{new Date(entry.created_at_unix_ms).toISOString()}</TableCell>
+                    <TableCell>
+                      <Button variant="ghost"
                         type="button"
-                        className="underline"
                         title="Show every attempt of this request"
                         onClick={() => {
                           const filters = { keyId: "", requestId: entry.request_id, outcome: "" as const };
@@ -207,18 +217,17 @@ export default function RequestLog() {
                         }}
                       >
                         {entry.request_id}
-                      </button>{" "}
+                      </Button>{" "}
                       #{entry.attempt}{" "}
-                      <button
+                      <Button variant="ghost"
                         type="button"
-                        className="underline"
                         title="Explain why this request went where it went"
                         onClick={() => setExplaining(entry.id)}
                       >
                         Explain
-                      </button>
-                    </td>
-                    <td>
+                      </Button>
+                    </TableCell>
+                    <TableCell>
                       {entry.requested_model === entry.model
                         ? entry.model
                         : `${entry.requested_model} → ${entry.model}`}
@@ -227,16 +236,16 @@ export default function RequestLog() {
                         {entry.protocol}
                         {entry.stream ? " · stream" : ""}
                       </small>
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {entry.provider_id || "—"}
                       {entry.provider && <small> ({entry.provider})</small>}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {entry.status}
                       {entry.error && <small> {entry.error}</small>}
-                    </td>
-                    <td>
+                    </TableCell>
+                    <TableCell>
                       {entry.duration_ms.toLocaleString()} ms
                       {entry.ttft_ms !== null && (
                         <>
@@ -244,28 +253,28 @@ export default function RequestLog() {
                           <small>first chunk {entry.ttft_ms.toLocaleString()} ms</small>
                         </>
                       )}
-                    </td>
-                    <td>{usageText(entry.usage)}</td>
-                    <td>{costText(entry.usage)}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell>{usageText(entry.usage)}</TableCell>
+                    <TableCell>{costText(entry.usage)}</TableCell>
+                  </TableRow>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
           {page.requests.length === 0 && <p>No requests in this period.</p>}
           <div className="flex gap-4">
             {selection.cursor && (
-              <button type="button" onClick={() => navigate({ ...selection, cursor: null })}>
+              <Button variant="secondary" type="button" onClick={() => navigate({ ...selection, cursor: null })}>
                 First page
-              </button>
+              </Button>
             )}
             {page.next_cursor && (
-              <button
+              <Button variant="secondary"
                 type="button"
                 onClick={() => navigate({ ...selection, cursor: page.next_cursor })}
               >
                 Next page
-              </button>
+              </Button>
             )}
           </div>
         </>

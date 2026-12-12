@@ -1,4 +1,4 @@
-import { rustAdminFetch } from "./browserClient";
+import { rustManagementJson as request } from "./browserClient";
 
 export interface FleetRunner {
   id: string;
@@ -48,16 +48,6 @@ export interface ConductorTaskInput {
 export interface FaroAnswer {
   text: string;
   pending: unknown;
-}
-
-async function request(path: string, init?: RequestInit): Promise<unknown> {
-  const response = await rustAdminFetch(path, init);
-  const body = await response.json().catch(() => null);
-  if (!response.ok)
-    throw new Error(
-      body?.error?.message || body?.error || body?.message || `Request failed (${response.status})`
-    );
-  return body;
 }
 
 const post = (value: unknown): RequestInit => ({

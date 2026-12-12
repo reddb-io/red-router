@@ -8,7 +8,18 @@ async fn compression_plans_rewrite_the_client_body_before_it_goes_upstream() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("prompt-compression.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    exercise_prompt_compression_dashboard(Backend::Sqlite, &url).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_dashboard_prompt_compression() {
+    let (backend, url) = disposable_dashboard_backend();
+    exercise_prompt_compression_dashboard(backend, &url).await;
+}
+
+async fn exercise_prompt_compression_dashboard(backend: Backend, url: &str) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
     let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, true)
         .await
         .unwrap();
@@ -295,6 +306,39 @@ async fn compression_plans_rewrite_the_client_body_before_it_goes_upstream() {
         .unwrap()
         .status();
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Trigger on the original input, before upstream translation and with
+    // no combo override on this direct provider route.
+    assert_eq!(
+        configure(serde_json::json!({
+            "enabled":true,"autoTriggerTokens":1, "autoTriggerMode":"lite",
+            "comboOverrides":{"compress-api/model-1":"off"},
+            "proactiveConfig":{"thresholdRatio":0.6}
+        }))
+        .await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        ask(key, None).await.as_deref(),
+        Some("lite; source=auto-trigger")
+    );
+    assert_eq!(last(), compressed);
+    assert_eq!(
+        ask(key, Some(("x-omniroute-compression", "off")))
+            .await
+            .as_deref(),
+        Some("off; source=request-header")
+    );
+    assert_eq!(last(), original);
+    assert_eq!(
+        ask(opted_out, None).await.as_deref(),
+        Some("off; source=off")
+    );
+    assert_eq!(last(), original);
+    assert_eq!(
+        configure(serde_json::json!({"proactiveConfig":{"thresholdRatio":1}})).await,
+        StatusCode::BAD_REQUEST
+    );
 
     gateway_task.abort();
     upstream_task.abort();

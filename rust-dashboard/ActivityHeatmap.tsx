@@ -1,4 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Heatmap } from "@reddb-io/design-system/data/Heatmap";
+import {
+  Disclosure,
+  DisclosureContent,
+  DisclosureSummary,
+  Feedback,
+  LoadingStatus,
+} from "./components";
 import { rustAdminFetch } from "./api/browserClient";
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -14,13 +22,27 @@ function activityStreak(activity: Record<string, number>, today: number): number
   return streak;
 }
 
-function intensity(value: number, max: number): string {
-  if (value === 0) return "bg-surface";
-  const ratio = value / max;
-  if (ratio < 0.25) return "bg-emerald-900/50";
-  if (ratio < 0.5) return "bg-emerald-700/60";
-  if (ratio < 0.75) return "bg-emerald-500/70";
-  return "bg-emerald-400";
+function calendarDate(day: string): Date {
+  const [year, month, date] = day.split("-").map(Number);
+  // The DS Heatmap aligns cells with the visitor's calendar. Preserve the API's UTC
+  // day labels by putting the same calendar date into the local calendar.
+  return new Date(year, month - 1, date);
+}
+
+function CalendarHeatmap({ days }: { days: Array<{ date: string; value: number }> }) {
+  const end = calendarDate(days[days.length - 1].date);
+  end.setDate(end.getDate() + 1);
+  return (
+    <div className="max-w-full overflow-x-auto">
+      <Heatmap
+        className="min-w-[640px]"
+        data={days.map(({ date, value }) => ({ date: calendarDate(date), value }))}
+        start={calendarDate(days[0].date)}
+        end={end}
+        label="Tokens per day over the last year (UTC)"
+      />
+    </div>
+  );
 }
 
 /** Tokens per UTC day over the last year (legacy usage activity heatmap). */
@@ -67,41 +89,46 @@ export default function ActivityHeatmap({ keyId, until }: { keyId: string; until
   }, [keyId, until]);
 
   const current = result?.key === requestKey ? result : null;
-  if (current?.error) return <p className="text-error">{current.error}</p>;
   const activity = current?.activity;
-  if (!activity) return <p>Loading activity…</p>;
   const today = until - 1;
-  const days = Array.from({ length: 365 }, (_, index) => {
-    const date = utcDate(today - (364 - index) * DAY_MS);
-    return { date, value: activity[date] ?? 0 };
-  });
-  const max = Math.max(...days.map((day) => day.value), 1);
-  const weeks: Array<typeof days> = [];
-  for (let index = 0; index < days.length; index += 7) weeks.push(days.slice(index, index + 7));
+  const days = useMemo(
+    () =>
+      activity
+        ? Array.from({ length: 365 }, (_, index) => {
+            const date = utcDate(today - (364 - index) * DAY_MS);
+            return { date, value: activity[date] ?? 0 };
+          })
+        : [],
+    [activity, today]
+  );
+  if (current?.error) return <Feedback>{current.error}</Feedback>;
+  if (!activity) return <LoadingStatus>Loading activity…</LoadingStatus>;
   const streak = activityStreak(activity, today);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-[var(--reddb-spatial-gap-sm)]">
       <p className="text-sm">
         Tokens per day over the last year (UTC) · {streak} day{streak === 1 ? "" : "s"} in a row
       </p>
-      <div className="overflow-x-auto">
-        <div className="flex gap-0.5">
-          {weeks.map((week) => (
-            <div key={week[0].date} className="flex flex-col gap-0.5">
-              {week.map((day) => (
-                <div
-                  key={day.date}
-                  className={`h-2.5 w-2.5 rounded-sm border border-border ${intensity(day.value, max)}`}
-                  title={`${day.date}: ${
-                    day.value > 0 ? `${day.value.toLocaleString()} tokens` : "No activity"
-                  }`}
-                />
+      <CalendarHeatmap days={days} />
+      <Disclosure>
+        <DisclosureSummary>Daily totals</DisclosureSummary>
+        <DisclosureContent className="max-h-64 overflow-y-auto">
+          <dl className="grid grid-cols-2 gap-[var(--reddb-spatial-gap-sm)] text-sm">
+            {days
+              .slice()
+              .reverse()
+              .map(({ date, value }) => (
+                <div key={date} className="contents">
+                  <dt>
+                    <time dateTime={date}>{date}</time>
+                  </dt>
+                  <dd>{value.toLocaleString()} tokens</dd>
+                </div>
               ))}
-            </div>
-          ))}
-        </div>
-      </div>
+          </dl>
+        </DisclosureContent>
+      </Disclosure>
     </div>
   );
 }

@@ -8,8 +8,19 @@ async fn a2a_tasks_run_through_the_chat_path_and_stay_owner_scoped() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("a2a.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
-    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
+    exercise_a2a_dashboard(Backend::Sqlite, &url).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_dashboard_a2a() {
+    let (backend, url) = disposable_dashboard_backend();
+    exercise_a2a_dashboard(backend, &url).await;
+}
+
+async fn exercise_a2a_dashboard(backend: Backend, url: &str) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
+    let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, false)
         .await
         .unwrap();
     let seen: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
@@ -478,7 +489,12 @@ async fn a2a_tasks_run_through_the_chat_path_and_stay_owner_scoped() {
     )
     .await;
     assert!(text(&body).starts_with("Health report: "), "{body}");
-    assert_eq!(body["result"]["metadata"]["providerSummary"]["total"], 1);
+    let provider_count = database.providers().await.unwrap().len();
+    assert!(provider_count >= 1);
+    assert_eq!(
+        body["result"]["metadata"]["providerSummary"]["total"],
+        provider_count
+    );
     let (_, body) = json(
         rpc(
             Some(RUST_CLIENT_KEY),

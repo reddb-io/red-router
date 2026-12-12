@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import React, { act, type ReactNode } from "react";
+import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { respondToConfirmation } from "./dashboard-dialog";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -20,36 +21,6 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../rust-dashboard/api/browserClient", () => api);
-vi.mock("@/shared/components", () => ({
-  Button: ({
-    children,
-    loading: _loading,
-    variant: _variant,
-    ...props
-  }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-    children: ReactNode;
-    loading?: boolean;
-    variant?: string;
-  }) => <button {...props}>{children}</button>,
-  Card: ({
-    title,
-    subtitle,
-    action,
-    children,
-  }: {
-    title?: ReactNode;
-    subtitle?: ReactNode;
-    action?: ReactNode;
-    children: ReactNode;
-  }) => (
-    <section>
-      <h2>{title}</h2>
-      <p>{subtitle}</p>
-      {action}
-      {children}
-    </section>
-  ),
-}));
 
 const { default: RustCombosPageClient } =
   await import("@/app/(dashboard)/dashboard/combos/RustCombosPageClient");
@@ -218,7 +189,6 @@ describe("Rust combo manager", () => {
     });
     expect(api.clearRustComboRoutePin).toHaveBeenCalledWith(combo.id);
 
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const disable = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Disable"
     );
@@ -226,7 +196,11 @@ describe("Rust combo manager", () => {
       disable?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await Promise.resolve();
     });
-    confirm.mockRestore();
+    expect(api.disableRustCombo).not.toHaveBeenCalled();
+    await respondToConfirmation(container, `Disable combo “${combo.id}”?`, "Cancel");
+    expect(api.disableRustCombo).not.toHaveBeenCalled();
+    await act(async () => disable!.click());
+    await respondToConfirmation(container, `Disable combo “${combo.id}”?`, "Confirm");
     expect(api.disableRustCombo).toHaveBeenCalledWith(combo.id);
   });
 
@@ -442,46 +416,48 @@ describe("Rust combo manager", () => {
     });
   });
 
-  it("offers the nested combos whose accounts the combo protocol reaches", async () => {
-    const translated = {
+  it("offers enabled siblings in the same tenant and lets Rust validate their leaf accounts", async () => {
+    const anthropic = {
+      ...provider,
+      id: "claude-main",
+      provider: "anthropic",
+      upstream_url: "https://api.anthropic.com/v1/messages",
+    };
+    api.listRustProviders.mockResolvedValue([anthropic]);
+    const messages = {
       ...combo,
       id: "claude-family",
+      protocol: "anthropic",
+      strategy: "priority",
+      targets: [{ provider_id: anthropic.id, model: "claude-sonnet-4" }],
+      last_known_good: undefined,
+    };
+    const chat = { ...messages, id: "claude-chat", protocol: "openai" };
+    const disabled = { ...messages, id: "disabled", enabled: false };
+    const otherTenant = { ...messages, id: "foreign", tenant_id: "blue" };
+    const parent = {
+      ...messages,
+      id: "nested-claude",
       protocol: "openai-to-anthropic",
-      strategy: "priority",
-      last_known_good: undefined,
+      targets: [{ kind: "combo-ref", combo_id: messages.id }],
     };
-    const embeddings = {
-      ...combo,
-      id: "embed-family",
-      protocol: "openai-embeddings",
-      strategy: "priority",
-      last_known_good: undefined,
-    };
-    const mixed = {
-      ...combo,
-      id: "nested-mixed",
-      strategy: "priority",
-      targets: [{ kind: "combo-ref", combo_id: translated.id }],
-      last_known_good: undefined,
-    };
-    api.listRustCombos.mockResolvedValue([combo, translated, embeddings, mixed]);
-    api.replaceRustCombo.mockResolvedValue(mixed);
+    api.listRustCombos.mockResolvedValue([parent, messages, chat, disabled, otherTenant]);
+    api.replaceRustCombo.mockResolvedValue(parent);
     const container = await mount();
-    const editButtons = [...container.querySelectorAll("button")].filter(
+    const edit = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Edit"
     );
-    await act(async () => {
-      editButtons[3]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      await Promise.resolve();
-    });
-    // A chat combo flattens a single-family chat combo, never an embeddings one.
+    await act(async () => edit!.click());
     const reference = [...container.querySelectorAll("select")].find((select) =>
-      [...select.options].some((option) => option.value === translated.id)
+      [...select.options].some((option) => option.value === messages.id)
     ) as HTMLSelectElement;
-    expect(reference.value).toBe(translated.id);
+    expect(reference.value).toBe(messages.id);
     const offered = [...reference.options].map((option) => option.value);
-    expect(offered).toContain(combo.id);
-    expect(offered).not.toContain(embeddings.id);
+    expect(offered).toContain(chat.id);
+    expect(offered).not.toContain(parent.id);
+    expect(offered).not.toContain(disabled.id);
+    expect(offered).not.toContain(otherTenant.id);
+    await act(async () => setSelect(reference, chat.id));
     const save = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Save combo"
     );
@@ -490,16 +466,16 @@ describe("Rust combo manager", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(api.replaceRustCombo).toHaveBeenCalledWith(mixed.id, {
-      protocol: "openai",
+    expect(api.replaceRustCombo).toHaveBeenCalledWith(parent.id, {
+      protocol: parent.protocol,
       strategy: "priority",
       fallback: combo.fallback,
-      targets: [{ kind: "combo-ref", combo_id: translated.id }],
+      targets: [{ kind: "combo-ref", combo_id: chat.id }],
       enabled: combo.enabled,
     });
   });
 
-  it("edits and persists a nested combo reference for Rust flattening", async () => {
+  it.each([true, false])("preserves a saved nested reference (child listed: %s)", async (listed) => {
     const nestedCombo = {
       ...combo,
       id: "nested-coding",
@@ -507,7 +483,7 @@ describe("Rust combo manager", () => {
       targets: [{ kind: "combo-ref", combo_id: combo.id }],
       last_known_good: undefined,
     };
-    api.listRustCombos.mockResolvedValue([combo, nestedCombo]);
+    api.listRustCombos.mockResolvedValue(listed ? [nestedCombo, combo] : [nestedCombo]);
     api.replaceRustCombo.mockResolvedValue(nestedCombo);
     const container = await mount();
     expect(container.textContent).toContain("Expanded by the proxy");
@@ -515,7 +491,7 @@ describe("Rust combo manager", () => {
       (button) => button.textContent === "Edit"
     );
     await act(async () => {
-      editButtons[1]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      editButtons[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       await Promise.resolve();
     });
     expect(container.textContent).toContain("Nested combo (flatten)");
@@ -523,6 +499,7 @@ describe("Rust combo manager", () => {
       [...select.options].some((option) => option.value === combo.id)
     ) as HTMLSelectElement;
     expect(reference.value).toBe(combo.id);
+    if (!listed) expect(reference.selectedOptions[0].textContent).toContain("current reference");
     const save = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Save combo"
     );

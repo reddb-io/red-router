@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useCallback, useEffect, useState } from "react";
 import {
   createRustSharedBudget,
@@ -10,6 +11,25 @@ import {
   type RustSharedBudgetDuration,
   type RustSharedBudgetInput,
 } from "./api/browserClient";
+import {
+  Button,
+  DataTable,
+  Feedback,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
+
 
 type Draft = {
   id: string | null;
@@ -38,8 +58,6 @@ const emptyDraft: Draft = {
   tags: "",
   users: "",
 };
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 
 function input(draft: Draft): RustSharedBudgetInput {
   const max = Number(draft.maximum);
@@ -92,6 +110,7 @@ function fromBudget(budget: RustSharedBudget): Draft {
 }
 
 export default function SharedBudgets() {
+  const { askConfirmation } = useDashboardDialogs();
   const [budgets, setBudgets] = useState<RustSharedBudget[]>([]);
   const [keys, setKeys] = useState<RustClientKey[]>([]);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
@@ -142,7 +161,7 @@ export default function SharedBudgets() {
   };
 
   const remove = async (budget: RustSharedBudget) => {
-    if (!window.confirm(`Delete shared budget “${budget.name}”?`)) return;
+    if (!await askConfirmation(`Delete shared budget “${budget.name}”?`)) return;
     setBusy(true);
     setError("");
     try {
@@ -158,79 +177,73 @@ export default function SharedBudgets() {
     }
   };
 
-  if (loading) return <main className="p-6">Loading shared budgets…</main>;
+  if (loading) return <main className="p-6"><LoadingStatus>Loading shared budgets…</LoadingStatus></main>;
   return (
     <main className="space-y-6 p-4 md:p-6" id="main-content">
       <header>
-        <h1 className="text-2xl font-semibold">Shared budgets</h1>
-        <p className="mt-1 max-w-3xl text-sm text-text-muted">
+        <PageTitle>Shared budgets</PageTitle>
+        <p className="mt-1 max-w-3xl text-sm text-ink-muted">
           Enforce one spend ceiling across an organization, client keys, request tags, or end users.
           Requests and reservations are accounted for across proxy processes.
         </p>
       </header>
       {error && (
-        <p role="alert" className="rounded border border-error/30 p-3 text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && (
-        <p role="status" className="rounded border border-success/30 p-3 text-success">
+        <Feedback as="p" tone="success" role="status">
           {notice}
-        </p>
+        </Feedback>
       )}
 
-      <section className="space-y-4 rounded-xl border border-border bg-surface/50 p-4">
-        <h2 className="font-semibold">{draft.id ? `Edit ${draft.name}` : "Create a budget"}</h2>
+      <Surface as="section" className="space-y-4 p-4">
+        <SectionTitle>{draft.id ? `Edit ${draft.name}` : "Create a budget"}</SectionTitle>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-          <label className="text-sm">
+          <FieldLabel className="text-sm">
             Name
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.name}
               onChange={(event) => setDraft({ ...draft, name: event.target.value })}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Organization
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.tenantId}
               disabled={Boolean(draft.id)}
               onChange={(event) => setDraft({ ...draft, tenantId: event.target.value })}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Maximum USD
-            <input
-              className={inputClass}
+            <TextInput
               inputMode="decimal"
               value={draft.maximum}
               onChange={(event) => setDraft({ ...draft, maximum: event.target.value })}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Per-request hold USD
-            <input
-              className={inputClass}
+            <TextInput
               inputMode="decimal"
               value={draft.reservation}
               onChange={(event) => setDraft({ ...draft, reservation: event.target.value })}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Warning at USD
-            <input
-              className={inputClass}
+            <TextInput
               inputMode="decimal"
               placeholder="80% of maximum"
               value={draft.warning}
               onChange={(event) => setDraft({ ...draft, warning: event.target.value })}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Window
-            <select
-              className={inputClass}
+            <SelectField
               value={draft.duration}
               onChange={(event) =>
                 setDraft({ ...draft, duration: event.target.value as RustSharedBudgetDuration })
@@ -239,20 +252,20 @@ export default function SharedBudgets() {
               <option value="daily">Daily (UTC)</option>
               <option value="monthly">Monthly (UTC)</option>
               <option value="total">Lifetime</option>
-            </select>
-          </label>
+            </SelectField>
+          </FieldLabel>
         </div>
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Client keys</legend>
-          <p className="text-xs text-text-muted">
+        <FieldGroup className="space-y-2">
+          <FieldLegend className="text-sm font-medium">Client keys</FieldLegend>
+          <p className="text-xs text-ink-muted">
             No selection applies the budget to every key in the organization.
           </p>
           <div className="flex flex-wrap gap-3">
             {keys
               .filter((key) => key.tenant_id === draft.tenantId)
               .map((key) => (
-                <label key={key.id} className="flex items-center gap-2 text-sm">
-                  <input
+                <FieldLabel key={key.id} className="flex items-center gap-2 text-sm">
+                  <TextInput
                     type="checkbox"
                     checked={draft.keyIds.includes(key.id)}
                     onChange={(event) =>
@@ -265,77 +278,75 @@ export default function SharedBudgets() {
                     }
                   />
                   {key.label}
-                </label>
+                </FieldLabel>
               ))}
           </div>
-        </fieldset>
+        </FieldGroup>
         <div className="grid gap-3 md:grid-cols-2">
-          <label className="text-sm">
+          <FieldLabel className="text-sm">
             Request tags
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.tags}
               placeholder="team-a, production"
               onChange={(event) => setDraft({ ...draft, tags: event.target.value })}
             />
-            <span className="text-xs text-text-muted">
+            <span className="text-xs text-ink-muted">
               Comma-separated; matches metadata.tags or x-red-router-tags.
             </span>
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             End users
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.users}
               placeholder="alice, service-account"
               onChange={(event) => setDraft({ ...draft, users: event.target.value })}
             />
-            <span className="text-xs text-text-muted">
+            <span className="text-xs text-ink-muted">
               Comma-separated; matches body user or x-red-router-end-user.
             </span>
-          </label>
+          </FieldLabel>
         </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input
+        <FieldLabel className="flex items-center gap-2 text-sm">
+          <TextInput
             type="checkbox"
             checked={draft.enabled}
             onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })}
           />
           Enabled
-        </label>
+        </FieldLabel>
         <div className="flex justify-end gap-2">
           {draft.id && (
-            <button type="button" onClick={() => setDraft(emptyDraft)}>
+            <Button variant="secondary" type="button" onClick={() => setDraft(emptyDraft)}>
               Cancel
-            </button>
+            </Button>
           )}
-          <button type="button" disabled={busy} onClick={() => void save()}>
+          <Button variant="secondary" type="button" disabled={busy} onClick={() => void save()}>
             {busy ? "Saving…" : "Save budget"}
-          </button>
+          </Button>
         </div>
-      </section>
+      </Surface>
 
-      <section className="overflow-x-auto rounded-xl border border-border bg-surface/50">
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr>
-              <th className="p-3">Budget</th>
-              <th className="p-3">Scope</th>
-              <th className="p-3">Used + held</th>
-              <th className="p-3">Window</th>
-              <th className="p-3 text-right">Actions</th>
-            </tr>
-          </thead>
+      <Surface as="section" className="overflow-x-auto">
+        <DataTable className="w-full text-left text-sm">
+          <TableHeader>
+            <TableRow>
+              <TableHeading className="p-3">Budget</TableHeading>
+              <TableHeading className="p-3">Scope</TableHeading>
+              <TableHeading className="p-3">Used + held</TableHeading>
+              <TableHeading className="p-3">Window</TableHeading>
+              <TableHeading className="p-3 text-right">Actions</TableHeading>
+            </TableRow>
+          </TableHeader>
           <tbody>
             {budgets.map((budget) => (
-              <tr key={budget.id} className="border-t border-border">
-                <td className="p-3">
+              <TableRow key={budget.id} className="border-t border-elevation-base-border">
+                <TableCell className="p-3">
                   <strong>{budget.name}</strong>
-                  <div className="text-xs text-text-muted">
+                  <div className="text-xs text-ink-muted">
                     {budget.tenant_id} · {budget.enabled ? "enabled" : "disabled"}
                   </div>
-                </td>
-                <td className="p-3">
+                </TableCell>
+                <TableCell className="p-3">
                   {budget.key_ids.length || budget.tags.length || budget.users.length
                     ? [
                         budget.key_ids.length && `${budget.key_ids.length} key(s)`,
@@ -345,47 +356,46 @@ export default function SharedBudgets() {
                         .filter(Boolean)
                         .join(" · ")
                     : "All organization keys"}
-                </td>
-                <td className="p-3">
+                </TableCell>
+                <TableCell className="p-3">
                   ${budget.spent_usd.toFixed(4)} + ${budget.reserved_usd.toFixed(4)} / $
                   {budget.max_spend_usd.toFixed(2)}
-                  <div className="text-xs text-text-muted">
+                  <div className="text-xs text-ink-muted">
                     warns at ${budget.effective_soft_spend_usd.toFixed(2)}
                   </div>
-                </td>
-                <td className="p-3">
+                </TableCell>
+                <TableCell className="p-3">
                   {budget.duration}
                   {budget.reset_at_unix_ms
                     ? ` · resets ${new Date(budget.reset_at_unix_ms).toLocaleString()}`
                     : ""}
-                </td>
-                <td className="p-3">
+                </TableCell>
+                <TableCell className="p-3">
                   <div className="flex justify-end gap-2">
-                    <button type="button" onClick={() => setDraft(fromBudget(budget))}>
+                    <Button variant="secondary" type="button" onClick={() => setDraft(fromBudget(budget))}>
                       Edit
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="danger"
                       type="button"
-                      className="text-error"
                       disabled={busy}
                       onClick={() => void remove(budget)}
                     >
                       Delete
-                    </button>
+                    </Button>
                   </div>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
             {budgets.length === 0 && (
-              <tr>
-                <td className="p-6 text-text-muted" colSpan={5}>
+              <TableRow>
+                <TableCell className="p-6 text-ink-muted" colSpan={5}>
                   No shared budgets configured.
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             )}
           </tbody>
-        </table>
-      </section>
+        </DataTable>
+      </Surface>
     </main>
   );
 }

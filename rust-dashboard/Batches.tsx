@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { buildRetryPlan } from "../src/lib/batches/retryFailed";
 import {
@@ -16,12 +17,29 @@ import {
 import {
   date,
   ErrorMessage,
-  fieldClass,
   PageFooter,
   reason,
   useResourcePages,
 } from "./batchShared";
-import { Button, Card } from "./components";
+import {
+  Button,
+  Card,
+  DataTable,
+  Disclosure,
+  DisclosureContent,
+  DisclosureSummary,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  Progress,
+  SelectField,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextArea,
+  TextInput,
+} from "./components";
 
 function active(status: string) {
   return ["validating", "in_progress", "finalizing", "cancelling"].includes(status);
@@ -30,9 +48,9 @@ function active(status: string) {
 function Status({ status }: { status: string }) {
   const color =
     status === "completed"
-      ? "bg-success/10 text-success"
+      ? "bg-feedback-success-surface text-feedback-success-foreground"
       : status === "failed" || status === "expired"
-        ? "bg-error/10 text-error"
+        ? "bg-feedback-danger-surface text-feedback-danger-foreground"
         : active(status)
           ? "bg-primary/10 text-primary"
           : "bg-muted text-ink-muted";
@@ -66,6 +84,7 @@ export function Batches({
   inputId: string;
   onInputChange: (id: string) => void;
 }) {
+  const { askConfirmation } = useDashboardDialogs();
   const [upload, setUpload] = useState<File | null>(null);
   const [endpoint, setEndpoint] = useState("/v1/chat/completions");
   const [metadata, setMetadata] = useState("");
@@ -163,8 +182,8 @@ export function Batches({
     });
   }
 
-  function cancel(batch: Batch) {
-    if (!window.confirm("Cancel this batch? The current request can finish.")) return;
+  async function cancel(batch: Batch) {
+    if (!await askConfirmation("Cancel this batch? The current request can finish.")) return;
     void action(async () => {
       const updated = await cancelBatch(apiKey, batch.id);
       setSelected(updated);
@@ -173,10 +192,10 @@ export function Batches({
     });
   }
 
-  function retry(batch: Batch) {
+  async function retry(batch: Batch) {
     const errorFileId = batch.error_file_id;
     if (!errorFileId) return;
-    if (!window.confirm("Submit a new batch for requests with recorded HTTP errors?")) return;
+    if (!await askConfirmation("Submit a new batch for requests with recorded HTTP errors?")) return;
     void action(async () => {
       const [inputFile, errorsFile] = await Promise.all([
         fileContent(apiKey, batch.input_file_id),
@@ -213,9 +232,9 @@ export function Batches({
     });
   }
 
-  function clearCompleted() {
+  async function clearCompleted() {
     if (
-      !window.confirm(
+      !await askConfirmation(
         "Delete completed batches owned by this API key and their unreferenced files?"
       )
     )
@@ -234,74 +253,70 @@ export function Batches({
     <>
       <ErrorMessage message={problem || error || pollError} />
       {notice && (
-        <p role="status" className="text-sm text-success">
+        <Feedback as="p" tone="success" role="status">
           {notice}
-        </p>
+        </Feedback>
       )}
       <Card title="New batch">
         <form onSubmit={submit} className="space-y-4">
           <div className="grid gap-3 lg:grid-cols-3">
-            <label className="text-sm">
+            <FieldLabel className="text-sm">
               Upload JSONL
-              <input
+              <TextInput
                 ref={input}
                 type="file"
-                className={fieldClass}
                 accept=".jsonl,application/jsonl"
                 onChange={(event) => setUpload(event.target.files?.[0] ?? null)}
               />
-            </label>
-            <label className="text-sm">
+            </FieldLabel>
+            <FieldLabel className="text-sm">
               Existing input file ID
-              <input
+              <TextInput
                 value={inputId}
                 onChange={(event) => onInputChange(event.target.value)}
-                className={fieldClass}
                 placeholder="file_…"
                 disabled={!!upload}
               />
-            </label>
-            <label className="text-sm">
+            </FieldLabel>
+            <FieldLabel className="text-sm">
               Endpoint
-              <select
-                className={fieldClass}
+              <SelectField
                 value={endpoint}
                 onChange={(event) => setEndpoint(event.target.value)}
               >
                 {batchEndpoints.map((path) => (
                   <option key={path}>{path}</option>
                 ))}
-              </select>
-            </label>
+              </SelectField>
+            </FieldLabel>
           </div>
-          <details className="text-sm">
-            <summary className="cursor-pointer text-ink-muted">Batch options</summary>
-            <div className="mt-2 grid gap-3 md:grid-cols-2">
-              <label>
+          <Disclosure className="text-sm">
+            <DisclosureSummary className="text-ink-muted">Batch options</DisclosureSummary>
+              <DisclosureContent><div className="mt-2 grid gap-3 md:grid-cols-2">
+              <FieldLabel>
                 Metadata JSON
-                <textarea
-                  className={fieldClass}
+                <TextArea
                   rows={2}
                   value={metadata}
                   onChange={(event) => setMetadata(event.target.value)}
                   placeholder='{"description":"Evaluation run"}'
                 />
-              </label>
-              <label>
+              </FieldLabel>
+              <FieldLabel>
                 Output expiry in hours
-                <input
+                <TextInput
                   type="number"
                   min="1"
                   max="720"
                   step="1"
-                  className={fieldClass}
                   placeholder="Default"
                   value={expiry}
                   onChange={(event) => setExpiry(event.target.value)}
                 />
-              </label>
+              </FieldLabel>
             </div>
-          </details>
+              </DisclosureContent>
+            </Disclosure>
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" loading={pending} disabled={!inputId.trim() && !upload}>
               Create batch
@@ -347,16 +362,15 @@ export function Batches({
               failed · {selected.request_counts.total} total
             </p>
             {selected.request_counts.total > 0 && (
-              <progress
-                aria-label="Batch requests processed"
+              <Progress
+                label="Batch requests processed"
                 max={selected.request_counts.total}
                 value={selected.request_counts.completed + selected.request_counts.failed}
-                className="w-full accent-primary"
               />
             )}
           </div>
           {selected.errors?.data?.map((entry, index) => (
-            <p className="mt-2 text-sm text-error" key={index}>
+            <p className="mt-2 text-sm text-feedback-danger-foreground" key={index}>
               {entry.line ? `Line ${entry.line}: ` : ""}
               {entry.message ?? entry.code}
             </p>
@@ -425,30 +439,28 @@ export function Batches({
       >
         {!page ? (
           busy && (
-            <p role="status" className="text-sm text-ink-muted">
-              Loading batches…
-            </p>
+            <LoadingStatus>Loading batches…</LoadingStatus>
           )
         ) : page.data.length === 0 ? (
           <p className="text-sm text-ink-muted">No batches found.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table aria-label="Batch runs" className="w-full border-collapse text-left text-sm">
-              <thead className="text-ink-muted">
-                <tr>
-                  <th className="p-2">Batch</th>
-                  <th className="p-2">Endpoint</th>
-                  <th className="p-2">Status</th>
-                  <th className="p-2">Created</th>
-                </tr>
-              </thead>
+            <DataTable aria-label="Batch runs" className="w-full border-collapse text-left text-sm">
+              <TableHeader className="text-ink-muted">
+                <TableRow>
+                  <TableHeading className="p-2">Batch</TableHeading>
+                  <TableHeading className="p-2">Endpoint</TableHeading>
+                  <TableHeading className="p-2">Status</TableHeading>
+                  <TableHeading className="p-2">Created</TableHeading>
+                </TableRow>
+              </TableHeader>
               <tbody>
                 {page.data.map((batch) => (
-                  <tr key={batch.id} className="border-t border-border">
-                    <td className="p-2">
-                      <button
+                  <TableRow key={batch.id} className="border-t border-elevation-base-border">
+                    <TableCell className="p-2">
+                      <Button variant="ghost"
                         type="button"
-                        className="break-all text-left font-medium text-primary hover:underline"
+                        className="break-all text-left"
                         disabled={pending}
                         onClick={() =>
                           void action(async () => {
@@ -457,22 +469,22 @@ export function Batches({
                         }
                       >
                         {batch.metadata?.description || batch.id}
-                      </button>
+                      </Button>
                       {batch.metadata?.description && (
                         <span className="block break-all font-mono text-xs text-ink-muted">
                           {batch.id}
                         </span>
                       )}
-                    </td>
-                    <td className="p-2">{batch.endpoint}</td>
-                    <td className="p-2">
+                    </TableCell>
+                    <TableCell className="p-2">{batch.endpoint}</TableCell>
+                    <TableCell className="p-2">
                       <Status status={batch.status} />
-                    </td>
-                    <td className="whitespace-nowrap p-2">{date(batch.created_at)}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap p-2">{date(batch.created_at)}</TableCell>
+                  </TableRow>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         )}
         {page && (

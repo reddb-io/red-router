@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Button, Card } from "./components";
+import {
+  Button,
+  Card,
+  Feedback,
+  FieldLabel,
+  Link,
+  SelectField,
+  TextArea,
+  TextInput,
+} from "./components";
 
 export type MediaKind = "image" | "speech" | "transcription" | "embeddings";
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
 const mediaCopy: Record<MediaKind, { title: string; subtitle: string; endpoint: string }> = {
@@ -169,10 +176,9 @@ export default function PlaygroundMedia({ kind, apiKey, model }: { kind: MediaKi
     <Card title={copy.title} subtitle={`${copy.subtitle} Uses the API key and model selected above.`}>
       <form className="space-y-3" onSubmit={(event) => void submit(event)}>
         {kind === "transcription" ? (
-          <label className="block text-sm">
+          <FieldLabel className="block text-sm">
             Audio file
-            <input
-              className={inputClass}
+            <TextInput
               type="file"
               accept="audio/*,video/webm"
               disabled={busy}
@@ -187,33 +193,33 @@ export default function PlaygroundMedia({ kind, apiKey, model }: { kind: MediaKi
                 setFile(chosen);
               }}
             />
-          </label>
+          </FieldLabel>
         ) : (
-          <label className="block text-sm">
+          <FieldLabel className="block text-sm">
             {kind === "image" ? "Image prompt" : kind === "speech" ? "Text to speak" : "Text to embed"}
-            <textarea className={inputClass} rows={4} disabled={busy} value={input} onChange={(event) => setInput(event.target.value)} />
+            <TextArea rows={4} disabled={busy} value={input} onChange={(event) => setInput(event.target.value)} />
             {kind === "embeddings" && (
-              <span className="mt-1 block text-xs text-text-muted">Separate inputs with a blank line to embed several at once.</span>
+              <span className="mt-1 block text-xs text-ink-muted">Separate inputs with a blank line to embed several at once.</span>
             )}
-          </label>
+          </FieldLabel>
         )}
         {kind === "image" && (
-          <label className="block text-sm">
+          <FieldLabel className="block text-sm">
             Image size
-            <select className={inputClass} disabled={busy} value={size} onChange={(event) => setSize(event.target.value)}>
+            <SelectField disabled={busy} value={size} onChange={(event) => setSize(event.target.value)}>
               {["1024x1024", "1024x1536", "1536x1024", "512x512", "256x256"].map((value) => (
                 <option key={value} value={value}>
                   {value}
                 </option>
               ))}
-            </select>
-          </label>
+            </SelectField>
+          </FieldLabel>
         )}
         {kind === "speech" && (
-          <label className="block text-sm">
+          <FieldLabel className="block text-sm">
             Voice
-            <input className={inputClass} disabled={busy} value={voice} onChange={(event) => setVoice(event.target.value)} />
-          </label>
+            <TextInput disabled={busy} value={voice} onChange={(event) => setVoice(event.target.value)} />
+          </FieldLabel>
         )}
         <div className="flex gap-2">
           <Button type="submit" disabled={busy || !ready}>
@@ -227,35 +233,35 @@ export default function PlaygroundMedia({ kind, apiKey, model }: { kind: MediaKi
         </div>
       </form>
       {error && (
-        <p role="alert" className="mt-3 text-sm text-error">
+        <Feedback as="p" role="alert" className="mt-3">
           {error}
-        </p>
+        </Feedback>
       )}
       {result?.images && (
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           {result.images.map((url, index) => (
-            <a key={index} href={url} target="_blank" rel="noreferrer">
-              <img src={url} alt={`Generated image ${index + 1}`} className="w-full rounded border border-border" />
-            </a>
+            <Link key={index} href={url} target="_blank" rel="noreferrer">
+              <img src={url} alt={`Generated image ${index + 1}`} className="w-full rounded border border-elevation-base-border" />
+            </Link>
           ))}
         </div>
       )}
       {result?.audioUrl && <audio className="mt-4 w-full" controls src={result.audioUrl} />}
       {result?.text !== undefined && (
-        <p className="mt-4 whitespace-pre-wrap break-words rounded border border-border p-3 text-sm">{result.text}</p>
+        <p className="mt-4 whitespace-pre-wrap break-words rounded border border-elevation-base-border p-3 text-sm">{result.text}</p>
       )}
       {result?.embeddings && (
         <ul className="mt-4 space-y-2 text-sm">
           {result.embeddings.map((embedding, index) => (
-            <li key={index} className="rounded border border-border p-3">
+            <li key={index} className="rounded border border-elevation-base-border p-3">
               <strong>Input {index + 1}</strong>: {embedding.dimensions} dimensions
-              <span className="mt-1 block font-mono text-xs text-text-muted">
+              <span className="mt-1 block font-mono text-xs text-ink-muted">
                 [{embedding.preview.map((value) => value.toFixed(4)).join(", ")}
                 {embedding.dimensions > embedding.preview.length ? ", …" : ""}]
               </span>
             </li>
           ))}
-          {result.usage && <li className="text-xs text-text-muted">{result.usage}</li>}
+          {result.usage && <li className="text-xs text-ink-muted">{result.usage}</li>}
         </ul>
       )}
     </Card>

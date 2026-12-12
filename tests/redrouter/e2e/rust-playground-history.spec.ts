@@ -98,8 +98,8 @@ test("the Playground shares durable conversation history with the Rust API", asy
     await page.getByRole("button", { name: "Sign in locally" }).click();
     await expect(page.getByRole("heading", { name: "Playground", exact: true })).toBeVisible();
     expect((await page.request.get(`${historyApi}/legacy-${id}`, { headers })).status()).toBe(404);
-    page.once("dialog", (dialog) => void dialog.accept());
     await page.getByRole("button", { name: "Import browser history" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
     await expect(page.getByRole("button", { name: importedTitle, exact: true })).toBeVisible();
     const imported = await page.request.get(`${historyApi}/legacy-${id}`, { headers });
     expect(await imported.json()).toMatchObject({ title: importedTitle });
@@ -151,8 +151,8 @@ test("the Playground shares durable conversation history with the Rust API", asy
       await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
     ).not.toContain(key);
 
-    page.once("dialog", (dialog) => void dialog.accept());
     await page.getByRole("button", { name: `Delete conversation ${title}` }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
     await expect(page.getByRole("button", { name: title, exact: true })).toHaveCount(0);
     expect((await page.request.get(`${historyApi}/${item.id}`, { headers })).status()).toBe(404);
   } finally {

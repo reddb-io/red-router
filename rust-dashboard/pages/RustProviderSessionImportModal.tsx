@@ -1,7 +1,18 @@
 "use client";
 
 import { useState, type ChangeEvent } from "react";
-import { Button } from "../components";
+import {
+  Button,
+  Dialog,
+  DialogClose,
+  Feedback,
+  FieldLabel,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TextArea,
+  TextInput,
+} from "../components";
 import {
   extractRustProviderSessionZip,
   importRustProviderSession,
@@ -121,63 +132,47 @@ export default function RustProviderSessionImportModal({ onClose, onImported }: 
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !busy) onClose();
-      }}
-    >
-      <section
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-black/10 bg-surface p-5 shadow-2xl dark:border-white/10"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="rust-session-import-title"
-      >
+    <Dialog size="lg" aria-labelledby="rust-session-import-title" onDismiss={onClose} dismissible busy={busy}>
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 id="rust-session-import-title" className="text-lg font-semibold text-text">
+            <SectionTitle id="rust-session-import-title" className="text-foreground">
               Import CLI provider sessions
-            </h2>
-            <p className="mt-1 text-sm text-text-muted">
+            </SectionTitle>
+            <p className="mt-1 text-sm text-ink-muted">
               The server validates the session, identifies the account and stores
               credentials encrypted. Imported secrets are never returned by the API.
             </p>
           </div>
-          <button
+          <DialogClose
             type="button"
-            className="rounded px-2 py-1 text-text-muted hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/5"
             disabled={busy}
             aria-label="Close session import"
             onClick={onClose}
           >
             ×
-          </button>
+          </DialogClose>
         </div>
 
         {error && (
-          <div
-            className="mt-4 rounded-lg border border-feedback-danger-border bg-feedback-danger-surface p-3 text-sm text-feedback-danger-foreground"
-            role="alert"
-          >
+          <Feedback
+            className="mt-4"
+            role="alert">
             {error}
-          </div>
+          </Feedback>
         )}
         {result && (
-          <div
-            className="mt-4 rounded-lg border border-feedback-success-border bg-feedback-success-surface p-3 text-sm text-feedback-success-foreground"
-            role="status"
-          >
+          <Feedback tone="success"
+            className="mt-4"
+            role="status">
             Imported {result.success} of {result.total} sessions.
             {result.failed > 0 && ` ${result.failed} failed validation.`}
-          </div>
+          </Feedback>
         )}
 
         <div className="mt-5 grid gap-3 md:grid-cols-2">
-          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
+          <FieldLabel className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
             Provider session type
-            <select
-              className="rounded-lg border border-black/10 bg-surface px-3 py-2 text-sm text-text dark:border-white/10"
+            <SelectField
               value={provider}
               disabled={busy}
               onChange={(event) => {
@@ -191,45 +186,42 @@ export default function RustProviderSessionImportModal({ onClose, onImported }: 
                   {label}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
+            </SelectField>
+          </FieldLabel>
+          <FieldLabel className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
             JSON files or one ZIP archive
-            <input
-              className="rounded-lg border border-black/10 bg-surface px-3 py-2 text-sm text-text dark:border-white/10"
+            <TextInput
               type="file"
               accept=".json,.zip,application/json,application/zip"
               multiple
               disabled={busy}
               onChange={(event) => void selectFiles(event)}
             />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
+          </FieldLabel>
+          <FieldLabel className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
             Connection label (single pasted session)
-            <input
-              className="rounded-lg border border-black/10 bg-surface px-3 py-2 text-sm text-text dark:border-white/10"
+            <TextInput
               value={name}
               maxLength={200}
               disabled={busy || entries.length > 0}
               onChange={(event) => setName(event.target.value)}
             />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
+          </FieldLabel>
+          <FieldLabel className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
             Account email override (single pasted session)
-            <input
-              className="rounded-lg border border-black/10 bg-surface px-3 py-2 text-sm text-text dark:border-white/10"
+            <TextInput
               type="email"
               value={email}
               maxLength={320}
               disabled={busy || entries.length > 0}
               onChange={(event) => setEmail(event.target.value)}
             />
-          </label>
+          </FieldLabel>
         </div>
-        <label className="mt-3 flex flex-col gap-1 text-xs font-medium text-text-muted">
+        <FieldLabel className="mt-3 flex flex-col gap-1 text-xs font-medium text-ink-muted">
           Or paste one JSON object or an array of up to 50 sessions
-          <textarea
-            className="min-h-44 rounded-lg border border-black/10 bg-surface px-3 py-2 font-mono text-xs text-text focus:outline-none focus:ring-2 focus:ring-primary/40 dark:border-white/10"
+          <TextArea
+            className="min-h-44 font-mono text-xs"
             value={text}
             disabled={busy || entries.length > 0}
             autoComplete="off"
@@ -237,29 +229,28 @@ export default function RustProviderSessionImportModal({ onClose, onImported }: 
             maxLength={10 * 1024 * 1024}
             onChange={(event) => setText(event.target.value)}
           />
-        </label>
+        </FieldLabel>
         {entries.length > 0 && (
-          <div className="mt-3 flex items-center justify-between rounded-lg border border-black/10 p-3 text-xs text-text-muted dark:border-white/10">
+          <Surface className="mt-3 flex items-center justify-between p-3 text-xs text-ink-muted">
             <span>{entries.length} valid session files ready to import</span>
-            <button
+            <Button variant="ghost"
               type="button"
-              className="text-primary hover:underline"
               disabled={busy}
               onClick={() => setEntries([])}
             >
               Clear files
-            </button>
-          </div>
+            </Button>
+          </Surface>
         )}
-        <label className="mt-3 flex items-center gap-2 text-sm text-text">
-          <input
+        <FieldLabel className="mt-3 flex items-center gap-2 text-sm text-foreground">
+          <TextInput
             type="checkbox"
             checked={overwriteExisting}
             disabled={busy}
             onChange={(event) => setOverwriteExisting(event.target.checked)}
           />
           Replace an existing connection for the same verified account
-        </label>
+        </FieldLabel>
         <div className="mt-5 flex flex-wrap gap-2">
           <Button
             loading={busy}
@@ -272,7 +263,6 @@ export default function RustProviderSessionImportModal({ onClose, onImported }: 
             {result ? "Done" : "Cancel"}
           </Button>
         </div>
-      </section>
-    </div>
+      </Dialog>
   );
 }

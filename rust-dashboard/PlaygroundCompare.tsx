@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Card } from "./components";
+import {
+  Button,
+  Card,
+  Disclosure,
+  DisclosureContent,
+  DisclosureSummary,
+  Feedback,
+  FieldLabel,
+  SectionTitle,
+  Surface,
+  TextArea,
+} from "./components";
 import { requestOptions, toApiMessages, type PlaygroundParams } from "./playgroundSessions";
 import { readChatCompletion, readChatCompletionStream, type PlaygroundUsage } from "./playgroundStream";
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 export const MAX_COMPARE_MODELS = 4;
 
 interface CompareColumn {
@@ -138,23 +147,22 @@ export default function PlaygroundCompare({
   return (
     <Card title="Compare models" subtitle="Send one prompt to up to four models at once and compare answers, latency and tokens.">
       <div className="grid gap-4 md:grid-cols-2">
-        <label className="block text-sm">
+        <FieldLabel className="block text-sm">
           Additional models
-          <textarea
-            className={inputClass}
+          <TextArea
             rows={3}
             disabled={running}
             value={extra}
             placeholder="One per line, compared with the model selected above"
             onChange={(event) => setExtra(event.target.value)}
           />
-        </label>
-        <label className="block text-sm">
+        </FieldLabel>
+        <FieldLabel className="block text-sm">
           Prompt to compare
-          <textarea className={inputClass} rows={3} disabled={running} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
-        </label>
+          <TextArea rows={3} disabled={running} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+        </FieldLabel>
       </div>
-      <p className="mt-2 text-xs text-text-muted">
+      <p className="mt-2 text-xs text-ink-muted">
         {models.length < 2 ? "Choose at least two models." : `Comparing ${models.join(", ")}.`} The system prompt and parameters above apply to every model.
       </p>
       <div className="mt-3 flex gap-2">
@@ -168,17 +176,17 @@ export default function PlaygroundCompare({
         )}
       </div>
       {error && (
-        <p role="alert" className="mt-3 text-sm text-error">
+        <Feedback as="p" role="alert" className="mt-3">
           {error}
-        </p>
+        </Feedback>
       )}
       {columns.length > 0 && (
         <div className="mt-4 grid gap-3 lg:grid-cols-2">
           {columns.map((column) => (
-            <article key={column.model} className="rounded border border-border p-3" aria-label={`Answer from ${column.model}`}>
+            <Surface as="article" key={column.model} className="p-3" aria-label={`Answer from ${column.model}`}>
               <header className="flex flex-wrap items-baseline justify-between gap-2">
-                <h4 className="font-mono text-sm font-semibold">{column.model}</h4>
-                <span className="text-xs text-text-muted">
+                <SectionTitle as="h4" className="font-mono">{column.model}</SectionTitle>
+                <span className="text-xs text-ink-muted">
                   {column.state === "running"
                     ? "Running…"
                     : [
@@ -192,20 +200,21 @@ export default function PlaygroundCompare({
                 </span>
               </header>
               {column.reasoning && (
-                <details className="mt-2 text-sm">
-                  <summary className="cursor-pointer text-text-muted">Reasoning</summary>
-                  <p className="mt-1 whitespace-pre-wrap break-words text-text-muted">{column.reasoning}</p>
-                </details>
+                <Disclosure className="mt-2 text-sm">
+                  <DisclosureSummary className="text-ink-muted">Reasoning</DisclosureSummary>
+                    <DisclosureContent><p className="mt-1 whitespace-pre-wrap break-words text-ink-muted">{column.reasoning}</p>
+                    </DisclosureContent>
+                  </Disclosure>
               )}
               {column.error ? (
-                <p className="mt-2 text-sm text-error">{column.error}</p>
+                <p className="mt-2 text-sm text-feedback-danger-foreground">{column.error}</p>
               ) : (
                 <p className="mt-2 whitespace-pre-wrap break-words text-sm">{column.content}</p>
               )}
               {column.toolCalls > 0 && (
-                <p className="mt-2 text-xs text-text-muted">Asked for {column.toolCalls} tool call(s).</p>
+                <p className="mt-2 text-xs text-ink-muted">Asked for {column.toolCalls} tool call(s).</p>
               )}
-            </article>
+            </Surface>
           ))}
         </div>
       )}

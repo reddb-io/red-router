@@ -12,9 +12,22 @@ import {
   type McpTool,
   type McpTransport,
 } from "./api/browserClient";
-import { Button, Card } from "./components";
-
-const fieldClass = "rounded border border-border bg-surface px-3 py-2 text-sm text-text";
+import {
+  Button,
+  Card,
+  DataTable,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
 const pageSize = 20;
 const emptyFilter = { tool: "", success: "", apiKeyId: "" };
 
@@ -104,7 +117,7 @@ export default function Mcp() {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-semibold">MCP</h1>
+        <PageTitle>MCP</PageTitle>
         <Button
           variant="secondary"
           onClick={() => {
@@ -116,19 +129,20 @@ export default function Mcp() {
         </Button>
       </div>
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && (
-        <p role="status" className="text-success">
+        <Feedback as="p" tone="success" role="status">
           {notice}
-        </p>
+        </Feedback>
       )}
       <Card
         title="Server"
-        subtitle={status ? (status.online ? "Online" : "Offline") : "Loading status…"}
+        subtitle={status ? (status.online ? "Online" : "Offline") : undefined}
       >
+        {!status && !error && <LoadingStatus>Loading status…</LoadingStatus>}
         {settings && (
           <form
             className="space-y-4"
@@ -138,18 +152,17 @@ export default function Mcp() {
             }}
           >
             <div className="flex flex-wrap items-center gap-4">
-              <label className="flex items-center gap-2">
-                <input
+              <FieldLabel className="flex items-center gap-2">
+                <TextInput
                   type="checkbox"
                   checked={settings.enabled}
                   onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })}
                 />
                 Enabled
-              </label>
-              <label className="flex items-center gap-2">
+              </FieldLabel>
+              <FieldLabel className="flex items-center gap-2">
                 Transport
-                <select
-                  className={fieldClass}
+                <SelectField
                   value={settings.transport}
                   onChange={(event) =>
                     setSettings({ ...settings, transport: event.target.value as McpTransport })
@@ -158,10 +171,10 @@ export default function Mcp() {
                   <option value="stdio">stdio</option>
                   <option value="sse">SSE</option>
                   <option value="streamable-http">Streamable HTTP</option>
-                </select>
-              </label>
-              <label className="flex items-center gap-2">
-                <input
+                </SelectField>
+              </FieldLabel>
+              <FieldLabel className="flex items-center gap-2">
+                <TextInput
                   type="checkbox"
                   checked={settings.enforceScopes}
                   onChange={(event) =>
@@ -169,9 +182,9 @@ export default function Mcp() {
                   }
                 />
                 Enforce tool scopes
-              </label>
+              </FieldLabel>
             </div>
-            <p className="text-sm text-text-muted">
+            <p className="text-sm text-ink-muted">
               Client endpoint <code>{endpoint}</code>
             </p>
             <div className="flex flex-wrap gap-2">
@@ -194,9 +207,9 @@ export default function Mcp() {
       <Card title="Tools" subtitle={`${tools.length} available`}>
         <ul className="grid gap-3 sm:grid-cols-2">
           {tools.map((tool) => (
-            <li key={tool.name} className="rounded border border-border p-3">
-              <h3 className="break-all font-medium">{tool.name}</h3>
-              <p className="text-sm text-text-muted">{tool.description}</p>
+            <li key={tool.name} className="rounded border border-elevation-base-border p-3">
+              <SectionTitle as="h3" className="break-all">{tool.name}</SectionTitle>
+              <p className="text-sm text-ink-muted">{tool.description}</p>
               {tool.scopes.length > 0 && <p className="mt-1 text-xs">{tool.scopes.join(", ")}</p>}
             </li>
           ))}
@@ -204,7 +217,7 @@ export default function Mcp() {
       </Card>
       <Card title="Activity">
         {status && (
-          <p className="mb-3 text-sm text-text-muted">
+          <p className="mb-3 text-sm text-ink-muted">
             {status.activity.totalCalls24h} calls in 24 hours ·{" "}
             {Math.round(status.activity.successRate * 100)}% successful ·{" "}
             {Math.round(status.activity.avgDurationMs)} ms average
@@ -218,10 +231,9 @@ export default function Mcp() {
             setApplied({ ...filters });
           }}
         >
-          <label className="flex flex-col gap-1 text-sm">
+          <FieldLabel className="flex flex-col gap-1 text-sm">
             Tool
-            <input
-              className={fieldClass}
+            <TextInput
               value={filters.tool}
               list="mcp-audit-tools"
               onChange={(event) => setFilters({ ...filters, tool: event.target.value })}
@@ -231,70 +243,68 @@ export default function Mcp() {
                 <option key={tool.name} value={tool.name} />
               ))}
             </datalist>
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
+          </FieldLabel>
+          <FieldLabel className="flex flex-col gap-1 text-sm">
             Result
-            <select
-              className={fieldClass}
+            <SelectField
               value={filters.success}
               onChange={(event) => setFilters({ ...filters, success: event.target.value })}
             >
               <option value="">All results</option>
               <option value="true">Succeeded</option>
               <option value="false">Failed</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
+            </SelectField>
+          </FieldLabel>
+          <FieldLabel className="flex flex-col gap-1 text-sm">
             API key ID
-            <input
-              className={fieldClass}
+            <TextInput
               value={filters.apiKeyId}
               onChange={(event) => setFilters({ ...filters, apiKeyId: event.target.value })}
             />
-          </label>
+          </FieldLabel>
           <Button type="submit" variant="secondary">
             Apply filters
           </Button>
         </form>
         {auditError && (
-          <p role="alert" className="text-error">
+          <Feedback as="p" role="alert">
             {auditError}
-          </p>
+          </Feedback>
         )}
-        {!auditError && !audit && <p role="status">Loading activity…</p>}
+        {!auditError && !audit && <LoadingStatus>Loading activity…</LoadingStatus>}
         {audit &&
           (audit.entries.length === 0 ? (
             <p>No matching tool calls.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr>
-                    <th scope="col">Time (UTC)</th>
-                    <th scope="col">Tool</th>
-                    <th scope="col">API key</th>
-                    <th scope="col">Result</th>
-                    <th scope="col">Duration</th>
-                    <th scope="col">Output</th>
-                  </tr>
-                </thead>
+              <DataTable className="w-full text-left text-sm">
+                <TableHeader>
+                  <TableRow>
+                    <TableHeading scope="col">Time (UTC)</TableHeading>
+                    <TableHeading scope="col">Tool</TableHeading>
+                    <TableHeading scope="col">API key</TableHeading>
+                    <TableHeading scope="col">Result</TableHeading>
+                    <TableHeading scope="col">Duration</TableHeading>
+                    <TableHeading scope="col">Output</TableHeading>
+                  </TableRow>
+                </TableHeader>
                 <tbody>
                   {audit.entries.map((entry) => (
-                    <tr className="border-t border-border" key={entry.id}>
-                      <td className="py-2 pr-3">{entry.createdAt}</td>
-                      <td className="py-2 pr-3">{entry.toolName}</td>
-                      <td className="py-2 pr-3">{entry.apiKeyId ?? "Admin"}</td>
-                      <td className="py-2 pr-3">
+                    <TableRow className="border-t border-elevation-base-border" key={entry.id}>
+                      <TableCell className="py-2 pr-3">{entry.createdAt}</TableCell>
+                      <TableCell className="py-2 pr-3">{entry.toolName}</TableCell>
+                      <TableCell className="py-2 pr-3">{entry.apiKeyId ?? "Admin"}</TableCell>
+                      <TableCell className="py-2 pr-3">
                         {entry.success ? "Succeeded" : (entry.errorCode ?? "Failed")}
-                      </td>
-                      <td className="py-2">{entry.durationMs} ms</td>
-                      <td className="max-w-72 break-words py-2 pl-3">
+                      </TableCell>
+                      <TableCell className="py-2">{entry.durationMs} ms</TableCell>
+                      <TableCell className="max-w-72 break-words py-2 pl-3">
                         {entry.outputSummary || "—"}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
           ))}
         {audit && audit.total > pageSize && (

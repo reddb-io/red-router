@@ -1,7 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button } from "../components";
+import {
+  Button,
+  Dialog,
+  DialogClose,
+  Feedback,
+  FieldLabel,
+  SectionTitle,
+  Surface,
+  TextArea,
+} from "../components";
 import {
   authorizeRustProviderOAuth,
   exchangeRustProviderOAuth,
@@ -110,50 +119,36 @@ export default function RustProviderOAuthModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !submitting) onClose();
-      }}
-    >
-      <section
-        className="w-full max-w-xl rounded-xl border border-black/10 bg-surface p-5 shadow-2xl dark:border-white/10"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="rust-provider-oauth-title"
-      >
+    <Dialog size="lg" aria-labelledby="rust-provider-oauth-title" onDismiss={onClose} dismissible busy={submitting}>
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 id="rust-provider-oauth-title" className="text-lg font-semibold text-text">
+            <SectionTitle id="rust-provider-oauth-title" className="text-foreground">
               {connectionId ? "Reconnect" : "Connect"} {providerNames[provider]}
-            </h2>
-            <p className="mt-1 text-sm text-text-muted">
+            </SectionTitle>
+            <p className="mt-1 text-sm text-ink-muted">
               Credentials from this connection are stored encrypted.
             </p>
           </div>
-          <button
+          <DialogClose
             type="button"
-            className="rounded px-2 py-1 text-text-muted hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/5"
             disabled={submitting}
             aria-label="Close provider sign-in"
             onClick={onClose}
           >
             ×
-          </button>
+          </DialogClose>
         </div>
 
         {error && (
-          <div
-            className="mt-4 rounded-lg border border-feedback-danger-border bg-feedback-danger-surface p-3 text-sm text-feedback-danger-foreground"
-            role="alert"
-          >
+          <Feedback
+            className="mt-4"
+            role="alert">
             {error}
-          </div>
+          </Feedback>
         )}
 
         {loading ? (
-          <p className="mt-5 text-sm text-text-muted" role="status">
+          <p className="mt-5 text-sm text-ink-muted" role="status">
             Preparing a secure sign-in…
           </p>
         ) : authorization ? (
@@ -164,15 +159,15 @@ export default function RustProviderOAuthModal({
               >
                 Open provider sign-in
               </Button>
-              <p className="mt-2 text-xs text-text-muted">
+              <p className="mt-2 text-xs text-ink-muted">
                 Complete sign-in in the new tab. If the browser cannot reach the loopback callback,
                 copy its final URL from the address bar.
               </p>
             </div>
-            <label className="flex flex-col gap-1 text-xs font-medium text-text-muted">
+            <FieldLabel className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
               Authorization code or final callback URL
-              <textarea
-                className="min-h-24 w-full rounded-lg border border-black/10 bg-surface px-3 py-2 font-mono text-xs text-text focus:outline-none focus:ring-2 focus:ring-primary/40 dark:border-white/10"
+              <TextArea
+                className="min-h-24 w-full font-mono text-xs"
                 value={callback}
                 autoComplete="off"
                 spellCheck={false}
@@ -184,7 +179,7 @@ export default function RustProviderOAuthModal({
                 }
                 onChange={(event) => setCallback(event.target.value)}
               />
-            </label>
+            </FieldLabel>
             <div className="flex flex-wrap gap-2">
               <Button
                 loading={submitting}
@@ -205,7 +200,6 @@ export default function RustProviderOAuthModal({
             </Button>
           </div>
         )}
-      </section>
-    </div>
+      </Dialog>
   );
 }

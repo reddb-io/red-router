@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useCallback, useEffect, useState } from "react";
 import {
   createRustCliToken,
@@ -6,14 +7,29 @@ import {
   type RustCliToken,
   type RustCliTokenScope,
 } from "./api/browserClient";
+import {
+  Button,
+  DataTable,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
+
 
 const scopeLabels: Record<RustCliTokenScope, string> = {
   read: "Read: inspect only",
   write: "Write: read and change configuration",
   admin: "Admin: everything, including keys, tokens, identity and settings",
 };
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 
 function when(value: string | null): string {
   if (!value) return "never";
@@ -31,6 +47,7 @@ function status(token: RustCliToken, now: number): string {
 }
 
 export default function AccessTokens() {
+  const { askConfirmation } = useDashboardDialogs();
   const [tokens, setTokens] = useState<RustCliToken[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -99,8 +116,8 @@ export default function AccessTokens() {
       await reload();
     }, "Cannot create the access token");
 
-  const revoke = (token: RustCliToken) => {
-    if (!window.confirm(`Revoke the access token “${token.name}”? It stops working at once.`)) {
+  const revoke = async (token: RustCliToken) => {
+    if (!await askConfirmation(`Revoke the access token “${token.name}”? It stops working at once.`)) {
       return;
     }
     void run(async () => {
@@ -110,12 +127,12 @@ export default function AccessTokens() {
     }, "Cannot revoke the access token");
   };
 
-  if (loading) return <main className="p-6">Loading access tokens…</main>;
+  if (loading) return <main className="p-6"><LoadingStatus>Loading access tokens…</LoadingStatus></main>;
   return (
     <main className="space-y-6 p-4 md:p-6" id="main-content">
       <header>
-        <h1 className="text-2xl font-semibold">CLI access tokens</h1>
-        <p className="mt-1 max-w-3xl text-sm text-text-muted">
+        <PageTitle>CLI access tokens</PageTitle>
+        <p className="mt-1 max-w-3xl text-sm text-ink-muted">
           Scoped credentials for the command line and automation against the management API. Send
           one as <code>Authorization: Bearer oma_live_…</code>. A <em>read</em> token can only
           inspect, <em>write</em> can also change configuration, and <em>admin</em> also reaches
@@ -124,39 +141,37 @@ export default function AccessTokens() {
         </p>
       </header>
       {error && (
-        <p role="alert" className="rounded border border-error/30 p-3 text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && (
-        <p role="status" className="rounded border border-success/30 p-3 text-success">
+        <Feedback as="p" tone="success" role="status">
           {notice}
-        </p>
+        </Feedback>
       )}
       {secret && (
-        <div role="status" className="space-y-2 rounded border border-warning/30 p-3">
+        <Feedback tone="warning" role="status" className="space-y-2">
           <p className="text-sm font-medium">Token: copy it now, it is not shown again.</p>
           <code className="block break-all rounded bg-muted/50 p-2 text-sm">{secret}</code>
-        </div>
+        </Feedback>
       )}
 
-      <section className="space-y-4 rounded-xl border border-border bg-surface/50 p-4">
-        <h2 className="font-semibold">Create a token</h2>
+      <Surface as="section" className="space-y-4 p-4">
+        <SectionTitle>Create a token</SectionTitle>
         <div className="grid gap-3 md:grid-cols-3">
-          <label className="text-sm">
+          <FieldLabel className="text-sm">
             Name
-            <input
-              className={inputClass}
+            <TextInput
               value={name}
               maxLength={100}
               placeholder="ci-runner"
               onChange={(event) => setName(event.target.value)}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Scope
-            <select
-              className={inputClass}
+            <SelectField
               value={scope}
               onChange={(event) => setScope(event.target.value as RustCliTokenScope)}
             >
@@ -165,81 +180,78 @@ export default function AccessTokens() {
                   {scopeLabels[value]}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="text-sm">
+            </SelectField>
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Expires after (days)
-            <input
-              className={inputClass}
+            <TextInput
               inputMode="numeric"
               value={expiresInDays}
               placeholder="Never"
               onChange={(event) => setExpiresInDays(event.target.value)}
             />
-          </label>
+          </FieldLabel>
         </div>
-        <button
+        <Button
           type="button"
-          className="rounded bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           disabled={busy}
           onClick={() => void create()}
         >
           Create token
-        </button>
-      </section>
+        </Button>
+      </Surface>
 
       <section className="space-y-3">
-        <h2 className="font-semibold">Tokens</h2>
+        <SectionTitle>Tokens</SectionTitle>
         {tokens.length === 0 ? (
-          <p className="text-sm text-text-muted">No access tokens yet.</p>
+          <p className="text-sm text-ink-muted">No access tokens yet.</p>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted/40 text-xs uppercase text-text-muted">
-                <tr>
-                  <th className="px-3 py-2">Name</th>
-                  <th className="px-3 py-2">Token</th>
-                  <th className="px-3 py-2">Scope</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Created</th>
-                  <th className="px-3 py-2">Last used</th>
-                  <th className="px-3 py-2">Expires</th>
-                  <th className="px-3 py-2" />
-                </tr>
-              </thead>
+          <div className="overflow-x-auto rounded-xl border border-elevation-base-border">
+            <DataTable className="w-full text-left text-sm">
+              <TableHeader className="bg-muted/40 text-xs uppercase text-ink-muted">
+                <TableRow>
+                  <TableHeading className="px-3 py-2">Name</TableHeading>
+                  <TableHeading className="px-3 py-2">Token</TableHeading>
+                  <TableHeading className="px-3 py-2">Scope</TableHeading>
+                  <TableHeading className="px-3 py-2">Status</TableHeading>
+                  <TableHeading className="px-3 py-2">Created</TableHeading>
+                  <TableHeading className="px-3 py-2">Last used</TableHeading>
+                  <TableHeading className="px-3 py-2">Expires</TableHeading>
+                  <TableHeading className="px-3 py-2" />
+                </TableRow>
+              </TableHeader>
               <tbody>
                 {tokens.map((token) => {
                   const state = status(token, now);
                   return (
-                    <tr key={token.id} className="border-t border-border">
-                      <td className="px-3 py-2">{token.name}</td>
-                      <td className="px-3 py-2">
+                    <TableRow key={token.id} className="border-t border-elevation-base-border">
+                      <TableCell className="px-3 py-2">{token.name}</TableCell>
+                      <TableCell className="px-3 py-2">
                         <code>{token.tokenPrefix}…</code>
-                      </td>
-                      <td className="px-3 py-2">{token.scope}</td>
-                      <td className="px-3 py-2">{state}</td>
-                      <td className="px-3 py-2">{when(token.createdAt)}</td>
-                      <td className="px-3 py-2">{when(token.lastUsedAt)}</td>
-                      <td className="px-3 py-2">
+                      </TableCell>
+                      <TableCell className="px-3 py-2">{token.scope}</TableCell>
+                      <TableCell className="px-3 py-2">{state}</TableCell>
+                      <TableCell className="px-3 py-2">{when(token.createdAt)}</TableCell>
+                      <TableCell className="px-3 py-2">{when(token.lastUsedAt)}</TableCell>
+                      <TableCell className="px-3 py-2">
                         {token.expiresAt ? when(token.expiresAt) : "never"}
-                      </td>
-                      <td className="px-3 py-2 text-right">
+                      </TableCell>
+                      <TableCell className="px-3 py-2 text-right">
                         {state === "active" && (
-                          <button
+                          <Button variant="danger"
                             type="button"
-                            className="text-error disabled:opacity-50"
                             disabled={busy}
                             onClick={() => revoke(token)}
                           >
                             Revoke
-                          </button>
+                          </Button>
                         )}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         )}
       </section>

@@ -20,15 +20,15 @@
 //!   path settles on the terminal usage frame.
 //! - A whole answer keeps `reasoning_content`, the cached token count and the
 //!   thought signatures of its tool calls; the legacy collector drops them.
-//! - The session id is random; the legacy derives it from the account key,
-//!   which the translator is not given.
+//! - The persisted Antigravity identity is the connection id. Rust doesn't
+//!   retain the legacy email or accountId in the session metadata.
 use crate::{
     accounting::ChatUsage,
     control_plane::ControlPlane,
     gemini_translation::{
         self, count, decode_frame, finish_reason, frame_end, id_str, nullish, number,
         strip_zero_width_value, truthy, usage_value, whole_textual_tool_call, CallIds,
-        RequestOptions, Signatureless, StreamState, ToolNames, Translated, MAX_BUFFER,
+        RequestOptions, Signatureless, StreamState, ToolNames, MAX_BUFFER,
     },
     usage_stream::UsageContext,
     ProviderLoadGuard, HEADER_TIMEOUT,
@@ -37,8 +37,9 @@ use axum::body::{Body, Bytes};
 use futures_util::{stream, Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     io,
     pin::Pin,
     time::{SystemTime, UNIX_EPOCH},
@@ -57,32 +58,138 @@ const CLAUDE_MAX_OUTPUT_TOKENS: f64 = 16_384.0;
 const BUILTIN_TOOL_NAMES: [&str; 4] = ["google_search", "web_search", "search_web", "googleSearch"];
 type Source = Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>;
 
+// Keep Messages signatures out of the raw Chat/Responses tool-id namespace.
+const MESSAGE_KEY_PREFIX: &str = "rr:messages:v1:";
+
 /// A tool call id the signature store accepts as a key.
 fn storable_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control)
+    !id.is_empty()
+        && id.len() <= 512
+        && !id.chars().any(char::is_control)
+        && !id.starts_with(MESSAGE_KEY_PREFIX)
+}
+
+/// The legacy Gemini-to-Claude translator stores each thought signature
+/// under the same tool_use id it issues. The Chat pivot can otherwise turn
+/// both "fc.a" and "fc/a" into "fc_a". Issue a fresh Messages-safe id before
+/// either storage or delivery, independently for each answering attempt.
+struct MessagesTurn {
+    namespace: String,
+    nonce: String,
+    sequence: u64,
+}
+
+impl MessagesTurn {
+    fn new(tenant: &str) -> Result<Self, ()> {
+        if tenant.is_empty() {
+            return Err(());
+        }
+        Ok(Self {
+            namespace: format!(
+                "{MESSAGE_KEY_PREFIX}{}:",
+                hex::encode(Sha256::digest(tenant.as_bytes()))
+            ),
+            nonce: random_hex(16)?,
+            sequence: 0,
+        })
+    }
+
+    fn key(&self, id: &str) -> String {
+        format!("{}{id}", self.namespace)
+    }
+
+    fn issue_ids(&mut self, chunks: &mut [Value], signatures: &mut Vec<(String, String)>) {
+        let mut issued = HashMap::new();
+        for chunk in chunks {
+            for choice in chunk["choices"].as_array_mut().into_iter().flatten() {
+                let field = if choice.get("delta").is_some() {
+                    "delta"
+                } else {
+                    "message"
+                };
+                let Some(calls) = choice
+                    .get_mut(field)
+                    .and_then(|part| part.get_mut("tool_calls"))
+                    .and_then(Value::as_array_mut)
+                else {
+                    continue;
+                };
+                for call in calls {
+                    let Some(Value::String(id)) = call.get_mut("id") else {
+                        continue;
+                    };
+                    let next = format!("toolu_{}_{}", self.nonce, self.sequence);
+                    self.sequence += 1;
+                    let original = std::mem::replace(id, next.clone());
+                    // Two upstream calls with exactly the same id in one
+                    // payload cannot be paired unambiguously. Sign neither.
+                    issued
+                        .entry(original)
+                        .and_modify(|wire| *wire = None)
+                        .or_insert(Some(next));
+                }
+            }
+        }
+        signatures.retain_mut(|(id, _)| {
+            let Some(Some(wire)) = issued.remove(id) else {
+                return false;
+            };
+            *id = wire;
+            true
+        });
+    }
 }
 
 /// The account whose stored thought signatures a conversation replays.
-#[derive(Clone)]
 pub(crate) struct SignatureContext {
     control: ControlPlane,
     provider_id: String,
+    messages: Option<MessagesTurn>,
 }
 
 impl SignatureContext {
-    pub(crate) fn new(control: ControlPlane, provider_id: String) -> Self {
-        Self {
+    pub(crate) fn new(
+        control: ControlPlane,
+        provider_id: String,
+        messages_tenant: Option<&str>,
+    ) -> Result<Self, ()> {
+        Ok(Self {
             control,
             provider_id,
+            messages: messages_tenant.map(MessagesTurn::new).transpose()?,
+        })
+    }
+
+    pub(crate) fn issue_ids(
+        &mut self,
+        chunks: &mut [Value],
+        signatures: &mut Vec<(String, String)>,
+    ) {
+        if let Some(turn) = self.messages.as_mut() {
+            turn.issue_ids(chunks, signatures);
         }
     }
 
-    pub(crate) fn control(&self) -> &ControlPlane {
-        &self.control
-    }
-
-    pub(crate) fn provider_id(&self) -> &str {
-        &self.provider_id
+    pub(crate) async fn load(
+        &self,
+        ids: &[String],
+    ) -> Result<HashMap<String, String>, &'static str> {
+        let Some(turn) = &self.messages else {
+            return self
+                .control
+                .antigravity_thought_signatures(&self.provider_id, ids)
+                .await;
+        };
+        let keys: Vec<_> = ids.iter().map(|id| turn.key(id)).collect();
+        let mut stored = self
+            .control
+            .antigravity_thought_signatures(&self.provider_id, &keys)
+            .await?;
+        Ok(ids
+            .iter()
+            .zip(keys)
+            .filter_map(|(id, key)| stored.remove(&key).map(|signature| (id.clone(), signature)))
+            .collect())
     }
 
     /// Keep the signatures of the tool calls an answer made; what the store
@@ -94,7 +201,14 @@ impl SignatureContext {
                 storable_id(id) && !signature.is_empty() && signature.len() <= MAX_SIGNATURE_BYTES
             })
             .take(MAX_TOOL_CALLS)
-            .cloned()
+            .map(|(id, signature)| {
+                (
+                    self.messages
+                        .as_ref()
+                        .map_or_else(|| id.clone(), |turn| turn.key(id)),
+                    signature.clone(),
+                )
+            })
             .collect();
         if storable.is_empty() {
             return Ok(());
@@ -127,8 +241,12 @@ fn now_ms() -> u128 {
 
 /// The ids of the tool calls in the history whose stored thought signatures
 /// the request may replay: every id the store accepts as a key, once.
-pub(crate) fn historical_tool_call_ids(input: &Value) -> Result<Vec<String>, ()> {
+pub(crate) fn historical_tool_call_ids(
+    input: &Value,
+    messages_client: bool,
+) -> Result<Vec<String>, ()> {
     let mut ids: Vec<String> = Vec::new();
+    let mut ambiguous = HashSet::new();
     let messages = input
         .get("messages")
         .and_then(Value::as_array)
@@ -144,11 +262,23 @@ pub(crate) fn historical_tool_call_ids(input: &Value) -> Result<Vec<String>, ()>
             let Some(id) = call.get("id").and_then(Value::as_str) else {
                 continue;
             };
+            if messages_client {
+                // Do not guess which prior turn owns a reused id or attempt
+                // to unsanitize old ids from an unrelated provider.
+                if !id.starts_with("toolu_") || id.len() > 64 || !storable_id(id) {
+                    continue;
+                }
+                if ids.iter().any(|seen| seen == id) {
+                    ambiguous.insert(id);
+                    continue;
+                }
+            }
             if ids.len() < MAX_TOOL_CALLS && storable_id(id) && !ids.iter().any(|seen| seen == id) {
                 ids.push(id.to_owned());
             }
         }
     }
+    ids.retain(|id| !ambiguous.contains(id.as_str()));
     Ok(ids)
 }
 
@@ -320,14 +450,71 @@ fn end_with_user(contents: &mut Vec<Value>) {
     contents.push(json!({"role": "user", "parts": parts}));
 }
 
+/// Legacy `antigravityIdentity.ts`: signed 64-bit FNV-1a over UTF-8. Use
+/// only the selected connection's persisted id (tenant-bound on import),
+/// never a project, bearer token, user-supplied Chat field or model alias.
+#[derive(Clone, Copy)]
+pub(crate) struct AccountSession(i64);
+
+impl AccountSession {
+    pub(crate) fn derive(connection_id: Option<&str>) -> Option<Self> {
+        let key = connection_id.map(str::trim).filter(|key| !key.is_empty())?;
+        let mut hash = -3_750_763_034_362_895_579_i64;
+        for byte in key.bytes() {
+            hash = (hash ^ i64::from(byte)).wrapping_mul(1_099_511_628_211);
+        }
+        Some(Self(hash))
+    }
+}
+
+fn session_id(account: Option<AccountSession>) -> Result<String, ()> {
+    if let Some(AccountSession(hash)) = account {
+        return Ok(hash.to_string());
+    }
+    // Legacy generateAntigravitySessionId rejects the partial final bucket.
+    const RANGE: u64 = 9_000_000_000_000_000_000;
+    const LIMIT: u64 = u64::MAX - u64::MAX % RANGE;
+    loop {
+        let mut bytes = [0; 8];
+        getrandom::fill(&mut bytes).map_err(|_| ())?;
+        let value = u64::from_be_bytes(bytes);
+        if value < LIMIT {
+            return Ok(format!("-{}", value % RANGE));
+        }
+    }
+}
+
+/// The native Cloud Code executor honors an explicit nonempty session first,
+/// including one already assigned by translation or a previous billing retry.
+pub(crate) fn ensure_session(
+    envelope: &mut Value,
+    account: Option<AccountSession>,
+) -> Result<(), ()> {
+    let Some(request) = envelope.get_mut("request").and_then(Value::as_object_mut) else {
+        return Ok(());
+    };
+    if let Some(Value::String(explicit)) = request.get_mut("sessionId") {
+        let trimmed = explicit.trim();
+        if !trimmed.is_empty() {
+            if trimmed.len() != explicit.len() {
+                *explicit = trimmed.to_owned();
+            }
+            return Ok(());
+        }
+    }
+    request.insert("sessionId".to_owned(), Value::String(session_id(account)?));
+    Ok(())
+}
+
 /// Legacy `openaiToAntigravityRequest`: the Cloud Code envelope of an
-/// OpenAI chat body, and the tool names it renamed.
-fn envelope(
+/// OpenAI chat body for the connection selected by this attempt.
+pub(crate) fn routed_request(
     input: &Value,
     model: &str,
     project: Option<&str>,
     signatures: Option<Signatures<'_>>,
-) -> Result<Translated, ()> {
+    account: Option<AccountSession>,
+) -> Result<Value, ()> {
     let translated = gemini_translation::request(
         input,
         model,
@@ -439,11 +626,8 @@ fn envelope(
     tools.retain(|tool| declared(tool) != Some(0));
     let custom = tools.iter().any(|tool| declared(tool).is_some());
 
-    let mut session_bytes = [0u8; 8];
-    getrandom::fill(&mut session_bytes).map_err(|_| ())?;
-    let session = u64::from_be_bytes(session_bytes) % 9_000_000_000_000_000_000u64;
     let mut request = json!({
-        "sessionId": format!("-{session}"),
+        "sessionId": session_id(account)?,
         "contents": contents,
         "systemInstruction": {"role": "system", "parts": [{"text": DEFAULT_SYSTEM}]},
         "generationConfig": config,
@@ -459,17 +643,14 @@ fn envelope(
     if let Some(safety) = inner.remove("safetySettings") {
         request["safetySettings"] = safety;
     }
-    Ok(Translated {
-        body: json!({
-            "project": project.unwrap_or(""),
-            "requestId": format!("agent/{}/{}", now_ms(), random_hex(4)?),
-            "requestType": "agent",
-            "userAgent": "antigravity",
-            "model": model.rsplit('/').next().unwrap_or(model),
-            "request": request,
-        }),
-        tool_names: translated.tool_names,
-    })
+    Ok(json!({
+        "project": project.unwrap_or(""),
+        "requestId": format!("agent/{}/{}", now_ms(), random_hex(4)?),
+        "requestType": "agent",
+        "userAgent": "antigravity",
+        "model": model.rsplit('/').next().unwrap_or(model),
+        "request": request,
+    }))
 }
 
 /// The Cloud Code request of an OpenAI chat body for `model`.
@@ -479,7 +660,7 @@ pub(crate) fn request(
     project: Option<&str>,
     signatures: Option<Signatures<'_>>,
 ) -> Result<Value, ()> {
-    envelope(input, model, project, signatures).map(|translated| translated.body)
+    routed_request(input, model, project, signatures, None)
 }
 
 /// The tool names `request` renames for this body, for the answer.
@@ -493,8 +674,12 @@ pub(crate) struct CollectedResponse {
 }
 
 impl CollectedResponse {
-    pub(crate) async fn persist(self, context: Option<&SignatureContext>) -> Result<Value, ()> {
+    pub(crate) async fn persist(
+        mut self,
+        context: Option<&mut SignatureContext>,
+    ) -> Result<Value, ()> {
         if let Some(context) = context {
+            context.issue_ids(std::slice::from_mut(&mut self.value), &mut self.signatures);
             context.store(&self.signatures).await?;
         }
         Ok(self.value)
@@ -735,7 +920,7 @@ impl State {
         if self.done {
             return Err(invalid());
         }
-        let chunks = match self.inner.event(event) {
+        let mut chunks = match self.inner.event(event) {
             Ok(chunks) => chunks,
             // Legacy `formatTranslatedStreamError`: the public `{error}`
             // chunk and `[DONE]`, and the stream ends.
@@ -751,6 +936,10 @@ impl State {
                 return Ok(());
             }
         };
+        let mut signatures = self.inner.take_signatures();
+        if let Some(context) = self.signature_context.as_mut() {
+            context.issue_ids(&mut chunks, &mut signatures);
+        }
         for mut chunk in chunks {
             chunk["model"] = json!(self.model);
             let usage = chunk
@@ -772,7 +961,7 @@ impl State {
                 .push_back(Bytes::from_static(b"data: [DONE]\n\n"));
             self.done = true;
         }
-        self.signatures.extend(self.inner.take_signatures());
+        self.signatures.extend(signatures);
         Ok(())
     }
 
@@ -958,6 +1147,50 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_sessions_match_legacy_signed_utf8_hashes_for_the_selected_connection() {
+        // getAntigravitySessionId({ connectionId }) from antigravityIdentity.ts.
+        let chat = json!({
+            "messages": [{"role":"user", "content":"hello"}],
+            "sessionId": "not-native",
+        });
+        let translate = |connection, project| {
+            routed_request(
+                &chat,
+                "gemini-2.5-pro",
+                Some(project),
+                None,
+                AccountSession::derive(Some(connection)),
+            )
+            .unwrap()
+        };
+        let first = translate("conn_123", "one");
+        let next = translate(" conn_123 ", "two");
+        assert_eq!(first["request"]["sessionId"], "-5764421864206458320");
+        assert_eq!(next["request"]["sessionId"], first["request"]["sessionId"]);
+        assert_ne!(first["requestId"], next["requestId"]);
+        assert!(!first.to_string().contains("conn_123"));
+        assert_eq!(
+            translate("agy-demo", "one")["request"]["sessionId"],
+            "4921014264364415268"
+        );
+        assert_eq!(
+            translate("☁️-ação", "one")["request"]["sessionId"],
+            "2416760639598784949"
+        );
+    }
+
+    #[test]
+    fn antigravity_sessions_without_a_binding_use_fresh_legacy_random_ids() {
+        let first = session_id(AccountSession::derive(None)).unwrap();
+        let second = session_id(AccountSession::derive(Some("  "))).unwrap();
+        assert_ne!(first, second);
+        for id in [first, second] {
+            let number = id.strip_prefix('-').unwrap().parse::<u64>().unwrap();
+            assert!(number < 9_000_000_000_000_000_000);
+        }
+    }
+
+    #[test]
     fn requests_follow_the_legacy_translator() {
         let oracle = oracle();
         let mut failures = Vec::new();
@@ -1089,10 +1322,149 @@ mod tests {
             "junk"
         ]});
         assert_eq!(
-            historical_tool_call_ids(&body),
+            historical_tool_call_ids(&body, false),
             Ok(vec!["a".to_owned(), "b".to_owned()])
         );
-        assert_eq!(historical_tool_call_ids(&json!({})), Ok(Vec::new()));
+        assert_eq!(historical_tool_call_ids(&json!({}), false), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn messages_do_not_guess_ambiguous_or_cross_protocol_signature_ids() {
+        let mut turn = MessagesTurn::new("tenant-one").unwrap();
+        let mut answer =
+            json!({"choices":[{"message":{"tool_calls":[{"id":"dup"},{"id":"dup"}]}}]});
+        let mut signatures = vec![("dup".to_owned(), "opaque".to_owned())];
+        turn.issue_ids(std::slice::from_mut(&mut answer), &mut signatures);
+        let calls = &answer["choices"][0]["message"]["tool_calls"];
+        assert_ne!(calls[0]["id"], calls[1]["id"]);
+        assert!(signatures.is_empty());
+        let private_key = turn.key(calls[0]["id"].as_str().unwrap());
+        let history = json!({"messages":[{"role":"assistant","tool_calls":[
+            calls[0], calls[0], calls[1], {"id":"fc_a"}, {"id":private_key}
+        ]}]});
+        let ids = historical_tool_call_ids(&history, true).unwrap();
+        assert_eq!(ids, vec![calls[1]["id"].as_str().unwrap().to_owned()]);
+        assert!(!historical_tool_call_ids(&history, false)
+            .unwrap()
+            .contains(&private_key));
+    }
+
+    #[tokio::test]
+    async fn messages_replay_antigravity_signatures_in_json_and_sse_only_for_the_issuing_account() {
+        use crate::messages_client_translation as messages;
+        use crate::storage::{Backend, Database};
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = url::Url::from_file_path(dir.path().join("messages-signatures.sqlite")).unwrap();
+        let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+        let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+        let control = ControlPlane::new(
+            database,
+            "fixture-admin-key-1234567890-abcdef",
+            "fixture-storage-key-1234567890",
+            false,
+        )
+        .await
+        .unwrap();
+        let context = |tenant: &str, account: &str| {
+            SignatureContext::new(control.clone(), account.to_owned(), Some(tenant)).unwrap()
+        };
+        let event = json!({"response":{
+            "responseId":"signed-response",
+            "candidates":[{"content":{"role":"model","parts":[
+                {"thoughtSignature":"opaque-signature-a","functionCall":{"id":"fc.a","name":"lookup","args":{}}},
+                {"thoughtSignature":"opaque-signature-b","functionCall":{"id":"fc/a","name":"lookup","args":{}}}
+            ]},"finishReason":"STOP"}],
+            "usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":4,"totalTokenCount":9}
+        }});
+        let mut seen = HashSet::new();
+        for streaming in [false, true] {
+            let mut issuer = context("one", "account");
+            let calls: Vec<Value> = if streaming {
+                let mut state = stream_state(true);
+                state.signature_context = Some(issuer);
+                state.event(&event).unwrap();
+                state.persist_signatures().await.unwrap();
+                let mut stream = messages::MessagesStream::new(Some(false), Vec::new());
+                let mut blocks = Vec::new();
+                for frame in drain(&mut state) {
+                    assert!(!frame.contains("opaque-signature"));
+                    let data = frame.trim().strip_prefix("data: ").unwrap();
+                    if data == "[DONE]" {
+                        break;
+                    }
+                    let chunk: Value = serde_json::from_str(data).unwrap();
+                    for item in stream.push(Some(&chunk)) {
+                        if item["content_block"]["type"] == "tool_use" {
+                            blocks.push(item["content_block"].clone());
+                        }
+                    }
+                }
+                blocks
+            } else {
+                let answer = response(
+                    format!("data: {event}\n\n").as_bytes(),
+                    "gemini-2.5-pro",
+                    &ToolNames::from_pairs(vec![]),
+                )
+                .unwrap();
+                let chat = answer.persist(Some(&mut issuer)).await.unwrap();
+                let whole = messages::chat_response_to_message(&chat, &[], Some(false), 1).unwrap();
+                assert!(!whole.to_string().contains("opaque-signature"));
+                whole["content"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|b| b["type"] == "tool_use")
+                    .cloned()
+                    .collect()
+            };
+            assert_eq!(calls.len(), 2);
+            for call in &calls {
+                assert!(seen.insert(call["id"].as_str().unwrap().to_owned()));
+            }
+            let followup = json!({"messages":[
+                {"role":"user","content":"run"},
+                {"role":"assistant","content":calls},
+                {"role":"user","content":[
+                    {"type":"tool_result","tool_use_id":calls[0]["id"],"content":"a"},
+                    {"type":"tool_result","tool_use_id":calls[1]["id"],"content":"b"}
+                ]}
+            ]});
+            let chat = messages::request_to_chat(
+                "gemini-2.5-pro",
+                &followup,
+                streaming,
+                Default::default(),
+            );
+            let ids = historical_tool_call_ids(&chat, true).unwrap();
+            assert_eq!(ids.len(), 2);
+            let stored = context("one", "account").load(&ids).await.unwrap();
+            assert!(context("two", "account")
+                .load(&ids)
+                .await
+                .unwrap()
+                .is_empty());
+            assert!(context("one", "other-account")
+                .load(&ids)
+                .await
+                .unwrap()
+                .is_empty());
+            let payload = request(
+                &chat,
+                "gemini-2.5-pro",
+                None,
+                Some(Signatures {
+                    stored: &stored,
+                    mode: SignatureCacheMode::Enabled,
+                }),
+            )
+            .unwrap();
+            let parts = &payload["request"]["contents"][1]["parts"];
+            assert_eq!(parts[0]["thoughtSignature"], "opaque-signature-a");
+            assert_eq!(parts[1]["thoughtSignature"], "opaque-signature-b");
+        }
     }
 
     // Ported from tests/unit/signature-cache-bypass.test.ts.

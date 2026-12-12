@@ -55,6 +55,7 @@ pub mod credential_masker;
 pub mod credential_patterns;
 mod cursor;
 mod cursor_images;
+mod gemini_client_translation;
 mod gemini_translation;
 mod issue_agent;
 mod plugin_host;
@@ -142,6 +143,7 @@ mod memory_tools;
 // translators it runs through the OpenAI chat hub (some of their accessors
 // have no caller yet).
 mod client_translation;
+mod client_usage_buffer;
 #[allow(dead_code)]
 mod messages_client_translation;
 mod mistral_ambiguous_auth;
@@ -461,8 +463,13 @@ async fn inspect_provider_response(response: reqwest::Response) -> ProviderRespo
     })
 }
 
-fn antigravity_credits_payload(payload: &[u8], enabled: bool) -> Result<Vec<u8>, ()> {
+fn antigravity_payload(
+    payload: &[u8],
+    enabled: bool,
+    session: Option<antigravity_translation::AccountSession>,
+) -> Result<Vec<u8>, ()> {
     let mut value = serde_json::from_slice::<serde_json::Value>(payload).map_err(|_| ())?;
+    antigravity_translation::ensure_session(&mut value, session)?;
     let object = value.as_object_mut().ok_or(())?;
     object.remove("enabledCreditTypes");
     if enabled {
@@ -1198,6 +1205,15 @@ pub(crate) struct ModelTarget {
 }
 
 impl ModelTarget {
+    fn antigravity_session(&self) -> Option<antigravity_translation::AccountSession> {
+        match self.protocol {
+            ProviderProtocol::Antigravity | ProviderProtocol::OpenAiToAntigravity => {
+                antigravity_translation::AccountSession::derive(self.provider_id.as_deref())
+            }
+            _ => None,
+        }
+    }
+
     fn model_excluded(&self) -> bool {
         self.model_rules.as_ref().is_some_and(|rules| {
             rules.excludes(&self.model)
@@ -3520,6 +3536,10 @@ pub fn router(state: ProxyState) -> Router {
         .route("/readyz", get(ready))
         .route("/api/auth/config", get(control_plane::auth_config))
         .route(
+            "/api/auth/local/setup",
+            post(control_plane::local_admin_setup),
+        )
+        .route(
             "/api/auth/local/login",
             post(control_plane::local_admin_login),
         )
@@ -3935,6 +3955,10 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/quota/preview",
             get(control_plane::quota_pools::preview_route),
+        )
+        .route(
+            "/api/quota/keys/{id}/models",
+            get(control_plane::key_models_route),
         )
         .route(
             "/api/quota/key-scopes",
@@ -4774,6 +4798,10 @@ pub fn router(state: ProxyState) -> Router {
         )
         .route("/v1/antigravity", post(antigravity))
         .route("/v1beta/models/{model_action}", post(gemini))
+        .route(
+            "/v1beta/models/{provider}/{model_action}",
+            post(gemini_scoped),
+        )
         // CLI access tokens: verified and scope-checked per route before any
         // management handler sees the request.
         .layer(axum::middleware::from_fn_with_state(
@@ -7026,6 +7054,7 @@ struct ContextRelaySummaryTarget {
     provider_name: String,
     model: String,
     antigravity_project: Option<Arc<str>>,
+    antigravity_session: Option<antigravity_translation::AccountSession>,
     antigravity_profile: crate::antigravity_headers::ClientProfile,
     claude_identity: Option<Arc<ClaudeIdentity>>,
     rate_limit_scope: resilience::RateLimitScope,
@@ -7207,6 +7236,7 @@ fn context_relay_summary_target(
         provider_name: provider,
         model: target.model.clone(),
         antigravity_project: target.antigravity_project.clone(),
+        antigravity_session: target.antigravity_session(),
         antigravity_profile: target.antigravity_profile,
         claude_identity: target.claude_identity.clone(),
         rate_limit_scope: target.rate_limit_scope,
@@ -7374,11 +7404,12 @@ async fn generate_context_relay_summary(
             }
         }),
         ProviderProtocol::Antigravity | ProviderProtocol::OpenAiToAntigravity => {
-            let Ok(body) = antigravity_translation::request(
+            let Ok(body) = antigravity_translation::routed_request(
                 &chat_body,
                 &target.model,
                 target.antigravity_project.as_deref(),
                 None,
+                target.antigravity_session,
             ) else {
                 return ContextRelaySummaryOutcome::InvalidSuccess;
             };
@@ -7993,6 +8024,7 @@ fn internal_target_from_model(
             .to_ascii_lowercase(),
         model: target.model.clone(),
         antigravity_project: target.antigravity_project.clone(),
+        antigravity_session: target.antigravity_session(),
         antigravity_profile: target.antigravity_profile,
         claude_identity: target.claude_identity.clone(),
         rate_limit_scope: target.rate_limit_scope,
@@ -8270,11 +8302,12 @@ async fn execute_fusion_panel_target(
         ProviderProtocol::Antigravity | ProviderProtocol::OpenAiToAntigravity
     );
     let encoded = if translate_antigravity {
-        antigravity_translation::request(
+        antigravity_translation::routed_request(
             &body,
             &target.model,
             target.antigravity_project.as_deref(),
             None,
+            target.antigravity_session,
         )
         .and_then(|value| serde_json::to_vec(&value).map_err(|_| ()))
     } else if translate_gemini {
@@ -8308,8 +8341,20 @@ async fn execute_fusion_panel_target(
         );
         serde_json::to_vec(&value).map_err(|_| ())
     } else if translate_anthropic {
-        translation::request(&body, &target.model)
-            .and_then(|value| serde_json::to_vec(&value).map_err(|_| ()))
+        translation::routed_request(
+            &body,
+            &target.model,
+            None,
+            Some(target.provider_name.as_str()),
+            openai_content::CachePolicy {
+                mode: match &control {
+                    Some(control) => control.cache_control_mode().await,
+                    None => openai_content::CacheControlMode::Auto,
+                },
+                claude_code_client: false,
+            },
+        )
+        .and_then(|(value, _)| serde_json::to_vec(&value).map_err(|_| ()))
     } else {
         if !matches!(
             target.protocol,
@@ -8346,9 +8391,12 @@ async fn execute_fusion_panel_target(
     };
     let mut payload = encoded.map_err(|_| InternalTargetFailure::internal())?;
     if antigravity {
-        payload =
-            antigravity_credits_payload(&payload, credits_mode == AntigravityCreditsMode::Always)
-                .map_err(|_| InternalTargetFailure::internal())?;
+        payload = antigravity_payload(
+            &payload,
+            credits_mode == AntigravityCreditsMode::Always,
+            target.antigravity_session,
+        )
+        .map_err(|_| InternalTargetFailure::internal())?;
     }
     let mut upstream = target.upstream.clone();
     if matches!(
@@ -8508,7 +8556,7 @@ async fn execute_fusion_panel_target(
         && response.status() == StatusCode::TOO_MANY_REQUESTS
         && resilience::antigravity_credits_retry_eligible(response.error_body())
     {
-        let credits_payload = antigravity_credits_payload(&payload, true)
+        let credits_payload = antigravity_payload(&payload, true, target.antigravity_session)
             .map_err(|_| InternalTargetFailure::internal())?;
         if let Some(request) = build_request(false, &credits_payload) {
             if let Ok(Ok(retry)) =
@@ -9143,6 +9191,29 @@ async fn gemini(
     Path(model_action): Path<String>,
     request: Request,
 ) -> Response {
+    gemini_action(state, None, &model_action, request).await
+}
+
+// A direct account uses /models/provider/model:action. Keep each segment
+// subject to the existing model grammar. Only the resolved account's model
+// may later be appended to a native Google endpoint.
+async fn gemini_scoped(
+    State(state): State<ProxyState>,
+    Path((provider, model_action)): Path<(String, String)>,
+    request: Request,
+) -> Response {
+    if !valid_gemini_model(&provider) {
+        return error(StatusCode::BAD_REQUEST, "Invalid Gemini provider");
+    }
+    gemini_action(state, Some(&provider), &model_action, request).await
+}
+
+async fn gemini_action(
+    state: ProxyState,
+    provider: Option<&str>,
+    model_action: &str,
+    request: Request,
+) -> Response {
     let Some((model, action)) = model_action.split_once(':') else {
         return error(StatusCode::NOT_FOUND, "Unknown Gemini operation");
     };
@@ -9166,7 +9237,10 @@ async fn gemini(
         state,
         request,
         ProviderProtocol::Gemini,
-        Some((model.to_owned(), stream)),
+        Some((
+            provider.map_or_else(|| model.to_owned(), |name| format!("{name}/{model}")),
+            stream,
+        )),
     )
     .await
 }
@@ -9274,7 +9348,7 @@ struct BudgetScope<'a> {
     checks_disabled: bool,
     /// With context compaction on, the client key the compaction anchors of
     /// its conversations are kept under.
-    compaction: Option<&'a str>,
+    compaction: Option<(&'a str, f64)>,
 }
 
 /// What the budget accepted for one destination.
@@ -9348,7 +9422,7 @@ fn budget_for(
     let compacted = scope
         .compaction
         .filter(|_| !codex_passthrough)
-        .and_then(|key| {
+        .and_then(|(key, ratio)| {
             let window = if scope.checks_disabled {
                 output_token_budget::target_budget(
                     provider,
@@ -9362,7 +9436,7 @@ fn budget_for(
                 figures.context_limit
             };
             let anchor = context_compaction::conversation_key(key, provider, subject.model, body);
-            context_compaction::compact_for_target(body, window, Some(&anchor))
+            context_compaction::compact_for_target(body, window, Some(&anchor), ratio)
         });
     let (checked, estimated_input_tokens) = match &compacted {
         Some(compacted) => (
@@ -9444,7 +9518,8 @@ async fn proxy_request(
     // single-shot calls.
     let armed = hooks.tool_loop.lock().ok().and_then(|mut slot| slot.take());
     let answered_by = hooks.answered_by.lock().ok().and_then(|slot| slot.clone());
-    let response = if armed.is_some() && answered_by.is_some() {
+    let server_loop = armed.is_some() && answered_by.is_some();
+    let response = if server_loop {
         if let Ok(mut slot) = hooks.skills.lock() {
             *slot = None;
         }
@@ -9463,7 +9538,14 @@ async fn proxy_request(
             }
         }
     }
-    observe_request_log(response, &pending)
+    let response = observe_request_log(response, &pending);
+    // The raw usage already reached accounting, cache and observers. A
+    // server-owned loop can aggregate several different providers' answers.
+    if server_loop {
+        response
+    } else {
+        client_usage_buffer::deliver(response, &hooks.client_usage).await
+    }
 }
 
 /// An answer to store once the request succeeds (legacy
@@ -9491,6 +9573,7 @@ struct AnswerHooks {
     plugin_response: std::sync::Mutex<Option<PluginResponse>>,
     /// The client translator seams of the answering attempt.
     client: std::sync::Mutex<Option<client_translation::ClientAnswer>>,
+    client_usage: std::sync::Mutex<Option<client_usage_buffer::Presentation>>,
 }
 
 /// The control plane and context the plugin onResponse hooks hear.
@@ -11106,9 +11189,17 @@ async fn proxy_attempts(
     // arranges the write. The key is per client key and protocol. Streaming
     // is served and stored for chat completions, whose stream folds back into
     // the stored completion.
-    let wants_stream = parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true);
+    let wants_stream = gemini.as_ref().map_or_else(
+        || parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true),
+        |(_, stream)| *stream,
+    );
+    let chat_output = (protocol == ProviderProtocol::OpenAi)
+        .then(|| translation::chat_output::Options::read(&original_headers));
     if let (Some(control), Some(identity)) = (&state.control_plane, policy.identity()) {
         if !policy.runtime_limits().response_cache_bypass
+            // The cache signature has no headers. Never share a folded marker
+            // or a reasoning-stripped answer with a default Chat request.
+            && !chat_output.is_some_and(|options| options.custom_output(wants_stream))
             && !bridged.video_observed
             && follow_up.is_none()
             // A managed request is not answered before its lease is checked.
@@ -11320,17 +11411,26 @@ async fn proxy_attempts(
     // and the model exclusions turn it off. A run is recorded in the
     // compression analytics under the request log id of this request.
     let mut compression_request_id = None;
+    // Use one settings snapshot for the entire request, including fallback targets.
+    let mut compaction_ratio = None;
     if let Some(control) = &state.control_plane {
         let settings = control.compression_settings().await;
+        if settings.enabled && !compression_plan::excluded(&settings, &requested_model) {
+            compaction_ratio = Some(settings.proactive_config.threshold_ratio.0);
+        }
         if settings.enabled && compression_plan::compressible(&parsed) {
-            let plan = if policy.runtime_limits().compression_disabled
-                || compression_plan::excluded(&settings, &requested_model)
+            let routing_combo = route
+                .is_some_and(|route| !route.provider_direct && route.public_model_alias.is_none())
+                .then_some(requested_model.as_str());
+            let plan = if policy.runtime_limits().compression_disabled || compaction_ratio.is_none()
             {
                 compression_plan::resolve(&compression_plan::CompressionSettings::default(), None)
             } else {
-                compression_plan::resolve(
+                compression_plan::resolve_for_request(
                     &settings,
                     compression_plan::request_header(&original_headers).as_deref(),
+                    routing_combo,
+                    || context_compaction::all_messages_tokens(&parsed),
                 )
             };
             // The client key is the CCR store's principal.
@@ -11352,11 +11452,7 @@ async fn proxy_attempts(
                 let request_id = new_request_log_id();
                 compression_request_id = request_id.clone();
                 // Legacy comboName: the routing combo the request named.
-                let combo_id = route
-                    .is_some_and(|route| {
-                        !route.provider_direct && route.public_model_alias.is_none()
-                    })
-                    .then(|| requested_model.clone());
+                let combo_id = routing_combo.map(str::to_owned);
                 control.record_compression(control_plane::compression_analytics::Run {
                     unix_ms: unix_time_ms(),
                     combo_id,
@@ -11425,24 +11521,37 @@ async fn proxy_attempts(
         protocol,
         eligible.iter().map(|target| target.protocol),
     );
-    // A request the client translator refuses has no chat form: the targets
-    // that need it are left out, and the refusal answers when none is left
-    // (legacy `unsupportedFeature`, 400).
-    if let Some(refusal) = hub_translator.refusal(&parsed) {
+    // Build the preflight form once. Translating a large tool history or an
+    // inline image a second time just to check for a refusal is expensive.
+    let hub_parsed = hub_translator.request(
+        &parsed,
+        "",
+        client_translation::HubTarget {
+            gemini_stream: accounting_stream,
+            ..Default::default()
+        },
+    );
+    if hub_translator.is_active() && hub_parsed.is_none() {
+        // A provider-specific option may still be served by a native target.
         eligible.retain(|target| {
             !client_translation::ClientTranslator::for_attempt(protocol, target.protocol)
                 .is_active()
         });
         if eligible.is_empty() {
-            return refusal.into_response();
+            return match hub_translator.refusal(&parsed) {
+                Some(refusal) => refusal.into_response(),
+                None => error(StatusCode::BAD_REQUEST, "Invalid client request"),
+            };
         }
     }
-    let hub_parsed = hub_translator.request(&parsed, "", client_translation::HubTarget::default());
     let translator_parsed = hub_parsed.as_ref().unwrap_or(&parsed);
+    let messages_client = hub_translator == client_translation::ClientTranslator::Messages;
     let antigravity_history = eligible
         .iter()
         .any(|target| target.protocol == ProviderProtocol::OpenAiToAntigravity)
-        .then(|| antigravity_translation::historical_tool_call_ids(translator_parsed));
+        .then(|| {
+            antigravity_translation::historical_tool_call_ids(translator_parsed, messages_client)
+        });
     let antigravity_history_refused = matches!(antigravity_history, Some(Err(())));
     let mut translation_refusal = None;
     // One translator run per protocol, provider and model: an alias pool
@@ -11488,7 +11597,9 @@ async fn proxy_attempts(
     let gemini_history_ids = eligible
         .iter()
         .any(|target| target.protocol == ProviderProtocol::OpenAiToGemini)
-        .then(|| antigravity_translation::historical_tool_call_ids(translator_parsed))
+        .then(|| {
+            antigravity_translation::historical_tool_call_ids(translator_parsed, messages_client)
+        })
         .and_then(Result::ok)
         .unwrap_or_default();
     let request_allowed = if let (Some(identity), Some(control)) =
@@ -11746,7 +11857,7 @@ async fn proxy_attempts(
     };
     let mut final_response = None;
     let mut last_retry_response = None;
-    let mut final_translated = false;
+    let mut final_anthropic_names = None;
     let mut final_antigravity_translated = false;
     let mut final_gemini_translated = false;
     // The client translator of the answering attempt and its chat request.
@@ -11885,19 +11996,14 @@ async fn proxy_attempts(
     let budget_tenant = route.map_or("red", |route| &*route.tenant_id);
     // Legacy reactive context compaction: on with prompt compression, unless
     // the model is excluded (the key's own opt-out does not turn it off).
-    let budget_compaction_key = match (&state.control_plane, budget_input_tokens) {
-        (Some(control), Some(_)) => {
-            let settings = control.compression_settings().await;
-            (settings.enabled && !compression_plan::excluded(&settings, &requested_model)).then(
-                || {
-                    policy
-                        .identity()
-                        .map_or_else(String::new, |identity| identity.id.to_string())
-                },
-            )
-        }
-        _ => None,
-    };
+    let budget_compaction = compaction_ratio
+        .filter(|_| budget_input_tokens.is_some())
+        .map(|ratio| {
+            let key = policy
+                .identity()
+                .map_or("", |identity| identity.id.as_ref());
+            (key, ratio)
+        });
     let mut budget_rejection: Option<String> = None;
     let target_at = |offset: usize| {
         if direct_alias {
@@ -12200,7 +12306,7 @@ async fn proxy_attempts(
                         catalog: budget_catalog.as_ref(),
                         combo_target: combo_route,
                         checks_disabled: budget_checks_disabled,
-                        compaction: budget_compaction_key.as_deref(),
+                        compaction: budget_compaction,
                     };
                     match budget_for(&subject, &scope, &parsed, estimated) {
                         Ok(outcome) => (outcome.adjustments, outcome.output_cap, outcome.compacted),
@@ -12522,10 +12628,22 @@ async fn proxy_attempts(
                 target.and_then(|target| target.provider_id.as_deref()),
             ) {
                 (Some(control), Some(provider_id)) => {
-                    Some(antigravity_translation::SignatureContext::new(
+                    let tenant = policy
+                        .identity()
+                        .map_or(budget_tenant, |identity| identity.tenant_id.as_ref());
+                    match antigravity_translation::SignatureContext::new(
                         control.clone(),
                         provider_id.to_owned(),
-                    ))
+                        messages_client.then_some(tenant),
+                    ) {
+                        Ok(context) => Some(context),
+                        Err(()) => {
+                            return error(
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                "Messages tool identity unavailable",
+                            )
+                        }
+                    }
                 }
                 // A Gemini target without a stored account has no signature
                 // store: its tool history is sent as context text.
@@ -12549,11 +12667,7 @@ async fn proxy_attempts(
             } else {
                 &antigravity_history_ids
             };
-            match context
-                .control()
-                .antigravity_thought_signatures(context.provider_id(), history_ids)
-                .await
-            {
+            match context.load(history_ids).await {
                 Ok(signatures) => Some(signatures),
                 Err(_) => {
                     return error(
@@ -12576,10 +12690,22 @@ async fn proxy_attempts(
             });
         // The OpenAI chat form of this attempt's request, when it has one.
         let mut attempt_hub = None;
+        let mut anthropic_names = None;
         let attempt_antigravity = matches!(
             attempt_protocol,
             ProviderProtocol::Antigravity | ProviderProtocol::OpenAiToAntigravity
         );
+        // An unbound target must never inherit a different active account's
+        // session. Re-evaluate the binding on every fallback attempt.
+        let attempt_agy_session = match target {
+            Some(target) => target.antigravity_session(),
+            None if attempt_antigravity => antigravity_translation::AccountSession::derive(
+                live_provider
+                    .as_ref()
+                    .and_then(|live| live.provider_id.as_deref()),
+            ),
+            None => None,
+        };
         // Legacy AntigravityExecutor.transformRequest: an account without a
         // stored Cloud Code project (and no client project) discovers it now;
         // one that still has none is skipped, and the legacy typed 422 answers
@@ -12701,6 +12827,7 @@ async fn proxy_attempts(
                         responses_target: translate_responses,
                         provider: target.provider_name.as_deref(),
                         copilot_client,
+                        gemini_stream: accounting_stream,
                     },
                 ) {
                     attempt_parsed = hub;
@@ -12714,7 +12841,7 @@ async fn proxy_attempts(
                     };
                 }
                 let encoded = if translate_antigravity {
-                    antigravity_translation::request(
+                    antigravity_translation::routed_request(
                         &attempt_parsed,
                         &target.model,
                         attempt_agy_project
@@ -12726,6 +12853,7 @@ async fn proxy_attempts(
                                 mode: signature_cache_mode,
                             }
                         }),
+                        attempt_agy_session,
                     )
                     .and_then(|mut value| {
                         apply_target_payload_rules(
@@ -12788,27 +12916,31 @@ async fn proxy_attempts(
                         &mut attempt_parsed,
                         target.provider_name.as_deref(),
                     );
-                    translation::request_capped(&attempt_parsed, &target.model, budget_output_cap)
-                        .and_then(|mut value| {
-                            kimi_coding::apply_translated_thinking(
-                                &mut value,
-                                kimi_thinking.as_ref(),
-                            );
-                            claude_adaptive_thinking::normalize_attempt_body(
-                                &mut value,
-                                &target.model,
-                                target.provider_name.as_deref(),
-                            );
-                            apply_target_payload_rules(
-                                &mut value,
-                                payload_rules.as_deref(),
-                                target,
-                                Some("claude"),
-                            );
-                            serde_json::to_vec(&value).map_err(|_| ())
-                        })
+                    translation::routed_request(
+                        &attempt_parsed,
+                        &target.model,
+                        budget_output_cap,
+                        target.provider_name.as_deref(),
+                        cache_policy,
+                    )
+                    .and_then(|(mut value, names)| {
+                        anthropic_names = Some(names);
+                        kimi_coding::apply_translated_thinking(&mut value, kimi_thinking.as_ref());
+                        claude_adaptive_thinking::normalize_attempt_body(
+                            &mut value,
+                            &target.model,
+                            target.provider_name.as_deref(),
+                        );
+                        apply_target_payload_rules(
+                            &mut value,
+                            payload_rules.as_deref(),
+                            target,
+                            Some("claude"),
+                        );
+                        serde_json::to_vec(&value).map_err(|_| ())
+                    })
                 } else {
-                    if protocol != ProviderProtocol::Gemini {
+                    if attempt_protocol != ProviderProtocol::Gemini {
                         attempt_parsed["model"] = serde_json::Value::String(target.model.clone());
                     }
                     // Legacy normalizeAttemptBody: the model-keyed thinking and
@@ -12962,9 +13094,10 @@ async fn proxy_attempts(
             }
         };
         if attempt_antigravity {
-            payload = match antigravity_credits_payload(
+            payload = match antigravity_payload(
                 &payload,
                 state.antigravity_credits_mode == AntigravityCreditsMode::Always,
+                attempt_agy_session,
             ) {
                 Ok(payload) => payload,
                 Err(()) => {
@@ -13708,7 +13841,10 @@ async fn proxy_attempts(
             };
             target_url.set_path(&format!("{prefix}/embeddings"));
         }
-        if let (Some(target), Some((_, stream))) = (target, &gemini) {
+        if let (Some(target), Some((_, stream))) = (
+            target.filter(|_| attempt_protocol == ProviderProtocol::Gemini),
+            &gemini,
+        ) {
             let action = if *stream {
                 "streamGenerateContent"
             } else {
@@ -14421,7 +14557,7 @@ async fn proxy_attempts(
             && response.status() == StatusCode::TOO_MANY_REQUESTS
             && resilience::antigravity_credits_retry_eligible(response.error_body());
         if credits_retry {
-            let credits_payload = match antigravity_credits_payload(&payload, true) {
+            let credits_payload = match antigravity_payload(&payload, true, attempt_agy_session) {
                 Ok(payload) => payload,
                 Err(()) => {
                     return error(StatusCode::BAD_REQUEST, "Invalid Antigravity JSON request")
@@ -15052,7 +15188,28 @@ async fn proxy_attempts(
             last_retry_load_guard = load_guard;
             continue;
         }
-        final_translated = translate_anthropic;
+        // Only arm translated, non-streaming client answers, never a failed
+        // attempt, cache hit, internal tool leg, or native passthrough.
+        if !wants_stream
+            && follow_up.is_none()
+            && response.status().is_success()
+            && ((protocol == ProviderProtocol::OpenAi && translate_anthropic)
+                || (protocol == ProviderProtocol::OpenAiResponses && attempt_hub.is_some()))
+        {
+            let presentation = client_usage_buffer::Presentation::new(
+                payload,
+                protocol == ProviderProtocol::OpenAiResponses,
+                translate_anthropic,
+                provider_name,
+            )
+            .configured(state.control_plane.as_ref())
+            .await;
+            if let Ok(mut slot) = answer_hooks.client_usage.lock() {
+                *slot = Some(presentation);
+            }
+        }
+        // Retain only the answering attempt's aliases, after any plugin rewrites.
+        final_anthropic_names = anthropic_names.map(|names| (names, target_model.to_owned()));
         final_antigravity_translated = translate_antigravity;
         final_gemini_translated = translate_gemini;
         final_client = attempt_hub.map(|hub| (client_translator, hub));
@@ -15104,7 +15261,13 @@ async fn proxy_attempts(
     let (protocol, parsed) = match final_client {
         Some((translator, hub)) => {
             if let Ok(mut slot) = answer_hooks.client.lock() {
-                *slot = translator.answer(&parsed);
+                // The Gemini client named the public model in the URL.
+                let source = if translator == client_translation::ClientTranslator::Gemini {
+                    serde_json::json!({"model":model})
+                } else {
+                    parsed
+                };
+                *slot = translator.answer(source, final_provider_name.as_deref());
             }
             (ProviderProtocol::OpenAi, hub)
         }
@@ -15297,7 +15460,7 @@ async fn proxy_attempts(
     let mut passthrough_block = None;
     let response = if guardrail_context.response_guardrails_active()
         && response.status().is_success()
-        && !final_translated
+        && final_anthropic_names.is_none()
         && !final_antigravity_translated
         && !final_gemini_translated
         && !final_responses_translated
@@ -15370,7 +15533,7 @@ async fn proxy_attempts(
         route.and_then(|route| route.public_model_alias.as_deref())
     };
     if final_antigravity_translated && response.status().is_success() {
-        let signature_context = final_signature_context;
+        let mut signature_context = final_signature_context;
         // Cloud Code answers with the names the request sent, often in lower
         // case; the client hears its own.
         let tool_names = antigravity_translation::tool_names(&parsed, &model);
@@ -15465,7 +15628,7 @@ async fn proxy_attempts(
                 bytes.extend_from_slice(&chunk);
             }
             let response = antigravity_translation::response(&bytes, &model, &tool_names)?;
-            response.persist(signature_context.as_ref()).await
+            response.persist(signature_context.as_mut()).await
         };
         let mut value = match tokio::time::timeout(HEADER_TIMEOUT, read).await {
             Ok(Ok(value)) => value,
@@ -15515,7 +15678,7 @@ async fn proxy_attempts(
         };
         // Gemini answers with the names the request sent; the client hears its own.
         let tool_names = gemini_translation::tool_names(&parsed, &model, false);
-        let signature_context = final_signature_context;
+        let mut signature_context = final_signature_context;
         if parsed.get("stream").and_then(serde_json::Value::as_bool) == Some(true) {
             // The translated frames are Chat Completions SSE whose last chunk has the usage,
             // so the usage wrapper settles the reservation on the translated stream.
@@ -15574,9 +15737,13 @@ async fn proxy_attempts(
                 }
                 bytes.extend_from_slice(&chunk);
             }
-            let answer = gemini_translation::response(&bytes, &tool_names)?;
+            let mut answer = gemini_translation::response(&bytes, &tool_names)?;
             // A store failure costs the replay, not the answer.
-            if let Some(context) = signature_context.as_ref() {
+            if let Some(context) = signature_context.as_mut() {
+                context.issue_ids(
+                    std::slice::from_mut(&mut answer.value),
+                    &mut answer.signatures,
+                );
                 let _ = context.store(&answer.signatures).await;
             }
             Ok::<_, ()>(answer.value)
@@ -15720,7 +15887,9 @@ async fn proxy_attempts(
             _ => error(StatusCode::BAD_GATEWAY, "Invalid Responses stream"),
         };
     }
-    if final_translated && response.status().is_success() {
+    if let Some((tool_names, target_model)) =
+        final_anthropic_names.filter(|_| response.status().is_success())
+    {
         let Some(response) = response.into_streaming() else {
             return error(StatusCode::BAD_GATEWAY, "Invalid provider response");
         };
@@ -15748,6 +15917,13 @@ async fn proxy_attempts(
             // The translated frames are Chat Completions SSE ending in a usage chunk
             // (accounted clients must ask for it), so the usage wrapper settles the
             // reservation on the translated stream.
+            let translated = anthropic_stream::translate(
+                response,
+                include_usage,
+                tool_names,
+                chat_output,
+                final_provider_name.unwrap_or_default(),
+            );
             let body = if let Some(accounting) = final_accounting {
                 let context = match accounting.into_context(product_access.as_ref()) {
                     Ok(context) => context,
@@ -15759,18 +15935,17 @@ async fn proxy_attempts(
                     }
                 };
                 usage_stream::forward_source(
-                    Box::pin(anthropic_stream::translate(response, include_usage)),
+                    Box::pin(translated),
                     ProviderProtocol::OpenAi,
                     context,
                     (permit, client_permit),
                     provider_load_guard,
                 )
             } else {
-                let stream =
-                    anthropic_stream::translate(response, include_usage).map(move |chunk| {
-                        let _keep_alive = (&permit, &client_permit, &provider_load_guard);
-                        chunk
-                    });
+                let stream = translated.map(move |chunk| {
+                    let _keep_alive = (&permit, &client_permit, &provider_load_guard);
+                    chunk
+                });
                 Body::from_stream(stream)
             };
             let mut result = (
@@ -15800,7 +15975,26 @@ async fn proxy_attempts(
                 bytes.extend_from_slice(&chunk);
             }
             let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| ())?;
-            translation::response(&value).map_err(|_| ())
+            let mut answer = translation::response_with_tools(&value, &tool_names)?;
+            if value
+                .pointer("/usage/estimated")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+            {
+                if let Ok(mut slot) = answer_hooks.client_usage.lock() {
+                    if let Some(context) = slot.as_mut() {
+                        context.note_estimate();
+                    }
+                }
+            }
+            if let Some(options) = chat_output {
+                options.sanitize(
+                    &mut answer,
+                    final_provider_name.as_deref().unwrap_or(""),
+                    &target_model,
+                );
+            }
+            Ok::<_, ()>(answer)
         };
         return match tokio::time::timeout(HEADER_TIMEOUT, read).await {
             Ok(Ok(mut value)) => {
@@ -17183,6 +17377,7 @@ mod address_tests {
             provider_name: "google".to_owned(),
             model: "gemini-2.5-flash".to_owned(),
             antigravity_project: None,
+            antigravity_session: None,
             antigravity_profile: crate::antigravity_headers::ClientProfile::Cli,
             claude_identity: None,
             rate_limit_scope: resilience::RateLimitScope::Auto,
@@ -17230,6 +17425,9 @@ mod address_tests {
             provider_name: "agy".to_owned(),
             model: "gemini-2.5-pro".to_owned(),
             antigravity_project: Some(Arc::from("relay-project")),
+            antigravity_session: antigravity_translation::AccountSession::derive(Some(
+                "relay-account",
+            )),
             antigravity_profile: crate::antigravity_headers::ClientProfile::Cli,
             claude_identity: None,
             rate_limit_scope: resilience::RateLimitScope::Auto,
@@ -17254,7 +17452,13 @@ mod address_tests {
         assert_eq!(antigravity.summary_model, "gemini-2.5-pro");
         assert_eq!((antigravity.usage.input, antigravity.usage.output), (5, 5));
         assert_eq!(antigravity_requests.load(Ordering::SeqCst), 2);
-        let antigravity_body = antigravity_bodies.lock().unwrap()[1].clone();
+        let bodies = antigravity_bodies.lock().unwrap();
+        assert_eq!(bodies[0]["request"]["sessionId"], "-745282284913086044");
+        let antigravity_body = &bodies[1];
+        assert_eq!(
+            antigravity_body["request"]["sessionId"],
+            "-745282284913086044"
+        );
         assert_eq!(antigravity_body["project"], "relay-project");
         assert_eq!(antigravity_body["model"], "gemini-2.5-pro");
         assert_eq!(
@@ -17286,13 +17490,38 @@ mod address_tests {
     }
 
     #[test]
+    fn antigravity_native_session_prefers_an_explicit_id_and_survives_billing_retry() {
+        let account = antigravity_translation::AccountSession::derive(Some("conn_123"));
+        for (request, expected) in [
+            (serde_json::json!({"sessionId": " native-1 "}), "native-1"),
+            (
+                serde_json::json!({"sessionId": " "}),
+                "-5764421864206458320",
+            ),
+            (serde_json::json!({"sessionId": 12}), "-5764421864206458320"),
+            (serde_json::json!({}), "-5764421864206458320"),
+        ] {
+            let payload = serde_json::to_vec(&serde_json::json!({"request": request})).unwrap();
+            let sent = antigravity_payload(&payload, false, account).unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&sent).unwrap();
+            assert_eq!(body["request"]["sessionId"], expected);
+        }
+        let first = antigravity_payload(br#"{"request":{}}"#, false, None).unwrap();
+        let retry = antigravity_payload(&first, true, None).unwrap();
+        let first: serde_json::Value = serde_json::from_slice(&first).unwrap();
+        let retry: serde_json::Value = serde_json::from_slice(&retry).unwrap();
+        assert!(first["request"]["sessionId"].is_string());
+        assert_eq!(retry["request"]["sessionId"], first["request"]["sessionId"]);
+    }
+
+    #[test]
     fn antigravity_credit_fields_are_owned_by_the_operator_policy() {
         let supplied = br#"{"model":"m","enabledCreditTypes":["CLIENT_VALUE"]}"#;
         let off: serde_json::Value =
-            serde_json::from_slice(&antigravity_credits_payload(supplied, false).unwrap()).unwrap();
+            serde_json::from_slice(&antigravity_payload(supplied, false, None).unwrap()).unwrap();
         assert!(off.get("enabledCreditTypes").is_none());
         let always: serde_json::Value =
-            serde_json::from_slice(&antigravity_credits_payload(supplied, true).unwrap()).unwrap();
+            serde_json::from_slice(&antigravity_payload(supplied, true, None).unwrap()).unwrap();
         assert_eq!(
             always["enabledCreditTypes"],
             serde_json::json!(["GOOGLE_ONE_AI"])

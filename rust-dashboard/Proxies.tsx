@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useCallback, useEffect, useState } from "react";
 import {
   addRustProxyPoolMember,
@@ -18,8 +19,23 @@ import {
   type RustProxySettings,
   type RustProxyStrategy,
 } from "./api/browserClient";
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
+import {
+  Button,
+  DataTable,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextArea,
+  TextInput,
+} from "./components";
 
 type Draft = {
   name: string;
@@ -81,6 +97,7 @@ function setAsideLabel(health: RustProxyHealth | undefined): string {
 }
 
 export default function Proxies() {
+  const { askConfirmation } = useDashboardDialogs();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [busy, setBusy] = useState(false);
@@ -156,8 +173,8 @@ export default function Proxies() {
       await reload();
     }, "Cannot update the proxy");
 
-  const remove = (proxy: RustProxy) => {
-    if (!window.confirm(`Delete the proxy “${proxy.name}” and its pool memberships?`)) return;
+  const remove = async (proxy: RustProxy) => {
+    if (!await askConfirmation(`Delete the proxy “${proxy.name}” and its pool memberships?`)) return;
     void run(async () => {
       await deleteRustProxy(proxy.id, true);
       setNotice("Proxy deleted.");
@@ -206,23 +223,24 @@ export default function Proxies() {
 
   if (!snapshot) {
     return (
-      <main className="p-6">
+      <section className="space-y-4 p-6" aria-labelledby="proxy-page-title">
+        <PageTitle id="proxy-page-title">Outbound proxies</PageTitle>
         {error ? (
-          <p role="alert" className="text-error">
+          <Feedback as="p" role="alert">
             {error}
-          </p>
+          </Feedback>
         ) : (
-          "Loading proxies…"
+          <LoadingStatus>Loading proxies…</LoadingStatus>
         )}
-      </main>
+      </section>
     );
   }
   const names = new Map(snapshot.proxies.map((proxy) => [proxy.id, proxy.name]));
   return (
-    <main className="space-y-6 p-4 md:p-6" id="main-content">
+    <section className="space-y-6 p-4 md:p-6" aria-labelledby="proxy-page-title">
       <header>
-        <h1 className="text-2xl font-semibold">Outbound proxies</h1>
-        <p className="mt-1 max-w-3xl text-sm text-text-muted">
+        <PageTitle id="proxy-page-title">Outbound proxies</PageTitle>
+        <p className="mt-1 max-w-3xl text-sm text-ink-muted">
           Send upstream provider traffic through HTTP, HTTPS or SOCKS5 proxies. An account uses its
           own pool first, then its provider&apos;s pool, then the global pool; a pool rotates
           round-robin, at random or sticky. When every proxy of an assigned pool is dead the account
@@ -230,205 +248,191 @@ export default function Proxies() {
         </p>
       </header>
       {error && (
-        <p role="alert" className="rounded border border-error/30 p-3 text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && (
-        <p role="status" className="rounded border border-success/30 p-3 text-success">
+        <Feedback as="p" tone="success" role="status">
           {notice}
-        </p>
+        </Feedback>
       )}
 
-      <section className="space-y-3 rounded-xl border border-border bg-surface/50 p-4">
-        <h2 className="font-semibold">Instance</h2>
+      <Surface as="section" className="space-y-3 p-4">
+        <SectionTitle>Instance</SectionTitle>
         <p className="text-sm">
           Proxying is <strong>{snapshot.settings.enabled ? "on" : "off"}</strong>.
         </p>
-        <label className="block text-sm">
+        <FieldLabel className="block text-sm">
           Accounts that always go direct (one id per line)
-          <textarea
-            className={inputClass}
+          <TextArea
             rows={3}
             value={directAccounts}
             onChange={(event) => setDirectAccounts(event.target.value)}
           />
-        </label>
+        </FieldLabel>
         <div className="flex gap-2">
-          <button
+          <Button
             type="button"
-            className="rounded bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
             disabled={busy}
             onClick={() => void saveSettings(snapshot.settings.enabled)}
           >
             Save
-          </button>
-          <button
+          </Button>
+          <Button variant="secondary"
             type="button"
-            className="rounded border border-border px-4 py-2 text-sm disabled:opacity-50"
             disabled={busy}
             onClick={() => void saveSettings(!snapshot.settings.enabled)}
           >
             {snapshot.settings.enabled ? "Turn proxying off" : "Turn proxying on"}
-          </button>
+          </Button>
         </div>
-      </section>
+      </Surface>
 
-      <section className="space-y-4 rounded-xl border border-border bg-surface/50 p-4">
-        <h2 className="font-semibold">Add a proxy</h2>
+      <Surface as="section" className="space-y-4 p-4">
+        <SectionTitle>Add a proxy</SectionTitle>
         <div className="grid gap-3 md:grid-cols-4">
-          <label className="text-sm">
+          <FieldLabel className="text-sm">
             Name
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.name}
               onChange={(event) => setDraft({ ...draft, name: event.target.value })}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Type
-            <select
-              className={inputClass}
+            <SelectField
               value={draft.type}
               onChange={(event) => setDraft({ ...draft, type: event.target.value })}
             >
               <option value="http">HTTP</option>
               <option value="https">HTTPS</option>
               <option value="socks5">SOCKS5</option>
-            </select>
-          </label>
-          <label className="text-sm">
+            </SelectField>
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Host
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.host}
               onChange={(event) => setDraft({ ...draft, host: event.target.value })}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Port
-            <input
-              className={inputClass}
+            <TextInput
               inputMode="numeric"
               value={draft.port}
               onChange={(event) => setDraft({ ...draft, port: event.target.value })}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Username
-            <input
-              className={inputClass}
+            <TextInput
               autoComplete="off"
               value={draft.username}
               onChange={(event) => setDraft({ ...draft, username: event.target.value })}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Password
-            <input
-              className={inputClass}
+            <TextInput
               type="password"
               autoComplete="off"
               value={draft.password}
               onChange={(event) => setDraft({ ...draft, password: event.target.value })}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Address family
-            <select
-              className={inputClass}
+            <SelectField
               value={draft.family}
               onChange={(event) => setDraft({ ...draft, family: event.target.value })}
             >
               <option value="auto">Automatic</option>
               <option value="ipv4">IPv4 only</option>
               <option value="ipv6">IPv6 only</option>
-            </select>
-          </label>
+            </SelectField>
+          </FieldLabel>
         </div>
-        <button
+        <Button
           type="button"
-          className="rounded bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           disabled={busy}
           onClick={() => void create()}
         >
           Add proxy
-        </button>
-      </section>
+        </Button>
+      </Surface>
 
       <section className="space-y-3">
-        <h2 className="font-semibold">Proxies</h2>
+        <SectionTitle>Proxies</SectionTitle>
         {snapshot.proxies.length === 0 ? (
-          <p className="text-sm text-text-muted">No proxies yet.</p>
+          <p className="text-sm text-ink-muted">No proxies yet.</p>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted/40 text-xs uppercase text-text-muted">
-                <tr>
-                  <th className="px-3 py-2">Name</th>
-                  <th className="px-3 py-2">Address</th>
-                  <th className="px-3 py-2">Auth</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Pools</th>
-                  <th className="px-3 py-2">Health (24 h)</th>
-                  <th className="px-3 py-2">Set aside</th>
-                  <th className="px-3 py-2" />
-                </tr>
-              </thead>
+          <div className="overflow-x-auto rounded-xl border border-elevation-base-border">
+            <DataTable className="w-full text-left text-sm">
+              <TableHeader className="bg-muted/40 text-xs uppercase text-ink-muted">
+                <TableRow>
+                  <TableHeading className="px-3 py-2">Name</TableHeading>
+                  <TableHeading className="px-3 py-2">Address</TableHeading>
+                  <TableHeading className="px-3 py-2">Auth</TableHeading>
+                  <TableHeading className="px-3 py-2">Status</TableHeading>
+                  <TableHeading className="px-3 py-2">Pools</TableHeading>
+                  <TableHeading className="px-3 py-2">Health (24 h)</TableHeading>
+                  <TableHeading className="px-3 py-2">Set aside</TableHeading>
+                  <TableHeading className="px-3 py-2" />
+                </TableRow>
+              </TableHeader>
               <tbody>
                 {snapshot.proxies.map((proxy) => (
-                  <tr key={proxy.id} className="border-t border-border">
-                    <td className="px-3 py-2">{proxy.name}</td>
-                    <td className="px-3 py-2">
+                  <TableRow key={proxy.id} className="border-t border-elevation-base-border">
+                    <TableCell className="px-3 py-2">{proxy.name}</TableCell>
+                    <TableCell className="px-3 py-2">
                       <code>
                         {proxy.type}://{proxy.host}:{proxy.port}
                       </code>
                       {proxy.family !== "auto" && ` (${proxy.family})`}
-                    </td>
-                    <td className="px-3 py-2">{proxy.username ? "yes" : "none"}</td>
-                    <td className="px-3 py-2">{proxy.status}</td>
-                    <td className="px-3 py-2">
+                    </TableCell>
+                    <TableCell className="px-3 py-2">{proxy.username ? "yes" : "none"}</TableCell>
+                    <TableCell className="px-3 py-2">{proxy.status}</TableCell>
+                    <TableCell className="px-3 py-2">
                       {snapshot.assignments.filter((entry) => entry.proxyId === proxy.id).length}
-                    </td>
-                    <td className="px-3 py-2">
+                    </TableCell>
+                    <TableCell className="px-3 py-2">
                       {healthLabel(snapshot.health.find((entry) => entry.proxyId === proxy.id))}
-                    </td>
-                    <td className="px-3 py-2">
+                    </TableCell>
+                    <TableCell className="px-3 py-2">
                       {setAsideLabel(snapshot.health.find((entry) => entry.proxyId === proxy.id))}
-                    </td>
-                    <td className="space-x-3 px-3 py-2 text-right">
-                      <button
+                    </TableCell>
+                    <TableCell className="space-x-3 px-3 py-2 text-right">
+                      <Button variant="secondary"
                         type="button"
-                        className="disabled:opacity-50"
                         disabled={busy}
                         onClick={() => void toggle(proxy)}
                       >
                         {proxy.status === "active" ? "Deactivate" : "Activate"}
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="danger"
                         type="button"
-                        className="text-error disabled:opacity-50"
                         disabled={busy}
                         onClick={() => remove(proxy)}
                       >
                         Delete
-                      </button>
-                    </td>
-                  </tr>
+                      </Button>
+                    </TableCell>
+                  </TableRow>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         )}
       </section>
 
-      <section className="space-y-4 rounded-xl border border-border bg-surface/50 p-4">
-        <h2 className="font-semibold">Pools</h2>
+      <Surface as="section" className="space-y-4 p-4">
+        <SectionTitle>Pools</SectionTitle>
         <div className="grid gap-3 md:grid-cols-4">
-          <label className="text-sm">
+          <FieldLabel className="text-sm">
             Scope
-            <select
-              className={inputClass}
+            <SelectField
               value={scope}
               onChange={(event) => setScope(event.target.value as RustProxyScope)}
             >
@@ -437,22 +441,20 @@ export default function Proxies() {
                   {scopeLabels[value]}
                 </option>
               ))}
-            </select>
-          </label>
+            </SelectField>
+          </FieldLabel>
           {scope !== "global" && (
-            <label className="text-sm">
+            <FieldLabel className="text-sm">
               {scope === "account" ? "Account id" : scope === "provider" ? "Provider" : "Combo id"}
-              <input
-                className={inputClass}
+              <TextInput
                 value={scopeId}
                 onChange={(event) => setScopeId(event.target.value)}
               />
-            </label>
+            </FieldLabel>
           )}
-          <label className="text-sm">
+          <FieldLabel className="text-sm">
             Proxy
-            <select
-              className={inputClass}
+            <SelectField
               value={memberId}
               onChange={(event) => setMemberId(event.target.value)}
             >
@@ -462,22 +464,20 @@ export default function Proxies() {
                   {proxy.name}
                 </option>
               ))}
-            </select>
-          </label>
+            </SelectField>
+          </FieldLabel>
           <div className="flex items-end">
-            <button
+            <Button
               type="button"
-              className="rounded bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
               disabled={busy}
               onClick={() => void addMember()}
             >
               Add to pool
-            </button>
+            </Button>
           </div>
-          <label className="text-sm">
+          <FieldLabel className="text-sm">
             Rotation
-            <select
-              className={inputClass}
+            <SelectField
               value={strategy}
               onChange={(event) => setStrategy(event.target.value as RustProxyStrategy)}
             >
@@ -485,32 +485,30 @@ export default function Proxies() {
               <option value="random">Random</option>
               <option value="sticky">Sticky</option>
               <option value="latency">Lowest latency (first member until measured)</option>
-            </select>
-          </label>
+            </SelectField>
+          </FieldLabel>
           {strategy === "sticky" && (
-            <label className="text-sm">
+            <FieldLabel className="text-sm">
               Sticky window (minutes)
-              <input
-                className={inputClass}
+              <TextInput
                 inputMode="numeric"
                 value={stickyMinutes}
                 onChange={(event) => setStickyMinutes(event.target.value)}
               />
-            </label>
+            </FieldLabel>
           )}
           <div className="flex items-end">
-            <button
+            <Button variant="secondary"
               type="button"
-              className="rounded border border-border px-4 py-2 text-sm disabled:opacity-50"
               disabled={busy}
               onClick={() => void saveStrategy()}
             >
               Save rotation
-            </button>
+            </Button>
           </div>
         </div>
         {snapshot.assignments.length === 0 ? (
-          <p className="text-sm text-text-muted">No pools yet.</p>
+          <p className="text-sm text-ink-muted">No pools yet.</p>
         ) : (
           <ul className="space-y-1 text-sm">
             {snapshot.assignments.map((assignment) => (
@@ -520,19 +518,18 @@ export default function Proxies() {
                   {assignment.scopeId ? ` ${assignment.scopeId}` : ""} #{assignment.position + 1}:{" "}
                   {names.get(assignment.proxyId) ?? assignment.proxyId}
                 </span>
-                <button
+                <Button variant="danger"
                   type="button"
-                  className="text-error disabled:opacity-50"
                   disabled={busy}
                   onClick={() => void removeMember(assignment)}
                 >
                   Remove
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
         )}
-      </section>
-    </main>
+      </Surface>
+    </section>
   );
 }

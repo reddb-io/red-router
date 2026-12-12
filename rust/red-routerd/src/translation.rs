@@ -15,23 +15,19 @@
 //! - `stream: false` is left out of the Messages body (the legacy writes it).
 //! - `parallel_tool_calls: false` becomes `disable_parallel_tool_use` on the
 //!   tool choice; the legacy drops the field.
-//! - The legacy `proxy_` tool-name prefix and its answer-side map are not
-//!   applied: tool names reach the upstream unchanged, as the legacy does with
-//!   `_disableToolPrefix`. The oracle keeps the prefixed rows (`prefixed`),
-//!   which no test replays yet.
 //! - `prompt_tokens` includes the cache-creation tokens, as the native
 //!   accounting requires (`accounting::ChatUsage` refuses details larger than
 //!   the prompt). The legacy leaves them out of `prompt_tokens` and reports
 //!   them in `prompt_tokens_details.cache_creation_tokens` only.
-//! - The cache marker of the system block and the last tool always carries
-//!   `ttl: "1h"`; the legacy omits the ttl for the Vertex providers, which this
-//!   module cannot see.
 //! - Strings built from JSON (the JSON-schema instruction, an unpaired tool
 //!   result) use sorted keys, as `serde_json::Value` does.
+use crate::openai_content::{CacheControlMode, CachePolicy};
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::sync::LazyLock;
+
+pub(crate) mod chat_output;
 
 /// Legacy `DEFAULT_MAX_TOKENS`: the `max_tokens` sent when the client sets
 /// no limit.
@@ -630,7 +626,11 @@ fn text_block(text: &Value) -> Value {
 }
 
 /// Legacy `getContentBlocksFromMessage`.
-fn content_blocks(message: &Map<String, Value>, thinking_enabled: bool) -> Vec<Value> {
+fn content_blocks(
+    message: &Map<String, Value>,
+    thinking_enabled: bool,
+    tool_prefix: &str,
+) -> Vec<Value> {
     let mut blocks = Vec::new();
     let role = message.get("role").and_then(Value::as_str);
     let content = message.get("content");
@@ -744,7 +744,7 @@ fn content_blocks(message: &Map<String, Value>, thinking_enabled: bool) -> Vec<V
                     blocks.push(json!({
                         "type":"tool_use",
                         "id":sanitize_tool_id(call.get("id")),
-                        "name":name,
+                        "name":format!("{tool_prefix}{name}"),
                         "input":parse_tool_input(call.pointer("/function/arguments")),
                     }));
                 }
@@ -871,7 +871,11 @@ fn enforce_tool_result_adjacency(messages: Vec<Value>) -> Vec<Value> {
 
 /// The Claude messages of the non-system turns, with the legacy merge rules:
 /// a tool result gets its own user message and a tool use closes its turn.
-fn claude_messages(source: &[&Map<String, Value>], thinking_enabled: bool) -> Vec<Value> {
+fn claude_messages(
+    source: &[&Map<String, Value>],
+    thinking_enabled: bool,
+    tool_prefix: &str,
+) -> Vec<Value> {
     fn flush(messages: &mut Vec<Value>, role: Option<&str>, parts: &mut Vec<Value>) {
         if let Some(role) = role.filter(|_| !parts.is_empty()) {
             messages.push(json!({"role":role,"content":std::mem::take(parts)}));
@@ -885,7 +889,7 @@ fn claude_messages(source: &[&Map<String, Value>], thinking_enabled: bool) -> Ve
             Some("user" | "tool") => "user",
             _ => "assistant",
         };
-        let blocks = content_blocks(message, thinking_enabled);
+        let blocks = content_blocks(message, thinking_enabled, tool_prefix);
         let has_tool_use = blocks.iter().any(|block| is_type(block, "tool_use"));
         if blocks.iter().any(|block| is_type(block, "tool_result")) {
             let (results, others): (Vec<Value>, Vec<Value>) = blocks
@@ -990,9 +994,43 @@ fn normalize_tool_input_schema(schema: Value) -> Value {
     Value::Object(result)
 }
 
+/// The reverse mapping belongs to one upstream attempt. Only declarations
+/// establish aliases, never history blocks or a name guessed from its prefix.
+#[derive(Default)]
+pub(crate) struct ToolNames {
+    exact: HashMap<String, String>,
+    folded: HashMap<String, String>,
+}
+
+impl ToolNames {
+    pub(crate) fn stream_name(&self, upstream: &str) -> Option<&str> {
+        self.exact.get(upstream).map(String::as_str)
+    }
+
+    /// Legacy `caseInsensitiveToolNameLookup`: exact first, then the first
+    /// declaration in insertion order when an upstream changes the casing.
+    fn whole_name<'a>(&'a self, upstream: &'a str) -> &'a str {
+        if self.exact.is_empty() {
+            return upstream;
+        }
+        self.stream_name(upstream)
+            .or_else(|| {
+                self.folded
+                    .get(&upstream.to_lowercase())
+                    .map(String::as_str)
+            })
+            .unwrap_or(upstream)
+    }
+}
+
 /// The Claude tool declarations: the function wrapper is optional, a missing
 /// schema gets the empty object schema and unnamed tools are dropped.
-fn claude_tools(tools: &[Value]) -> Vec<Value> {
+fn claude_tools(
+    tools: &[Value],
+    tool_prefix: &str,
+    names: &mut ToolNames,
+    vertex: bool,
+) -> Vec<Value> {
     let mut converted: Vec<Value> = tools
         .iter()
         .filter_map(|tool| {
@@ -1003,6 +1041,14 @@ fn claude_tools(tools: &[Value]) -> Vec<Value> {
             let name = data.get("name").and_then(Value::as_str)?.trim();
             if name.is_empty() {
                 return None;
+            }
+            let upstream = format!("{tool_prefix}{name}");
+            if !tool_prefix.is_empty() {
+                names.exact.insert(upstream.clone(), name.to_owned());
+                names
+                    .folded
+                    .entry(upstream.to_lowercase())
+                    .or_insert_with(|| name.to_owned());
             }
             let mut schema = data
                 .get("parameters")
@@ -1021,14 +1067,14 @@ fn claude_tools(tools: &[Value]) -> Vec<Value> {
                 .cloned()
                 .unwrap_or_else(|| json!(""));
             Some(json!({
-                "name":name,
+                "name":upstream,
                 "description":description,
                 "input_schema":normalize_tool_input_schema(schema),
             }))
         })
         .collect();
     if let Some(last) = converted.last_mut() {
-        last["cache_control"] = json!({"type":"ephemeral","ttl":"1h"});
+        last["cache_control"] = default_cache_marker(vertex);
     }
     converted
 }
@@ -1066,18 +1112,135 @@ fn claude_tool_choice(choice: &Value) -> Value {
 
 // ---------------------------------------------------------------- request
 
+/// Legacy `createDefaultClaudeCacheControl`: the default five-minute
+/// lifetime is implicit on Vertex, even on models that accept an hour.
+fn default_cache_marker(vertex: bool) -> Value {
+    if vertex {
+        json!({"type":"ephemeral"})
+    } else {
+        json!({"type":"ephemeral","ttl":"1h"})
+    }
+}
+
+fn has_cache_marker(body: &Value) -> bool {
+    let marked = |block: &Value| block.get("cache_control").is_some_and(truthy);
+    ["system", "tools"].iter().any(|key| {
+        body[*key]
+            .as_array()
+            .is_some_and(|blocks| blocks.iter().any(marked))
+    }) || body["messages"].as_array().is_some_and(|messages| {
+        messages
+            .iter()
+            .any(|message| message_blocks(message).iter().any(marked))
+    })
+}
+
+/// Cache pass of `prepareClaudeRequest`, after the chat translator has
+/// assembled the actual turns. Never run this over native Messages passthrough.
+fn prepare_cache(body: &mut Value, provider: &str, policy: CachePolicy) {
+    let preserve = match policy.mode {
+        CacheControlMode::Always => true,
+        CacheControlMode::Never => false,
+        // All named Claude-format targets qualify for the client policy.
+        // CachePolicy::preserves is specifically for the OpenAI wire format.
+        CacheControlMode::Auto => policy.claude_code_client,
+    };
+    if preserve && has_cache_marker(body) {
+        return;
+    }
+    let vertex = crate::vertex::is_vertex(Some(provider));
+    let supported = vertex || provider == "claude" || provider.starts_with("anthropic-compatible-");
+    let clear = |block: &mut Value| {
+        if let Some(fields) = block.as_object_mut() {
+            fields.remove("cache_control");
+        }
+    };
+    for key in ["system", "tools"] {
+        if let Some(blocks) = body.get_mut(key).and_then(Value::as_array_mut) {
+            let mut marked = false;
+            for block in blocks.iter_mut().rev() {
+                let deferred = key == "tools" && block.get("defer_loading").is_some_and(truthy);
+                if supported && !marked && !deferred && block.is_object() {
+                    block["cache_control"] = default_cache_marker(vertex);
+                    marked = true;
+                } else {
+                    clear(block);
+                }
+            }
+        }
+    }
+    // A reverse pass needs no index vector, even for long conversations.
+    let mut users = 0;
+    let mut assistant_marked = false;
+    if let Some(messages) = body.get_mut("messages").and_then(Value::as_array_mut) {
+        for message in messages.iter_mut().rev() {
+            let assistant = message["role"] == "assistant";
+            if !assistant {
+                users += 1;
+            }
+            let Some(blocks) = message.get_mut("content").and_then(Value::as_array_mut) else {
+                continue;
+            };
+            blocks.iter_mut().for_each(clear);
+            if supported
+                && (if assistant {
+                    !assistant_marked
+                } else {
+                    users == 2
+                })
+            {
+                if let Some(last) = blocks.last_mut().filter(|block| block.is_object()) {
+                    last["cache_control"] = json!({"type":"ephemeral"});
+                    assistant_marked |= assistant;
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn routed_request(
+    input: &Value,
+    model: &str,
+    output_cap: Option<u64>,
+    provider: Option<&str>,
+    policy: CachePolicy,
+) -> Result<(Value, ToolNames), ()> {
+    // Explicit URL-only routes and the native anthropic alias use Claude defaults.
+    let provider = match provider {
+        None | Some("" | "anthropic") => "claude",
+        Some(provider) => provider,
+    };
+    let (mut body, names) = translate_request(
+        input,
+        model,
+        output_cap,
+        crate::vertex::is_vertex(Some(provider)),
+    )?;
+    prepare_cache(&mut body, provider, policy);
+    Ok((body, names))
+}
+
 pub(crate) fn request(input: &Value, model: &str) -> Result<Value, ()> {
-    request_capped(input, model, None)
+    request_capped(input, model, None).map(|(body, _)| body)
+}
+
+fn request_capped(
+    input: &Value,
+    model: &str,
+    output_cap: Option<u64>,
+) -> Result<(Value, ToolNames), ()> {
+    translate_request(input, model, output_cap, false)
 }
 
 /// The Anthropic Messages body of an OpenAI chat request, as the legacy
 /// `openaiToClaudeRequest` builds it. `output_cap` is the model's output cap
 /// when one is known: `max_tokens` and the thinking budget fit within it.
-pub(crate) fn request_capped(
+fn translate_request(
     input: &Value,
     model: &str,
     output_cap: Option<u64>,
-) -> Result<Value, ()> {
+    vertex: bool,
+) -> Result<(Value, ToolNames), ()> {
     let body = input.as_object().ok_or(())?;
     // The legacy chat handler refuses these before any translation.
     let source = body.get("messages").and_then(Value::as_array).ok_or(())?;
@@ -1155,11 +1318,21 @@ pub(crate) fn request_capped(
         .copied()
         .filter(|message| !is_system(message))
         .collect();
-    let mut messages = claude_messages(&turns, thinking_enabled);
+    let tool_prefix = if body.get("_disableToolPrefix") == Some(&Value::Bool(true)) {
+        ""
+    } else {
+        "proxy_"
+    };
+    let mut messages = claude_messages(&turns, thinking_enabled, tool_prefix);
 
+    let mut names = ToolNames::default();
     if let Some(tools) = body.get("tools").and_then(Value::as_array) {
-        result.insert("tools".to_owned(), Value::Array(claude_tools(tools)));
+        result.insert(
+            "tools".to_owned(),
+            Value::Array(claude_tools(tools, tool_prefix, &mut names, vertex)),
+        );
     }
+    // The legacy leaves a forced tool_choice name unprefixed.
     let mut tool_choice = truthy_field(body, "tool_choice").map(claude_tool_choice);
     // Not in the legacy, which drops `parallel_tool_calls`.
     if body.get("parallel_tool_calls") == Some(&Value::Bool(false)) {
@@ -1207,7 +1380,7 @@ pub(crate) fn request_capped(
         let block = json!({
             "type":"text",
             "text":system_parts.join("\n"),
-            "cache_control":{"type":"ephemeral","ttl":"1h"},
+            "cache_control":default_cache_marker(vertex),
         });
         let mut system = match body_system {
             Some(Value::Array(blocks)) => blocks.clone(),
@@ -1231,7 +1404,7 @@ pub(crate) fn request_capped(
         messages.push(json!({"role":"user","content":[{"type":"text","text":"."}]}));
     }
     result.insert("messages".to_owned(), Value::Array(messages));
-    Ok(Value::Object(result))
+    Ok((Value::Object(result), names))
 }
 
 // ---------------------------------------------------------------- answers
@@ -1349,7 +1522,7 @@ fn now() -> std::time::Duration {
 /// The Chat Completions form of a whole Anthropic answer: text blocks join
 /// into the content, thinking blocks into `reasoning_content`, tool uses
 /// become tool calls and any other block is left out.
-pub(crate) fn response(input: &Value) -> Result<Value, ()> {
+pub(crate) fn response_with_tools(input: &Value, names: &ToolNames) -> Result<Value, ()> {
     let root = input.as_object().ok_or(())?;
     let blocks = message_blocks(input);
     let stop_reason = root.get("stop_reason").filter(|reason| !reason.is_null());
@@ -1377,7 +1550,7 @@ pub(crate) fn response(input: &Value) -> Result<Value, ()> {
                 calls.push(json!({
                     "id":id,
                     "type":"function",
-                    "function":{"name":field("name").unwrap_or(""),"arguments":arguments},
+                    "function":{"name":names.whole_name(field("name").unwrap_or("")),"arguments":arguments},
                 }));
             }
             _ => {}
@@ -1409,6 +1582,12 @@ pub(crate) fn response(input: &Value) -> Result<Value, ()> {
         result["usage"] = usage.chat();
     }
     Ok(result)
+}
+
+/// Stateless translator previews and tool-free fusion panels have no
+/// request-side aliases to restore.
+pub(crate) fn response(input: &Value) -> Result<Value, ()> {
+    response_with_tools(input, &ToolNames::default())
 }
 
 /// The legacy usage of an oracle case in the native reading: the cache
@@ -1447,13 +1626,88 @@ mod tests {
             if expected["stream"] == false {
                 expected.as_object_mut().unwrap().remove("stream");
             }
-            let translated = request_capped(
+            let mut body = case["body"].clone();
+            body["_disableToolPrefix"] = json!(true);
+            let (translated, names) =
+                request_capped(&body, case["model"].as_str().unwrap(), case["cap"].as_u64())
+                    .unwrap();
+            assert_eq!(translated, expected, "{name}");
+            assert!(names.exact.is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn prefixed_tools_and_name_maps_follow_the_legacy_translator() {
+        let oracle = oracle();
+        let mut count = 0;
+        for case in oracle["requests"].as_array().unwrap() {
+            let Some(prefixed) = case.get("prefixed") else {
+                continue;
+            };
+            let name = case["name"].as_str().unwrap();
+            let mut expected = prefixed["out"].clone();
+            if expected["stream"] == false {
+                expected.as_object_mut().unwrap().remove("stream");
+            }
+            let (translated, names) = request_capped(
                 &case["body"],
                 case["model"].as_str().unwrap(),
                 case["cap"].as_u64(),
-            );
-            assert_eq!(translated, Ok(expected), "{name}");
+            )
+            .unwrap();
+            assert_eq!(translated, expected, "{name}");
+            let aliases = (!names.exact.is_empty()).then_some(names.exact);
+            assert_eq!(json!(aliases), prefixed["tool_name_map"], "{name}");
+            count += 1;
         }
+        assert!(count >= 48);
+    }
+
+    #[test]
+    fn routed_cache_markers_follow_prepare_claude_request() {
+        let oracle = oracle();
+        let cases = oracle["prepared"].as_array().unwrap();
+        assert!(cases.len() >= 19);
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let mut expected = case["out"].clone();
+            if expected["stream"] == false {
+                expected.as_object_mut().unwrap().remove("stream");
+            }
+            let policy = CachePolicy {
+                mode: serde_json::from_value(case["mode"].clone()).unwrap(),
+                claude_code_client: case["cli"].as_bool().unwrap(),
+            };
+            let (translated, _) = routed_request(
+                &case["body"],
+                case["model"].as_str().unwrap(),
+                None,
+                case["provider"].as_str(),
+                policy,
+            )
+            .unwrap();
+            assert_eq!(translated, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn only_declared_tools_are_restored_and_exact_names_win_over_case_folding() {
+        let input = json!({
+            "messages":[
+                {"role":"user","content":"hello"},
+                {"role":"assistant","content":[{"type":"tool_use","id":"old","name":"proxy_Native","input":{}}]}
+            ],
+            "tools":[{"name":"Read"},{"name":"read"},{"name":"proxy_Edit"}]
+        });
+        let (body, names) = request_capped(&input, "target", None).unwrap();
+        assert_eq!(body["messages"][1]["content"][0]["name"], "proxy_Native");
+        assert_eq!(body["tools"][2]["name"], "proxy_proxy_Edit");
+        assert_eq!(names.whole_name("proxy_read"), "read");
+        assert_eq!(names.whole_name("PROXY_READ"), "Read");
+        assert_eq!(names.whole_name("proxy_Native"), "proxy_Native");
+        assert_eq!(names.whole_name("proxy_proxy_Edit"), "proxy_Edit");
+        assert_eq!(names.stream_name("proxy_Read"), Some("Read"));
+        assert_eq!(names.stream_name("PROXY_READ"), None);
     }
 
     #[test]
@@ -1468,6 +1722,13 @@ mod tests {
                 expected["usage"] = native_usage(usage);
             }
             let mut translated = response(&case["body"]).unwrap();
+            if let Some(chat) = case.get("chat") {
+                chat_output::oracle_options(chat).sanitize(
+                    &mut translated,
+                    chat["provider"].as_str().unwrap(),
+                    chat["model"].as_str().unwrap(),
+                );
+            }
             translated.as_object_mut().unwrap().remove("created");
             // The arguments are the same JSON; the key order is not compared.
             for side in [&mut translated, &mut expected] {
@@ -1512,7 +1773,7 @@ mod tests {
         let plain = json!({"model":"alias","messages":[{"role":"user","content":"hello"}]});
         assert_eq!(request(&plain, "target").unwrap()["max_tokens"], 64_000);
         assert_eq!(
-            request_capped(&plain, "target", Some(32_000)).unwrap()["max_tokens"],
+            request_capped(&plain, "target", Some(32_000)).unwrap().0["max_tokens"],
             32_000
         );
         let mut limited = plain.clone();
@@ -1522,7 +1783,7 @@ mod tests {
             json!([{"type":"function","function":{"name":"f","parameters":{"type":"object"}}}]);
         assert_eq!(request(&limited, "target").unwrap()["max_tokens"], 32_000);
         assert_eq!(
-            request_capped(&limited, "target", Some(8_192)).unwrap()["max_tokens"],
+            request_capped(&limited, "target", Some(8_192)).unwrap().0["max_tokens"],
             8_192
         );
     }

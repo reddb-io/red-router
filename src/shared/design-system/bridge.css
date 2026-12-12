@@ -1,6 +1,5 @@
-/* RedRouter's temporary React token adapter. Canonical values live in vendor/.
-   Keep the existing token API and white-label overrides while adopting the DS.
-   This is foundation adoption, not a claim that the Svelte Kits run in React. */
+/* Compatibility variables for historical Next.js screens and white-label overrides.
+   The Rust SPA imports the Application theme and Kit sources directly. */
 :root,
 .dark {
   --color-primary: var(--reddb-color-primary);

@@ -1,13 +1,13 @@
 //! The memory store (legacy `src/lib/memory/store.ts` over the `memories`
 //! table) and its management routes (legacy `src/app/api/memory/route.ts`,
 //! `.../memory/[id]/route.ts` and `src/app/api/settings/memory/route.ts`),
-//! on the SQLite store like the request log.
+//! on SQLite, PostgreSQL and remote RedDB.
 //!
 //! A memory belongs to a client key (`api_key_id`, the legacy key id the key
 //! importer keeps). Writing a memory with the key's existing `key` updates
 //! the newest such row (legacy `createMemory` upsert), merging its metadata.
-//! Timestamps stay ISO 8601 text like the legacy rows, and a full-text index
-//! (`redrouter_memory_fts`, FTS5 over content and key) follows every write.
+//! Timestamps stay ISO 8601 text like the legacy rows. SQLite additionally
+//! maintains a full-text index (`redrouter_memory_fts`, FTS5 over content and key).
 //! Memories older than the legacy `memoryEntries` retention (180 days) are
 //! deleted by the legacy cleanup schedule.
 //!
@@ -20,11 +20,13 @@
 //! update could not bind a date) and the hit-rate counters of the legacy
 //! in-process cache are always zero.
 use super::*;
+use crate::storage::Database;
+use crate::usage_store::UsageRow;
 use serde_json::{Map, Value};
-use sqlx::any::AnyRow;
 use sqlx::AnyPool;
 
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_memories (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, api_key_id TEXT NOT NULL, session_id TEXT, type TEXT NOT NULL, key TEXT, content TEXT NOT NULL, metadata TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT, access_count BIGINT NOT NULL DEFAULT 0, last_accessed_at TEXT)";
+pub(crate) const CREATE_PORTABLE: &str = "CREATE TABLE IF NOT EXISTS redrouter_memories (id TEXT PRIMARY KEY, api_key_id TEXT NOT NULL, session_id TEXT, type TEXT NOT NULL, key TEXT, content TEXT NOT NULL, metadata TEXT, category TEXT, content_tokens BIGINT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT, access_count BIGINT NOT NULL DEFAULT 0, last_accessed_at TEXT)";
 pub(crate) const CREATE_KEY_INDEX: &str =
     "CREATE INDEX IF NOT EXISTS redrouter_memories_key ON redrouter_memories (api_key_id, key)";
 pub(crate) const CREATE_CREATED_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_memories_created ON redrouter_memories (api_key_id, created_at)";
@@ -128,21 +130,63 @@ impl Memory {
     }
 }
 
-fn read_row(row: &AnyRow) -> Result<Memory, &'static str> {
+/// The SQLite FTS and vector callers still pass their SQL pool. Admin
+/// routes use the same CRUD implementation on the configured database.
+pub(crate) trait MemoryStore: Sync {
+    fn memory_session(
+        &self,
+    ) -> impl std::future::Future<Output = Result<UsageSession, &'static str>> + Send;
+    fn sqlite_pool(&self) -> Option<&AnyPool>;
+}
+
+impl MemoryStore for Database {
+    async fn memory_session(&self) -> Result<UsageSession, &'static str> {
+        UsageSession::read(self).await
+    }
+
+    fn sqlite_pool(&self) -> Option<&AnyPool> {
+        self.sql_pool().and_then(MemoryStore::sqlite_pool)
+    }
+}
+
+impl MemoryStore for AnyPool {
+    async fn memory_session(&self) -> Result<UsageSession, &'static str> {
+        UsageSession::read(&Database::Sql(self.clone())).await
+    }
+
+    fn sqlite_pool(&self) -> Option<&AnyPool> {
+        (self.connect_options().database_url.scheme() == "sqlite").then_some(self)
+    }
+}
+
+// Keep portable predicates and token accounting independent of SQLite's
+// json_extract and LENGTH semantics. Write both projections with the row.
+fn category(metadata: Option<&str>) -> Option<String> {
+    parse_metadata(metadata)
+        .get("category")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+fn content_tokens(content: &str) -> i64 {
+    content.chars().count().div_ceil(4) as i64
+}
+
+fn read_row(row: &UsageRow) -> Result<Memory, &'static str> {
     let invalid = |_| "cannot read memory";
     Ok(Memory {
-        id: row.try_get("id").map_err(invalid)?,
-        api_key_id: row.try_get("api_key_id").map_err(invalid)?,
-        session_id: row.try_get("session_id").map_err(invalid)?,
-        memory_type: row.try_get("type").map_err(invalid)?,
-        key: row.try_get("key").map_err(invalid)?,
-        content: row.try_get("content").map_err(invalid)?,
-        metadata: row.try_get("metadata").map_err(invalid)?,
-        created_at: row.try_get("created_at").map_err(invalid)?,
-        updated_at: row.try_get("updated_at").map_err(invalid)?,
-        expires_at: row.try_get("expires_at").map_err(invalid)?,
-        access_count: row.try_get("access_count").map_err(invalid)?,
-        last_accessed_at: row.try_get("last_accessed_at").map_err(invalid)?,
+        id: row.get("id").map_err(invalid)?,
+        api_key_id: row.get("api_key_id").map_err(invalid)?,
+        session_id: row.get("session_id").map_err(invalid)?,
+        memory_type: row.get("type").map_err(invalid)?,
+        key: row.get("key").map_err(invalid)?,
+        content: row.get("content").map_err(invalid)?,
+        metadata: row.get("metadata").map_err(invalid)?,
+        created_at: row.get("created_at").map_err(invalid)?,
+        updated_at: row.get("updated_at").map_err(invalid)?,
+        expires_at: row.get("expires_at").map_err(invalid)?,
+        access_count: row.get("access_count").map_err(invalid)?,
+        last_accessed_at: row.get("last_accessed_at").map_err(invalid)?,
     })
 }
 
@@ -160,17 +204,20 @@ pub(crate) struct NewMemory {
 
 /// Legacy `createMemory`: update the key's newest memory with the same
 /// `key`, else insert a new one.
-pub(crate) async fn create(pool: &AnyPool, input: NewMemory) -> Result<Memory, &'static str> {
+pub(crate) async fn create(
+    pool: &impl MemoryStore,
+    input: NewMemory,
+) -> Result<Memory, &'static str> {
     let now = now_iso()?;
     let existing = if input.key.is_empty() {
         None
     } else {
-        sqlx::query(&format!(
-            "{SELECT} WHERE api_key_id = ? AND key = ? ORDER BY created_at DESC LIMIT 1"
+        UsageQuery::dashboard(format!(
+            "{SELECT} WHERE api_key_id = $1 AND key = $2 ORDER BY created_at DESC LIMIT 1"
         ))
         .bind(&input.api_key_id)
         .bind(&input.key)
-        .fetch_optional(pool)
+        .fetch_optional(&mut pool.memory_session().await?)
         .await
         .map_err(|_| "cannot read memory")?
         .as_ref()
@@ -184,15 +231,25 @@ pub(crate) async fn create(pool: &AnyPool, input: NewMemory) -> Result<Memory, &
         };
         metadata.extend(input.metadata);
         let metadata = Value::Object(metadata).to_string();
-        sqlx::query("UPDATE redrouter_memories SET content = ?, metadata = ?, updated_at = ?, session_id = ?, type = ?, expires_at = ? WHERE id = ?")
+        let mut session = pool.memory_session().await?;
+        let mut query = UsageQuery::dashboard("UPDATE redrouter_memories SET content = $1, metadata = $2, updated_at = $3, session_id = $4, type = $5, expires_at = $6")
             .bind(&input.content)
             .bind(&metadata)
             .bind(&now)
             .bind(&input.session_id)
             .bind(&input.memory_type)
-            .bind(&input.expires_at)
-            .bind(&existing.id)
-            .execute(pool)
+            .bind(input.expires_at.as_deref());
+        if session.dialect() != UsageDialect::Sqlite {
+            query
+                .push(", category = ")
+                .push_bind(category(Some(&metadata)));
+            query
+                .push(", content_tokens = ")
+                .push_bind(content_tokens(&input.content));
+        }
+        query.push(" WHERE id = ").push_bind(&existing.id);
+        query
+            .execute(&mut session)
             .await
             .map_err(|_| "cannot write memory")?;
         return Ok(Memory {
@@ -224,30 +281,42 @@ pub(crate) async fn create(pool: &AnyPool, input: NewMemory) -> Result<Memory, &
     Ok(memory)
 }
 
-async fn insert(pool: &AnyPool, memory: &Memory) -> Result<(), &'static str> {
-    sqlx::query("INSERT INTO redrouter_memories (id, api_key_id, session_id, type, key, content, metadata, created_at, updated_at, expires_at, access_count, last_accessed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+async fn insert(pool: &impl MemoryStore, memory: &Memory) -> Result<(), &'static str> {
+    let mut session = pool.memory_session().await?;
+    let portable = session.dialect() != UsageDialect::Sqlite;
+    let mut query = UsageQuery::dashboard(if portable {
+        "INSERT INTO redrouter_memories (id, api_key_id, session_id, type, key, content, metadata, created_at, updated_at, expires_at, access_count, last_accessed_at, category, content_tokens) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)"
+    } else {
+        "INSERT INTO redrouter_memories (id, api_key_id, session_id, type, key, content, metadata, created_at, updated_at, expires_at, access_count, last_accessed_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)"
+    })
         .bind(&memory.id)
         .bind(&memory.api_key_id)
-        .bind(&memory.session_id)
+        .bind(memory.session_id.as_deref())
         .bind(&memory.memory_type)
-        .bind(&memory.key)
+        .bind(memory.key.as_deref())
         .bind(&memory.content)
-        .bind(&memory.metadata)
+        .bind(memory.metadata.as_deref())
         .bind(&memory.created_at)
         .bind(&memory.updated_at)
-        .bind(&memory.expires_at)
+        .bind(memory.expires_at.as_deref())
         .bind(memory.access_count)
-        .bind(&memory.last_accessed_at)
-        .execute(pool)
+        .bind(memory.last_accessed_at.as_deref());
+    if portable {
+        query = query
+            .bind(category(memory.metadata.as_deref()))
+            .bind(content_tokens(&memory.content));
+    }
+    query
+        .execute(&mut session)
         .await
         .map(|_| ())
         .map_err(|_| "cannot write memory")
 }
 
-pub(crate) async fn get(pool: &AnyPool, id: &str) -> Result<Option<Memory>, &'static str> {
-    sqlx::query(&format!("{SELECT} WHERE id = ?"))
+pub(crate) async fn get(pool: &impl MemoryStore, id: &str) -> Result<Option<Memory>, &'static str> {
+    UsageQuery::dashboard(format!("{SELECT} WHERE id = $1"))
         .bind(id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut pool.memory_session().await?)
         .await
         .map_err(|_| "cannot read memory")?
         .as_ref()
@@ -287,52 +356,51 @@ impl MemoryPatch {
 
 /// Legacy `updateMemory`; `false` when no memory has the id.
 pub(crate) async fn update(
-    pool: &AnyPool,
+    pool: &impl MemoryStore,
     id: &str,
     patch: MemoryPatch,
 ) -> Result<bool, &'static str> {
-    let mut fields = Vec::new();
-    let mut values: Vec<String> = Vec::new();
+    let mut session = pool.memory_session().await?;
+    let portable = session.dialect() != UsageDialect::Sqlite;
+    let mut query =
+        UsageQuery::dashboard("UPDATE redrouter_memories SET updated_at = $1").bind(now_iso()?);
     if let Some(kind) = patch.memory_type {
-        fields.push("type = ?");
-        values.push(kind);
+        query.push(", type = ").push_bind(kind);
     }
     if let Some(key) = patch.key {
-        fields.push("key = ?");
-        values.push(key);
+        query.push(", key = ").push_bind(key);
     }
     if let Some(content) = patch.content {
-        fields.push("content = ?");
-        values.push(content);
+        if portable {
+            query
+                .push(", content_tokens = ")
+                .push_bind(content_tokens(&content));
+        }
+        query.push(", content = ").push_bind(content);
     }
     if let Some(metadata) = patch.metadata {
-        fields.push("metadata = ?");
-        values.push(Value::Object(metadata).to_string());
+        let metadata = Value::Object(metadata).to_string();
+        if portable {
+            query
+                .push(", category = ")
+                .push_bind(category(Some(&metadata)));
+        }
+        query.push(", metadata = ").push_bind(metadata);
     }
-    fields.push("updated_at = ?");
-    values.push(now_iso()?);
-    let sql = format!(
-        "UPDATE redrouter_memories SET {} WHERE id = ?",
-        fields.join(", ")
-    );
-    let mut query = sqlx::query(&sql);
-    for value in &values {
-        query = query.bind(value);
-    }
-    let result = query
-        .bind(id)
-        .execute(pool)
+    query.push(" WHERE id = ").push_bind(id);
+    query
+        .execute(&mut session)
         .await
-        .map_err(|_| "cannot write memory")?;
-    Ok(result.rows_affected() > 0)
+        .map(|count| count > 0)
+        .map_err(|_| "cannot write memory")
 }
 
-pub(crate) async fn delete(pool: &AnyPool, id: &str) -> Result<bool, &'static str> {
-    sqlx::query("DELETE FROM redrouter_memories WHERE id = ?")
+pub(crate) async fn delete(pool: &impl MemoryStore, id: &str) -> Result<bool, &'static str> {
+    UsageQuery::dashboard("DELETE FROM redrouter_memories WHERE id = $1")
         .bind(id)
-        .execute(pool)
+        .execute(&mut pool.memory_session().await?)
         .await
-        .map(|result| result.rows_affected() > 0)
+        .map(|count| count > 0)
         .map_err(|_| "cannot delete memory")
 }
 
@@ -356,11 +424,12 @@ pub(crate) struct Listing {
 
 /// Legacy `listMemories`: newest first.
 pub(crate) async fn list(
-    pool: &AnyPool,
+    pool: &impl MemoryStore,
     filter: &ListFilter,
     limit: i64,
     offset: i64,
 ) -> Result<Listing, &'static str> {
+    let mut session = pool.memory_session().await?;
     let mut clauses = Vec::new();
     let mut params: Vec<String> = Vec::new();
     if let Some(key) = &filter.api_key_id {
@@ -381,7 +450,11 @@ pub(crate) async fn list(
         .map(str::trim)
         .filter(|category| !category.is_empty())
     {
-        clauses.push("json_extract(CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END, '$.category') = ?");
+        clauses.push(if session.dialect() == UsageDialect::Sqlite {
+            "json_extract(CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END, '$.category') = ?"
+        } else {
+            "category = ?"
+        });
         params.push(category.to_owned());
     }
     if let Some(query) = filter
@@ -400,42 +473,37 @@ pub(crate) async fn list(
     } else {
         format!(" WHERE {}", clauses.join(" AND "))
     };
-    let count_sql = format!("SELECT COUNT(*) AS total FROM redrouter_memories{filter_sql}");
-    let mut count = sqlx::query(&count_sql);
-    for param in &params {
-        count = count.bind(param);
-    }
-    let total: i64 = count
-        .fetch_one(pool)
-        .await
-        .map_err(|_| "cannot read memories")?
-        .try_get("total")
-        .map_err(|_| "cannot read memories")?;
-    let by_type_sql =
-        format!("SELECT type, COUNT(*) AS count FROM redrouter_memories{filter_sql} GROUP BY type");
-    let mut by_type_query = sqlx::query(&by_type_sql);
-    for param in &params {
-        by_type_query = by_type_query.bind(param);
-    }
+    let filtered = |base: &str| {
+        let mut query = UsageQuery::dashboard(base);
+        let mut sections = filter_sql.split('?');
+        query.push(sections.next().unwrap_or_default());
+        for (param, tail) in params.iter().zip(sections) {
+            query.push_bind(param).push(tail);
+        }
+        query
+    };
+    let mut summary = filtered("SELECT type, COUNT(*) AS entries FROM redrouter_memories");
+    summary.push(" GROUP BY type");
+    let mut total = 0_i64;
     let mut by_type = BTreeMap::new();
-    for row in by_type_query
-        .fetch_all(pool)
+    for row in summary
+        .fetch_all(&mut session)
         .await
         .map_err(|_| "cannot read memories")?
     {
-        let kind: String = row.try_get("type").map_err(|_| "cannot read memories")?;
-        let count: i64 = row.try_get("count").map_err(|_| "cannot read memories")?;
+        let kind: String = row.get("type")?;
+        // RedDB can return the aggregate expression as its column name.
+        let count: i64 = row.get("entries").or_else(|_| row.get("COUNT(*)"))?;
+        total = total.saturating_add(count);
         by_type.insert(kind, count);
     }
-    let page_sql = format!("{SELECT}{filter_sql} ORDER BY created_at DESC LIMIT ? OFFSET ?");
-    let mut page = sqlx::query(&page_sql);
-    for param in &params {
-        page = page.bind(param);
-    }
+    let mut page = filtered(SELECT);
+    page.push(" ORDER BY created_at DESC, id ASC LIMIT ")
+        .push_bind(limit)
+        .push(" OFFSET ")
+        .push_bind(offset);
     let rows = page
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(pool)
+        .fetch_all(&mut session)
         .await
         .map_err(|_| "cannot read memories")?;
     let data = rows.iter().map(read_row).collect::<Result<Vec<_>, _>>()?;
@@ -448,53 +516,67 @@ pub(crate) async fn list(
 
 /// Legacy `getMemoryTokensUsed`: about four characters per token.
 pub(crate) async fn tokens_used(
-    pool: &AnyPool,
+    pool: &impl MemoryStore,
     api_key_id: Option<&str>,
 ) -> Result<i64, &'static str> {
-    let sql = match api_key_id {
-        Some(_) => "SELECT COALESCE(SUM((LENGTH(content) + 3) / 4), 0) AS used FROM redrouter_memories WHERE api_key_id = ?",
-        None => "SELECT COALESCE(SUM((LENGTH(content) + 3) / 4), 0) AS used FROM redrouter_memories",
+    let mut session = pool.memory_session().await?;
+    let sum = match session.dialect() {
+        UsageDialect::Sqlite => "COALESCE(SUM((LENGTH(content) + 3) / 4), 0)".to_owned(),
+        dialect => dialect.sum("content_tokens"),
     };
-    let mut query = sqlx::query(sql);
+    let mut query = UsageQuery::dashboard(format!("SELECT {sum} AS used FROM redrouter_memories"));
     if let Some(key) = api_key_id {
-        query = query.bind(key);
+        query.push(" WHERE api_key_id = ").push_bind(key);
     }
-    query
-        .fetch_one(pool)
+    match query
+        .fetch_optional(&mut session)
         .await
         .map_err(|_| "cannot read memories")?
-        .try_get("used")
-        .map_err(|_| "cannot read memories")
+    {
+        Some(row) => row.sum("used").or_else(|_| row.sum("SUM(content_tokens)")),
+        None => Ok(0),
+    }
 }
 
 const RETRIEVAL_LIMIT: i64 = 100;
-const ACTIVE: &str =
-    "api_key_id = ? AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))";
 
 /// The rows a retrieval considers: the key's memories that have not
 /// expired and are inside the retention window.
 async fn recent_rows(
-    pool: &AnyPool,
+    pool: &impl MemoryStore,
     api_key_id: &str,
     cutoff: Option<&str>,
 ) -> Result<Vec<Memory>, &'static str> {
-    let retention = if cutoff.is_some() {
-        " AND datetime(created_at) >= datetime(?)"
+    let mut session = pool.memory_session().await?;
+    let mut query =
+        UsageQuery::dashboard(format!("{SELECT} WHERE api_key_id = $1")).bind(api_key_id);
+    if session.dialect() == UsageDialect::Sqlite {
+        // SQLite may contain legacy rows written with a space or timezone offset.
+        query.push(" AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))");
+        if let Some(cutoff) = cutoff {
+            query
+                .push(" AND datetime(created_at) >= datetime(")
+                .push_bind(cutoff)
+                .push(")");
+        }
     } else {
-        ""
-    };
-    let sql = format!(
-        "{SELECT} WHERE {ACTIVE}{retention} ORDER BY created_at DESC LIMIT {RETRIEVAL_LIMIT}"
-    );
-    let mut query = sqlx::query(&sql).bind(api_key_id);
-    if let Some(cutoff) = cutoff {
-        query = query.bind(cutoff);
+        // All portable writes normalize these columns to UTC ISO 8601.
+        query
+            .push(" AND (expires_at IS NULL OR expires_at > ")
+            .push_bind(now_iso()?)
+            .push(")");
+        if let Some(cutoff) = cutoff {
+            query.push(" AND created_at >= ").push_bind(cutoff);
+        }
     }
+    query.push(&format!(
+        " ORDER BY created_at DESC LIMIT {RETRIEVAL_LIMIT}"
+    ));
     let rows = query
-        .fetch_all(pool)
+        .fetch_all(&mut session)
         .await
         .map_err(|_| "cannot read memories")?;
-    rows.into_iter().map(|row| read_row(&row)).collect()
+    rows.iter().map(read_row).collect()
 }
 
 /// Legacy `buildFtsRows`: full-text matches by rank; none on any error.
@@ -523,7 +605,7 @@ async fn fts_rows(
     match statement.fetch_all(pool).await {
         Ok(rows) => rows
             .into_iter()
-            .filter_map(|row| read_row(&row).ok())
+            .filter_map(|row| read_row(&UsageRow::Sql(row)).ok())
             .collect(),
         Err(_) => Vec::new(),
     }
@@ -534,7 +616,7 @@ async fn fts_rows(
 /// matching ones when there is a query), then newest first, within the
 /// token budget (the first memory always fits).
 pub(crate) async fn retrieve(
-    pool: &AnyPool,
+    pool: &impl MemoryStore,
     api_key_id: &str,
     plan: &crate::memory::RetrievalPlan,
 ) -> Result<Vec<Memory>, &'static str> {
@@ -546,17 +628,17 @@ pub(crate) async fn retrieve(
     };
     let cutoff = cutoff.as_deref();
     let query = plan.query.as_deref();
-    let rows = match (plan.retrieval, query) {
-        (Retrieval::Semantic, Some(query)) => {
-            let matched = fts_rows(pool, api_key_id, query, cutoff).await;
+    let rows = match (plan.retrieval, query, pool.sqlite_pool()) {
+        (Retrieval::Semantic, Some(query), Some(sqlite)) => {
+            let matched = fts_rows(sqlite, api_key_id, query, cutoff).await;
             if matched.is_empty() {
                 recent_rows(pool, api_key_id, cutoff).await?
             } else {
                 matched
             }
         }
-        (Retrieval::Hybrid, Some(query)) => {
-            let mut rows = fts_rows(pool, api_key_id, query, cutoff).await;
+        (Retrieval::Hybrid, Some(query), Some(sqlite)) => {
+            let mut rows = fts_rows(sqlite, api_key_id, query, cutoff).await;
             let mut seen: std::collections::HashSet<String> =
                 rows.iter().map(|memory| memory.id.clone()).collect();
             for memory in recent_rows(pool, api_key_id, cutoff).await? {
@@ -619,7 +701,7 @@ pub(crate) async fn by_ids(pool: &AnyPool, ids: &[String]) -> Result<Vec<Memory>
         .map_err(|_| "cannot read memories")?;
     let mut found: HashMap<String, Memory> = HashMap::with_capacity(rows.len());
     for row in rows {
-        let memory = read_row(&row)?;
+        let memory = read_row(&UsageRow::Sql(row))?;
         found.insert(memory.id.clone(), memory);
     }
     Ok(ids.iter().filter_map(|id| found.remove(id)).collect())
@@ -651,7 +733,10 @@ pub(crate) async fn preview_rows(
                 statement = statement.bind(key);
             }
             let rows: Vec<Memory> = match statement.bind(limit as i64).fetch_all(pool).await {
-                Ok(rows) => rows.iter().filter_map(|row| read_row(row).ok()).collect(),
+                Ok(rows) => rows
+                    .into_iter()
+                    .filter_map(|row| read_row(&UsageRow::Sql(row)).ok())
+                    .collect(),
                 Err(_) => Vec::new(),
             };
             if !rows.is_empty() {
@@ -676,23 +761,49 @@ pub(crate) async fn preview_rows(
         .fetch_all(pool)
         .await
         .map_err(|_| "cannot read memories")?;
-    rows.iter().map(read_row).collect()
+    rows.into_iter()
+        .map(|row| read_row(&UsageRow::Sql(row)))
+        .collect()
 }
 
 /// Legacy `recordMemoryAccess`: count an injection and re-base the decay
 /// clock (best effort).
-pub(crate) async fn record_access(pool: &AnyPool, ids: &[String]) -> Result<(), &'static str> {
+pub(crate) async fn record_access(
+    pool: &impl MemoryStore,
+    api_key_id: &str,
+    ids: &[String],
+) -> Result<(), &'static str> {
     if ids.is_empty() {
         return Ok(());
     }
-    let placeholders = vec!["?"; ids.len()].join(", ");
-    let sql = format!("UPDATE redrouter_memories SET access_count = access_count + 1, last_accessed_at = ? WHERE id IN ({placeholders})");
-    let mut query = sqlx::query(&sql).bind(now_iso()?);
-    for id in ids {
-        query = query.bind(id);
+    let mut db = pool.memory_session().await?;
+    let accessed = now_iso()?;
+    if db.dialect() == UsageDialect::Red {
+        // Bound IN lists do not reliably match the primary key in RedWire.
+        // Keep the owner predicate on every write, including after retrieval.
+        for id in ids {
+            UsageQuery::dashboard("UPDATE redrouter_memories SET access_count = access_count + 1, last_accessed_at = $1 WHERE id = $2 AND api_key_id = $3")
+                .bind(&accessed)
+                .bind(id)
+                .bind(api_key_id)
+                .execute(&mut db)
+                .await
+                .map_err(|_| "cannot record memory access")?;
+        }
+        return Ok(());
     }
+    let mut query = UsageQuery::dashboard("UPDATE redrouter_memories SET access_count = access_count + 1, last_accessed_at = $1 WHERE api_key_id = $2 AND id IN (")
+        .bind(accessed)
+        .bind(api_key_id);
+    for (index, id) in ids.iter().enumerate() {
+        if index > 0 {
+            query.push(", ");
+        }
+        query.push_bind(id);
+    }
+    query.push(")");
     query
-        .execute(pool)
+        .execute(&mut db)
         .await
         .map(|_| ())
         .map_err(|_| "cannot write memory")
@@ -700,7 +811,7 @@ pub(crate) async fn record_access(pool: &AnyPool, ids: &[String]) -> Result<(), 
 
 /// Legacy `extractFacts`: store the facts a text states for the key.
 pub(crate) async fn store_facts(
-    pool: &AnyPool,
+    pool: &impl MemoryStore,
     api_key_id: &str,
     session_id: &str,
     text: &str,
@@ -750,7 +861,7 @@ impl ExtractionWrite {
     /// off the request path.
     pub(crate) fn finish(self, answer_text: String) {
         tokio::spawn(async move {
-            let Ok(pool) = self.control.memory_pool().await else {
+            let Ok(pool) = self.control.memory_database() else {
                 return;
             };
             for text in [&self.request_text, &answer_text] {
@@ -794,19 +905,22 @@ impl ControlPlane {
         else {
             return Some(request);
         };
-        let Ok(pool) = self.memory_pool().await else {
+        let Ok(pool) = self.memory_database() else {
             return Some(request);
         };
-        // The semantic and hybrid tiers with an embeddings model, else (or
-        // when they cannot serve) the keyword tier.
-        let vectors = super::memory_vectors::retrieve(
-            state,
-            pool,
-            api_key_id,
-            &plan,
-            settings.embedding_provider_model.as_deref(),
-        )
-        .await;
+        // Only use embeddings when there is an actual local vector index.
+        let vectors = if let Some(sqlite) = pool.sqlite_pool() {
+            super::memory_vectors::retrieve(
+                state,
+                sqlite,
+                api_key_id,
+                &plan,
+                settings.embedding_provider_model.as_deref(),
+            )
+            .await
+        } else {
+            None
+        };
         let found = match vectors {
             Some(memories) => Ok(memories),
             None => retrieve(pool, api_key_id, &plan).await,
@@ -823,9 +937,12 @@ impl ControlPlane {
         }
         let ids: Vec<String> = memories.iter().map(|memory| memory.id.clone()).collect();
         let control = self.clone();
+        let api_key_id = api_key_id.to_owned();
         tokio::spawn(async move {
-            if let Ok(pool) = control.memory_pool().await {
-                let _ = record_access(pool, &ids).await;
+            if let Ok(pool) = control.memory_database() {
+                if let Err(error) = record_access(pool, &api_key_id, &ids).await {
+                    eprintln!("Rust memory access update failed: {error}");
+                }
             }
         });
         request.injection =
@@ -836,14 +953,19 @@ impl ControlPlane {
 }
 
 impl ControlPlane {
+    pub(crate) fn memory_database(&self) -> Result<&Database, &'static str> {
+        let database = self.0.database.as_ref();
+        UsageDialect::of(database).map_err(|_| "memory storage unavailable")?;
+        Ok(database)
+    }
+
+    /// The FTS5 and vector index paths require SQLite extensions.
     pub(crate) async fn memory_pool(&self) -> Result<&AnyPool, &'static str> {
-        // Like the request log, memories live on the SQLite store.
         if self.0.native_usage.read().await.is_none() {
             return Err("memory storage unavailable");
         }
-        self.0
-            .database
-            .sql_pool()
+        self.memory_database()?
+            .sqlite_pool()
             .ok_or("memory storage unavailable")
     }
 
@@ -863,16 +985,18 @@ const CLEANUP_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 /// Legacy `cleanupMemoryEntries`: delete the memories created before the
 /// retention cutoff (the legacy text comparison), then compact the
 /// full-text index after a deletion.
-pub(crate) async fn delete_old_entries(pool: &AnyPool, now: i64) -> Result<u64, &'static str> {
+pub(crate) async fn delete_old_entries(
+    pool: &impl MemoryStore,
+    now: i64,
+) -> Result<u64, &'static str> {
     let cutoff =
         iso(now - ENTRY_RETENTION_DAYS * 24 * 60 * 60 * 1_000).ok_or("cannot read the clock")?;
-    let deleted = sqlx::query("DELETE FROM redrouter_memories WHERE created_at < ?")
+    let deleted = UsageQuery::dashboard("DELETE FROM redrouter_memories WHERE created_at < $1")
         .bind(cutoff)
-        .execute(pool)
+        .execute(&mut pool.memory_session().await?)
         .await
-        .map_err(|_| "cannot delete memory")?
-        .rows_affected();
-    if deleted > 0 {
+        .map_err(|_| "cannot delete memory")?;
+    if let Some(pool) = pool.sqlite_pool().filter(|_| deleted > 0) {
         // Best effort, like the legacy compaction.
         let _ = sqlx::query(
             "INSERT INTO redrouter_memory_fts(redrouter_memory_fts) VALUES('optimize')",
@@ -898,7 +1022,7 @@ impl ControlPlane {
                     return;
                 };
                 let plane = ControlPlane(inner);
-                let Ok(pool) = plane.memory_pool().await else {
+                let Ok(pool) = plane.memory_database() else {
                     continue;
                 };
                 if let Err(error) = delete_old_entries(pool, now_ms()).await {
@@ -1026,10 +1150,7 @@ pub async fn list_memories(
         category: query.category,
         query: non_empty(query.q),
     };
-    let pool = match control.memory_pool().await {
-        Ok(pool) => pool,
-        Err(error) => return memory_error(error),
-    };
+    let pool = control.0.database.as_ref();
     let start = offset.unwrap_or((page - 1).saturating_mul(limit));
     let listing = match list(pool, &filter, limit, start).await {
         Ok(listing) => listing,
@@ -1139,10 +1260,7 @@ pub async fn create_memory(
         Ok(input) => input,
         Err((field, message)) => return invalid_request(field, message),
     };
-    let pool = match control.memory_pool().await {
-        Ok(pool) => pool,
-        Err(error) => return memory_error(error),
-    };
+    let pool = control.0.database.as_ref();
     match create(pool, input).await {
         Ok(memory) => no_store(
             Json(serde_json::json!({"success": true, "id": memory.id, "memory": memory.view()}))
@@ -1159,10 +1277,7 @@ pub async fn get_memory(
     headers: HeaderMap,
 ) -> Response {
     let (control, _) = memory_admin!(state, headers);
-    let pool = match control.memory_pool().await {
-        Ok(pool) => pool,
-        Err(error) => return memory_error(error),
-    };
+    let pool = control.0.database.as_ref();
     match get(pool, &id).await {
         Ok(Some(memory)) => {
             no_store(Json(serde_json::json!({"memory": memory.view()})).into_response())
@@ -1194,10 +1309,7 @@ pub async fn update_memory(
     if let Some(field) = patch.invalid_field() {
         return invalid_request(field, "Invalid input");
     }
-    let pool = match control.memory_pool().await {
-        Ok(pool) => pool,
-        Err(error) => return memory_error(error),
-    };
+    let pool = control.0.database.as_ref();
     match update(pool, &id, patch).await {
         Ok(true) => Json(serde_json::json!({"success": true})).into_response(),
         Ok(false) => (
@@ -1216,10 +1328,7 @@ pub async fn delete_memory(
     headers: HeaderMap,
 ) -> Response {
     let (control, _) = memory_admin!(state, headers);
-    let pool = match control.memory_pool().await {
-        Ok(pool) => pool,
-        Err(error) => return memory_error(error),
-    };
+    let pool = control.0.database.as_ref();
     match delete(pool, &id).await {
         Ok(true) => Json(serde_json::json!({"success": true})).into_response(),
         Ok(false) => (

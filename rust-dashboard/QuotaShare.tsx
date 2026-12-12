@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useCallback, useEffect, useState } from "react";
 import {
   createRustQuotaGroup,
@@ -8,6 +9,7 @@ import {
   listRustClientKeys,
   listRustProviders,
   listRustQuotaGroups,
+  listRustQuotaKeyModels,
   listRustQuotaKeyScopes,
   listRustQuotaPools,
   listRustQuotaSchedules,
@@ -29,8 +31,25 @@ import {
   type RustQuotaUnit,
   type RustQuotaWindow,
 } from "./api/browserClient";
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
+import {
+  Button,
+  DataTable,
+  Feedback,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextArea,
+  TextInput,
+} from "./components";
 const units: RustQuotaUnit[] = ["requests", "tokens", "usd", "percent"];
 const windows: RustQuotaWindow[] = ["hourly", "5h", "daily", "weekly", "monthly"];
 const policies: RustQuotaPolicy[] = ["hard", "soft", "burst"];
@@ -147,34 +166,69 @@ function PoolSchedules({ poolId }: { poolId: string }) {
 
   return (
     <div className="space-y-2">
-      <h3 className="font-medium">Schedules</h3>
-      <p className="text-xs text-text-muted">
+      <SectionTitle as="h3">Schedules</SectionTitle>
+      <p className="text-xs text-ink-muted">
         When the pool may be used: days 0 (Sunday) to 6, minutes from midnight in the zone (an end at
         or before the start wraps past midnight). A block window wins over allow windows; with allow
         windows the pool is closed outside them. Reserves keep a share of the account free; a budget
         caps the gateway&apos;s own use inside the window. Changing the pool&apos;s connections clears them.
       </p>
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && (
-        <p role="status" className="text-success">
+        <Feedback as="p" tone="success" role="status">
           {notice}
-        </p>
+        </Feedback>
       )}
-      <textarea
-        className={`${inputClass} font-mono text-xs`}
+      <TextArea
+        className="font-mono text-xs"
         rows={8}
         aria-label="Schedules (JSON)"
         placeholder={scheduleExample}
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
-      <button type="button" onClick={() => void save()}>
+      <Button variant="secondary" type="button" onClick={() => void save()}>
         Save schedules
-      </button>
+      </Button>
+    </div>
+  );
+}
+
+function KeyModels({ id, label }: { id: string; label: string }) {
+  const [models, setModels] = useState<string[] | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  async function preview() {
+    if (models) {
+      setModels(null);
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      setModels(await listRustQuotaKeyModels(id));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Cannot load quota models.");
+    } finally {
+      setLoading(false);
+    }
+  }
+  return (
+    <div className="space-y-2">
+      <Button type="button" variant="secondary" disabled={loading} aria-expanded={!!models}
+        onClick={() => void preview()}>
+        {loading ? "Loading models…" : models ? "Hide models" : "View models"} · {label}
+      </Button>
+      {error && <Feedback as="p" role="alert">{error}</Feedback>}
+      {models && (models.length ? (
+        <ul className="space-y-1 break-all font-mono text-xs">
+          {models.map((model) => <li key={model}>{model}</li>)}
+        </ul>
+      ) : <p className="text-sm text-ink-muted">No quota models available for this key.</p>)}
     </div>
   );
 }
@@ -234,28 +288,27 @@ function PoolDetails({ pool, keys }: { pool: RustQuotaPool; keys: RustClientKey[
   };
 
   return (
-    <div className="space-y-3 rounded border border-border p-3">
+    <Surface className="space-y-3 p-3">
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && (
-        <p role="status" className="text-success">
+        <Feedback as="p" tone="success" role="status">
           {notice}
-        </p>
+        </Feedback>
       )}
-      <h3 className="font-medium">
+      <SectionTitle as="h3">
         Plan of {pool.connectionId}
         {plan ? ` (${plan.provider}, ${plan.connectionId ? "manual override" : "catalog"})` : ""}
-      </h3>
-      <p className="text-xs text-text-muted">
+      </SectionTitle>
+      <p className="text-xs text-ink-muted">
         Limits are per connection; the pool holds each limit once per member connection.
       </p>
       {dimensions.map((dimension, index) => (
         <div key={index} className="grid gap-2 md:grid-cols-4">
-          <select
-            className={inputClass}
+          <SelectField
             value={dimension.unit}
             onChange={(event) =>
               setDimensions(
@@ -268,9 +321,8 @@ function PoolDetails({ pool, keys }: { pool: RustQuotaPool; keys: RustClientKey[
             {units.map((unit) => (
               <option key={unit}>{unit}</option>
             ))}
-          </select>
-          <select
-            className={inputClass}
+          </SelectField>
+          <SelectField
             value={dimension.window}
             onChange={(event) =>
               setDimensions(
@@ -283,9 +335,8 @@ function PoolDetails({ pool, keys }: { pool: RustQuotaPool; keys: RustClientKey[
             {windows.map((span) => (
               <option key={span}>{span}</option>
             ))}
-          </select>
-          <input
-            className={inputClass}
+          </SelectField>
+          <TextInput
             inputMode="decimal"
             value={dimension.limit <= Number.EPSILON ? "" : String(dimension.limit)}
             placeholder="limit"
@@ -297,66 +348,66 @@ function PoolDetails({ pool, keys }: { pool: RustQuotaPool; keys: RustClientKey[
               )
             }
           />
-          <button
+          <Button variant="danger"
             type="button"
-            className="text-error"
             onClick={() => setDimensions(dimensions.filter((_, at) => at !== index))}
           >
             Remove
-          </button>
+          </Button>
         </div>
       ))}
       <div className="flex gap-2">
-        <button
+        <Button variant="secondary"
           type="button"
           onClick={() =>
             setDimensions([...dimensions, { unit: "requests", window: "hourly", limit: 1 }])
           }
         >
           Add limit
-        </button>
-        <button type="button" onClick={() => void savePlan()}>
+        </Button>
+        <Button variant="secondary" type="button" onClick={() => void savePlan()}>
           Save plan
-        </button>
+        </Button>
       </div>
       <PoolSchedules poolId={pool.id} />
       {usage && usage.dimensions.length > 0 && (
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr>
-              <th className="p-2">Window</th>
-              <th className="p-2">Pool used / limit</th>
-              <th className="p-2">Per key (used / fair share)</th>
-            </tr>
-          </thead>
+        <DataTable className="w-full text-left text-sm">
+          <TableHeader>
+            <TableRow>
+              <TableHeading className="p-2">Window</TableHeading>
+              <TableHeading className="p-2">Pool used / limit</TableHeading>
+              <TableHeading className="p-2">Per key (used / fair share)</TableHeading>
+            </TableRow>
+          </TableHeader>
           <tbody>
             {usage.dimensions.map((dimension) => (
-              <tr key={`${dimension.unit}:${dimension.window}`} className="border-t border-border">
-                <td className="p-2">
+              <TableRow key={`${dimension.unit}:${dimension.window}`} className="border-t border-elevation-base-border">
+                <TableCell className="p-2">
                   {dimension.unit} · {dimension.window}
-                </td>
-                <td className="p-2">
+                </TableCell>
+                <TableCell className="p-2">
                   {formatAmount(dimension.consumedTotal)} / {formatAmount(dimension.limit)}
-                </td>
-                <td className="p-2">
+                </TableCell>
+                <TableCell className="p-2">
                   {dimension.perKey.map((entry) => (
-                    <div key={entry.apiKeyId} className={entry.borrowing ? "text-warning" : ""}>
+                    <div key={entry.apiKeyId} className={entry.borrowing ? "text-feedback-warning-foreground" : ""}>
                       {label(entry.apiKeyId)}: {formatAmount(entry.consumed)} /{" "}
                       {formatAmount(entry.fairShare)}
                       {entry.borrowing ? " (borrowing)" : ""}
                     </div>
                   ))}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
           </tbody>
-        </table>
+        </DataTable>
       )}
-    </div>
+    </Surface>
   );
 }
 
 export default function QuotaShare() {
+  const { askConfirmation, requestText } = useDashboardDialogs();
   const [groups, setGroups] = useState<RustQuotaGroup[]>([]);
   const [pools, setPools] = useState<RustQuotaPool[]>([]);
   const [providers, setProviders] = useState<RustProvider[]>([]);
@@ -457,63 +508,61 @@ export default function QuotaShare() {
   const providerOf = (id: string) => providers.find((provider) => provider.id === id)?.provider;
   const poolProvider = draft.connectionIds.length ? providerOf(draft.connectionIds[0]) : undefined;
 
-  if (loading) return <main className="p-6">Loading quota pools…</main>;
+  if (loading) return <main className="p-6"><LoadingStatus>Loading quota pools…</LoadingStatus></main>;
   return (
     <main className="space-y-6 p-4 md:p-6" id="main-content">
       <header>
-        <h1 className="text-2xl font-semibold">Quota sharing</h1>
-        <p className="mt-1 max-w-3xl text-sm text-text-muted">
+        <PageTitle>Quota sharing</PageTitle>
+        <p className="mt-1 max-w-3xl text-sm text-ink-muted">
           Share provider connections between client keys. Each key gets a weighted share of the
           connection plan; hard keys stop at their share once the account is saturated, soft keys
           go past it, burst keys use any capacity left. An absolute cap always holds.
         </p>
       </header>
       {error && (
-        <p role="alert" className="rounded border border-error/30 p-3 text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && (
-        <p role="status" className="rounded border border-success/30 p-3 text-success">
+        <Feedback as="p" tone="success" role="status">
           {notice}
-        </p>
+        </Feedback>
       )}
 
-      <section className="space-y-3 rounded-xl border border-border bg-surface/50 p-4">
-        <h2 className="font-semibold">Groups</h2>
+      <Surface as="section" className="space-y-3 p-4">
+        <SectionTitle>Groups</SectionTitle>
         <div className="flex flex-wrap gap-2">
           {groups.map((group) => (
-            <span key={group.id} className="flex items-center gap-2 rounded border border-border px-2 py-1 text-sm">
+            <span key={group.id} className="flex items-center gap-2 rounded border border-elevation-base-border px-2 py-1 text-sm">
               {group.name}
-              <button
+              <Button variant="secondary"
                 type="button"
                 disabled={busy}
-                onClick={() => {
-                  const name = window.prompt("Rename group", group.name);
+                onClick={async () => {
+                  const name = await requestText("Rename group", group.name);
                   if (name) void run(() => renameRustQuotaGroup(group.id, name), "Group renamed.");
                 }}
               >
                 Rename
-              </button>
-              <button
+              </Button>
+              <Button variant="danger"
                 type="button"
-                className="text-error"
                 disabled={busy}
                 onClick={() => void run(() => deleteRustQuotaGroup(group.id), "Group deleted.")}
               >
                 Delete
-              </button>
+              </Button>
             </span>
           ))}
         </div>
         <div className="flex gap-2">
-          <input
-            className={inputClass}
+          <TextInput
             placeholder="New group name"
             value={groupName}
             onChange={(event) => setGroupName(event.target.value)}
           />
-          <button
+          <Button variant="secondary"
             type="button"
             disabled={busy || !groupName.trim()}
             onClick={() =>
@@ -524,25 +573,23 @@ export default function QuotaShare() {
             }
           >
             Add group
-          </button>
+          </Button>
         </div>
-      </section>
+      </Surface>
 
-      <section className="space-y-4 rounded-xl border border-border bg-surface/50 p-4">
-        <h2 className="font-semibold">{draft.id ? `Edit ${draft.name}` : "Create a pool"}</h2>
+      <Surface as="section" className="space-y-4 p-4">
+        <SectionTitle>{draft.id ? `Edit ${draft.name}` : "Create a pool"}</SectionTitle>
         <div className="grid gap-3 md:grid-cols-2">
-          <label className="text-sm">
+          <FieldLabel className="text-sm">
             Name
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.name}
               onChange={(event) => setDraft({ ...draft, name: event.target.value })}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Group
-            <select
-              className={inputClass}
+            <SelectField
               value={draft.groupId}
               onChange={(event) => setDraft({ ...draft, groupId: event.target.value })}
             >
@@ -551,17 +598,17 @@ export default function QuotaShare() {
                   {group.name}
                 </option>
               ))}
-            </select>
-          </label>
+            </SelectField>
+          </FieldLabel>
         </div>
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Connections (one provider; the first is primary)</legend>
+        <FieldGroup className="space-y-2">
+          <FieldLegend className="text-sm font-medium">Connections (one provider; the first is primary)</FieldLegend>
           <div className="flex flex-wrap gap-3">
             {providers
               .filter((provider) => !poolProvider || provider.provider === poolProvider)
               .map((provider) => (
-                <label key={provider.id} className="flex items-center gap-2 text-sm">
-                  <input
+                <FieldLabel key={provider.id} className="flex items-center gap-2 text-sm">
+                  <TextInput
                     type="checkbox"
                     checked={draft.connectionIds.includes(provider.id)}
                     onChange={(event) =>
@@ -574,21 +621,21 @@ export default function QuotaShare() {
                     }
                   />
                   {provider.id} ({provider.provider})
-                </label>
+                </FieldLabel>
               ))}
           </div>
-        </fieldset>
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Client keys</legend>
-          <label className="flex items-center gap-2 text-sm">
-            <input
+        </FieldGroup>
+        <FieldGroup className="space-y-2">
+          <FieldLegend className="text-sm font-medium">Client keys</FieldLegend>
+          <FieldLabel className="flex items-center gap-2 text-sm">
+            <TextInput
               type="checkbox"
               checked={draft.exclusive}
               onChange={(event) => setDraft({ ...draft, exclusive: event.target.checked })}
             />
             Exclusive: these keys may only use this pool group&apos;s qtSd/&lt;group&gt;/&lt;provider&gt;/&lt;model&gt; models
-          </label>
-          <p className="text-xs text-text-muted">
+          </FieldLabel>
+          <p className="text-xs text-ink-muted">
             Weights are percentages of the pool; when every weight is 0 the keys split it equally.
           </p>
           {keys.map((key) => {
@@ -601,8 +648,8 @@ export default function QuotaShare() {
             };
             return (
               <div key={key.id} className="grid items-center gap-2 md:grid-cols-5">
-                <label className="flex items-center gap-2 text-sm">
-                  <input
+                <FieldLabel className="flex items-center gap-2 text-sm">
+                  <TextInput
                     type="checkbox"
                     checked={Boolean(entry)}
                     onChange={(event) =>
@@ -614,18 +661,16 @@ export default function QuotaShare() {
                     }
                   />
                   {key.label}
-                </label>
+                </FieldLabel>
                 {entry && (
                   <>
-                    <input
-                      className={inputClass}
+                    <TextInput
                       inputMode="decimal"
                       aria-label={`${key.label} weight`}
                       value={entry.weight}
                       onChange={(event) => set({ ...entry, weight: event.target.value })}
                     />
-                    <select
-                      className={inputClass}
+                    <SelectField
                       aria-label={`${key.label} policy`}
                       value={entry.policy}
                       onChange={(event) => set({ ...entry, policy: event.target.value as RustQuotaPolicy })}
@@ -633,17 +678,15 @@ export default function QuotaShare() {
                       {policies.map((policy) => (
                         <option key={policy}>{policy}</option>
                       ))}
-                    </select>
-                    <input
-                      className={inputClass}
+                    </SelectField>
+                    <TextInput
                       inputMode="decimal"
                       placeholder="cap (optional)"
                       aria-label={`${key.label} cap`}
                       value={entry.cap}
                       onChange={(event) => set({ ...entry, cap: event.target.value })}
                     />
-                    <select
-                      className={inputClass}
+                    <SelectField
                       aria-label={`${key.label} cap unit`}
                       value={entry.capUnit}
                       onChange={(event) => set({ ...entry, capUnit: event.target.value as RustQuotaUnit })}
@@ -651,61 +694,71 @@ export default function QuotaShare() {
                       {units.map((unit) => (
                         <option key={unit}>{unit}</option>
                       ))}
-                    </select>
+                    </SelectField>
                   </>
                 )}
               </div>
             );
           })}
-        </fieldset>
+        </FieldGroup>
         <div className="flex justify-end gap-2">
           {draft.id && (
-            <button type="button" onClick={() => setDraft(emptyDraft)}>
+            <Button variant="secondary" type="button" onClick={() => setDraft(emptyDraft)}>
               Cancel
-            </button>
+            </Button>
           )}
-          <button type="button" disabled={busy} onClick={() => void save()}>
+          <Button variant="secondary" type="button" disabled={busy} onClick={() => void save()}>
             {busy ? "Saving…" : "Save pool"}
-          </button>
+          </Button>
         </div>
-      </section>
+      </Surface>
 
       <section className="space-y-3">
         {pools.map((pool) => (
-          <article key={pool.id} className="space-y-2 rounded-xl border border-border bg-surface/50 p-4">
+          <Surface as="article" key={pool.id} className="space-y-2 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <strong>{pool.name}</strong>
-                <div className="text-xs text-text-muted">
+                <div className="text-xs text-ink-muted">
                   {groups.find((group) => group.id === pool.groupId)?.name ?? pool.groupId} ·{" "}
                   {pool.connectionIds.join(", ")} · {pool.allocations.length} key(s)
                 </div>
               </div>
               <div className="flex gap-2">
-                <button type="button" onClick={() => setOpen(open === pool.id ? null : pool.id)}>
+                <Button variant="secondary" type="button" onClick={() => setOpen(open === pool.id ? null : pool.id)}>
                   {open === pool.id ? "Hide plan" : "Plan and usage"}
-                </button>
-                <button type="button" onClick={() => setDraft(fromPool(pool, isExclusive(pool)))}>
+                </Button>
+                <Button variant="secondary" type="button" onClick={() => setDraft(fromPool(pool, isExclusive(pool)))}>
                   Edit
-                </button>
-                <button
+                </Button>
+                <Button variant="danger"
                   type="button"
-                  className="text-error"
                   disabled={busy}
-                  onClick={() => {
-                    if (window.confirm(`Delete quota pool “${pool.name}”?`)) {
+                  onClick={async () => {
+                    if (await askConfirmation(`Delete quota pool “${pool.name}”?`)) {
                       void run(() => deleteRustQuotaPool(pool.id), "Quota pool deleted.");
                     }
                   }}
                 >
                   Delete
-                </button>
+                </Button>
               </div>
             </div>
-            {open === pool.id && <PoolDetails pool={pool} keys={keys} />}
-          </article>
+            {open === pool.id && (
+              <>
+                {scopes.filter((scope) => scope.allowedQuotas.includes(pool.id)).map((scope) => (
+                  <KeyModels
+                    key={JSON.stringify([scope, pool.connectionIds])}
+                    id={scope.apiKeyId}
+                    label={keys.find((key) => key.id === scope.apiKeyId)?.label ?? scope.apiKeyId}
+                  />
+                ))}
+                <PoolDetails pool={pool} keys={keys} />
+              </>
+            )}
+          </Surface>
         ))}
-        {pools.length === 0 && <p className="text-text-muted">No quota pools configured.</p>}
+        {pools.length === 0 && <p className="text-ink-muted">No quota pools configured.</p>}
       </section>
     </main>
   );

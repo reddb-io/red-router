@@ -7,8 +7,8 @@
 //!
 //! Compression is the `compression` global setting, off unless enabled; on,
 //! a plan still has to come from a per-request header
-//! (`x-omniroute-compression`, or `x-red-router-token-saver`), an explicit
-//! engines map or `defaultMode`, as in the legacy router, where enabling
+//! (`x-omniroute-compression`, or `x-red-router-token-saver`), a routing combo,
+//! a large input, an explicit engines map or `defaultMode`, as in the legacy router, where enabling
 //! alone runs nothing. The plan runs on the client body before translation
 //! and reports the legacy stats (`compression_stats`) that the response
 //! header annotation and `compression_analytics` read.
@@ -483,6 +483,24 @@ fn default_ccr_ramp_factor() -> u32 {
     crate::compression_ccr::DEFAULT_RAMP_FACTOR
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ProactiveConfig {
+    pub(crate) threshold_ratio: Fraction,
+}
+
+impl Default for ProactiveConfig {
+    fn default() -> Self {
+        Self {
+            threshold_ratio: Fraction(0.7),
+        }
+    }
+}
+
+fn auto_mode() -> DefaultMode {
+    DefaultMode::Lite
+}
+
 /// The `compression` setting (legacy `key_value` namespace `compression`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -491,6 +509,14 @@ pub(crate) struct CompressionSettings {
     pub(crate) enabled: bool,
     #[serde(default)]
     pub(crate) default_mode: DefaultMode,
+    #[serde(default)]
+    pub(crate) combo_overrides: BTreeMap<String, DefaultMode>,
+    #[serde(default)]
+    pub(crate) auto_trigger_tokens: u64,
+    #[serde(default = "auto_mode")]
+    pub(crate) auto_trigger_mode: DefaultMode,
+    #[serde(default)]
+    pub(crate) proactive_config: ProactiveConfig,
     /// An explicit per-engine map (the legacy panel); unset, `defaultMode`
     /// decides.
     #[serde(default)]
@@ -529,6 +555,10 @@ impl Default for CompressionSettings {
         Self {
             enabled: false,
             default_mode: DefaultMode::Off,
+            combo_overrides: BTreeMap::new(),
+            auto_trigger_tokens: 0,
+            auto_trigger_mode: auto_mode(),
+            proactive_config: ProactiveConfig::default(),
             engines: None,
             preserve_system_prompt: true,
             lite: LiteSettings::default(),
@@ -551,6 +581,12 @@ impl CompressionSettings {
     /// The stored form: known engines only, bounded limits and the legacy
     /// `normalizeCompressionExclusions` (trimmed, lowercased, unique).
     pub(crate) fn normalized(mut self) -> Result<Self, &'static str> {
+        if !(0.1..=0.99).contains(&self.proactive_config.threshold_ratio.0) {
+            return Err("compression thresholdRatio must be between 0.1 and 0.99");
+        }
+        if self.combo_overrides.keys().any(|id| id.trim().is_empty()) {
+            return Err("compression combo name is required");
+        }
         if self
             .engines
             .as_ref()
@@ -892,16 +928,20 @@ fn default_plan(settings: &CompressionSettings, source: &'static str) -> Plan {
                 .collect::<Vec<_>>(),
             source,
         ),
-        None => match settings.default_mode {
-            DefaultMode::Off => Plan::off(source),
-            DefaultMode::Lite => single("lite", source),
-            DefaultMode::Standard => single("standard", source),
-            DefaultMode::Rtk => single("rtk", source),
-            DefaultMode::Aggressive => single("aggressive", source),
-            DefaultMode::Ultra => single("ultra", source),
-            DefaultMode::CodexResponses => single("codex-responses", source),
-            DefaultMode::Stacked => Plan::stacked(vec![Engine::SessionDedup, Engine::Lite], source),
-        },
+        None => mode_plan(settings.default_mode, source),
+    }
+}
+
+fn mode_plan(mode: DefaultMode, source: &'static str) -> Plan {
+    match mode {
+        DefaultMode::Off => Plan::off(source),
+        DefaultMode::Lite => single("lite", source),
+        DefaultMode::Standard => single("standard", source),
+        DefaultMode::Rtk => single("rtk", source),
+        DefaultMode::Aggressive => single("aggressive", source),
+        DefaultMode::Ultra => single("ultra", source),
+        DefaultMode::CodexResponses => single("codex-responses", source),
+        DefaultMode::Stacked => Plan::stacked(vec![Engine::SessionDedup, Engine::Lite], source),
     }
 }
 
@@ -1006,16 +1046,31 @@ fn settle(settings: &CompressionSettings, mut plan: Plan) -> Plan {
     plan
 }
 
-/// Legacy `resolveBasePlan` for the ported layers: the master switch, then a
-/// recognized header, then the derived default.
 pub(crate) fn resolve(settings: &CompressionSettings, header: Option<&str>) -> Plan {
+    resolve_for_request(settings, header, None, || 0)
+}
+
+/// Legacy resolveBasePlan. Defer counting input until the auto-trigger can win.
+pub(crate) fn resolve_for_request(
+    settings: &CompressionSettings,
+    header: Option<&str>,
+    combo_id: Option<&str>,
+    estimate_tokens: impl FnOnce() -> u64,
+) -> Plan {
     if !settings.enabled {
         return Plan::off("off");
     }
-    if let Some(plan) = header.and_then(|header| header_plan(settings, header)) {
-        return settle(settings, plan);
-    }
-    settle(settings, default_plan(settings, "default"))
+    let plan = if let Some(plan) = header.and_then(|h| header_plan(settings, h)) {
+        plan
+    } else if let Some(&mode) = combo_id.and_then(|id| settings.combo_overrides.get(id)) {
+        mode_plan(mode, "routing-override")
+    } else if settings.auto_trigger_tokens > 0 && estimate_tokens() >= settings.auto_trigger_tokens
+    {
+        mode_plan(settings.auto_trigger_mode, "auto-trigger")
+    } else {
+        default_plan(settings, "default")
+    };
+    settle(settings, plan)
 }
 
 /// One engine of a stacked run (legacy `engineBreakdown` entry); an engine
@@ -1687,6 +1742,45 @@ pub(crate) fn apply_for(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn trigger_priority_and_bounds_match_legacy_request_planning() {
+        let mut config: CompressionSettings = serde_json::from_value(serde_json::json!({
+            "enabled":true, "defaultMode":"rtk", "autoTriggerTokens":40,
+            "comboOverrides":{"team":"off","stack":"stacked"}
+        }))
+        .unwrap();
+        let skip = || panic!("higher priority plan must skip counting");
+        assert_eq!(
+            resolve_for_request(&config, None, None, || 39).meta(),
+            "rtk; source=default"
+        );
+        assert_eq!(
+            resolve_for_request(&config, None, None, || 40).meta(),
+            "lite; source=auto-trigger"
+        );
+        assert_eq!(
+            resolve_for_request(&config, None, Some("team"), skip).meta(),
+            "off; source=routing-override"
+        );
+        assert_eq!(
+            resolve_for_request(&config, None, Some("stack"), skip).combo,
+            Some(DEFAULT_COMBO_ID)
+        );
+        assert_eq!(
+            resolve_for_request(&config, Some("engine:lite"), Some("team"), skip).meta(),
+            "lite; source=request-header"
+        );
+        config.enabled = false;
+        assert_eq!(
+            resolve_for_request(&config, Some("engine:lite"), Some("team"), skip).meta(),
+            "off; source=off"
+        );
+        for (value, valid) in [(0.09, false), (0.1, true), (0.99, true), (1.0, false)] {
+            config.proactive_config.threshold_ratio = Fraction(value);
+            assert_eq!(config.clone().normalized().is_ok(), valid);
+        }
+    }
+
     use super::*;
 
     fn settings(value: Value) -> CompressionSettings {

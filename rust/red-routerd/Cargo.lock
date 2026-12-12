@@ -2905,9 +2905,8 @@ dependencies = [
 
 [[package]]
 name = "reddb-io-client"
-version = "1.48.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8d3586507b20dd7798df33ece28a686b1a06c3b322624dc7473ddc402441b492"
+version = "1.54.0"
+source = "git+https://github.com/reddb-io/reddb?rev=56f06264c90e0bb5dd94511604c53de7b2b17fc2#56f06264c90e0bb5dd94511604c53de7b2b17fc2"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -2928,9 +2927,8 @@ dependencies = [
 
 [[package]]
 name = "reddb-io-crypto"
-version = "1.46.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50d6933d9f4c550c5eef0faa5b4c23a5a812ea60e1e2a336df554908ba149f45"
+version = "1.54.0"
+source = "git+https://github.com/reddb-io/reddb?rev=56f06264c90e0bb5dd94511604c53de7b2b17fc2#56f06264c90e0bb5dd94511604c53de7b2b17fc2"
 dependencies = [
  "aes-gcm 0.11.1",
  "argon2",
@@ -2940,9 +2938,8 @@ dependencies = [
 
 [[package]]
 name = "reddb-io-engine"
-version = "1.46.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bebe96ba2b389d2c77c3b060e9acff59ad2bd7668e9b7966f50f6dafaf114479"
+version = "1.54.0"
+source = "git+https://github.com/reddb-io/reddb?rev=56f06264c90e0bb5dd94511604c53de7b2b17fc2#56f06264c90e0bb5dd94511604c53de7b2b17fc2"
 dependencies = [
  "crc32fast",
  "hex",
@@ -2959,13 +2956,13 @@ dependencies = [
 
 [[package]]
 name = "reddb-io-file"
-version = "1.46.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bed59c0ff09aab7af3e48233fa57c9fc0bc9fea66290e632c0f82e116336f1ca"
+version = "1.54.0"
+source = "git+https://github.com/reddb-io/reddb?rev=56f06264c90e0bb5dd94511604c53de7b2b17fc2#56f06264c90e0bb5dd94511604c53de7b2b17fc2"
 dependencies = [
  "blake3",
  "crc32fast",
  "fs2",
+ "getrandom 0.4.3",
  "hex",
  "libc",
  "lz4_flex",
@@ -2979,9 +2976,8 @@ dependencies = [
 
 [[package]]
 name = "reddb-io-grpc-proto"
-version = "1.46.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d01482e042937c97b5be03c124516b39806ebab1e38a3420b6403a53677e2986"
+version = "1.54.0"
+source = "git+https://github.com/reddb-io/reddb?rev=56f06264c90e0bb5dd94511604c53de7b2b17fc2#56f06264c90e0bb5dd94511604c53de7b2b17fc2"
 dependencies = [
  "bytes",
  "prost",
@@ -2994,18 +2990,16 @@ dependencies = [
 
 [[package]]
 name = "reddb-io-rql"
-version = "1.46.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ea8f1a08316a49ea22fcaaaf25e54fe4cd60ac20396ff72183a51e0edb994ab"
+version = "1.54.0"
+source = "git+https://github.com/reddb-io/reddb?rev=56f06264c90e0bb5dd94511604c53de7b2b17fc2#56f06264c90e0bb5dd94511604c53de7b2b17fc2"
 dependencies = [
  "reddb-io-types",
 ]
 
 [[package]]
 name = "reddb-io-server"
-version = "1.46.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57eb4476c2771d8897865c4b546bf39f42a855277dcc7a8859d30e1d3f922870"
+version = "1.54.0"
+source = "git+https://github.com/reddb-io/reddb?rev=56f06264c90e0bb5dd94511604c53de7b2b17fc2#56f06264c90e0bb5dd94511604c53de7b2b17fc2"
 dependencies = [
  "aes-gcm 0.11.1",
  "argon2",
@@ -3026,6 +3020,7 @@ dependencies = [
  "hyper-util",
  "indexmap",
  "itoa",
+ "jiff",
  "jsonwebtoken",
  "libc",
  "lru",
@@ -3047,6 +3042,7 @@ dependencies = [
  "rustls",
  "rustls-pemfile",
  "serde",
+ "serde_json",
  "sha2 0.11.1",
  "snap",
  "strsim",
@@ -3068,9 +3064,8 @@ dependencies = [
 
 [[package]]
 name = "reddb-io-tonic"
-version = "1.46.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c4af99640acc6876baf4de3cea370ac922494580963e1ef52af02559b6f563e"
+version = "1.54.0"
+source = "git+https://github.com/reddb-io/reddb?rev=56f06264c90e0bb5dd94511604c53de7b2b17fc2#56f06264c90e0bb5dd94511604c53de7b2b17fc2"
 dependencies = [
  "async-trait",
  "axum",
@@ -3101,9 +3096,8 @@ dependencies = [
 
 [[package]]
 name = "reddb-io-tonic-prost"
-version = "1.46.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa496e62a7112ff426808eb4a9966a95a7503f867d1459e8f509deb4cd913d30"
+version = "1.54.0"
+source = "git+https://github.com/reddb-io/reddb?rev=56f06264c90e0bb5dd94511604c53de7b2b17fc2#56f06264c90e0bb5dd94511604c53de7b2b17fc2"
 dependencies = [
  "bytes",
  "prost",
@@ -3112,9 +3106,8 @@ dependencies = [
 
 [[package]]
 name = "reddb-io-types"
-version = "1.46.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bede05fbb0f1b45db7ea093486c6ba5d6b0d83bb1ab1fe968703793394c19170"
+version = "1.54.0"
+source = "git+https://github.com/reddb-io/reddb?rev=56f06264c90e0bb5dd94511604c53de7b2b17fc2#56f06264c90e0bb5dd94511604c53de7b2b17fc2"
 dependencies = [
  "jiff",
  "zstd",
@@ -3122,9 +3115,8 @@ dependencies = [
 
 [[package]]
 name = "reddb-io-wire"
-version = "1.46.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f122a6c79dc2546cfe50836736b5670b92e3bd9183b2adc3112849ab90f746d"
+version = "1.54.0"
+source = "git+https://github.com/reddb-io/reddb?rev=56f06264c90e0bb5dd94511604c53de7b2b17fc2#56f06264c90e0bb5dd94511604c53de7b2b17fc2"
 dependencies = [
  "hmac 0.13.0",
  "reddb-io-types",

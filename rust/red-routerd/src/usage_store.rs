@@ -34,6 +34,33 @@ impl RemoteDatabase {
     pub async fn lock(&self) -> tokio::sync::MutexGuard<'_, Option<RedWireClient>> {
         self.control.lock().await
     }
+    /// Open a fresh control socket only for a new operation. Never replay an
+    /// unacknowledged statement. The caller owns the socket until it receives
+    /// a complete frame, so cancellation cannot hand a partial reply to the
+    /// next operation. The lock serializes reconnects with explicit shutdown.
+    pub(crate) async fn checkout_control(
+        &self,
+    ) -> Result<
+        (
+            tokio::sync::MutexGuard<'_, Option<RedWireClient>>,
+            RedWireClient,
+        ),
+        &'static str,
+    > {
+        let mut slot = self.control.lock().await;
+        if self.permits.is_closed() {
+            return Err("database connection is closed");
+        }
+        let connection = match slot.take() {
+            Some(connection) => connection,
+            None => tokio::time::timeout(TIMEOUT, RedWireClient::connect(self.options.clone()))
+                .await
+                .map_err(|_| "database connection timed out")?
+                .map_err(|_| "cannot reconnect to selected database")?,
+        };
+        Ok((slot, connection))
+    }
+
     pub(crate) fn close_usage(&self) {
         self.permits.close();
         self.idle.lock().expect("usage pool mutex").clear();
@@ -454,15 +481,68 @@ impl From<Option<f64>> for Param {
     }
 }
 
+/// RedDB reserves these envelope names and SQL keywords. This mapping is opt-in for the
+/// dashboard tables shared with SQLx. Values are always bound separately.
+fn dashboard_field(name: &str) -> &str {
+    match name {
+        "created_at" => "rr_created_at",
+        "updated_at" => "rr_updated_at",
+        "kind" => "rr_kind",
+        "options" => "rr_options",
+        "schema" => "rr_schema",
+        "key" => "rr_key",
+        "mode" => "rr_mode",
+        "metadata" => "rr_metadata",
+        _ => name,
+    }
+}
+
+pub(crate) fn red_dashboard_sql(template: &str) -> String {
+    // Templates use unquoted identifiers and single-quoted SQL literals.
+    // Only map whole identifiers, including in indexes and predicates.
+    let mut result = String::with_capacity(template.len());
+    let mut start = 0;
+    let mut quoted = false;
+    for (pos, ch) in template.char_indices() {
+        if ch == '\'' || (!quoted && !ch.is_ascii_alphanumeric() && ch != '_') {
+            let part = &template[start..pos];
+            result.push_str(if quoted { part } else { dashboard_field(part) });
+            result.push(ch);
+            start = pos + ch.len_utf8();
+            if ch == '\'' {
+                quoted = !quoted;
+            }
+        }
+    }
+    result.push_str(dashboard_field(&template[start..]));
+    result
+}
+
+#[test]
+fn red_dashboard_reserved_names_preserve_literals_and_parameters() {
+    assert_eq!(
+        red_dashboard_sql("SELECT created_at,updated_at,kind,created_at_unix_ms FROM jobs WHERE kind=$1 AND note='it''s created_at' ORDER BY updated_at"),
+        "SELECT rr_created_at,rr_updated_at,rr_kind,created_at_unix_ms FROM jobs WHERE rr_kind=$1 AND note='it''s created_at' ORDER BY rr_updated_at"
+    );
+}
+
 pub(crate) struct Query {
+    dashboard: bool,
     sql: String,
     params: Vec<Param>,
 }
 impl Query {
     pub(crate) fn new(sql: impl Into<String>) -> Self {
         Self {
+            dashboard: false,
             sql: sql.into(),
             params: Vec::new(),
+        }
+    }
+    pub(crate) fn dashboard(sql: impl Into<String>) -> Self {
+        Self {
+            dashboard: true,
+            ..Self::new(sql)
         }
     }
     pub(crate) fn push(&mut self, sql: &str) -> &mut Self {
@@ -491,10 +571,19 @@ impl Query {
                     _ => Value::Null,
                 })
                 .collect::<Vec<_>>();
-            let result = red.query(&self.sql, &params).await?;
+            let sql = if self.dashboard {
+                red_dashboard_sql(&self.sql)
+            } else {
+                self.sql
+            };
+            let result = red.query(&sql, &params).await?;
             return Ok((
                 result.affected,
-                result.rows.into_iter().map(UsageRow::Red).collect(),
+                result
+                    .rows
+                    .into_iter()
+                    .map(|row| UsageRow::Red(row, self.dashboard))
+                    .collect(),
             ));
         }
         let sql_db: &mut sqlx::AnyConnection = match db {
@@ -562,7 +651,7 @@ impl Query {
 
 pub(crate) enum UsageRow {
     Sql(sqlx::any::AnyRow),
-    Red(reddb_client::Row),
+    Red(reddb_client::Row, bool),
 }
 pub(crate) trait Field: Sized + for<'r> sqlx::Decode<'r, Any> + sqlx::Type<Any> {
     fn decode_red(value: &ValueOut) -> Option<Self>;
@@ -615,9 +704,15 @@ impl UsageRow {
     pub(crate) fn get<T: Field>(&self, name: &str) -> Result<T, &'static str> {
         match self {
             Self::Sql(r) => r.try_get(name).map_err(|_| "invalid usage column"),
-            Self::Red(r) => r
+            Self::Red(r, dashboard) => r
                 .iter()
-                .find(|(k, _)| k == name)
+                .find(|(k, _)| {
+                    k == if *dashboard {
+                        dashboard_field(name)
+                    } else {
+                        name
+                    }
+                })
                 .and_then(|(_, v)| T::decode_red(v))
                 .ok_or("invalid usage column"),
         }

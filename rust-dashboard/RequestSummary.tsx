@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
+import { LoadingStatus, Surface } from "./components";
+
 
 type Summary = {
   requests: number;
@@ -50,9 +52,9 @@ export default function RequestSummary({ refresh }: { refresh: number }) {
   }, [refresh]);
 
   const current = result?.refresh === refresh ? result : null;
-  if (current?.error) return <p className="text-error">{current.error}</p>;
+  if (current?.error) return <p className="text-feedback-danger-foreground">{current.error}</p>;
   const summary = current?.summary;
-  if (!summary) return <p>Loading summary…</p>;
+  if (!summary) return <LoadingStatus>Loading summary…</LoadingStatus>;
   const tiles: Array<[string, string]> = [
     ["Requests", summary.requests.toLocaleString()],
     ["Success rate", `${summary.success_rate_pct}%`],
@@ -70,10 +72,10 @@ export default function RequestSummary({ refresh }: { refresh: number }) {
     <div className="flex flex-col gap-2">
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {tiles.map(([label, value]) => (
-          <div key={label} className="rounded border border-border bg-surface p-3">
+          <Surface key={label} className="p-3">
             <dt className="text-sm">{label}</dt>
             <dd className="text-lg font-semibold">{value}</dd>
-          </div>
+          </Surface>
         ))}
       </dl>
       {summary.errors.length > 0 && (

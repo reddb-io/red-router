@@ -1,6 +1,16 @@
 import { useEffect, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
-import { Button, Card } from "./components";
+import {
+  Button,
+  Card,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  SelectField,
+  TextArea,
+  TextInput,
+} from "./components";
 
 export interface TranslatorPair {
   kind: "request" | "response";
@@ -9,8 +19,6 @@ export interface TranslatorPair {
   description: string;
   needs_model: boolean;
 }
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 
 const protocolNames: Record<string, string> = {
   openai: "OpenAI Chat Completions",
@@ -177,44 +185,43 @@ export default function Translator() {
   return (
     <section className="space-y-6 p-6">
       <div>
-        <h1 className="text-2xl font-semibold">Translator</h1>
-        <p className="mt-1 text-sm text-text-muted">
+        <PageTitle>Translator</PageTitle>
+        <p className="mt-1 text-sm text-ink-muted">
           See how the gateway translates between protocols. The daemon runs the same translators its request path uses;
           nothing is sent to a provider or stored.
         </p>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
-      {!pairs && !error && <p className="text-sm text-text-muted">Loading translations…</p>}
+      {!pairs && !error && <LoadingStatus>Loading translations…</LoadingStatus>}
       {pairs && (
         <>
           <Card title="Translation">
             <div className="grid gap-4 md:grid-cols-2">
-              <label className="block text-sm">
+              <FieldLabel className="block text-sm">
                 Translation
-                <select className={inputClass} value={selected} disabled={busy} onChange={(event) => choose(event.target.value)}>
+                <SelectField value={selected} disabled={busy} onChange={(event) => choose(event.target.value)}>
                   {pairs.map((candidate) => (
                     <option key={pairId(candidate)} value={pairId(candidate)}>
                       {pairLabel(candidate)}
                     </option>
                   ))}
-                </select>
-              </label>
-              <label className="block text-sm">
+                </SelectField>
+              </FieldLabel>
+              <FieldLabel className="block text-sm">
                 Target model
-                <input
-                  className={inputClass}
+                <TextInput
                   disabled={busy}
                   value={model}
                   placeholder={pair?.needs_model ? "Required unless the body names a model" : "Optional"}
                   onChange={(event) => setModel(event.target.value)}
                 />
-              </label>
+              </FieldLabel>
             </div>
-            {pair && <p className="mt-2 text-sm text-text-muted">{pair.description}.</p>}
+            {pair && <p className="mt-2 text-sm text-ink-muted">{pair.description}.</p>}
           </Card>
           <div className="grid gap-6 lg:grid-cols-2">
             <Card
@@ -225,12 +232,12 @@ export default function Translator() {
                 </Button>
               }
             >
-              <label className="sr-only" htmlFor="translator-source">
+              <FieldLabel className="sr-only" htmlFor="translator-source">
                 Source body
-              </label>
-              <textarea
+              </FieldLabel>
+              <TextArea
                 id="translator-source"
-                className={`${inputClass} font-mono text-xs`}
+                className="font-mono text-xs"
                 rows={22}
                 spellCheck={false}
                 disabled={busy}
@@ -250,13 +257,13 @@ export default function Translator() {
               }
             >
               {output ? (
-                <pre className="max-h-[34rem] overflow-auto whitespace-pre-wrap break-words rounded border border-border p-3 font-mono text-xs">
+                <pre className="max-h-[34rem] overflow-auto whitespace-pre-wrap break-words rounded border border-elevation-base-border p-3 font-mono text-xs">
                   {output}
                 </pre>
               ) : (
-                <p className="text-sm text-text-muted">The translated body appears here.</p>
+                <p className="text-sm text-ink-muted">The translated body appears here.</p>
               )}
-              {notice && <p className="mt-2 text-xs text-text-muted">{notice}</p>}
+              {notice && <p className="mt-2 text-xs text-ink-muted">{notice}</p>}
             </Card>
           </div>
         </>

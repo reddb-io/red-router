@@ -1,5 +1,23 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
+import { Icon } from "./Icon";
 import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { Button, Card } from "./components";
+import {
+  Button,
+  Card,
+  Disclosure,
+  DisclosureContent,
+  DisclosureSummary,
+  EmptyState,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  SelectField,
+  Surface,
+  Tabs,
+  TextArea,
+  TextInput,
+} from "./components";
 import {
   defaultParams,
   newSessionId,
@@ -50,8 +68,6 @@ export function playgroundModeFromPath(path: string): Mode {
   const match = /\/media-providers\/([^/?#]+)/.exec(path);
   return (match && mediaProviderKinds[match[1]]) || "chat";
 }
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 const MAX_IMAGES = 4;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_TEXT_BYTES = 200 * 1024;
@@ -137,9 +153,9 @@ function ToolCallList({ calls }: { calls: readonly PlaygroundToolCall[] }) {
   return (
     <ul className="mt-2 space-y-2" aria-label="Tool calls">
       {calls.map((call, index) => (
-        <li key={call.id || index} className="rounded border border-border bg-muted/30 p-2 text-sm">
+        <li key={call.id || index} className="rounded border border-elevation-base-border bg-muted/30 p-2 text-sm">
           <span className="font-medium">Tool call: {call.name || "unnamed"}</span>
-          {call.id && <span className="ms-2 font-mono text-xs text-text-muted">{call.id}</span>}
+          {call.id && <span className="ms-2 font-mono text-xs text-ink-muted">{call.id}</span>}
           <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs">
             {prettyArguments(call.arguments)}
           </pre>
@@ -152,21 +168,22 @@ function ToolCallList({ calls }: { calls: readonly PlaygroundToolCall[] }) {
 function MessageView({ message }: { message: PlaygroundMessage }) {
   const heading = message.role === "user" ? "You" : message.role === "assistant" ? "Assistant" : "Tool result";
   return (
-    <li className="rounded border border-border p-3">
+    <li className="rounded border border-elevation-base-border p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <strong className="text-sm">
           {heading}
           {message.role === "tool" && message.toolCallId && (
-            <span className="ms-2 font-mono text-xs font-normal text-text-muted">{message.toolCallId}</span>
+            <span className="ms-2 font-mono text-xs font-normal text-ink-muted">{message.toolCallId}</span>
           )}
         </strong>
-        {message.metrics && <span className="text-xs text-text-muted">{metricsLine(message)}</span>}
+        {message.metrics && <span className="text-xs text-ink-muted">{metricsLine(message)}</span>}
       </div>
       {message.reasoning && (
-        <details className="mt-2 text-sm">
-          <summary className="cursor-pointer text-text-muted">Reasoning</summary>
-          <p className="mt-1 whitespace-pre-wrap break-words text-text-muted">{message.reasoning}</p>
-        </details>
+        <Disclosure className="mt-2 text-sm">
+          <DisclosureSummary className="text-ink-muted">Reasoning</DisclosureSummary>
+            <DisclosureContent><p className="mt-1 whitespace-pre-wrap break-words text-ink-muted">{message.reasoning}</p>
+            </DisclosureContent>
+          </Disclosure>
       )}
       {message.role === "tool" ? (
         <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs">{message.content}</pre>
@@ -176,7 +193,7 @@ function MessageView({ message }: { message: PlaygroundMessage }) {
       {message.images && message.images.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
           {message.images.map((url, index) => (
-            <img key={index} src={url} alt={`Attachment ${index + 1}`} className="h-20 w-20 rounded border border-border object-cover" />
+            <img key={index} src={url} alt={`Attachment ${index + 1}`} className="h-20 w-20 rounded border border-elevation-base-border object-cover" />
           ))}
         </div>
       )}
@@ -186,6 +203,7 @@ function MessageView({ message }: { message: PlaygroundMessage }) {
 }
 
 export default function Playground() {
+  const { askConfirmation } = useDashboardDialogs();
   const [key, setKey] = useState("");
   const [model, setModel] = useState("");
   const [models, setModels] = useState<string[]>([]);
@@ -445,13 +463,13 @@ export default function Playground() {
     setError("");
   }
 
-  function newChat() {
-    if (unsaved && !window.confirm("Discard the unsaved changes to this conversation?")) return;
+  async function newChat() {
+    if (unsaved && !await askConfirmation("Discard the unsaved changes to this conversation?")) return;
     resetConversation();
   }
 
   async function openSession(id: string) {
-    if (unsaved && !window.confirm("Discard the unsaved changes to this conversation?")) return;
+    if (unsaved && !await askConfirmation("Discard the unsaved changes to this conversation?")) return;
     const controller = new AbortController();
     openRequest.current = controller;
     setBusy(true);
@@ -471,7 +489,7 @@ export default function Playground() {
   }
 
   async function deleteSession(session: Pick<ConversationSummary, "id" | "version">) {
-    if (!window.confirm("Delete this saved conversation?")) return;
+    if (!await askConfirmation("Delete this saved conversation?")) return;
     setBusy(true);
     setHistoryError("");
     try {
@@ -490,7 +508,7 @@ export default function Playground() {
   }
 
   async function importConversations() {
-    if (!window.confirm("Copy this browser’s older conversations to the history of your current dashboard sign-in?")) return;
+    if (!await askConfirmation("Copy this browser’s older conversations to the history of your current dashboard sign-in?")) return;
     setBusy(true);
     setHistoryNotice("");
     try {
@@ -506,35 +524,33 @@ export default function Playground() {
   return (
     <section className="space-y-6 p-6">
       <div>
-        <h1 className="text-2xl font-semibold">Playground</h1>
-        <p className="mt-1 text-sm text-text-muted">
+        <PageTitle>Playground</PageTitle>
+        <p className="mt-1 text-sm text-ink-muted">
           Send chat, comparison and media requests through your configured gateway.
         </p>
       </div>
       <Card title="Connection">
         <div className="grid gap-4 md:grid-cols-2">
-          <label>
+          <FieldLabel>
             API key
-            <input
-              className={inputClass}
+            <TextInput
               type="password"
               autoComplete="off"
               disabled={busy}
               value={key}
               onChange={(event) => changeKey(event.target.value)}
             />
-          </label>
-          <label>
+          </FieldLabel>
+          <FieldLabel>
             Model or combo
-            <input
-              className={inputClass}
+            <TextInput
               list="playground-models"
               disabled={busy}
               value={model}
               onChange={(event) => setModel(event.target.value)}
               placeholder="provider/model"
             />
-          </label>
+          </FieldLabel>
           <datalist id="playground-models">
             {models.map((id) => (
               <option key={id} value={id} />
@@ -542,290 +558,267 @@ export default function Playground() {
           </datalist>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <Button variant="outline" disabled={busy || modelsLoading || !key.trim()} onClick={() => void loadModels()}>
+          <Button variant="outline" loading={modelsLoading} disabled={busy || !key.trim()} onClick={() => void loadModels()}>
             {modelsLoading ? "Loading models…" : "Load available models"}
           </Button>
           {modelsMessage && (
-            <p role="status" className="text-sm text-text-muted">
+            <p role="status" className="text-sm text-ink-muted">
               {modelsMessage}
             </p>
           )}
         </div>
-        <p className="mt-2 text-sm text-text-muted">
+        <p className="mt-2 text-sm text-ink-muted">
           The API key stays in this page&apos;s memory. Conversation history is saved under your dashboard sign-in.
         </p>
-        <label className="mt-3 flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={stream} disabled={busy} onChange={(event) => setStream(event.target.checked)} />{" "}
+        <FieldLabel className="mt-3 flex items-center gap-2 text-sm">
+          <TextInput type="checkbox" checked={stream} disabled={busy} onChange={(event) => setStream(event.target.checked)} />{" "}
           Stream responses
-        </label>
+        </FieldLabel>
       </Card>
 
-      <div role="tablist" aria-label="Playground modes" className="flex flex-wrap gap-2">
-        {modes.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={mode === item.id}
-            disabled={busy}
-            onClick={() => setMode(item.id)}
-            className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
-              mode === item.id
-                ? "border-primary bg-primary/10 text-foreground"
-                : "border-border text-ink-muted hover:bg-foreground/8 hover:text-foreground"
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      {(mode === "chat" || mode === "compare") && (
-        <details className="rounded border border-border bg-surface p-4">
-          <summary className="cursor-pointer font-semibold">Parameters</summary>
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            <label className="block text-sm md:col-span-2">
-              System prompt
-              <textarea className={inputClass} rows={3} disabled={busy} value={system} onChange={(event) => setSystem(event.target.value)} />
-            </label>
-            <label className="block text-sm">
-              Temperature
-              <input className={inputClass} inputMode="decimal" placeholder="Provider default" disabled={busy} value={params.temperature} onChange={(event) => setParam("temperature", event.target.value)} />
-            </label>
-            <label className="block text-sm">
-              Top P
-              <input className={inputClass} inputMode="decimal" placeholder="Provider default" disabled={busy} value={params.topP} onChange={(event) => setParam("topP", event.target.value)} />
-            </label>
-            <label className="block text-sm">
-              Max tokens
-              <input className={inputClass} inputMode="numeric" placeholder="Provider default" disabled={busy} value={params.maxTokens} onChange={(event) => setParam("maxTokens", event.target.value)} />
-            </label>
-            <label className="block text-sm">
-              Reasoning effort
-              <select className={inputClass} disabled={busy} value={params.reasoningEffort} onChange={(event) => setParam("reasoningEffort", event.target.value)}>
-                <option value="">Provider default</option>
-                <option value="none">None</option>
-                <option value="minimal">Minimal</option>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </select>
-            </label>
-            <label className="block text-sm md:col-span-2">
-              Tools (JSON)
-              <textarea
-                className={`${inputClass} font-mono text-xs`}
-                rows={params.tools ? 8 : 2}
-                disabled={busy}
-                value={params.tools}
-                placeholder="An array of function tools; leave blank to send none"
-                onChange={(event) => setParam("tools", event.target.value)}
-              />
-            </label>
-            <div className="flex flex-wrap items-end gap-3">
-              <Button variant="outline" disabled={busy} onClick={() => setParam("tools", exampleTools)}>
-                Insert example tool
-              </Button>
+      <Tabs label="Playground modes" items={modes} value={mode} onValueChange={setMode} disabled={busy}>
+        {(mode === "chat" || mode === "compare") && (
+          <Disclosure className="rounded border border-elevation-base-border bg-elevation-base-surface p-4">
+            <DisclosureSummary className="font-semibold">Parameters</DisclosureSummary>
+              <DisclosureContent><div className="mt-4 grid gap-4 md:grid-cols-2">
+              <FieldLabel className="block text-sm md:col-span-2">
+                System prompt
+                <TextArea rows={3} disabled={busy} value={system} onChange={(event) => setSystem(event.target.value)} />
+              </FieldLabel>
+              <FieldLabel className="block text-sm">
+                Temperature
+                <TextInput inputMode="decimal" placeholder="Provider default" disabled={busy} value={params.temperature} onChange={(event) => setParam("temperature", event.target.value)} />
+              </FieldLabel>
+              <FieldLabel className="block text-sm">
+                Top P
+                <TextInput inputMode="decimal" placeholder="Provider default" disabled={busy} value={params.topP} onChange={(event) => setParam("topP", event.target.value)} />
+              </FieldLabel>
+              <FieldLabel className="block text-sm">
+                Max tokens
+                <TextInput inputMode="numeric" placeholder="Provider default" disabled={busy} value={params.maxTokens} onChange={(event) => setParam("maxTokens", event.target.value)} />
+              </FieldLabel>
+              <FieldLabel className="block text-sm">
+                Reasoning effort
+                <SelectField disabled={busy} value={params.reasoningEffort} onChange={(event) => setParam("reasoningEffort", event.target.value)}>
+                  <option value="">Provider default</option>
+                  <option value="none">None</option>
+                  <option value="minimal">Minimal</option>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </SelectField>
+              </FieldLabel>
+              <FieldLabel className="block text-sm md:col-span-2">
+                Tools (JSON)
+                <TextArea
+                  className="font-mono text-xs"
+                  rows={params.tools ? 8 : 2}
+                  disabled={busy}
+                  value={params.tools}
+                  placeholder="An array of function tools; leave blank to send none"
+                  onChange={(event) => setParam("tools", event.target.value)}
+                />
+              </FieldLabel>
+              <div className="flex flex-wrap items-end gap-3">
+                <Button variant="outline" disabled={busy} onClick={() => setParam("tools", exampleTools)}>
+                  Insert example tool
+                </Button>
+              </div>
+              <FieldLabel className="block text-sm">
+                Tool choice
+                <SelectField disabled={busy || !params.tools.trim()} value={params.toolChoice} onChange={(event) => setParam("toolChoice", event.target.value)}>
+                  <option value="auto">Auto</option>
+                  <option value="required">Required</option>
+                  <option value="none">None</option>
+                </SelectField>
+              </FieldLabel>
             </div>
-            <label className="block text-sm">
-              Tool choice
-              <select className={inputClass} disabled={busy || !params.tools.trim()} value={params.toolChoice} onChange={(event) => setParam("toolChoice", event.target.value)}>
-                <option value="auto">Auto</option>
-                <option value="required">Required</option>
-                <option value="none">None</option>
-              </select>
-            </label>
-          </div>
-        </details>
-      )}
+              </DisclosureContent>
+            </Disclosure>
+        )}
 
-      {mode === "chat" && (
-        <div className="grid gap-6 lg:grid-cols-[16rem_1fr]">
-          <Card
-            title="History"
-            action={
-              <Button variant="outline" disabled={busy} onClick={newChat}>
-                New chat
-              </Button>
-            }
-          >
-            {history.sessions.length === 0 ? (
-              <p className="text-sm text-text-muted">{history.loading ? "Loading history…" : "No saved conversations."}</p>
-            ) : (
-              <ul className="space-y-1" aria-label="Saved conversations">
-                {history.sessions.map((session) => (
-                  <li key={session.id} className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      aria-current={session.id === activeId ? "true" : undefined}
-                      onClick={() => void openSession(session.id)}
-                      className={`min-w-0 flex-1 truncate rounded px-2 py-1.5 text-start text-sm ${
-                        session.id === activeId ? "bg-primary/10 font-medium" : "hover:bg-muted/50"
-                      }`}
-                      title={session.model ? `${session.title} (${session.model})` : session.title}
-                    >
-                      {session.title}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      aria-label={`Delete conversation ${session.title}`}
-                      onClick={() => void deleteSession(session)}
-                      className="rounded p-1 text-text-muted hover:bg-muted/50"
-                    >
-                      <span className="material-symbols-outlined text-base leading-none" aria-hidden="true">
-                        delete
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="ghost" disabled={busy || history.loading} onClick={() => void history.load()}>
-                Refresh history
-              </Button>
-              {history.cursor && (
-                <Button variant="ghost" disabled={busy || history.loading} onClick={() => void history.load(history.cursor)}>
-                  Load more
+        {mode === "chat" && (
+          <div className="grid gap-6 lg:grid-cols-[16rem_1fr]">
+            <Card
+              title="History"
+              action={
+                <Button variant="outline" disabled={busy} onClick={newChat}>
+                  New chat
                 </Button>
-              )}
-              {history.legacyCount > 0 && (
-                <Button variant="outline" disabled={busy} onClick={() => void importConversations()}>
-                  Import browser history
-                </Button>
-              )}
-            </div>
-            {historyNotice && <p role="status" className="mt-2 text-sm text-text-muted">{historyNotice}</p>}
-            {history.error && <p role="alert" className="mt-2 text-sm text-error">{history.error}</p>}
-          </Card>
-          <Card
-            title="Conversation"
-            action={
-              <Button variant="outline" disabled={busy || messages.length === 0} onClick={clearConversation}>
-                Clear
-              </Button>
-            }
-          >
-            {historyError && <p role="alert" className="mb-3 text-sm text-error">{historyError}</p>}
-            {unsaved && historyError && (
-              <div className="mb-3 flex flex-wrap gap-2">
-                <Button variant="outline" disabled={busy} onClick={() => void retrySave(false)}>Retry save</Button>
-                {canSaveAsNew && (
-                  <Button variant="outline" disabled={busy} onClick={() => void retrySave(true)}>Save as new chat</Button>
-                )}
-              </div>
-            )}
-            {messages.length === 0 ? (
-              <p className="text-sm text-text-muted">Your conversation will appear here.</p>
-            ) : (
-              <ol className="space-y-4" aria-label="Conversation">
-                {messages.map((message, index) => (
-                  <MessageView key={index} message={message} />
-                ))}
-              </ol>
-            )}
-            {partial && (partial.content || partial.reasoning || partial.toolCalls.length > 0) && (
-              <div className="mt-4 rounded border border-border p-3">
-                <strong className="text-sm">Assistant (partial)</strong>
-                {partial.reasoning && (
-                  <p className="mt-2 whitespace-pre-wrap break-words text-sm text-text-muted">{partial.reasoning}</p>
-                )}
-                {partial.content && <p className="mt-2 whitespace-pre-wrap break-words">{partial.content}</p>}
-                {partial.toolCalls.length > 0 && <ToolCallList calls={partial.toolCalls} />}
-              </div>
-            )}
-            {pending.length > 0 && (
-              <div className="mt-4 space-y-3 rounded border border-border p-3">
-                <p className="text-sm font-medium">The assistant asked for tools. Enter each result to continue.</p>
-                {pending.map((call, index) => (
-                  <label key={call.id || index} className="block text-sm">
-                    Result for {call.name || "tool"} {call.id && <span className="font-mono text-xs text-text-muted">({call.id})</span>}
-                    <textarea
-                      className={`${inputClass} font-mono text-xs`}
-                      rows={3}
-                      value={toolResults[call.id] ?? ""}
-                      onChange={(event) => setToolResults((current) => ({ ...current, [call.id]: event.target.value }))}
-                    />
-                  </label>
-                ))}
-                <Button variant="outline" onClick={sendToolResults}>
-                  Send tool results
-                </Button>
-              </div>
-            )}
-            {error && (
-              <p role="alert" className="mt-4 text-sm text-error">
-                {error}
-              </p>
-            )}
-            <form onSubmit={(event) => void send(event)} className="mt-4 space-y-3">
-              <label className="block">
-                Message
-                <textarea className={inputClass} rows={4} disabled={busy} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
-              </label>
-              {(attachments.images.length > 0 || attachments.files.length > 0) && (
-                <ul className="flex flex-wrap gap-2" aria-label="Attachments">
-                  {[...attachments.images.map((image) => image.name), ...attachments.files.map((file) => file.name)].map(
-                    (name, index) => (
-                      <li key={`${name}-${index}`} className="rounded border border-border px-2 py-1 text-xs">
-                        {name}
-                      </li>
-                    )
-                  )}
-                  <li>
-                    <button
-                      type="button"
-                      className="rounded px-2 py-1 text-xs text-text-muted hover:bg-muted/50"
-                      disabled={busy}
-                      onClick={() => setAttachments(noAttachments)}
-                    >
-                      Remove attachments
-                    </button>
-                  </li>
+              }
+            >
+              {history.sessions.length === 0 ? (
+                history.loading
+                  ? <LoadingStatus>Loading history…</LoadingStatus>
+                  : <EmptyState>No saved conversations.</EmptyState>
+              ) : (
+                <ul className="space-y-1" aria-label="Saved conversations">
+                  {history.sessions.map((session) => (
+                    <li key={session.id} className="flex items-center gap-1">
+                      <Button variant="secondary" aria-pressed={session.id === activeId}
+                        type="button"
+                        disabled={busy}
+                        aria-current={session.id === activeId ? "true" : undefined}
+                        onClick={() => void openSession(session.id)}
+                        className="min-w-0 flex-1 truncate text-start"
+                        title={session.model ? `${session.title} (${session.model})` : session.title}
+                      >
+                        {session.title}
+                      </Button>
+                      <Button variant="ghost" size="sm"
+                        type="button"
+                        disabled={busy}
+                        aria-label={`Delete conversation ${session.title}`}
+                        onClick={() => void deleteSession(session)}
+                      >
+                        <Icon name="delete" />
+                      </Button>
+                    </li>
+                  ))}
                 </ul>
               )}
-              <div className="flex flex-wrap items-center gap-2">
-                <Button type="submit" disabled={busy || !key.trim() || !model.trim() || (!prompt.trim() && attachments.images.length === 0 && attachments.files.length === 0)}>
-                  Send
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button variant="ghost" disabled={busy || history.loading} onClick={() => void history.load()}>
+                  Refresh history
                 </Button>
-                {busy && request.current && (
-                  <Button variant="outline" onClick={() => request.current?.abort()}>
-                    Cancel
+                {history.cursor && (
+                  <Button variant="ghost" disabled={busy || history.loading} onClick={() => void history.load(history.cursor)}>
+                    Load more
                   </Button>
                 )}
-                <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded border border-border px-3 py-2 text-sm hover:bg-muted/50">
-                  <span className="material-symbols-outlined text-base leading-none" aria-hidden="true">
-                    attach_file
-                  </span>
-                  Attach files
-                  <input
-                    className="sr-only"
-                    type="file"
-                    multiple
-                    accept="image/*,text/*,.json,.md,.csv,.ts,.tsx,.js,.py,.rs,.go,.yaml,.yml,.toml,.xml,.log"
-                    disabled={busy}
-                    onChange={(event) => void attach(event)}
-                  />
-                </label>
+                {history.legacyCount > 0 && (
+                  <Button variant="outline" disabled={busy} onClick={() => void importConversations()}>
+                    Import browser history
+                  </Button>
+                )}
               </div>
-            </form>
-          </Card>
-        </div>
-      )}
+              {historyNotice && <p role="status" className="mt-2 text-sm text-ink-muted">{historyNotice}</p>}
+              {history.error && <Feedback as="p" role="alert" className="mt-2">{history.error}</Feedback>}
+            </Card>
+            <Card
+              title="Conversation"
+              action={
+                <Button variant="outline" disabled={busy || messages.length === 0} onClick={clearConversation}>
+                  Clear
+                </Button>
+              }
+            >
+              {historyError && <Feedback as="p" role="alert" className="mb-3">{historyError}</Feedback>}
+              {unsaved && historyError && (
+                <div className="mb-3 flex flex-wrap gap-2">
+                  <Button variant="outline" disabled={busy} onClick={() => void retrySave(false)}>Retry save</Button>
+                  {canSaveAsNew && (
+                    <Button variant="outline" disabled={busy} onClick={() => void retrySave(true)}>Save as new chat</Button>
+                  )}
+                </div>
+              )}
+              {messages.length === 0 ? (
+                <p className="text-sm text-ink-muted">Your conversation will appear here.</p>
+              ) : (
+                <ol className="space-y-4" aria-label="Conversation">
+                  {messages.map((message, index) => (
+                    <MessageView key={index} message={message} />
+                  ))}
+                </ol>
+              )}
+              {partial && (partial.content || partial.reasoning || partial.toolCalls.length > 0) && (
+                <Surface className="mt-4 p-3">
+                  <strong className="text-sm">Assistant (partial)</strong>
+                  {partial.reasoning && (
+                    <p className="mt-2 whitespace-pre-wrap break-words text-sm text-ink-muted">{partial.reasoning}</p>
+                  )}
+                  {partial.content && <p className="mt-2 whitespace-pre-wrap break-words">{partial.content}</p>}
+                  {partial.toolCalls.length > 0 && <ToolCallList calls={partial.toolCalls} />}
+                </Surface>
+              )}
+              {pending.length > 0 && (
+                <Surface className="mt-4 space-y-3 p-3">
+                  <p className="text-sm font-medium">The assistant asked for tools. Enter each result to continue.</p>
+                  {pending.map((call, index) => (
+                    <FieldLabel key={call.id || index} className="block text-sm">
+                      Result for {call.name || "tool"} {call.id && <span className="font-mono text-xs text-ink-muted">({call.id})</span>}
+                      <TextArea
+                        className="font-mono text-xs"
+                        rows={3}
+                        value={toolResults[call.id] ?? ""}
+                        onChange={(event) => setToolResults((current) => ({ ...current, [call.id]: event.target.value }))}
+                      />
+                    </FieldLabel>
+                  ))}
+                  <Button variant="outline" onClick={sendToolResults}>
+                    Send tool results
+                  </Button>
+                </Surface>
+              )}
+              {error && (
+                <Feedback as="p" role="alert" className="mt-4">
+                  {error}
+                </Feedback>
+              )}
+              <form onSubmit={(event) => void send(event)} className="mt-4 space-y-3">
+                <FieldLabel className="block">
+                  Message
+                  <TextArea rows={4} disabled={busy} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+                </FieldLabel>
+                {(attachments.images.length > 0 || attachments.files.length > 0) && (
+                  <ul className="flex flex-wrap gap-2" aria-label="Attachments">
+                    {[...attachments.images.map((image) => image.name), ...attachments.files.map((file) => file.name)].map(
+                      (name, index) => (
+                        <li key={`${name}-${index}`} className="rounded border border-elevation-base-border px-2 py-1 text-xs">
+                          {name}
+                        </li>
+                      )
+                    )}
+                    <li>
+                      <Button variant="ghost" size="sm"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setAttachments(noAttachments)}
+                      >
+                        Remove attachments
+                      </Button>
+                    </li>
+                  </ul>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="submit" disabled={busy || !key.trim() || !model.trim() || (!prompt.trim() && attachments.images.length === 0 && attachments.files.length === 0)}>
+                    Send
+                  </Button>
+                  {busy && request.current && (
+                    <Button variant="outline" onClick={() => request.current?.abort()}>
+                      Cancel
+                    </Button>
+                  )}
+                  <FieldLabel className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded border border-elevation-base-border px-3 py-2 text-sm hover:bg-muted/50">
+                    <Icon name="attach_file" />
+                    Attach files
+                    <TextInput
+                      className="sr-only"
+                      type="file"
+                      multiple
+                      accept="image/*,text/*,.json,.md,.csv,.ts,.tsx,.js,.py,.rs,.go,.yaml,.yml,.toml,.xml,.log"
+                      disabled={busy}
+                      onChange={(event) => void attach(event)}
+                    />
+                  </FieldLabel>
+                </div>
+              </form>
+            </Card>
+          </div>
+        )}
 
-      {mode === "compare" && (
-        <Suspense fallback={<p className="text-sm text-text-muted">Loading…</p>}>
-          <PlaygroundCompare apiKey={key} primaryModel={model} system={system} params={params} stream={stream} />
-        </Suspense>
-      )}
+        {mode === "compare" && (
+          <Suspense fallback={<LoadingStatus>Loading…</LoadingStatus>}>
+            <PlaygroundCompare apiKey={key} primaryModel={model} system={system} params={params} stream={stream} />
+          </Suspense>
+        )}
 
-      {mode !== "chat" && mode !== "compare" && (
-        <Suspense fallback={<p className="text-sm text-text-muted">Loading…</p>}>
-          <PlaygroundMedia key={mode} kind={mode} apiKey={key} model={model} />
-        </Suspense>
-      )}
+        {mode !== "chat" && mode !== "compare" && (
+          <Suspense fallback={<LoadingStatus>Loading…</LoadingStatus>}>
+            <PlaygroundMedia key={mode} kind={mode} apiKey={key} model={model} />
+          </Suspense>
+        )}
+      </Tabs>
     </section>
   );
 }

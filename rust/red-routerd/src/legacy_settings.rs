@@ -1001,6 +1001,15 @@ fn parse_value(raw: &str) -> Value {
 
 /// Classify one stored settings row.
 pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
+    if key == "enabledNoAuthProviders" {
+        return match crate::legacy_providers::keyless::uncloseai_opt_in(raw) {
+            Ok(false) => SettingClass::AtDefault,
+            Ok(true) => SettingClass::Consumed {
+                importer: "legacy_providers",
+            },
+            Err(reason) => SettingClass::Refused { reason },
+        };
+    }
     if let Some((_, importer)) = CONSUMED.iter().find(|(name, _)| *name == key) {
         return SettingClass::Consumed { importer };
     }
@@ -1295,6 +1304,23 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
             return SettingClass::Equivalent {
                 reason:
                     "the Codex request defaults it migrated are imported with each Codex connection",
+            };
+        }
+        "usageTokenBuffer" => {
+            let value = parse_value(raw);
+            return if value.is_null() {
+                SettingClass::AtDefault
+            } else if crate::global_settings::validate(
+                crate::global_settings::USAGE_TOKEN_BUFFER,
+                value,
+            )
+            .is_ok()
+            {
+                SettingClass::Imported
+            } else {
+                SettingClass::Refused {
+                    reason: "invalid legacy usage token buffer",
+                }
             };
         }
         // Disabled fast mode has no effect whatever its model list.
@@ -1891,6 +1917,14 @@ pub async fn import(
             serde_json::to_value(codex_service_tier)
                 .map_err(|_| "invalid legacy Codex service tier")?,
         ));
+    }
+    if let Some(value) = rows
+        .iter()
+        .find(|(key, _)| key == "usageTokenBuffer")
+        .map(|(_, raw)| parse_value(raw))
+        .filter(|value| !value.is_null())
+    {
+        global.push((crate::global_settings::USAGE_TOKEN_BUFFER, value));
     }
     if let Some(mode) = rows
         .iter()
@@ -2558,6 +2592,23 @@ mod tests {
         );
         assert!(matches!(
             classify("somethingNew", "1"),
+            SettingClass::Refused { .. }
+        ));
+    }
+
+    #[test]
+    fn usage_token_buffer_imports_zero_and_refuses_invalid_values() {
+        assert_eq!(classify("usageTokenBuffer", "0"), SettingClass::Imported);
+        assert_eq!(
+            classify("usageTokenBuffer", "50000"),
+            SettingClass::Imported
+        );
+        assert_eq!(
+            classify("usageTokenBuffer", "null"),
+            SettingClass::AtDefault
+        );
+        assert!(matches!(
+            classify("usageTokenBuffer", "50001"),
             SettingClass::Refused { .. }
         ));
     }

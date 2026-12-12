@@ -748,8 +748,86 @@ async fn a_fresh_legacy_install_cuts_over_without_refusals() {
     assert!(!report.settings.runtime_settings_imported);
     assert_eq!(report.keys.imported, 0);
     assert_eq!(report.providers.staged, 0);
+    assert!(report.providers.keyless_disabled.is_empty());
     assert_eq!(before, tokio::fs::read(&source).await.unwrap());
     assert!(rollback.exists());
+}
+
+#[tokio::test]
+async fn cutover_creates_only_evidenced_keyless_accounts_and_keeps_them_disabled() {
+    let (dir, source, destination, _) =
+        model_fixture(r#"[{"id":"custom-model","source":"manual","inputTokenLimit":16000}]"#).await;
+    let mut legacy = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&source))
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        r#"INSERT INTO key_value VALUES ('settings','enabledNoAuthProviders','["unc","uncloseai"]');
+        CREATE TABLE call_logs (id TEXT PRIMARY KEY, method TEXT, path TEXT, status INTEGER,
+                               provider TEXT, api_key_id TEXT);
+        INSERT INTO call_logs VALUES
+          ('a','POST','/v1/audio/speech',200,'google-tts',NULL),
+          ('b','POST','/v1/audio/speech',200,'gtts',NULL),
+          ('c','POST','/v1/audio/speech',200,'edge-tts',NULL),
+          ('d','POST','/v1/audio/speech',200,'local-device',NULL),
+          ('e','POST','/v1/audio/speech',200,'coqui',NULL),
+          ('f','POST','/v1/audio/speech',200,'gtts','deleted');"#,
+    )
+    .execute(&mut legacy)
+    .await
+    .unwrap();
+    legacy.close().await.unwrap();
+    let before = tokio::fs::read(&source).await.unwrap();
+    let report = legacy_cutover::migrate(
+        &source,
+        &destination,
+        &dir.path().join("rollback.sqlite"),
+        STORAGE_KEY,
+    )
+    .await
+    .unwrap();
+    assert_eq!(before, tokio::fs::read(&source).await.unwrap());
+    assert!(report.activation_required);
+    assert_eq!(report.providers.staged, 0);
+    assert_eq!(report.providers.keyless_disabled.len(), 3);
+    assert_eq!(report.providers.keyless_review.unassigned_speech_calls, 1);
+    assert!(report.follow_up.iter().any(|item| item.contains("keyless accounts")));
+    assert!(report.follow_up.iter().any(|item| item.contains("identifiable owner")));
+    let mut db = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&destination))
+        .await
+        .unwrap();
+    let rows = sqlx::query(
+        "SELECT p.id,p.provider,p.upstream_url,p.credential_ciphertext,p.enabled,
+                o.tenant_id,a.auth_scheme,t.protocol FROM redrouter_control_providers p
+         JOIN redrouter_control_provider_ownership o ON o.provider_id=p.id
+         JOIN redrouter_control_provider_auth a ON a.provider_id=p.id
+         JOIN redrouter_control_provider_protocols t ON t.provider_id=p.id
+         ORDER BY p.provider",
+    )
+    .fetch_all(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 3);
+    let expected = [
+        ("edge-tts", "openai-speech", "https://www.bing.com/tfettts"),
+        (
+            "gtts",
+            "openai-speech",
+            "https://translate.google.com/_/TranslateWebserverUi/data/batchexecute",
+        ),
+        ("uncloseai", "openai", "https://hermes.ai.unturf.com/v1/chat/completions"),
+    ];
+    for (row, (provider, protocol, url)) in rows.iter().zip(expected) {
+        let id: String = row.get("id");
+        assert!(report.providers.keyless_disabled.contains(&id));
+        assert_eq!(row.get::<String, _>("provider"), provider);
+        assert_eq!(row.get::<String, _>("protocol"), protocol);
+        assert_eq!(row.get::<String, _>("upstream_url"), url);
+        assert_eq!(row.get::<String, _>("auth_scheme"), "none");
+        assert_eq!(row.get::<String, _>("tenant_id"), "red");
+        assert_eq!(row.get::<i64, _>("enabled"), 0);
+        assert!(row.get::<String, _>("credential_ciphertext").starts_with("rr:v1:"));
+    }
+    db.close().await.unwrap();
 }
 
 /// Legacy combos are staged losslessly in the archive for adoption once

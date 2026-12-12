@@ -1,6 +1,5 @@
 //! Cloud agent tasks and credentials (legacy `src/lib/cloudAgent/{db,
-//! credentials,api,registry}.ts` and the `/api/v1/agents/*` routes), on the
-//! SQLite store like the A2A tasks.
+//! credentials,api,registry}.ts` and the `/api/v1/agents/*` routes).
 //!
 //! Instance admins create tasks on a remote coding agent (Jules, Devin,
 //! Codex Cloud, Cursor Cloud), read them (a read syncs the remote status),
@@ -19,6 +18,7 @@
 //! time out after 60 seconds with answers capped at 4 MiB.
 use super::*;
 use crate::cloud_agents::{self, Call, Credentials};
+use crate::usage_store::UsageRow;
 use axum::body::Bytes;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -78,22 +78,22 @@ struct TaskRow {
     completed_at: Option<String>,
 }
 
-fn read_row(row: &sqlx::any::AnyRow) -> Result<TaskRow, &'static str> {
+fn read_row(row: &UsageRow) -> Result<TaskRow, &'static str> {
     let invalid = |_| "cannot read cloud agent task";
     Ok(TaskRow {
-        id: row.try_get("id").map_err(invalid)?,
-        provider: row.try_get("provider_id").map_err(invalid)?,
-        external_id: row.try_get("external_id").map_err(invalid)?,
-        status: row.try_get("status").map_err(invalid)?,
-        prompt: row.try_get("prompt").map_err(invalid)?,
-        source: row.try_get("source").map_err(invalid)?,
-        options: row.try_get("options").map_err(invalid)?,
-        result: row.try_get("result").map_err(invalid)?,
-        activities: row.try_get("activities").map_err(invalid)?,
-        error: row.try_get("error").map_err(invalid)?,
-        created_at: row.try_get("created_at").map_err(invalid)?,
-        updated_at: row.try_get("updated_at").map_err(invalid)?,
-        completed_at: row.try_get("completed_at").map_err(invalid)?,
+        id: row.get("id").map_err(invalid)?,
+        provider: row.get("provider_id").map_err(invalid)?,
+        external_id: row.get("external_id").map_err(invalid)?,
+        status: row.get("status").map_err(invalid)?,
+        prompt: row.get("prompt").map_err(invalid)?,
+        source: row.get("source").map_err(invalid)?,
+        options: row.get("options").map_err(invalid)?,
+        result: row.get("result").map_err(invalid)?,
+        activities: row.get("activities").map_err(invalid)?,
+        error: row.get("error").map_err(invalid)?,
+        created_at: row.get("created_at").map_err(invalid)?,
+        updated_at: row.get("updated_at").map_err(invalid)?,
+        completed_at: row.get("completed_at").map_err(invalid)?,
     })
 }
 
@@ -167,27 +167,22 @@ async fn answer(provider: &str, operation: &str, call: &Call) -> Result<Value, S
 }
 
 impl ControlPlane {
-    async fn cloud_agent_pool(&self) -> Result<&sqlx::AnyPool, &'static str> {
-        self.a2a_pool()
-            .await
-            .map_err(|_| "Cloud agent storage unavailable")
-    }
-
     /// Legacy `getCloudAgentCredentialFromDb`: the decrypted credentials.
     async fn cloud_agent_credentials(
         &self,
         provider: &str,
     ) -> Result<Option<Credentials>, &'static str> {
-        let row: Option<(String, Option<String>)> = sqlx::query_as(
-            "SELECT api_key_encrypted, base_url FROM redrouter_cloud_agent_credentials WHERE provider_id = ?",
+        let Some(row) = UsageQuery::dashboard(
+            "SELECT api_key_encrypted, base_url FROM redrouter_cloud_agent_credentials WHERE provider_id = $1",
         )
         .bind(provider)
-        .fetch_optional(self.cloud_agent_pool().await?)
+        .fetch_optional(&mut self.agent_session().await?)
         .await
-        .map_err(|_| "cannot read cloud agent credentials")?;
-        let Some((stored, base_url)) = row else {
+        .map_err(|_| "cannot read cloud agent credentials")? else {
             return Ok(None);
         };
+        let stored: String = row.get("api_key_encrypted")?;
+        let base_url = row.get("base_url")?;
         let key = credential_crypto::decrypt_async(
             &stored,
             &credential_aad(provider),
@@ -201,11 +196,11 @@ impl ControlPlane {
     }
 
     async fn cloud_agent_task(&self, id: &str) -> Result<Option<TaskRow>, &'static str> {
-        sqlx::query(&format!(
-            "SELECT {COLUMNS} FROM redrouter_cloud_agent_tasks WHERE id = ?"
+        UsageQuery::dashboard(format!(
+            "SELECT {COLUMNS} FROM redrouter_cloud_agent_tasks WHERE id = $1"
         ))
         .bind(id)
-        .fetch_optional(self.cloud_agent_pool().await?)
+        .fetch_optional(&mut self.agent_session().await?)
         .await
         .map_err(|_| "cannot read cloud agent task")?
         .as_ref()
@@ -215,8 +210,9 @@ impl ControlPlane {
 
     /// Legacy `updateCloudAgentTask`, broadcasting the row's status.
     async fn update_cloud_agent_task(&self, id: &str, update: Update) -> Result<(), &'static str> {
-        let mut sets = vec!["updated_at = ?".to_owned()];
-        let mut values: Vec<Option<String>> = vec![Some(now_iso())];
+        let mut query =
+            UsageQuery::dashboard("UPDATE redrouter_cloud_agent_tasks SET updated_at = $1")
+                .bind(now_iso());
         for (column, value) in [
             ("status", update.status.clone().map(Some)),
             ("result", update.result),
@@ -225,21 +221,12 @@ impl ControlPlane {
             ("completed_at", update.completed_at),
         ] {
             if let Some(value) = value {
-                sets.push(format!("{column} = ?"));
-                values.push(value);
+                query.push(&format!(", {column} = ")).push_bind(value);
             }
         }
-        let sql = format!(
-            "UPDATE redrouter_cloud_agent_tasks SET {} WHERE id = ?",
-            sets.join(", ")
-        );
-        let mut query = sqlx::query(&sql);
-        for value in values {
-            query = query.bind(value);
-        }
+        query.push(" WHERE id = ").push_bind(id);
         query
-            .bind(id)
-            .execute(self.cloud_agent_pool().await?)
+            .execute(&mut self.agent_session().await?)
             .await
             .map_err(|_| "cannot write cloud agent task")?;
         let status = match update.status {
@@ -378,27 +365,20 @@ pub async fn list_tasks(
     Query(query): Query<TaskQuery>,
 ) -> Response {
     let control = cloud_admin!(state, headers);
-    let pool = match control.cloud_agent_pool().await {
-        Ok(pool) => pool,
+    let mut db = match control.agent_session().await {
+        Ok(db) => db,
         Err(error) => return internal(error),
     };
-    let (clause, value) = match (&query.provider, &query.status) {
-        (Some(provider), _) if !provider.is_empty() => (" WHERE provider_id = ?", Some(provider)),
-        (_, Some(status)) if !status.is_empty() => (" WHERE status = ?", Some(status)),
-        _ => ("", None),
-    };
-    let sql = format!(
-        "SELECT {COLUMNS} FROM redrouter_cloud_agent_tasks{clause} ORDER BY created_at DESC LIMIT ?"
-    );
-    let mut select = sqlx::query(&sql);
-    if let Some(value) = value {
-        select = select.bind(value);
+    let mut select =
+        UsageQuery::dashboard(format!("SELECT {COLUMNS} FROM redrouter_cloud_agent_tasks"));
+    if let Some(provider) = query.provider.filter(|v| !v.is_empty()) {
+        select.push(" WHERE provider_id = ").push_bind(provider);
+    } else if let Some(status) = query.status.filter(|v| !v.is_empty()) {
+        select.push(" WHERE status = ").push_bind(status);
     }
-    let rows = match select
-        .bind(limit(query.limit.as_deref()))
-        .fetch_all(pool)
-        .await
-    {
+    let count = limit(query.limit.as_deref());
+    select.push(&format!(" ORDER BY created_at DESC, id DESC LIMIT {count}"));
+    let rows = match select.fetch_all(&mut db).await {
         Ok(rows) => rows,
         Err(_) => return internal("cannot read cloud agent tasks"),
     };
@@ -442,21 +422,21 @@ pub async fn create_task(
     };
     let (external_id, status) = cloud_agents::created(&provider, &data, &task_id);
     let now = now_iso();
-    let pool = match control.cloud_agent_pool().await {
+    let mut db = match control.agent_session().await {
         Ok(pool) => pool,
         Err(error) => return internal(error),
     };
-    let inserted = sqlx::query(&format!("INSERT INTO redrouter_cloud_agent_tasks ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, '[]', NULL, ?, ?, NULL)"))
+    let inserted = UsageQuery::dashboard(format!("INSERT INTO redrouter_cloud_agent_tasks ({COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, '[]', NULL, $8, $9, NULL)"))
         .bind(&task_id)
         .bind(&provider)
-        .bind(&external_id)
+        .bind(external_id.as_deref())
         .bind(status)
         .bind(&prompt)
         .bind(source.to_string())
         .bind(options.to_string())
         .bind(&now)
         .bind(&now)
-        .execute(pool)
+        .execute(&mut db)
         .await;
     if inserted.is_err() {
         return internal("cannot write cloud agent task");
@@ -478,9 +458,9 @@ pub async fn create_task(
 }
 
 async fn delete_row(control: &ControlPlane, id: &str) -> Result<(), &'static str> {
-    sqlx::query("DELETE FROM redrouter_cloud_agent_tasks WHERE id = ?")
+    UsageQuery::dashboard("DELETE FROM redrouter_cloud_agent_tasks WHERE id = $1")
         .bind(id)
-        .execute(control.cloud_agent_pool().await?)
+        .execute(&mut control.agent_session().await?)
         .await
         .map(|_| ())
         .map_err(|_| "cannot delete cloud agent task")
@@ -666,21 +646,27 @@ pub async fn delete_task(
 /// `GET /api/v1/agents/credentials`: every stored credential, masked.
 pub async fn list_credentials(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
     let control = cloud_admin!(state, headers);
-    let pool = match control.cloud_agent_pool().await {
-        Ok(pool) => pool,
+    let mut db = match control.agent_session().await {
+        Ok(db) => db,
         Err(error) => return internal(error),
     };
-    let rows: Vec<(String, String, Option<String>, String)> = match sqlx::query_as(
-        "SELECT provider_id, api_key_encrypted, base_url, updated_at FROM redrouter_cloud_agent_credentials ORDER BY provider_id",
-    )
-    .fetch_all(pool)
-    .await
-    {
+    let rows = match UsageQuery::dashboard(
+        "SELECT provider_id, api_key_encrypted, base_url, updated_at FROM redrouter_cloud_agent_credentials ORDER BY provider_id"
+    ).fetch_all(&mut db).await {
         Ok(rows) => rows,
         Err(_) => return internal("cannot read cloud agent credentials"),
     };
+    drop(db);
     let mut data = Vec::new();
-    for (provider, stored, base_url, updated_at) in rows {
+    for row in rows {
+        let (Ok(provider), Ok(stored), Ok(base_url), Ok(updated_at)) = (
+            row.get::<String>("provider_id"),
+            row.get::<String>("api_key_encrypted"),
+            row.get::<Option<String>>("base_url"),
+            row.get::<String>("updated_at"),
+        ) else {
+            return internal("cannot read cloud agent credentials");
+        };
         let key = credential_crypto::decrypt_async(
             &stored,
             &credential_aad(&provider),
@@ -722,16 +708,16 @@ pub async fn save_credential(
         Ok(encrypted) => encrypted,
         Err(_) => return internal("Failed to encrypt API key"),
     };
-    let pool = match control.cloud_agent_pool().await {
+    let mut db = match control.agent_session().await {
         Ok(pool) => pool,
         Err(error) => return internal(error),
     };
-    let saved = sqlx::query("INSERT INTO redrouter_cloud_agent_credentials (provider_id, api_key_encrypted, base_url, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT (provider_id) DO UPDATE SET api_key_encrypted = excluded.api_key_encrypted, base_url = excluded.base_url, updated_at = excluded.updated_at")
+    let saved = UsageQuery::dashboard("INSERT INTO redrouter_cloud_agent_credentials (provider_id, api_key_encrypted, base_url, updated_at) VALUES ($1, $2, $3, $4) ON CONFLICT (provider_id) DO UPDATE SET api_key_encrypted = $2, base_url = $3, updated_at = $4")
         .bind(&provider)
         .bind(&encrypted)
-        .bind(&base_url)
+        .bind(base_url.as_deref())
         .bind(now_iso())
-        .execute(pool)
+        .execute(&mut db)
         .await;
     if saved.is_err() {
         return internal("cannot write cloud agent credentials");

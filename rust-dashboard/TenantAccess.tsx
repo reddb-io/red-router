@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { RustTenant } from "./api/browserClient";
 import {
@@ -12,9 +13,22 @@ import {
   type TenantProfile,
   type TenantRole,
 } from "./api/tenantAccess";
-
-const fieldClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
-const cellClass = "border-b border-border p-2";
+import {
+  Button,
+  DataTable,
+  Feedback,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  SectionTitle,
+  SelectField,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
+const cellClass = "border-b border-elevation-base-border p-2";
 
 function message(cause: unknown, fallback: string) {
   return cause instanceof Error ? cause.message : fallback;
@@ -28,6 +42,7 @@ function fetchAccess(tenantId: string): Promise<[AccessUser[], TenantProfile]> {
 
 /** Tenant users, ownership and contacts (legacy tenant access and users pages). */
 export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
+  const { askConfirmation } = useDashboardDialogs();
   const [tenantId, setTenantId] = useState(tenants[0]?.id ?? "");
   const [users, setUsers] = useState<AccessUser[]>([]);
   const [profile, setProfile] = useState<TenantProfile | null>(null);
@@ -115,11 +130,10 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold">Tenant users and ownership</h2>
-      <label className="block max-w-sm">
+      <SectionTitle>Tenant users and ownership</SectionTitle>
+      <FieldLabel className="block max-w-sm">
         Organization
-        <select
-          className={fieldClass}
+        <SelectField
           value={tenantId}
           onChange={(event) => selectTenant(event.target.value)}
         >
@@ -128,12 +142,12 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
               {tenant.name} ({tenant.id})
             </option>
           ))}
-        </select>
-      </label>
+        </SelectField>
+      </FieldLabel>
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && <p role="status">{notice}</p>}
       {invitation && (
@@ -143,37 +157,37 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
       )}
 
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left">
-          <thead>
-            <tr>
-              <th className={cellClass}>E-mail</th>
-              <th className={cellClass}>Name</th>
-              <th className={cellClass}>Role</th>
-              <th className={cellClass}>Status</th>
-              <th className={cellClass}>Last sign-in</th>
-              <th className={cellClass}>Actions</th>
-            </tr>
-          </thead>
+        <DataTable className="w-full border-collapse text-left">
+          <TableHeader>
+            <TableRow>
+              <TableHeading className={cellClass}>E-mail</TableHeading>
+              <TableHeading className={cellClass}>Name</TableHeading>
+              <TableHeading className={cellClass}>Role</TableHeading>
+              <TableHeading className={cellClass}>Status</TableHeading>
+              <TableHeading className={cellClass}>Last sign-in</TableHeading>
+              <TableHeading className={cellClass}>Actions</TableHeading>
+            </TableRow>
+          </TableHeader>
           <tbody>
             {users.length === 0 ? (
-              <tr>
-                <td className={cellClass} colSpan={6}>
+              <TableRow>
+                <TableCell className={cellClass} colSpan={6}>
                   No users in this organization.
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ) : (
               users.map((user) => (
-                <tr key={user.id}>
-                  <td className={cellClass}>{user.email}</td>
-                  <td className={cellClass}>{user.displayName ?? ""}</td>
-                  <td className={cellClass}>
+                <TableRow key={user.id}>
+                  <TableCell className={cellClass}>{user.email}</TableCell>
+                  <TableCell className={cellClass}>{user.displayName ?? ""}</TableCell>
+                  <TableCell className={cellClass}>
                     {user.isOwner ? "Owner" : user.role === "admin" ? "Admin" : "User"}
-                  </td>
-                  <td className={cellClass}>{user.disabled ? "Disabled" : "Active"}</td>
-                  <td className={cellClass}>{user.lastLoginAt ?? "Never"}</td>
-                  <td className={cellClass}>
+                  </TableCell>
+                  <TableCell className={cellClass}>{user.disabled ? "Disabled" : "Active"}</TableCell>
+                  <TableCell className={cellClass}>{user.lastLoginAt ?? "Never"}</TableCell>
+                  <TableCell className={cellClass}>
                     <div className="flex flex-wrap gap-3">
-                      <button
+                      <Button variant="secondary"
                         type="button"
                         disabled={busy || user.isOwner}
                         onClick={() =>
@@ -185,8 +199,8 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
                         }
                       >
                         {user.role === "admin" ? "Make user" : "Make admin"}
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="secondary"
                         type="button"
                         disabled={busy || user.isOwner}
                         onClick={() =>
@@ -199,8 +213,8 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
                         }
                       >
                         {user.disabled ? "Enable" : "Disable"}
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="secondary"
                         type="button"
                         disabled={busy || user.disabled}
                         onClick={() =>
@@ -212,12 +226,12 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
                         }
                       >
                         Invite
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="secondary"
                         type="button"
                         disabled={busy || user.isOwner}
-                        onClick={() => {
-                          if (!window.confirm(`Remove ${user.email}?`)) return;
+                        onClick={async () => {
+                          if (!await askConfirmation(`Remove ${user.email}?`)) return;
                           void run(async () => {
                             await deleteTenantUser(tenantId, user.id);
                             return `${user.email} removed.`;
@@ -225,67 +239,63 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
                         }}
                       >
                         Remove
-                      </button>
+                      </Button>
                     </div>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))
             )}
           </tbody>
-        </table>
+        </DataTable>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <form className="space-y-4 rounded border border-border p-4" onSubmit={addUser}>
-          <h3 className="font-semibold">Add user</h3>
-          <label className="block">
+        <form className="space-y-4 rounded border border-elevation-base-border p-4" onSubmit={addUser}>
+          <SectionTitle as="h3">Add user</SectionTitle>
+          <FieldLabel className="block">
             E-mail
-            <input
-              className={fieldClass}
+            <TextInput
               type="email"
               required
               maxLength={254}
               value={draft.email}
               onChange={(event) => setDraft({ ...draft, email: event.target.value })}
             />
-          </label>
-          <label className="block">
+          </FieldLabel>
+          <FieldLabel className="block">
             Display name
-            <input
-              className={fieldClass}
+            <TextInput
               maxLength={80}
               value={draft.displayName}
               onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
             />
-          </label>
-          <label className="block">
+          </FieldLabel>
+          <FieldLabel className="block">
             Role
-            <select
-              className={fieldClass}
+            <SelectField
               value={draft.role}
               onChange={(event) => setDraft({ ...draft, role: event.target.value as TenantRole })}
             >
               <option value="user">User</option>
               <option value="admin">Admin</option>
-            </select>
-          </label>
-          <button type="submit" disabled={busy || !tenantId}>
+            </SelectField>
+          </FieldLabel>
+          <Button type="submit" disabled={busy || !tenantId}>
             Add user
-          </button>
+          </Button>
         </form>
 
         {profile && (
-          <form className="space-y-4 rounded border border-border p-4" onSubmit={saveProfile}>
-            <h3 className="font-semibold">Ownership and contacts</h3>
-            <p className="text-text-muted">
+          <form className="space-y-4 rounded border border-elevation-base-border p-4" onSubmit={saveProfile}>
+            <SectionTitle as="h3">Ownership and contacts</SectionTitle>
+            <p className="text-ink-muted">
               The owner is an active admin of this organization; ownership never grants
               instance-wide access, and the owner cannot be demoted, disabled or removed until
               ownership moves.
             </p>
-            <label className="block">
+            <FieldLabel className="block">
               Tenant owner
-              <select
-                className={fieldClass}
+              <SelectField
                 value={profile.ownerUserId ?? ""}
                 onChange={(event) =>
                   setProfile({ ...profile, ownerUserId: event.target.value || null })
@@ -297,8 +307,8 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
                     {user.email}
                   </option>
                 ))}
-              </select>
-            </label>
+              </SelectField>
+            </FieldLabel>
             {(
               [
                 ["ownerEmail", "Owner contact e-mail"],
@@ -306,32 +316,29 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
                 ["billingEmail", "Billing contact e-mail"],
               ] as const
             ).map(([key, label]) => (
-              <label key={key} className="block">
+              <FieldLabel key={key} className="block">
                 {label}
-                <input
-                  className={fieldClass}
+                <TextInput
                   type="email"
                   maxLength={254}
                   value={profile[key]}
                   onChange={(event) => setProfile({ ...profile, [key]: event.target.value })}
                 />
-              </label>
+              </FieldLabel>
             ))}
-            <label className="block">
+            <FieldLabel className="block">
               Description
-              <input
-                className={fieldClass}
+              <TextInput
                 maxLength={2000}
                 value={profile.description}
                 onChange={(event) => setProfile({ ...profile, description: event.target.value })}
               />
-            </label>
-            <fieldset className="space-y-2">
-              <legend>Metadata</legend>
+            </FieldLabel>
+            <FieldGroup className="space-y-2">
+              <FieldLegend>Metadata</FieldLegend>
               {fields.map((field, index) => (
                 <div key={index} className="flex gap-2">
-                  <input
-                    className={fieldClass}
+                  <TextInput
                     aria-label={`Field ${index + 1} name`}
                     maxLength={80}
                     required
@@ -344,8 +351,7 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
                       )
                     }
                   />
-                  <input
-                    className={fieldClass}
+                  <TextInput
                     aria-label={`Field ${index + 1} value`}
                     maxLength={500}
                     value={field.value}
@@ -357,25 +363,25 @@ export default function TenantAccess({ tenants }: { tenants: RustTenant[] }) {
                       )
                     }
                   />
-                  <button
+                  <Button variant="secondary"
                     type="button"
                     onClick={() => setFields(fields.filter((_, at) => at !== index))}
                   >
                     Remove
-                  </button>
+                  </Button>
                 </div>
               ))}
-              <button
+              <Button variant="secondary"
                 type="button"
                 disabled={fields.length >= 20}
                 onClick={() => setFields([...fields, { name: "", value: "" }])}
               >
                 Add metadata field
-              </button>
-            </fieldset>
-            <button type="submit" disabled={busy}>
+              </Button>
+            </FieldGroup>
+            <Button type="submit" disabled={busy}>
               Save profile
-            </button>
+            </Button>
           </form>
         )}
       </div>

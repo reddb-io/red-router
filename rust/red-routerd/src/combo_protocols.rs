@@ -15,7 +15,8 @@
 //! for the account, and the client translator turns the request into that
 //! form and the answer back (`client_translation`); an Anthropic account
 //! keeps the untranslated passthrough. An OpenAI Responses client reaches
-//! them the same way, and a Responses account keeps its passthrough.
+//! them the same way, and a Responses account keeps its passthrough. A
+//! Gemini client uses the same hub except on native Gemini accounts.
 //! `translation` lists the attempt
 //! protocols by client protocol, so another client gains its accounts by
 //! adding rows there. A combo of any other protocol (the explicit
@@ -73,6 +74,12 @@ pub(crate) fn translation(
         (ProviderProtocol::Anthropic, provider) if provider != ProviderProtocol::Anthropic => {
             translation(ProviderProtocol::OpenAi, provider)
         }
+        // The action in the Gemini URL controls streaming. Native Gemini
+        // keeps the original body, including provider-specific fields.
+        (ProviderProtocol::Gemini, ProviderProtocol::OpenAi) => Some(ProviderProtocol::OpenAi),
+        (ProviderProtocol::Gemini, provider) if provider != ProviderProtocol::Gemini => {
+            translation(ProviderProtocol::OpenAi, provider)
+        }
         // A Responses client reaches an account in the OpenAI chat form too,
         // wrapped by the Responses client translator.
         (ProviderProtocol::OpenAiResponses, ProviderProtocol::OpenAi) => {
@@ -124,27 +131,17 @@ pub(crate) fn attempt_protocol(
     }
 }
 
-/// Whether a combo of `parent` protocol may flatten a nested combo of
-/// `nested` protocol: every account the nested combo can hold must be
-/// reachable from the parent.
-pub(crate) fn accepts_nested(parent: ProviderProtocol, nested: ProviderProtocol) -> bool {
-    if parent == nested {
-        return true;
-    }
-    let mut held = CONVERSATIONAL
-        .iter()
-        .filter(|provider| attempt_protocol(nested, **provider).is_some())
-        .peekable();
-    held.peek().is_some() && held.all(|provider| attempt_protocol(parent, *provider).is_some())
-}
-
-/// `accepts_nested` over the stored protocol names.
-pub(crate) fn accepts_nested_named(parent: &str, nested: &str) -> bool {
-    parent == nested
-        || matches!(
-            (ProviderProtocol::parse(parent), ProviderProtocol::parse(nested)),
-            (Ok(parent), Ok(nested)) if accepts_nested(parent, nested)
-        )
+/// Check an actual leaf account, including every enabled member of a pool.
+/// A child combo's client protocol alone cannot tell us which accounts it
+/// contains (e.g. an Anthropic combo may hold only Claude or also Gemini).
+pub(crate) fn accepts_target(
+    combo: ProviderProtocol,
+    account: ProviderProtocol,
+    provider: &str,
+    model: &str,
+) -> bool {
+    attempt_protocol(combo, account)
+        .is_some_and(|attempt| valid_target_model(attempt, provider, model))
 }
 
 /// Whether a target of `attempt` protocol on an account of `provider` type
@@ -274,6 +271,7 @@ mod tests {
                 ProviderProtocol::OpenAi
                     | ProviderProtocol::Anthropic
                     | ProviderProtocol::OpenAiResponses
+                    | ProviderProtocol::Gemini
             ) {
                 continue;
             }
@@ -286,9 +284,23 @@ mod tests {
                 }
             }
         }
-        // No translator serves another client protocol from a chat account.
-        for combo in [ProviderProtocol::Gemini, ProviderProtocol::Antigravity] {
-            assert!(attempt_protocol(combo, ProviderProtocol::OpenAi).is_none());
+        assert!(
+            attempt_protocol(ProviderProtocol::Antigravity, ProviderProtocol::OpenAi).is_none()
+        );
+    }
+
+    #[test]
+    fn gemini_client_preserves_native_accounts_and_translates_other_conversational_targets() {
+        use ProviderProtocol::*;
+        for account in ALL {
+            let expected = if account == Gemini {
+                Some(Gemini)
+            } else if account == OpenAi {
+                Some(OpenAi)
+            } else {
+                translation(OpenAi, account)
+            };
+            assert!(attempt_protocol(Gemini, account) == expected);
         }
     }
 
@@ -319,17 +331,6 @@ mod tests {
                 assert!(attempt_protocol(responses, provider).is_none());
             }
         }
-        // It flattens a chat and a Messages combo, and they flatten it.
-        for other in [ProviderProtocol::OpenAi, ProviderProtocol::Anthropic] {
-            assert!(accepts_nested(responses, other));
-            assert!(accepts_nested(other, responses));
-        }
-        assert!(accepts_nested(responses, ProviderProtocol::OpenAiToGemini));
-        assert!(!accepts_nested(
-            responses,
-            ProviderProtocol::OpenAiEmbeddings
-        ));
-        assert!(accepts_nested_named("openai-responses", "openai"));
         // A model alias saved for the chat client serves it too.
         assert!(retargets(responses, ProviderProtocol::OpenAi));
         assert!(retargets(ProviderProtocol::Anthropic, responses));
@@ -359,15 +360,6 @@ mod tests {
                 assert!(attempt_protocol(messages, provider).is_none());
             }
         }
-        // It flattens a chat combo, and a chat combo flattens it.
-        assert!(accepts_nested(messages, ProviderProtocol::OpenAi));
-        assert!(accepts_nested(ProviderProtocol::OpenAi, messages));
-        assert!(accepts_nested(messages, ProviderProtocol::OpenAiToGemini));
-        assert!(!accepts_nested(
-            messages,
-            ProviderProtocol::OpenAiEmbeddings
-        ));
-        assert!(accepts_nested_named("anthropic", "openai"));
     }
 
     #[test]
@@ -407,52 +399,45 @@ mod tests {
     }
 
     #[test]
-    fn a_nested_combo_flattens_where_all_its_accounts_are_reachable() {
-        let chat = ProviderProtocol::OpenAi;
-        for nested in [
-            ProviderProtocol::OpenAi,
-            ProviderProtocol::OpenAiToAnthropic,
-            ProviderProtocol::OpenAiToResponses,
-            ProviderProtocol::OpenAiToAntigravity,
-            ProviderProtocol::OpenAiToGemini,
-            ProviderProtocol::Anthropic,
-            ProviderProtocol::OpenAiResponses,
-            ProviderProtocol::Antigravity,
-            ProviderProtocol::Gemini,
-        ] {
-            assert!(accepts_nested(chat, nested));
+    fn nested_combo_compatibility_depends_on_each_leaf_account_and_model() {
+        use ProviderProtocol::*;
+        for parent in [OpenAi, Anthropic, OpenAiResponses, Gemini] {
+            for account in CONVERSATIONAL {
+                assert!(accepts_target(parent, account, "provider", "model"));
+            }
+            assert!(!accepts_target(parent, OpenAiEmbeddings, "openai", "model"));
         }
-        assert!(!accepts_nested(chat, ProviderProtocol::OpenAiEmbeddings));
-        assert!(!accepts_nested(chat, ProviderProtocol::OpenAiSpeech));
-        // A single-family parent cannot take a combo that may hold others.
-        assert!(!accepts_nested(ProviderProtocol::OpenAiToAnthropic, chat));
-        // A Messages combo may hold accounts of every conversational protocol,
-        // so a single-family parent cannot flatten it either.
-        assert!(!accepts_nested(
-            ProviderProtocol::OpenAiToAnthropic,
-            ProviderProtocol::Anthropic
+        for account in CONVERSATIONAL {
+            assert_eq!(
+                accepts_target(OpenAiToAnthropic, account, "provider", "model"),
+                account == Anthropic
+            );
+        }
+        assert!(accepts_target(
+            OpenAiEmbeddings,
+            OpenAiEmbeddings,
+            "openai",
+            "model"
         ));
-        assert!(accepts_nested(
-            ProviderProtocol::Anthropic,
-            ProviderProtocol::OpenAiToAnthropic
+        assert!(!accepts_target(
+            OpenAiEmbeddings,
+            CohereRerank,
+            "cohere",
+            "model"
         ));
-        assert!(!accepts_nested(
-            ProviderProtocol::OpenAiToAnthropic,
-            ProviderProtocol::OpenAiToGemini
+        assert!(!accepts_target(Gemini, Gemini, "gemini", "../invalid"));
+        assert!(!accepts_target(
+            OpenAiToGemini,
+            Gemini,
+            "gemini",
+            "meta/llama-4"
         ));
-        // A non-conversational combo nests only under its own protocol.
-        assert!(accepts_nested(
-            ProviderProtocol::OpenAiEmbeddings,
-            ProviderProtocol::OpenAiEmbeddings
+        assert!(accepts_target(
+            OpenAiToGemini,
+            Gemini,
+            "vertex",
+            "meta/llama-4"
         ));
-        assert!(!accepts_nested(
-            ProviderProtocol::OpenAiEmbeddings,
-            ProviderProtocol::CohereRerank
-        ));
-        assert!(accepts_nested_named("openai", "openai-to-gemini"));
-        assert!(accepts_nested_named("openai", "anthropic"));
-        assert!(!accepts_nested_named("openai-to-gemini", "openai"));
-        assert!(!accepts_nested_named("openai", "unknown"));
     }
 
     #[test]

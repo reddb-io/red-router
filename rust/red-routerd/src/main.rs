@@ -1116,9 +1116,16 @@ async fn run(
         Err(env::VarError::NotPresent) => None,
         Err(_) => return Err("RED_ROUTER_ADMIN_KEY must be valid Unicode".into()),
     };
+    let local_setup = env::var("RED_ROUTER_LOCAL_SETUP").as_deref() == Ok("1");
+    if local_setup && (!address.ip().is_loopback() || admin_key.is_some()) {
+        return Err(
+            "RED_ROUTER_LOCAL_SETUP requires a loopback listener and no RED_ROUTER_ADMIN_KEY"
+                .into(),
+        );
+    }
     let client_key = match env::var("RED_ROUTER_CLIENT_KEY") {
         Ok(value) => value,
-        Err(env::VarError::NotPresent) if admin_key.is_some() => {
+        Err(env::VarError::NotPresent) if admin_key.is_some() || local_setup => {
             // An empty Rust client-key table may use this only as an
             // unobservable compatibility fallback. Operators create the first
             // durable key through the authenticated admin API.
@@ -1142,19 +1149,17 @@ async fn run(
         return Ok(());
     }
     let usage_export_enabled = red_routerd::audit_export::spawn_from_env(&db).await?;
-    if usage_export_enabled && admin_key.is_none() {
+    if usage_export_enabled && admin_key.is_none() && !local_setup {
         return Err("BigQuery usage export requires the Rust control plane".into());
     }
-    if let Some(admin_key) = admin_key {
-        let admin_key = zeroize::Zeroizing::new(admin_key);
+    if admin_key.is_some() || local_setup {
         let encryption_key = zeroize::Zeroizing::new(env::var("STORAGE_ENCRYPTION_KEY")?);
-        let control = ControlPlane::new(
-            db.clone(),
-            admin_key.as_str(),
-            encryption_key.as_str(),
-            allow_private,
-        )
-        .await?;
+        let control = if let Some(admin_key) = admin_key {
+            let admin_key = zeroize::Zeroizing::new(admin_key);
+            ControlPlane::new(db.clone(), &admin_key, &encryption_key, allow_private).await?
+        } else {
+            ControlPlane::new_for_local_setup(db.clone(), &encryption_key, allow_private).await?
+        };
         // Legacy credential health sweep: on by default, off with
         // OMNIROUTE_DISABLE_CREDENTIAL_HEALTH_CHECK.
         control.spawn_credential_health_sweep();
@@ -1175,12 +1180,12 @@ async fn run(
         }
         if db.supports_coordinated_refresh() {
             control.spawn_proxy_subscriptions();
+            // A replica restart must not fail work still owned by a live peer.
+            control.spawn_a2a_task_sweep();
         }
         if backend == Backend::Sqlite {
             // Legacy logExportJob: the enabled log export destinations, hourly.
             control.spawn_log_export();
-            // Legacy A2A cleanupExpired: unfinished tasks fail, history is purged.
-            control.spawn_a2a_task_sweep();
             // Legacy initConductorBridge: mirror the Conductor hub tasks.
             control.spawn_conductor_bridge();
             // Legacy ensurePluginsLoaded: the plugins left active reload.

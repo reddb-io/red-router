@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Card } from "./components";
+import { Button, Card, Feedback, FieldLabel, TextArea } from "./components";
 import {
   providerDefinitionHeaders,
   providerRequestHeaders,
@@ -78,21 +78,21 @@ function ProviderHeadersEditor({ id, scope }: { id: string; scope: Scope }) {
           : "Additional headers for this API connection, such as HTTP-Referer and X-Title. Shared definition headers still apply unless overridden here."
       }
     >
-      <p className="text-sm text-text-muted">
+      <p className="text-sm text-ink-muted">
         Values are stored encrypted and are never returned here. Saving replaces the entire map.
         Editing metadata preserves it; changing the endpoint, protocol or provider prefix detaches
         it.
       </p>
       {view && <p className="mt-2 text-sm">Configured: {view.names.join(", ") || "None"}</p>}
       {view && !view.attached && (
-        <p className="mt-2 text-sm text-warning">
+        <p className="mt-2 text-sm text-feedback-warning-foreground">
           The destination changed. These headers are inactive. Replace or remove them.
         </p>
       )}
-      <label className="mt-3 flex flex-col gap-1 text-sm">
+      <FieldLabel className="mt-3 flex flex-col gap-1 text-sm">
         {shared ? "Shared replacement headers (JSON)" : "Replacement headers (JSON)"}
-        <textarea
-          className="min-h-28 rounded-lg border border-border bg-surface p-3 font-mono text-sm"
+        <TextArea
+          className="min-h-28 font-mono"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           disabled={busy || !view}
@@ -100,14 +100,14 @@ function ProviderHeadersEditor({ id, scope }: { id: string; scope: Scope }) {
           spellCheck={false}
           placeholder={'{"HTTP-Referer":"https://example.com","X-Title":"My application"}'}
         />
-      </label>
-      <p className="mt-2 text-xs text-text-muted">
+      </FieldLabel>
+      <p className="mt-2 text-xs text-ink-muted">
         Up to 16 headers. Authentication, Host, forwarding and connection headers are reserved.
       </p>
       {error && (
-        <p role="alert" className="mt-2 text-sm text-error">
+        <Feedback as="p" role="alert" className="mt-2">
           {error}
-        </p>
+        </Feedback>
       )}
       {message && (
         <p role="status" className="mt-2 text-sm">

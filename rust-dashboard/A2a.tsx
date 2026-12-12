@@ -9,10 +9,17 @@ import {
   type A2aTask,
   type A2aTaskPage,
 } from "./api/a2a";
-
-const inputClass = "rounded border border-border bg-surface px-3 py-2 text-text-main";
-const buttonClass =
-  "rounded border border-border px-3 py-1.5 text-sm text-text-main hover:bg-surface disabled:opacity-50";
+import {
+  Button,
+  DataTable,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+} from "./components";
 const PAGE_SIZE = 25;
 
 function when(value: string | null | undefined): string {
@@ -78,41 +85,40 @@ export default function A2a() {
   return (
     <div className="flex flex-col gap-6">
       <header>
-        <h1 className="text-xl font-semibold text-text-main">A2A</h1>
-        <p className="text-sm text-text-muted">
+        <PageTitle className="text-foreground">A2A</PageTitle>
+        <p className="text-sm text-ink-muted">
           The agent-to-agent endpoint. Other agents discover the gateway through its Agent Card
           and send JSON-RPC tasks to <code>/a2a</code> with a client key; each task runs as that
           key, so its policy, budget and usage apply.
         </p>
       </header>
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-feedback-danger-foreground">{error}</p>}
 
       {status && (
         <section className="flex flex-col gap-3">
           <div className="flex items-center gap-3">
-            <h2 className="font-medium text-text-main">
+            <SectionTitle className="text-foreground">
               Endpoint {status.enabled ? "on" : "off"}
-            </h2>
-            <button
-              className={buttonClass}
+            </SectionTitle>
+            <Button variant="secondary" type="submit"
               disabled={busy}
               onClick={() => void run(() => setA2aEnabled(!status.enabled))}
             >
               {status.enabled ? "Turn off" : "Turn on"}
-            </button>
-            <button className={buttonClass} onClick={() => setRevision((value) => value + 1)}>
+            </Button>
+            <Button variant="secondary" type="submit" onClick={() => setRevision((value) => value + 1)}>
               Refresh
-            </button>
+            </Button>
           </div>
           {status.agent && (
-            <p className="text-sm text-text-muted">
+            <p className="text-sm text-ink-muted">
               {status.agent.name} {status.agent.version}, served at{" "}
               <code className="break-all">{status.agent.url}</code>. Cards:{" "}
               <code>/.well-known/agent.json</code> (A2A 0.3) and{" "}
               <code>/.well-known/agent-card.json</code> (A2A 1.0).
             </p>
           )}
-          <p className="text-sm text-text-muted">
+          <p className="text-sm text-ink-muted">
             {A2A_TASK_STATES.map((state) => `${state}: ${status.tasks.counts[state] ?? 0}`).join(
               ", "
             )}
@@ -133,9 +139,8 @@ export default function A2a() {
 
       <section className="flex flex-col gap-3">
         <div className="flex items-center gap-3">
-          <h2 className="font-medium text-text-main">Tasks ({total})</h2>
-          <select
-            className={inputClass}
+          <SectionTitle className="text-foreground">Tasks ({total})</SectionTitle>
+          <SelectField
             value={stateFilter}
             onChange={(event) => {
               setStateFilter(event.target.value);
@@ -148,75 +153,71 @@ export default function A2a() {
                 {state}
               </option>
             ))}
-          </select>
+          </SelectField>
         </div>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-text-muted">
-              <th>Created</th>
-              <th>Skill</th>
-              <th>State</th>
-              <th>Client key</th>
-              <th>Prompt</th>
-              <th />
-            </tr>
-          </thead>
+        <DataTable className="w-full text-sm">
+          <TableHeader>
+            <TableRow className="text-left text-ink-muted">
+              <TableHeading>Created</TableHeading>
+              <TableHeading>Skill</TableHeading>
+              <TableHeading>State</TableHeading>
+              <TableHeading>Client key</TableHeading>
+              <TableHeading>Prompt</TableHeading>
+              <TableHeading />
+            </TableRow>
+          </TableHeader>
           <tbody>
             {(page?.tasks ?? []).map((task) => (
-              <tr key={task.id} className="align-top">
-                <td>{when(task.createdAt)}</td>
-                <td>{task.skill}</td>
-                <td>{task.state}</td>
-                <td className="break-all">{task.owner ?? "-"}</td>
-                <td className="w-1/3 break-words">{prompt(task)}</td>
-                <td className="flex gap-2">
-                  <button
-                    className={buttonClass}
+              <TableRow key={task.id} className="align-top">
+                <TableCell>{when(task.createdAt)}</TableCell>
+                <TableCell>{task.skill}</TableCell>
+                <TableCell>{task.state}</TableCell>
+                <TableCell className="break-all">{task.owner ?? "-"}</TableCell>
+                <TableCell className="w-1/3 break-words">{prompt(task)}</TableCell>
+                <TableCell className="flex gap-2">
+                  <Button variant="secondary" type="submit"
                     onClick={() => setSelected(selected === task.id ? null : task.id)}
                   >
                     {selected === task.id ? "Hide" : "Details"}
-                  </button>
+                  </Button>
                   {(task.state === "submitted" || task.state === "working") && (
-                    <button
-                      className={buttonClass}
+                    <Button variant="secondary" type="submit"
                       disabled={busy}
                       onClick={() => void run(() => cancelA2aTask(task.id))}
                     >
                       Cancel
-                    </button>
+                    </Button>
                   )}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
           </tbody>
-        </table>
+        </DataTable>
         {total > PAGE_SIZE && (
           <div className="flex items-center gap-3 text-sm">
-            <button
-              className={buttonClass}
+            <Button variant="secondary" type="submit"
               disabled={offset === 0}
               onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
             >
               Previous
-            </button>
+            </Button>
             <span>
               {offset + 1}-{Math.min(offset + PAGE_SIZE, total)} of {total}
             </span>
-            <button
-              className={buttonClass}
+            <Button variant="secondary" type="submit"
               disabled={offset + PAGE_SIZE >= total}
               onClick={() => setOffset(offset + PAGE_SIZE)}
             >
               Next
-            </button>
+            </Button>
           </div>
         )}
       </section>
 
       {detail && (
         <section className="flex flex-col gap-2 text-sm">
-          <h2 className="font-medium text-text-main">Task {detail.id}</h2>
-          <p className="text-text-muted">
+          <SectionTitle className="text-foreground">Task {detail.id}</SectionTitle>
+          <p className="text-ink-muted">
             Expires {when(detail.expiresAt)}, updated {when(detail.updatedAt)}
           </p>
           <ol className="list-decimal pl-5">
@@ -227,11 +228,11 @@ export default function A2a() {
               </li>
             ))}
           </ol>
-          <pre className="whitespace-pre-wrap rounded border border-border p-2">
+          <pre className="whitespace-pre-wrap rounded border border-elevation-base-border p-2">
             {artifactText(detail) || "No artifacts."}
           </pre>
           {Object.keys(detail.metadata).length > 0 && (
-            <pre className="whitespace-pre-wrap rounded border border-border p-2">
+            <pre className="whitespace-pre-wrap rounded border border-elevation-base-border p-2">
               {JSON.stringify(detail.metadata, null, 2)}
             </pre>
           )}

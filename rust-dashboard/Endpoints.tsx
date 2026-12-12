@@ -1,5 +1,15 @@
 import { useState } from "react";
-import { Button, Card } from "./components";
+import {
+  Button,
+  Card,
+  DataTable,
+  Link,
+  PageTitle,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+} from "./components";
 
 const endpoints = [
   { method: "POST", path: "/v1/chat/completions", label: "Chat completions" },
@@ -26,40 +36,40 @@ export default function Endpoints() {
   return (
     <section className="space-y-6 p-6">
       <div>
-        <h1 className="text-2xl font-semibold">Endpoint</h1>
-        <p className="mt-1 text-sm text-text-muted">
+        <PageTitle>Endpoint</PageTitle>
+        <p className="mt-1 text-sm text-ink-muted">
           Connect your applications to RedRouter using an API key.
         </p>
       </div>
       <Card title="Base URL" subtitle="Use this address in an OpenAI-compatible client.">
         <div className="flex flex-wrap items-center gap-3">
-          <code className="min-w-0 flex-1 break-all rounded border border-border bg-bg px-3 py-2 text-sm">
+          <code className="min-w-0 flex-1 break-all rounded border border-elevation-base-border bg-background px-3 py-2 text-sm">
             {baseUrl}
           </code>
           <Button variant="outline" onClick={() => void copy(baseUrl)}>Copy URL</Button>
         </div>
-        <p className="mt-3 text-sm text-text-muted">
+        <p className="mt-3 text-sm text-ink-muted">
           This is the address used by your browser. Clients on another machine need an address they can reach.
         </p>
         {message && <p role="status" className="mt-2 text-sm">{message}</p>}
-        <a href="/dashboard/api-manager" className="mt-4 inline-block text-sm text-primary underline">
+        <Link href="/dashboard/api-manager" className="mt-4 inline-block text-sm text-primary underline">
           Manage API keys
-        </a>
+        </Link>
       </Card>
       <Card title="API endpoints" subtitle="Choose the protocol supported by your client.">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead><tr className="border-b border-border"><th className="p-2">Operation</th><th className="p-2">Method</th><th className="p-2">Path</th></tr></thead>
+          <DataTable className="w-full text-left text-sm">
+            <TableHeader><TableRow className="border-b border-elevation-base-border"><TableHeading className="p-2">Operation</TableHeading><TableHeading className="p-2">Method</TableHeading><TableHeading className="p-2">Path</TableHeading></TableRow></TableHeader>
             <tbody>
               {endpoints.map((endpoint) => (
-                <tr key={endpoint.path} className="border-b border-border last:border-0">
-                  <td className="p-2">{endpoint.label}</td>
-                  <td className="p-2"><code>{endpoint.method}</code></td>
-                  <td className="p-2"><code>{endpoint.path}</code></td>
-                </tr>
+                <TableRow key={endpoint.path} className="border-b border-elevation-base-border last:border-0">
+                  <TableCell className="p-2">{endpoint.label}</TableCell>
+                  <TableCell className="p-2"><code>{endpoint.method}</code></TableCell>
+                  <TableCell className="p-2"><code>{endpoint.path}</code></TableCell>
+                </TableRow>
               ))}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       </Card>
     </section>

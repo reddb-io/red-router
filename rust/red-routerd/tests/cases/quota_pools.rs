@@ -466,6 +466,46 @@ async fn exercise_quota_pools(backend: Backend, url: &str) {
         .json()
         .await
         .unwrap();
+    let preview_path = "/api/quota/keys/pooled-key/models";
+    assert_eq!(
+        client
+            .get(format!("{base}{preview_path}"))
+            .bearer_auth("pooled-key-1234567890abcdef")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(reqwest::Method::GET, "/api/quota/keys/missing/models", None)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let ordinary: serde_json::Value = send(
+        reqwest::Method::GET,
+        "/api/quota/keys/free-key/models",
+        None,
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(ordinary, serde_json::json!({"models": []}));
+    let preview: serde_json::Value = send(reqwest::Method::GET, preview_path, None)
+        .await
+        .json()
+        .await
+        .unwrap();
+    let ids: Vec<_> = listed["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| &row["id"])
+        .collect();
+    assert!(!ids.is_empty());
+    assert_eq!(preview, serde_json::json!({"models": ids}));
     assert!(listed["data"]
         .as_array()
         .unwrap()

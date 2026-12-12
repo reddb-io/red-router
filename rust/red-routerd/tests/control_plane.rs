@@ -1645,7 +1645,14 @@ async fn gateway(control: ControlPlane) -> (String, tokio::task::JoinHandle<()>)
     .with_control_plane(control);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move { axum::serve(listener, router(state)).await.unwrap() });
+    let task = tokio::spawn(async move {
+        axum::serve(
+            listener,
+            router(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap()
+    });
     (format!("http://{address}"), task)
 }
 
@@ -4818,11 +4825,12 @@ async fn rust_control_plane_converges_oidc_enablement_and_revocation_across_repl
 
 #[tokio::test]
 async fn rust_control_plane_exposes_safe_browser_bootstrap_and_oidc_discovery() {
+    const LOCAL_ADMIN_KEY: &str = "local-test";
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("oidc-discovery.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
     let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
-    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
+    let control = ControlPlane::new(database, LOCAL_ADMIN_KEY, STORAGE_KEY, false)
         .await
         .unwrap();
     let (issuer, discovery_task) = oidc_discovery_server().await;
@@ -4850,7 +4858,7 @@ async fn rust_control_plane_exposes_safe_browser_bootstrap_and_oidc_discovery() 
         client
             .post(&local_login)
             .header(header::CONTENT_TYPE.as_str(), "application/json")
-            .body(serde_json::json!({"admin_key":ADMIN_KEY}).to_string())
+            .body(serde_json::json!({"admin_key":LOCAL_ADMIN_KEY}).to_string())
             .send()
             .await
             .unwrap()
@@ -4862,9 +4870,7 @@ async fn rust_control_plane_exposes_safe_browser_bootstrap_and_oidc_discovery() 
             .post(&local_login)
             .header(header::ORIGIN, &base)
             .header(header::CONTENT_TYPE.as_str(), "application/json")
-            .body(
-                serde_json::json!({"admin_key":"wrong-admin-key-that-is-long-enough"}).to_string()
-            )
+            .body(serde_json::json!({"admin_key":"invalid"}).to_string())
             .send()
             .await
             .unwrap()
@@ -4876,7 +4882,7 @@ async fn rust_control_plane_exposes_safe_browser_bootstrap_and_oidc_discovery() 
         .header(header::ORIGIN, &base)
         .header("sec-fetch-site", "same-origin")
         .header(header::CONTENT_TYPE.as_str(), "application/json")
-        .body(serde_json::json!({"admin_key":ADMIN_KEY}).to_string())
+        .body(serde_json::json!({"admin_key":LOCAL_ADMIN_KEY}).to_string())
         .send()
         .await
         .unwrap();
@@ -4943,7 +4949,7 @@ async fn rust_control_plane_exposes_safe_browser_bootstrap_and_oidc_discovery() 
     );
     let discovered = client
         .post(endpoint)
-        .bearer_auth(ADMIN_KEY)
+        .bearer_auth(LOCAL_ADMIN_KEY)
         .header(header::CONTENT_TYPE.as_str(), "application/json")
         .body(serde_json::json!({"issuer":issuer}).to_string())
         .send()
@@ -4964,7 +4970,7 @@ async fn rust_control_plane_exposes_safe_browser_bootstrap_and_oidc_discovery() 
     assert_eq!(
         client
             .post(format!("{base}/api/admin/oidc/discover"))
-            .bearer_auth(ADMIN_KEY)
+            .bearer_auth(LOCAL_ADMIN_KEY)
             .header(header::CONTENT_TYPE.as_str(), "application/json")
             .body(serde_json::json!({"issuer":format!("{issuer}/mismatch")}).to_string())
             .send()
@@ -9998,7 +10004,10 @@ async fn exercise_oauth_refresh_across_replicas(backend: Backend, url: &str) {
 #[tokio::test]
 #[ignore = "requires a disposable PostgreSQL or RedDB server"]
 async fn remote_oauth_and_catalog_match_sqlite() {
-    assert_eq!(std::env::var("RED_ROUTER_TEST_DISPOSABLE").as_deref(), Ok("1"));
+    assert_eq!(
+        std::env::var("RED_ROUTER_TEST_DISPOSABLE").as_deref(),
+        Ok("1")
+    );
     let (backend, url) = match std::env::var("RED_ROUTER_TEST_POSTGRES_URL") {
         Ok(url) => (Backend::Postgres, url),
         Err(_) => (
@@ -12583,6 +12592,8 @@ include!("cases/image_edits.rs");
 include!("cases/files_api.rs");
 include!("cases/web_fetch.rs");
 include!("cases/search.rs");
+#[path = "fixtures/redwire.rs"]
+mod redwire_fixture;
 include!("cases/batches_api.rs");
 include!("cases/audio_transcription.rs");
 include!("cases/media_endpoints.rs");
@@ -12601,6 +12612,24 @@ include!("cases/uc_video.rs");
 include!("cases/video_custom.rs");
 include!("cases/image_edit_custom.rs");
 include!("cases/session_leases.rs");
+/// Shared only by the opt-in HTTP contracts. Reject ambiguous environments
+/// so a local run cannot accidentally validate the same backend twice.
+fn disposable_dashboard_backend() -> (Backend, String) {
+    assert_eq!(
+        std::env::var("RED_ROUTER_TEST_DISPOSABLE").as_deref(),
+        Ok("1")
+    );
+    match (
+        std::env::var("RED_ROUTER_TEST_POSTGRES_URL"),
+        std::env::var("RED_ROUTER_TEST_REDDB_URL"),
+    ) {
+        (Ok(url), Err(_)) => (Backend::Postgres, url),
+        (Err(_), Ok(url)) => (Backend::ReddbRemote, url),
+        _ => panic!("set exactly one disposable PostgreSQL or RedDB test URL"),
+    }
+}
+
+include!("cases/dashboard_dependencies.rs");
 include!("cases/relay.rs");
 include!("cases/text_completions.rs");
 include!("cases/token_count_routes.rs");
@@ -12720,6 +12749,7 @@ include!("cases/model_spec_guards.rs");
 include!("cases/provider_pool_target.rs");
 include!("cases/legacy_combo_adoption.rs");
 include!("cases/mixed_protocol_combos.rs");
+include!("cases/client_usage_buffer.rs");
 include!("cases/messages_client_translation.rs");
 include!("cases/responses_client_translation.rs");
 include!("cases/combo_step_retry.rs");
@@ -12742,6 +12772,7 @@ include!("cases/model_capability_overrides.rs");
 include!("cases/quota_pools.rs");
 include!("cases/cli_tokens.rs");
 include!("cases/proxy_registry.rs");
+include!("cases/local_admin_setup.rs");
 include!("cases/registered_keys.rs");
 include!("cases/explain_routing.rs");
 include!("cases/ws_bridge.rs");

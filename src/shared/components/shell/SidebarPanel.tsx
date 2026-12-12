@@ -3,8 +3,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { cn } from "@/shared/utils/cn";
-import { navItem } from "@/shared/design-system/contracts/nav-item.variants";
-import { sidebarNavigation } from "@/shared/design-system/contracts/sidebar-navigation.variants";
+import { quietControl } from "@reddb-io/design-system/base/recipes";
+import { navItem, sidebarNavigation } from "@reddb-io/design-system/app/recipes";
 import Icon from "@/shared/components/Icon";
 import Input from "@/shared/components/Input";
 import { navIcon } from "@/shared/icons/navIcons";
@@ -95,11 +95,10 @@ export default function SidebarPanel({
 }: SidebarPanelProps) {
   const slots = sidebarNavigation();
 
-  const linkClass =
-    "flex min-h-[var(--reddb-spatial-control-height-md)] min-w-0 flex-1 items-center gap-[var(--reddb-spatial-gap-md)] px-[var(--reddb-spatial-inset-sm)]";
-
   const renderPage = (page: PanelPage, entryId: string) => {
     const active = !page.external && activeHref === page.href;
+    const row = navItem({ current: active });
+    const linkClass = quietControl({ selected: active, class: row.root() });
     return (
       <li key={`${entryId}-${page.href}`}>
         {page.external ? (
@@ -107,24 +106,20 @@ export default function SidebarPanel({
             href={page.href}
             target="_blank"
             rel="noopener noreferrer"
-            className={navItem({ active }).root({
-              class: "min-h-[var(--reddb-spatial-control-height-md)]",
-            })}
+            className={linkClass}
             onClick={onNavigate}
           >
-            <span className="truncate text-[13px]">{page.label}</span>
+            <span className={row.label()}>{page.label}</span>
           </a>
         ) : (
           <Link
             href={page.href}
             prefetch={false}
             aria-current={active ? "page" : undefined}
-            className={navItem({ active }).root({
-              class: "min-h-[var(--reddb-spatial-control-height-md)]",
-            })}
+            className={linkClass}
             onClick={onNavigate}
           >
-            <span className="truncate text-[13px]">{page.label}</span>
+            <span className={row.label()}>{page.label}</span>
           </Link>
         )}
       </li>
@@ -137,18 +132,20 @@ export default function SidebarPanel({
     const pinned = pinnedIds.has(item.id);
     // An open entry marks the page inside it as current; a closed one marks itself.
     const active = !item.external && activeEntryId === item.entryId && !expanded;
-    const rowClass = navItem({ active }).root({
-      class: "group/nav-item relative min-h-[var(--reddb-spatial-control-height-md)] px-0 py-0",
+    const row = navItem({ current: active });
+    const linkClass = quietControl({
+      selected: active,
+      class: row.root({ class: "min-w-0 flex-1" }),
     });
     const content = (
       <>
-        <Icon icon={navIcon(item.icon)} size="md" color="current" />
-        <span className="min-w-0 flex-1 truncate text-[13px]">{item.label}</span>
+        <Icon icon={navIcon(item.icon)} size="md" color="current" className={row.icon()} />
+        <span className={row.label({ class: "min-w-0 flex-1" })}>{item.label}</span>
       </>
     );
     return (
       <li key={`${item.id}-${item.href}`} className={slots.item()}>
-        <div className={rowClass}>
+        <div className="group/nav-item flex items-center">
           {item.external ? (
             <a
               href={item.href}
@@ -183,12 +180,14 @@ export default function SidebarPanel({
                 event.stopPropagation();
                 onTogglePin(item.id);
               }}
-              className={cn(
-                "absolute top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-muted transition-opacity",
-                pages ? "end-7" : "end-1",
-                "hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                pinned ? "opacity-100" : "opacity-0 group-hover/nav-item:opacity-100"
-              )}
+              className={quietControl({
+                selected: pinned,
+                class: [
+                  "rounded-md p-[var(--reddb-spatial-gap-sm)]",
+                  !pinned &&
+                    "pointer-fine:opacity-0 group-hover/nav-item:opacity-100 focus-visible:opacity-100",
+                ],
+              })}
             >
               <Icon icon={navIcon(pinned ? "PinOff" : "Pin")} size="sm" color="current" />
             </button>
@@ -203,7 +202,7 @@ export default function SidebarPanel({
                 event.stopPropagation();
                 onToggleEntry(item.id);
               }}
-              className="absolute end-1 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className={quietControl({ class: "rounded-md p-[var(--reddb-spatial-gap-sm)]" })}
             >
               <Icon
                 icon={navIcon(expanded ? "ChevronDown" : "ChevronRight")}
@@ -235,14 +234,14 @@ export default function SidebarPanel({
     return (
       <section key={block.id} className="flex flex-col gap-[var(--reddb-spatial-gap-sm)]">
         {block.heading && (
-          <h3 className="px-[var(--reddb-spatial-inset-sm)] pt-[var(--reddb-spatial-gap-md)] text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+          <h3 className="px-[var(--reddb-spatial-inset-sm)] pt-[var(--reddb-spatial-gap-md)] text-eyebrow text-ink-muted">
             {block.heading}
           </h3>
         )}
         {ungrouped.length > 0 && <ul className={slots.list()}>{ungrouped.map(renderRow)}</ul>}
         {groups.map((group) => (
           <div key={group} className="flex flex-col gap-[var(--reddb-spatial-gap-sm)]">
-            <h3 className="px-[var(--reddb-spatial-inset-sm)] pt-[var(--reddb-spatial-gap-md)] text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+            <h3 className="px-[var(--reddb-spatial-inset-sm)] pt-[var(--reddb-spatial-gap-md)] text-eyebrow text-ink-muted">
               {group}
             </h3>
             <ul className={slots.list()}>
@@ -261,8 +260,12 @@ export default function SidebarPanel({
       className={cn(slots.root(), "h-full min-h-0 shrink-0 border-e")}
       style={{ width: "var(--rr-sidebar-panel-width, 288px)", paddingTop }}
     >
-      <div className="flex items-center gap-1 px-[var(--reddb-spatial-inset-sm)] pb-[var(--reddb-spatial-gap-md)] pt-[var(--reddb-spatial-inset-sm)]">
-        <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+      <div
+        className={slots.toolbar({
+          class: "px-[var(--reddb-spatial-inset-sm)] pt-[var(--reddb-spatial-inset-sm)]",
+        })}
+      >
+        <h2 className="min-w-0 flex-1 truncate text-heading text-foreground">
           {isSearching ? searchLabel : title}
         </h2>
         {headingActions}
@@ -275,7 +278,6 @@ export default function SidebarPanel({
           placeholder={searchLabel}
           aria-label={searchLabel}
           className="gap-0"
-          inputClassName="py-1 text-xs"
         />
       </div>
       <nav
@@ -283,7 +285,7 @@ export default function SidebarPanel({
         className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-[var(--reddb-spatial-inset-sm)] pb-[var(--reddb-spatial-inset-sm)]"
       >
         {isSearching && blocks.length === 0 && (
-          <p className="px-[var(--reddb-spatial-inset-sm)] py-3 text-xs text-ink-muted">
+          <p className="p-[var(--reddb-spatial-inset-sm)] text-caption text-ink-muted">
             {emptyLabel}
           </p>
         )}

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import React, { act, type ReactNode } from "react";
+import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { respondToConfirmation } from "./dashboard-dialog";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -42,36 +43,6 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../rust-dashboard/api/browserClient", () => api);
-vi.mock("@/shared/components", () => ({
-  Button: ({
-    children,
-    loading: _loading,
-    variant: _variant,
-    ...props
-  }: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-    children: ReactNode;
-    loading?: boolean;
-    variant?: string;
-  }) => <button {...props}>{children}</button>,
-  Card: ({
-    title,
-    subtitle,
-    action,
-    children,
-  }: {
-    title?: ReactNode;
-    subtitle?: ReactNode;
-    action?: ReactNode;
-    children: ReactNode;
-  }) => (
-    <section>
-      <h2>{title}</h2>
-      <p>{subtitle}</p>
-      {action}
-      {children}
-    </section>
-  ),
-}));
 
 const { default: RustProvidersPageClient } =
   await import("@/app/(dashboard)/dashboard/providers/RustProvidersPageClient");
@@ -416,7 +387,6 @@ describe("Rust provider models.dev catalog", () => {
       })
     );
 
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const clearQuota = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Clear quota"
     );
@@ -425,7 +395,8 @@ describe("Rust provider models.dev catalog", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    confirm.mockRestore();
+    expect(api.clearRustProviderQuota).not.toHaveBeenCalled();
+    await respondToConfirmation(container, `Clear the quota snapshot for “${provider.id}”?`, "Confirm");
     expect(api.clearRustProviderQuota).toHaveBeenCalledWith(provider.id);
     expect(container.textContent).toContain("No quota snapshot collected yet");
   });

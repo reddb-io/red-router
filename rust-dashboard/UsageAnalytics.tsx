@@ -1,5 +1,17 @@
 import { useEffect, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
+import {
+  DataTable,
+  EmptyState,
+  LoadingStatus,
+  Meter,
+  SectionTitle,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+} from "./components";
+
 
 type Tier = {
   serviceTier: string;
@@ -71,41 +83,41 @@ export default function UsageAnalytics({ keyId, until }: { keyId: string; until:
   }, [keyId, until]);
 
   const current = result?.key === requestKey ? result : null;
-  if (current?.error) return <p className="text-error">{current.error}</p>;
+  if (current?.error) return <p className="text-feedback-danger-foreground">{current.error}</p>;
   const analytics = current?.analytics;
-  if (!analytics) return <p>Loading usage analytics…</p>;
+  if (!analytics) return <LoadingStatus>Loading usage analytics…</LoadingStatus>;
   const maxAverage = Math.max(...analytics.weeklyPattern.map((day) => day.avgTokens), 1);
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <div className="flex flex-col gap-2">
-        <h2 className="font-semibold">Service tiers</h2>
+        <SectionTitle>Service tiers</SectionTitle>
         {analytics.byServiceTier.length === 0 ? (
-          <p className="text-sm">No usage in this period.</p>
+          <EmptyState>No usage in this period.</EmptyState>
         ) : (
           <>
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr>
-                  <th>Tier</th>
-                  <th>Requests</th>
-                  <th>Tokens</th>
-                  <th>Spend</th>
-                  <th>Flex savings</th>
-                </tr>
-              </thead>
+            <DataTable className="w-full text-left text-sm">
+              <TableHeader>
+                <TableRow>
+                  <TableHeading>Tier</TableHeading>
+                  <TableHeading>Requests</TableHeading>
+                  <TableHeading>Tokens</TableHeading>
+                  <TableHeading>Spend</TableHeading>
+                  <TableHeading>Flex savings</TableHeading>
+                </TableRow>
+              </TableHeader>
               <tbody>
                 {analytics.byServiceTier.map((tier) => (
-                  <tr key={tier.serviceTier}>
-                    <td>{TIER_LABELS[tier.serviceTier] ?? tier.serviceTier}</td>
-                    <td>{tier.requests.toLocaleString()}</td>
-                    <td>{tier.totalTokens.toLocaleString()}</td>
-                    <td>${tier.cost.toFixed(6)}</td>
-                    <td>{tier.serviceTier === "flex" ? `$${tier.savings.toFixed(6)}` : "—"}</td>
-                  </tr>
+                  <TableRow key={tier.serviceTier}>
+                    <TableCell>{TIER_LABELS[tier.serviceTier] ?? tier.serviceTier}</TableCell>
+                    <TableCell>{tier.requests.toLocaleString()}</TableCell>
+                    <TableCell>{tier.totalTokens.toLocaleString()}</TableCell>
+                    <TableCell>${tier.cost.toFixed(6)}</TableCell>
+                    <TableCell>{tier.serviceTier === "flex" ? `$${tier.savings.toFixed(6)}` : "—"}</TableCell>
+                  </TableRow>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
             <p className="text-sm">
               Fast share of requests: {analytics.summary.fastRequestSharePct}%
             </p>
@@ -113,16 +125,14 @@ export default function UsageAnalytics({ keyId, until }: { keyId: string; until:
         )}
       </div>
       <div className="flex flex-col gap-2">
-        <h2 className="font-semibold">Weekly pattern (UTC)</h2>
+        <SectionTitle>Weekly pattern (UTC)</SectionTitle>
         <ul className="flex flex-col gap-1 text-sm">
           {analytics.weeklyPattern.map((day, index) => (
             <li key={day.day} className="flex items-center gap-2">
               <span className="w-10">{day.day}</span>
-              <span
-                className="h-3 rounded-sm bg-emerald-500/70"
-                style={{ width: `${Math.round((day.avgTokens / maxAverage) * 100)}%` }}
-                title={`${day.avgTokens.toLocaleString()} tokens per active day`}
-              />
+              <div className="min-w-0 flex-1">
+                <Meter label={day.day + " average tokens"} value={day.avgTokens} max={maxAverage} />
+              </div>
               <span>
                 {day.avgTokens.toLocaleString()} avg ·{" "}
                 {(analytics.weeklyCounts[index] ?? 0).toLocaleString()} requests

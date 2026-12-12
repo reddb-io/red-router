@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { tabs } from "@/shared/design-system/contracts/tabs.variants";
+import { tabs } from "@reddb-io/design-system/base/recipes";
 import BudgetTab from "../../usage/components/BudgetTab";
 import AttributionRollup from "./AttributionRollup";
 import BudgetsTable from "./BudgetsTable";

@@ -3,10 +3,10 @@
 //! their tool definitions per client format and their handlers over the
 //! memory store (`control_plane/memories.rs`), scoped to the calling client
 //! key.
-use crate::control_plane::memories::{self, Memory, NewMemory};
+use crate::control_plane::memories::{self, Memory, MemoryStore, NewMemory};
 use crate::skill_injection::ToolProvider;
+use crate::storage::Database;
 use serde_json::{json, Map, Value};
-use sqlx::AnyPool;
 
 /// The legacy `MEMORY_BUILTIN_TOOL_NAMES`.
 pub(crate) const NAMES: [&str; 4] = [
@@ -205,7 +205,7 @@ fn plain(memory: &Memory) -> Value {
 }
 
 /// Legacy `assertOwner`.
-async fn owned(pool: &AnyPool, id: &str, api_key_id: &str) -> Result<(), String> {
+async fn owned(pool: &Database, id: &str, api_key_id: &str) -> Result<(), String> {
     match memories::get(pool, id).await? {
         None => Err(format!("Memory not found: {id}")),
         Some(memory) if memory.api_key_id != api_key_id => {
@@ -220,7 +220,7 @@ pub(crate) struct Context<'a> {
     /// The daemon, for the embeddings of the semantic and hybrid tiers;
     /// without it `memory_search` stays on the keyword tier.
     pub(crate) state: Option<&'a crate::ProxyState>,
-    pub(crate) pool: &'a AnyPool,
+    pub(crate) pool: &'a Database,
     pub(crate) settings: &'a crate::memory::MemorySettings,
     pub(crate) api_key_id: &'a str,
     pub(crate) session_id: &'a str,
@@ -320,18 +320,18 @@ async fn search(input: &Value, context: &Context<'_>) -> Result<Value, String> {
     plan.max_tokens = max_tokens;
     // Legacy `retrieveMemories`: the semantic and hybrid tiers with an
     // embeddings model, else (or when they cannot serve) the keyword tier.
-    let vectors = match context.state {
-        Some(state) => {
+    let vectors = match (context.state, context.pool.sqlite_pool()) {
+        (Some(state), Some(sqlite)) => {
             crate::control_plane::memory_vectors::retrieve(
                 state,
-                context.pool,
+                sqlite,
                 context.api_key_id,
                 &plan,
                 context.settings.embedding_provider_model.as_deref(),
             )
             .await
         }
-        None => None,
+        _ => None,
     };
     let found = match vectors {
         Some(found) => found,

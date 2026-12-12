@@ -20,8 +20,8 @@
 //! redirect is not followed (the legacy follows three, revalidating each).
 
 use super::*;
-use sqlx::any::AnyRow;
-use sqlx::AnyPool;
+use crate::storage::Database;
+use crate::usage_store::UsageRow;
 use std::net::{IpAddr, SocketAddr};
 
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_webhooks (id TEXT PRIMARY KEY, url TEXT NOT NULL, events_json TEXT NOT NULL, secret_ciphertext TEXT NOT NULL, enabled BIGINT NOT NULL, description TEXT NOT NULL, kind TEXT NOT NULL, created_at_unix_ms BIGINT NOT NULL, last_triggered_at_unix_ms BIGINT, last_status BIGINT, failure_count BIGINT NOT NULL)";
@@ -30,7 +30,23 @@ pub(crate) const CREATE_DELIVERIES_INDEX: &str = "CREATE INDEX IF NOT EXISTS red
 
 pub(crate) const CREATE_METADATA: &str = "CREATE TABLE IF NOT EXISTS redrouter_webhook_metadata (webhook_id TEXT PRIMARY KEY, metadata_ciphertext TEXT NOT NULL)";
 
-const SELECT: &str = "SELECT id, url, events_json, secret_ciphertext, enabled, description, kind, created_at_unix_ms, last_triggered_at_unix_ms, last_status, failure_count, EXISTS (SELECT 1 FROM redrouter_webhook_metadata WHERE webhook_id = redrouter_webhooks.id) AS has_metadata FROM redrouter_webhooks";
+/// Tables shared by Postgres and remote RedDB. The SQLite schema also
+/// carries its own FTS index and local insertion sequences.
+pub(crate) const PORTABLE_SCHEMA: &[&str] = &[
+    CREATE,
+    CREATE_DELIVERIES,
+    CREATE_DELIVERIES_INDEX,
+    CREATE_METADATA,
+    super::skill_registry::CREATE_PORTABLE,
+    super::skill_registry::CREATE_KEY_INDEX,
+    super::skill_registry::CREATE_EXECUTIONS_PORTABLE,
+    super::skill_registry::CREATE_EXECUTIONS_INDEX,
+    super::memories::CREATE_PORTABLE,
+    super::memories::CREATE_KEY_INDEX,
+    super::memories::CREATE_CREATED_INDEX,
+];
+
+const SELECT: &str = "SELECT id, url, events_json, secret_ciphertext, enabled, description, kind, created_at_unix_ms, last_triggered_at_unix_ms, last_status, failure_count FROM redrouter_webhooks";
 
 /// Legacy `WEBHOOK_EVENT_VALUES`.
 pub(crate) const EVENTS: [&str; 11] = [
@@ -199,32 +215,47 @@ struct Stored {
     secret_ciphertext: String,
 }
 
-fn stored(row: &AnyRow) -> Result<Stored, &'static str> {
+fn stored(
+    row: &UsageRow,
+    metadata: &std::collections::HashSet<String>,
+) -> Result<Stored, &'static str> {
     let invalid = |_| "invalid webhook record";
     let events: Vec<String> =
-        serde_json::from_str(&row.try_get::<String, _>("events_json").map_err(invalid)?)
+        serde_json::from_str(&row.get::<String>("events_json").map_err(invalid)?)
             .map_err(|_| "invalid webhook record")?;
-    let secret_ciphertext: String = row.try_get("secret_ciphertext").map_err(invalid)?;
+    let secret_ciphertext: String = row.get("secret_ciphertext").map_err(invalid)?;
+    let id: String = row.get("id").map_err(invalid)?;
     Ok(Stored {
         view: WebhookView {
-            id: row.try_get("id").map_err(invalid)?,
-            url: row.try_get("url").map_err(invalid)?,
+            has_metadata: metadata.contains(&id),
+            id,
+            url: row.get("url").map_err(invalid)?,
             events,
             has_secret: !secret_ciphertext.is_empty(),
-            has_metadata: row.try_get::<i64, _>("has_metadata").map_err(invalid)? != 0,
-            enabled: row.try_get::<i64, _>("enabled").map_err(invalid)? != 0,
-            description: row.try_get("description").map_err(invalid)?,
-            kind: row.try_get("kind").map_err(invalid)?,
-            created_at_unix_ms: row.try_get("created_at_unix_ms").map_err(invalid)?,
-            last_triggered_at_unix_ms: row.try_get("last_triggered_at_unix_ms").map_err(invalid)?,
-            last_status: row.try_get("last_status").map_err(invalid)?,
-            failure_count: row.try_get("failure_count").map_err(invalid)?,
+            enabled: row.get::<i64>("enabled").map_err(invalid)? != 0,
+            description: row.get("description").map_err(invalid)?,
+            kind: row.get("kind").map_err(invalid)?,
+            created_at_unix_ms: row.get("created_at_unix_ms").map_err(invalid)?,
+            last_triggered_at_unix_ms: row.get("last_triggered_at_unix_ms").map_err(invalid)?,
+            last_status: row.get("last_status").map_err(invalid)?,
+            failure_count: row.get("failure_count").map_err(invalid)?,
         },
         secret_ciphertext,
     })
 }
 
-async fn list(pool: &AnyPool, enabled_only: bool) -> Result<Vec<Stored>, &'static str> {
+async fn metadata_ids(
+    session: &mut UsageSession,
+) -> Result<std::collections::HashSet<String>, &'static str> {
+    UsageQuery::dashboard("SELECT webhook_id FROM redrouter_webhook_metadata")
+        .fetch_all(session)
+        .await?
+        .iter()
+        .map(|row| row.get("webhook_id"))
+        .collect()
+}
+
+async fn list(pool: &Database, enabled_only: bool) -> Result<Vec<Stored>, &'static str> {
     let sql = format!(
         "{SELECT}{} ORDER BY created_at_unix_ms DESC, id ASC",
         if enabled_only {
@@ -233,29 +264,30 @@ async fn list(pool: &AnyPool, enabled_only: bool) -> Result<Vec<Stored>, &'stati
             ""
         }
     );
-    sqlx::query(&sql)
-        .fetch_all(pool)
-        .await
-        .map_err(|_| "cannot read webhooks")?
-        .iter()
-        .map(stored)
-        .collect()
+    let mut session = UsageSession::read(pool).await?;
+    let rows = UsageQuery::dashboard(sql).fetch_all(&mut session).await?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let metadata = metadata_ids(&mut session).await?;
+    rows.iter().map(|row| stored(row, &metadata)).collect()
 }
 
-async fn get(pool: &AnyPool, id: &str) -> Result<Option<Stored>, &'static str> {
-    sqlx::query(&format!("{SELECT} WHERE id = $1"))
+async fn get(pool: &Database, id: &str) -> Result<Option<Stored>, &'static str> {
+    let mut session = UsageSession::read(pool).await?;
+    let Some(row) = UsageQuery::dashboard(format!("{SELECT} WHERE id = $1"))
         .bind(id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|_| "cannot read webhooks")?
-        .as_ref()
-        .map(stored)
-        .transpose()
+        .fetch_optional(&mut session)
+        .await?
+    else {
+        return Ok(None);
+    };
+    stored(&row, &metadata_ids(&mut session).await?).map(Some)
 }
 
-async fn upsert(pool: &AnyPool, webhook: &Stored) -> Result<(), &'static str> {
+async fn upsert(pool: &Database, webhook: &Stored) -> Result<(), &'static str> {
     let view = &webhook.view;
-    sqlx::query("INSERT INTO redrouter_webhooks (id, url, events_json, secret_ciphertext, enabled, description, kind, created_at_unix_ms, last_triggered_at_unix_ms, last_status, failure_count) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (id) DO UPDATE SET url = $2, events_json = $3, secret_ciphertext = $4, enabled = $5, description = $6, kind = $7")
+    UsageQuery::dashboard("INSERT INTO redrouter_webhooks (id, url, events_json, secret_ciphertext, enabled, description, kind, created_at_unix_ms, last_triggered_at_unix_ms, last_status, failure_count) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (id) DO UPDATE SET url = $2, events_json = $3, secret_ciphertext = $4, enabled = $5, description = $6, kind = $7")
         .bind(&view.id)
         .bind(&view.url)
         .bind(serde_json::to_string(&view.events).map_err(|_| "invalid webhook events")?)
@@ -267,7 +299,7 @@ async fn upsert(pool: &AnyPool, webhook: &Stored) -> Result<(), &'static str> {
         .bind(view.last_triggered_at_unix_ms)
         .bind(view.last_status)
         .bind(view.failure_count)
-        .execute(pool)
+        .execute(&mut UsageSession::read(pool).await?)
         .await
         .map(|_| ())
         .map_err(|_| "cannot write webhook")
@@ -276,18 +308,18 @@ async fn upsert(pool: &AnyPool, webhook: &Stored) -> Result<(), &'static str> {
 /// Legacy `recordWebhookDelivery`: a success resets the failure counter, a
 /// failure adds one.
 async fn record_result(
-    pool: &AnyPool,
+    pool: &Database,
     id: &str,
     status: u16,
     success: bool,
     now: i64,
 ) -> Result<(), &'static str> {
     let counter = if success { "0" } else { "failure_count + 1" };
-    sqlx::query(&format!("UPDATE redrouter_webhooks SET last_triggered_at_unix_ms = $1, last_status = $2, failure_count = {counter} WHERE id = $3"))
+    UsageQuery::dashboard(format!("UPDATE redrouter_webhooks SET last_triggered_at_unix_ms = $1, last_status = $2, failure_count = {counter} WHERE id = $3"))
         .bind(now)
         .bind(i64::from(status))
         .bind(id)
-        .execute(pool)
+        .execute(&mut UsageSession::read(pool).await?)
         .await
         .map(|_| ())
         .map_err(|_| "cannot write webhook")
@@ -295,15 +327,12 @@ async fn record_result(
 
 /// Legacy `insertDelivery`: keeps the newest 100 deliveries of a webhook.
 async fn insert_delivery(
-    pool: &AnyPool,
+    pool: &Database,
     delivery: &DeliveryView,
     snapshot: Option<&str>,
 ) -> Result<(), &'static str> {
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|_| "cannot write webhook delivery")?;
-    sqlx::query("INSERT INTO redrouter_webhook_deliveries (id, webhook_id, event_type, status, http_status, latency_ms, error, payload_snapshot, created_at_unix_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)")
+    usage_transaction!(pool, async |transaction| {
+    UsageQuery::dashboard("INSERT INTO redrouter_webhook_deliveries (id, webhook_id, event_type, status, http_status, latency_ms, error, payload_snapshot, created_at_unix_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)")
         .bind(&delivery.id)
         .bind(&delivery.webhook_id)
         .bind(&delivery.event_type)
@@ -313,45 +342,48 @@ async fn insert_delivery(
         .bind(delivery.error.as_deref())
         .bind(snapshot)
         .bind(delivery.created_at_unix_ms)
-        .execute(&mut *transaction)
+        .execute(transaction)
         .await
         .map_err(|_| "cannot write webhook delivery")?;
-    sqlx::query("DELETE FROM redrouter_webhook_deliveries WHERE webhook_id = $1 AND id NOT IN (SELECT id FROM redrouter_webhook_deliveries WHERE webhook_id = $2 ORDER BY created_at_unix_ms DESC, id DESC LIMIT $3)")
-        .bind(&delivery.webhook_id)
+    let stale = UsageQuery::dashboard("SELECT id FROM redrouter_webhook_deliveries WHERE webhook_id = $1 ORDER BY created_at_unix_ms DESC, id DESC LIMIT 1000 OFFSET $2")
         .bind(&delivery.webhook_id)
         .bind(MAX_DELIVERIES_PER_WEBHOOK)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|_| "cannot write webhook delivery")?;
-    transaction
-        .commit()
-        .await
-        .map_err(|_| "cannot write webhook delivery")
+        .fetch_all(transaction)
+        .await?;
+    for row in stale {
+        UsageQuery::dashboard("DELETE FROM redrouter_webhook_deliveries WHERE webhook_id = $1 AND id = $2")
+            .bind(&delivery.webhook_id)
+            .bind(row.get::<String>("id")?)
+            .execute(transaction)
+            .await?;
+    }
+    Ok(())
+    }).await
 }
 
 async fn deliveries(
-    pool: &AnyPool,
+    pool: &Database,
     id: &str,
     limit: i64,
 ) -> Result<Vec<DeliveryView>, &'static str> {
     let invalid = |_| "invalid webhook delivery";
-    sqlx::query("SELECT id, webhook_id, event_type, status, http_status, latency_ms, error, created_at_unix_ms FROM redrouter_webhook_deliveries WHERE webhook_id = $1 ORDER BY created_at_unix_ms DESC, id DESC LIMIT $2")
+    UsageQuery::dashboard("SELECT id, webhook_id, event_type, status, http_status, latency_ms, error, created_at_unix_ms FROM redrouter_webhook_deliveries WHERE webhook_id = $1 ORDER BY created_at_unix_ms DESC, id DESC LIMIT $2")
         .bind(id)
         .bind(limit)
-        .fetch_all(pool)
+        .fetch_all(&mut UsageSession::read(pool).await?)
         .await
         .map_err(|_| "cannot read webhook deliveries")?
         .iter()
         .map(|row| {
             Ok(DeliveryView {
-                id: row.try_get("id").map_err(invalid)?,
-                webhook_id: row.try_get("webhook_id").map_err(invalid)?,
-                event_type: row.try_get("event_type").map_err(invalid)?,
-                status: row.try_get("status").map_err(invalid)?,
-                http_status: row.try_get("http_status").map_err(invalid)?,
-                latency_ms: row.try_get("latency_ms").map_err(invalid)?,
-                error: row.try_get("error").map_err(invalid)?,
-                created_at_unix_ms: row.try_get("created_at_unix_ms").map_err(invalid)?,
+                id: row.get("id").map_err(invalid)?,
+                webhook_id: row.get("webhook_id").map_err(invalid)?,
+                event_type: row.get("event_type").map_err(invalid)?,
+                status: row.get("status").map_err(invalid)?,
+                http_status: row.get("http_status").map_err(invalid)?,
+                latency_ms: row.get("latency_ms").map_err(invalid)?,
+                error: row.get("error").map_err(invalid)?,
+                created_at_unix_ms: row.get("created_at_unix_ms").map_err(invalid)?,
             })
         })
         .collect()
@@ -719,15 +751,10 @@ impl AlertDedup {
 }
 
 impl ControlPlane {
-    async fn webhook_pool(&self) -> Result<&AnyPool, &'static str> {
-        // Like the request log, webhooks live on the SQLite store.
-        if self.0.native_usage.read().await.is_none() {
-            return Err("webhook storage unavailable");
-        }
-        self.0
-            .database
-            .sql_pool()
-            .ok_or("webhook storage unavailable")
+    async fn webhook_pool(&self) -> Result<&Database, &'static str> {
+        let db = self.0.database.as_ref();
+        UsageDialect::of(db).map_err(|_| "webhook storage unavailable")?;
+        Ok(db)
     }
 
     async fn webhook_secret(&self, webhook: &Stored) -> Result<Option<String>, &'static str> {
@@ -746,17 +773,19 @@ impl ControlPlane {
     /// Store (or with `None` remove) the encrypted metadata of a webhook.
     async fn write_webhook_metadata(
         &self,
-        pool: &AnyPool,
+        pool: &Database,
         id: &str,
         metadata: Option<&BTreeMap<String, String>>,
     ) -> Result<(), &'static str> {
         let Some(metadata) = metadata else {
-            return sqlx::query("DELETE FROM redrouter_webhook_metadata WHERE webhook_id = $1")
-                .bind(id)
-                .execute(pool)
-                .await
-                .map(|_| ())
-                .map_err(|_| "cannot write webhook");
+            return UsageQuery::dashboard(
+                "DELETE FROM redrouter_webhook_metadata WHERE webhook_id = $1",
+            )
+            .bind(id)
+            .execute(&mut UsageSession::read(pool).await?)
+            .await
+            .map(|_| ())
+            .map_err(|_| "cannot write webhook");
         };
         let plain = Zeroizing::new(
             serde_json::to_string(metadata).map_err(|_| "invalid webhook metadata")?,
@@ -767,10 +796,10 @@ impl ControlPlane {
             self.0.encryption_key.as_str(),
         )
         .await?;
-        sqlx::query("INSERT INTO redrouter_webhook_metadata (webhook_id, metadata_ciphertext) VALUES ($1, $2) ON CONFLICT (webhook_id) DO UPDATE SET metadata_ciphertext = $2")
+        UsageQuery::dashboard("INSERT INTO redrouter_webhook_metadata (webhook_id, metadata_ciphertext) VALUES ($1, $2) ON CONFLICT (webhook_id) DO UPDATE SET metadata_ciphertext = $2")
             .bind(id)
             .bind(ciphertext)
-            .execute(pool)
+            .execute(&mut UsageSession::read(pool).await?)
             .await
             .map(|_| ())
             .map_err(|_| "cannot write webhook")
@@ -779,16 +808,18 @@ impl ControlPlane {
     /// The Telegram `botToken` of a webhook's metadata.
     async fn webhook_bot_token(
         &self,
-        pool: &AnyPool,
+        pool: &Database,
         id: &str,
     ) -> Result<Option<Zeroizing<String>>, &'static str> {
-        let ciphertext: Option<String> = sqlx::query_scalar(
+        let ciphertext: Option<String> = UsageQuery::dashboard(
             "SELECT metadata_ciphertext FROM redrouter_webhook_metadata WHERE webhook_id = $1",
         )
         .bind(id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut UsageSession::read(pool).await?)
         .await
-        .map_err(|_| "cannot read webhooks")?;
+        .map_err(|_| "cannot read webhooks")?
+        .map(|row| row.get("metadata_ciphertext"))
+        .transpose()?;
         let Some(ciphertext) = ciphertext else {
             return Ok(None);
         };
@@ -810,7 +841,7 @@ impl ControlPlane {
     /// `dispatchEvent` kind routing). `data` is the event JSON object.
     async fn integration_request(
         &self,
-        pool: &AnyPool,
+        pool: &Database,
         webhook: &WebhookView,
         event: &str,
         data: &str,
@@ -1007,22 +1038,21 @@ impl ControlPlane {
     pub(crate) async fn delete_webhook(&self, id: &str, actor: &str) -> Result<(), &'static str> {
         let pool = self.webhook_pool().await?;
         let webhook = get(pool, id).await?.ok_or("webhook not found")?;
-        let mut transaction = pool.begin().await.map_err(|_| "cannot delete webhook")?;
-        for statement in [
-            "DELETE FROM redrouter_webhook_deliveries WHERE webhook_id = $1",
-            "DELETE FROM redrouter_webhook_metadata WHERE webhook_id = $1",
-            "DELETE FROM redrouter_webhooks WHERE id = $1",
-        ] {
-            sqlx::query(statement)
-                .bind(id)
-                .execute(&mut *transaction)
-                .await
-                .map_err(|_| "cannot delete webhook")?;
-        }
-        transaction
-            .commit()
-            .await
-            .map_err(|_| "cannot delete webhook")?;
+        usage_transaction!(pool, async |transaction| {
+            for statement in [
+                "DELETE FROM redrouter_webhook_deliveries WHERE webhook_id = $1",
+                "DELETE FROM redrouter_webhook_metadata WHERE webhook_id = $1",
+                "DELETE FROM redrouter_webhooks WHERE id = $1",
+            ] {
+                UsageQuery::dashboard(statement)
+                    .bind(id)
+                    .execute(transaction)
+                    .await
+                    .map_err(|_| "cannot delete webhook")?;
+            }
+            Ok(())
+        })
+        .await?;
         self.forget_webhook_subscriptions();
         self.record_audit_event(
             AuditContext {
@@ -1051,7 +1081,7 @@ impl ControlPlane {
 
     async fn log_delivery(
         &self,
-        pool: &AnyPool,
+        pool: &Database,
         webhook: &WebhookView,
         event: &str,
         outcome: &Outcome,
@@ -1251,14 +1281,17 @@ impl ControlPlane {
                 .await;
             });
         futures_util::future::join_all(deliveries).await;
-        match sqlx::query(
+        let Ok(mut session) = UsageSession::read(pool).await else {
+            return;
+        };
+        match UsageQuery::dashboard(
             "UPDATE redrouter_webhooks SET enabled = 0 WHERE failure_count >= $1 AND enabled = 1",
         )
         .bind(DISABLE_AFTER_FAILURES)
-        .execute(pool)
+        .execute(&mut session)
         .await
         {
-            Ok(done) if done.rows_affected() > 0 => self.forget_webhook_subscriptions(),
+            Ok(done) if done > 0 => self.forget_webhook_subscriptions(),
             Ok(_) => {}
             Err(error) => eprintln!("Rust webhook disable sweep failed: {error}"),
         }

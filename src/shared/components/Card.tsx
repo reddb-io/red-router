@@ -1,9 +1,11 @@
 "use client";
 
 import Icon from "@/shared/components/Icon";
+import { navIcon } from "@/shared/icons/navIcons";
 import { primitiveIcon } from "@/shared/icons/primitiveIcons";
 import { cn } from "@/shared/utils/cn";
-import { card } from "@/shared/design-system/contracts/card.variants";
+import { card, quietControl } from "@reddb-io/design-system/base/recipes";
+import { listRow } from "@reddb-io/design-system/app/recipes";
 
 // Root padding follows the DS density insets. The DS Card pads its header / body / footer
 // slots; this Card keeps padding on the root so existing layouts that style the root as a
@@ -50,33 +52,29 @@ export default function Card({
           // and popovers, so they stay block-level and unclipped.
           "block overflow-visible",
           PADDINGS[padding] ?? PADDINGS.md,
-          hover && "cursor-pointer transition-colors hover:border-ink-muted",
+          hover && "cursor-pointer hover:border-ink-muted",
           className,
         ],
       })}
       {...props}
     >
       {(title || action) && (
-        <div className="mb-[var(--reddb-spatial-gap-lg)] flex items-center justify-between gap-[var(--reddb-spatial-gap-md)]">
+        <div className={slots.headerRow({ class: "mb-[var(--reddb-spatial-gap-lg)]" })}>
           <div className={slots.titleRow()}>
             {icon && (
-              primitiveIcon(icon) ? (
-                <Icon icon={primitiveIcon(icon)!} size="md" color="ink-muted" />
-              ) : (
-                <span
-                  className="material-symbols-outlined shrink-0 text-[length:var(--reddb-spatial-icon-size-md)] leading-none text-ink-muted"
-                  aria-hidden="true"
-                >
-                  {icon}
-                </span>
-              )
+              <Icon
+                icon={primitiveIcon(icon) ?? navIcon(icon)}
+                size="md"
+                color="ink-muted"
+                className={slots.icon()}
+              />
             )}
-            <div className="flex min-w-0 flex-col gap-[var(--reddb-spatial-gap-sm)]">
+            <div className={slots.headerMeta()}>
               {title && <h3 className={slots.title()}>{title}</h3>}
               {subtitle && <p className={slots.description()}>{subtitle}</p>}
             </div>
           </div>
-          {action}
+          {action && <div className={slots.headerActions()}>{action}</div>}
         </div>
       )}
       {children}
@@ -107,18 +105,12 @@ interface CardRowProps extends React.HTMLAttributes<HTMLDivElement> {
   children?: React.ReactNode;
 }
 
-// Sub-component: Hoverable row inside Card
+// Only actionable rows should get hover and press feedback.
 Card.Row = function CardRow({ children, className, ...props }: CardRowProps) {
+  const interactive = Boolean(props.onClick);
+  const row = listRow({ interactive }).root({ class: ["block last:border-b-0", className] });
   return (
-    <div
-      className={cn(
-        "p-3 -mx-3 px-3 transition-colors",
-        "border-b border-muted last:border-b-0",
-        "hover:bg-muted/50",
-        className
-      )}
-      {...props}
-    >
+    <div className={interactive ? quietControl({ ink: "inherit", class: row }) : row} {...props}>
       {children}
     </div>
   );
@@ -136,22 +128,13 @@ Card.ListItem = function CardListItem({
   className,
   ...props
 }: CardListItemProps) {
+  const interactive = Boolean(props.onClick);
+  const slots = listRow({ interactive });
+  const row = slots.root({ class: ["group last:border-b-0", className] });
   return (
-    <div
-      className={cn(
-        "group flex items-center justify-between p-3 -mx-3 px-3",
-        "border-b border-muted last:border-b-0",
-        "hover:bg-muted/50 transition-colors",
-        className
-      )}
-      {...props}
-    >
-      <div className="flex-1 min-w-0">{children}</div>
-      {actions && (
-        <div className="flex items-center gap-1">
-          {actions}
-        </div>
-      )}
+    <div className={interactive ? quietControl({ ink: "inherit", class: row }) : row} {...props}>
+      <div className={slots.text({ class: "flex-1" })}>{children}</div>
+      {actions && <div className={slots.trailing()}>{actions}</div>}
     </div>
   );
 };

@@ -1,8 +1,23 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { listRustAuditEvents, type RustAuditEvent, type RustAuditQuery } from "./api/browserClient";
+import {
+  Button,
+  DataTable,
+  Dialog,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
+
 
 const PAGE_SIZE = 50;
-const fieldClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 
 type Filters = {
   action: string;
@@ -119,32 +134,32 @@ export default function AuditLog() {
     <section className="mx-auto max-w-7xl space-y-5 p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Audit log</h1>
-          <p className="mt-1 text-text-muted">
+          <PageTitle>Audit log</PageTitle>
+          <p className="mt-1 text-ink-muted">
             History of configuration, identity, routing and API key changes.
           </p>
-          <p className="mt-1 text-sm text-text-muted">
+          <p className="mt-1 text-sm text-ink-muted">
             Showing {events.length} of {total} matching events.
           </p>
         </div>
         <div className="flex gap-3">
-          <button type="button" disabled={loading} onClick={refresh}>
+          <Button variant="secondary" type="button" disabled={loading} onClick={refresh}>
             Refresh
-          </button>
-          <button type="button" disabled={events.length === 0} onClick={exportPage}>
+          </Button>
+          <Button variant="secondary" type="button" disabled={events.length === 0} onClick={exportPage}>
             Export page
-          </button>
+          </Button>
         </div>
       </div>
 
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
 
       <form
-        className="grid gap-3 rounded border border-border p-4 md:grid-cols-2 xl:grid-cols-6"
+        className="grid gap-3 rounded border border-elevation-base-border p-4 md:grid-cols-2 xl:grid-cols-6"
         onSubmit={applyFilters}
       >
         {(
@@ -157,73 +172,72 @@ export default function AuditLog() {
             ["Request ID", "requestId"],
           ] as const
         ).map(([label, key]) => (
-          <label className="block" key={key}>
+          <FieldLabel className="block" key={key}>
             {label}
-            <input
-              className={fieldClass}
+            <TextInput
               value={filters[key]}
               onChange={(event) =>
                 setFilters((current) => ({ ...current, [key]: event.target.value }))
               }
             />
-          </label>
+          </FieldLabel>
         ))}
         <div className="flex gap-3 md:col-span-2 xl:col-span-6">
-          <button type="submit" disabled={loading}>
+          <Button type="submit" disabled={loading}>
             Apply filters
-          </button>
-          <button type="button" disabled={loading} onClick={clearFilters}>
+          </Button>
+          <Button variant="secondary" type="button" disabled={loading} onClick={clearFilters}>
             Clear
-          </button>
+          </Button>
         </div>
       </form>
 
       {loading ? (
-        <p>Loading…</p>
+        <LoadingStatus>Loading…</LoadingStatus>
       ) : events.length === 0 ? (
         <p>No audit events match the current filters.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr>
-                <th className="border-b border-border p-2">Time</th>
-                <th className="border-b border-border p-2">Action</th>
-                <th className="border-b border-border p-2">Actor</th>
-                <th className="border-b border-border p-2">Organization</th>
-                <th className="border-b border-border p-2">Target</th>
-                <th className="border-b border-border p-2">Status</th>
-                <th className="border-b border-border p-2">Details</th>
-              </tr>
-            </thead>
+          <DataTable className="w-full border-collapse text-left">
+            <TableHeader>
+              <TableRow>
+                <TableHeading className="border-b border-elevation-base-border p-2">Time</TableHeading>
+                <TableHeading className="border-b border-elevation-base-border p-2">Action</TableHeading>
+                <TableHeading className="border-b border-elevation-base-border p-2">Actor</TableHeading>
+                <TableHeading className="border-b border-elevation-base-border p-2">Organization</TableHeading>
+                <TableHeading className="border-b border-elevation-base-border p-2">Target</TableHeading>
+                <TableHeading className="border-b border-elevation-base-border p-2">Status</TableHeading>
+                <TableHeading className="border-b border-elevation-base-border p-2">Details</TableHeading>
+              </TableRow>
+            </TableHeader>
             <tbody>
               {events.map((event) => (
-                <tr key={event.id}>
-                  <td className="whitespace-nowrap border-b border-border p-2">
+                <TableRow key={event.id}>
+                  <TableCell className="whitespace-nowrap border-b border-elevation-base-border p-2">
                     {formatDate(event.timestamp)}
-                  </td>
-                  <td className="border-b border-border p-2">{event.action}</td>
-                  <td className="max-w-xs break-all border-b border-border p-2">{event.actor}</td>
-                  <td className="border-b border-border p-2">{event.tenantId}</td>
-                  <td className="border-b border-border p-2">
+                  </TableCell>
+                  <TableCell className="border-b border-elevation-base-border p-2">{event.action}</TableCell>
+                  <TableCell className="max-w-xs break-all border-b border-elevation-base-border p-2">{event.actor}</TableCell>
+                  <TableCell className="border-b border-elevation-base-border p-2">{event.tenantId}</TableCell>
+                  <TableCell className="border-b border-elevation-base-border p-2">
                     <span className="block">{event.target}</span>
-                    <span className="text-xs text-text-muted">{event.resourceType}</span>
-                  </td>
-                  <td className="border-b border-border p-2">{event.status}</td>
-                  <td className="border-b border-border p-2">
-                    <button type="button" onClick={() => setSelected(event)}>
+                    <span className="text-xs text-ink-muted">{event.resourceType}</span>
+                  </TableCell>
+                  <TableCell className="border-b border-elevation-base-border p-2">{event.status}</TableCell>
+                  <TableCell className="border-b border-elevation-base-border p-2">
+                    <Button variant="secondary" type="button" onClick={() => setSelected(event)}>
                       Inspect
-                    </button>
-                  </td>
-                </tr>
+                    </Button>
+                  </TableCell>
+                </TableRow>
               ))}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       )}
 
       <div className="flex items-center justify-between gap-4">
-        <button
+        <Button variant="secondary"
           type="button"
           disabled={loading || offset === 0}
           onClick={() => {
@@ -233,11 +247,11 @@ export default function AuditLog() {
           }}
         >
           Previous
-        </button>
+        </Button>
         <span>
           {total === 0 ? 0 : offset + 1}–{Math.min(offset + events.length, total)} of {total}
         </span>
-        <button
+        <Button variant="secondary"
           type="button"
           disabled={loading || offset + events.length >= total}
           onClick={() => {
@@ -247,27 +261,21 @@ export default function AuditLog() {
           }}
         >
           Next
-        </button>
+        </Button>
       </div>
 
       {selected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="audit-event-title"
-            className="max-h-[90vh] w-full max-w-3xl overflow-auto rounded bg-surface p-5 shadow-xl"
-          >
+        <Dialog size="lg" aria-labelledby="audit-event-title" onDismiss={() => setSelected(null)}>
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 id="audit-event-title" className="text-lg font-semibold">
+                <SectionTitle id="audit-event-title">
                   {selected.action}
-                </h2>
-                <p className="break-all text-sm text-text-muted">{selected.id}</p>
+                </SectionTitle>
+                <p className="break-all text-sm text-ink-muted">{selected.id}</p>
               </div>
-              <button type="button" onClick={() => setSelected(null)}>
+              <Button variant="secondary" type="button" onClick={() => setSelected(null)}>
                 Close
-              </button>
+              </Button>
             </div>
             <dl className="mt-4 grid gap-2 sm:grid-cols-[10rem_1fr]">
               <dt>Timestamp</dt>
@@ -285,12 +293,11 @@ export default function AuditLog() {
               <dt>Request ID</dt>
               <dd className="break-all">{selected.requestId || "—"}</dd>
             </dl>
-            <h3 className="mt-5 font-semibold">Details</h3>
-            <pre className="mt-2 overflow-auto rounded bg-bg p-3 text-xs">
+            <SectionTitle as="h3" className="mt-5">Details</SectionTitle>
+            <pre className="mt-2 overflow-auto rounded bg-background p-3 text-xs">
               {formatJson(selected.details)}
             </pre>
-          </div>
-        </div>
+          </Dialog>
       )}
     </section>
   );

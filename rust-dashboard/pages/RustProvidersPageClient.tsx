@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "../DashboardDialogs";
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -6,7 +7,22 @@ import ProviderHeaders from "../ProviderHeaders";
 import ProviderDiscovery from "../ProviderDiscovery";
 import ProviderModelRules from "../ProviderModelRules";
 import ProviderNodes from "../ProviderNodes";
-import { Button, Card } from "../components";
+import {
+  Badge,
+  Button,
+  Card,
+  Disclosure,
+  DisclosureContent,
+  DisclosureSummary,
+  Feedback,
+  FieldLabel,
+  Link,
+  PageTitle,
+  SelectField,
+  Surface,
+  LoadingStatus,
+  TextInput,
+} from "../components";
 import RustProviderOAuthModal from "./RustProviderOAuthModal";
 import RustProviderSessionImportModal from "./RustProviderSessionImportModal";
 import {
@@ -113,10 +129,7 @@ const OAUTH_UPSTREAM_DEFAULTS: Partial<Record<RustProviderOAuthKind, string>> = 
   "xai-oauth": "https://api.x.ai/v1/chat/completions",
   openference: "https://api.openference.com/v1/chat/completions",
 };
-
-const inputClass =
-  "w-full rounded-lg border border-black/10 dark:border-white/10 bg-surface px-3 py-2 text-sm text-text focus:outline-none focus:ring-2 focus:ring-primary/40";
-const labelClass = "flex flex-col gap-1 text-xs font-medium text-text-muted";
+const labelClass = "flex flex-col gap-1 text-xs font-medium text-ink-muted";
 
 function providerDraft(provider: RustProvider): Draft {
   return {
@@ -318,6 +331,7 @@ function providerFromPath(pathname: string): string | null {
 }
 
 export default function RustProvidersPageClient() {
+  const { askConfirmation } = useDashboardDialogs();
   const [providerScope] = useState(() => providerFromPath(window.location.pathname));
   const [providers, setProviders] = useState<RustProvider[]>([]);
   const [providerNodes, setProviderNodes] = useState<ProviderNode[]>([]);
@@ -482,7 +496,7 @@ export default function RustProvidersPageClient() {
   };
 
   const disable = async (provider: RustProvider) => {
-    if (!window.confirm(`Disable provider connection “${provider.id}”?`)) return;
+    if (!await askConfirmation(`Disable provider connection “${provider.id}”?`)) return;
     setSaving(true);
     setError(null);
     try {
@@ -502,7 +516,7 @@ export default function RustProvidersPageClient() {
       return;
     }
     if (
-      !window.confirm(
+      !await askConfirmation(
         `Permanently remove provider connection “${provider.id}”? Usage and audit history are retained, but encrypted credentials and provider runtime state are deleted.`
       )
     ) {
@@ -666,7 +680,7 @@ export default function RustProvidersPageClient() {
 
   const clearQuota = async (provider: RustProvider) => {
     if (
-      !window.confirm(
+      !await askConfirmation(
         `Clear the quota snapshot for “${provider.id}”? Routing will treat quota as unknown until the next refresh or manual override.`
       )
     ) {
@@ -755,47 +769,44 @@ export default function RustProvidersPageClient() {
           {providerScope && (
             // This dashboard is a static SPA and does not use Next.js routing.
             // eslint-disable-next-line @next/next/no-html-link-for-pages
-            <a className="text-sm text-primary underline" href="/dashboard/providers">All providers</a>
+            <Link className="text-sm text-primary underline" href="/dashboard/providers">All providers</Link>
           )}
-          <h1 className="text-2xl font-semibold text-text">
+          <PageTitle className="text-foreground">
             {providerScope ? `${catalogNames.get(providerScope) ?? providerScope} connections` : "Provider connections"}
-          </h1>
-          <p className="mt-1 max-w-3xl text-sm text-text-muted">
+          </PageTitle>
+          <p className="mt-1 max-w-3xl text-sm text-ink-muted">
             Credentials are encrypted by the server and are never returned to this page.
           </p>
         </div>
-        <div className="rounded-full bg-black/5 px-3 py-1 text-xs text-text-muted dark:bg-white/5">
+        <Badge className="text-ink-muted">
           {enabledCount} enabled / {visibleProviders.length} {connectionSearch.trim() ? "matching" : "configured"}
-        </div>
+        </Badge>
       </div>
 
       {error && (
-        <div
-          className="rounded-lg border border-feedback-danger-border bg-feedback-danger-surface p-3 text-sm text-feedback-danger-foreground"
-          role="alert"
-        >
+        <Feedback
+
+          role="alert">
           {error}
-        </div>
+        </Feedback>
       )}
 
       {quotaError && (
-        <div
-          className="rounded-lg border border-feedback-warning-border bg-feedback-warning-surface p-3 text-sm text-feedback-warning-foreground"
-          role="status"
-        >
+        <Feedback tone="warning"
+
+          role="status">
           Provider quota telemetry is temporarily unavailable: {quotaError}. Existing routing and
           the last valid backend snapshot remain active.
-        </div>
+        </Feedback>
       )}
 
       {healthError && (
-        <div
-          className="rounded-lg border border-feedback-warning-border bg-feedback-warning-surface p-3 text-sm text-feedback-warning-foreground"
-          role="status"
-        >
+        <Feedback tone="warning"
+
+          role="status">
           Provider health telemetry is temporarily unavailable: {healthError}. Routing continues
           with the last durable breaker state.
-        </div>
+        </Feedback>
       )}
 
       <Card
@@ -808,7 +819,7 @@ export default function RustProvidersPageClient() {
         }
       >
         {catalog ? (
-          <dl className="grid gap-3 text-xs text-text-muted sm:grid-cols-2 xl:grid-cols-5">
+          <dl className="grid gap-3 text-xs text-ink-muted sm:grid-cols-2 xl:grid-cols-5">
             <div>
               <dt className="font-medium">Active source</dt>
               <dd>{catalog.snapshot.source}</dd>
@@ -831,13 +842,13 @@ export default function RustProvidersPageClient() {
             </div>
           </dl>
         ) : (
-          <p className="text-sm text-text-muted">Catalog metadata is unavailable.</p>
+          <p className="text-sm text-ink-muted">Catalog metadata is unavailable.</p>
         )}
         {(catalogError || catalog?.snapshot.last_error) && (
-          <p className="mt-3 text-xs text-feedback-warning-foreground" role="status">
+          <Feedback as="p" tone="warning" className="mt-3 text-xs" role="status">
             {catalogError ?? catalog?.snapshot.last_error}. Manual refresh requires a global
             administrator; the last validated snapshot remains active.
-          </p>
+          </Feedback>
         )}
       </Card>
 
@@ -871,7 +882,7 @@ export default function RustProvidersPageClient() {
             Import existing CLI sessions
           </Button>
         </div>
-        <p className="mt-3 text-xs text-text-muted">
+        <p className="mt-3 text-xs text-ink-muted">
           API keys and custom OpenAI-compatible endpoints remain available in the manual connection
           form below.
         </p>
@@ -887,10 +898,9 @@ export default function RustProvidersPageClient() {
       >
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {draft.credentialType === "static" && (
-            <label className={labelClass}>
+            <FieldLabel className={labelClass}>
               Provider definition
-              <select
-                className={inputClass}
+              <SelectField
                 value={draft.nodeId}
                 onChange={(event) => {
                   const node = providerNodes.find((entry) => entry.id === event.target.value);
@@ -916,38 +926,35 @@ export default function RustProvidersPageClient() {
                     {node.name} ({node.prefix})
                   </option>
                 ))}
-              </select>
+              </SelectField>
               {draft.nodeId && (
                 <span className="font-normal">
                   Endpoint and protocol are inherited from the definition.
                 </span>
               )}
-            </label>
+            </FieldLabel>
           )}
-          <label className={labelClass}>
+          <FieldLabel className={labelClass}>
             Connection ID
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.id}
               disabled={editingId !== null}
               placeholder="openrouter-main"
               onChange={(event) => set("id", event.target.value)}
             />
-          </label>
-          <label className={labelClass}>
+          </FieldLabel>
+          <FieldLabel className={labelClass}>
             Connection label
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.label}
               placeholder={draft.id.trim() || "OpenRouter production"}
               maxLength={200}
               onChange={(event) => set("label", event.target.value)}
             />
-          </label>
-          <label className={labelClass}>
+          </FieldLabel>
+          <FieldLabel className={labelClass}>
             Account priority
-            <input
-              className={inputClass}
+            <TextInput
               type="number"
               min="-9007199254740991"
               max="9007199254740991"
@@ -956,21 +963,19 @@ export default function RustProvidersPageClient() {
               onChange={(event) => set("priority", event.target.value)}
             />
             <span className="font-normal">For model aliases, lower values are tried first; 0 uses 999.</span>
-          </label>
-          <label className={labelClass}>
+          </FieldLabel>
+          <FieldLabel className={labelClass}>
             Default model
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.defaultModel}
               placeholder="Optional"
               onChange={(event) => set("defaultModel", event.target.value)}
             />
             <span className="font-normal">Used when an unqualified model alias selects this account.</span>
-          </label>
-          <label className={labelClass}>
+          </FieldLabel>
+          <FieldLabel className={labelClass}>
             Health check interval (minutes)
-            <input
-              className={inputClass}
+            <TextInput
               type="number"
               min="0"
               max="1440"
@@ -983,11 +988,10 @@ export default function RustProvidersPageClient() {
               How often the credential health sweep probes this account. Empty follows the global
               cadence; 0 never probes it.
             </span>
-          </label>
+          </FieldLabel>
           <div className={labelClass}>
             <span>Provider type</span>
-            <input
-              className={inputClass}
+            <TextInput
               list="rust-model-catalog-providers"
               disabled={!!draft.nodeId && draft.credentialType === "static"}
               value={draft.provider}
@@ -1018,22 +1022,20 @@ export default function RustProvidersPageClient() {
                   "Custom OpenAI-compatible provider"}
               </span>
               {selectedCatalogProvider && (
-                <button
+                <Button variant="ghost"
                   type="button"
-                  className="text-primary hover:underline disabled:opacity-50"
                   disabled={catalogBusy}
                   onClick={() => void inspectCatalogProvider()}
                 >
                   Inspect models
-                </button>
+                </Button>
               )}
             </div>
           </div>
           {draft.credentialType === "static" && (
-            <label className={labelClass}>
+            <FieldLabel className={labelClass}>
               API protocol
-              <select
-                className={inputClass}
+              <SelectField
                 value={draft.protocol}
                 disabled={!!draft.nodeId}
                 onChange={(event) => set("protocol", event.target.value as RustProviderProtocol)}
@@ -1045,29 +1047,27 @@ export default function RustProvidersPageClient() {
                 <option value="gemini">Gemini models endpoint</option>
                 <option value="openai-embeddings">OpenAI Embeddings</option>
                 <option value="cohere-rerank">Cohere Rerank</option>
-              </select>
+              </SelectField>
               <span className="font-normal">
                 Choose explicitly for custom endpoint paths. Changing the protocol requires
                 re-entering the credential.
               </span>
-            </label>
+            </FieldLabel>
           )}
-          <label className={labelClass}>
+          <FieldLabel className={labelClass}>
             Rate-limit scope
-            <select
-              className={inputClass}
+            <SelectField
               value={draft.rateLimitScope}
               onChange={(event) => set("rateLimitScope", event.target.value as RustRateLimitScope)}
             >
               <option value="auto">Automatic</option>
               <option value="connection">Whole connection</option>
               <option value="model">Per model</option>
-            </select>
-          </label>
-          <label className={labelClass}>
+            </SelectField>
+          </FieldLabel>
+          <FieldLabel className={labelClass}>
             Credential type
-            <select
-              className={inputClass}
+            <SelectField
               value={draft.credentialType}
               onChange={(event) => {
                 const credentialType = event.target.value as Draft["credentialType"];
@@ -1085,13 +1085,12 @@ export default function RustProvidersPageClient() {
             >
               <option value="static">API key or static token</option>
               <option value="oauth">Imported CLI OAuth session</option>
-            </select>
-          </label>
+            </SelectField>
+          </FieldLabel>
           {draft.credentialType === "oauth" && (
-            <label className={labelClass}>
+            <FieldLabel className={labelClass}>
               OAuth account type
-              <select
-                className={inputClass}
+              <SelectField
                 value={draft.oauthProvider}
                 onChange={(event) => {
                   const oauthProvider = event.target.value as Draft["oauthProvider"];
@@ -1116,13 +1115,12 @@ export default function RustProvidersPageClient() {
                 <option value="github">GitHub Copilot (imported token)</option>
                 <option value="xai-oauth">xAI API OAuth (imported token)</option>
                 <option value="openference">Openference OAuth</option>
-              </select>
-            </label>
+              </SelectField>
+            </FieldLabel>
           )}
-          <label className={labelClass}>
+          <FieldLabel className={labelClass}>
             Credential authentication
-            <select
-              className={inputClass}
+            <SelectField
               value={draft.authScheme}
               disabled={draft.credentialType === "oauth"}
               onChange={(event) => {
@@ -1139,23 +1137,21 @@ export default function RustProvidersPageClient() {
               <option value="bearer">Authorization: Bearer</option>
               <option value="x-api-key">x-api-key</option>
               <option value="x-goog-api-key">x-goog-api-key</option>
-            </select>
-          </label>
-          <label className={labelClass}>
+            </SelectField>
+          </FieldLabel>
+          <FieldLabel className={labelClass}>
             Provider account email (optional)
-            <input
-              className={inputClass}
+            <TextInput
               type="email"
               value={draft.accountEmail}
               placeholder="agent@example.com"
               maxLength={320}
               onChange={(event) => set("accountEmail", event.target.value)}
             />
-          </label>
-          <label className={`${labelClass} md:col-span-2`}>
+          </FieldLabel>
+          <FieldLabel className={`${labelClass} md:col-span-2`}>
             Upstream URL
-            <input
-              className={inputClass}
+            <TextInput
               type="url"
               value={draft.upstreamUrl}
               disabled={!!draft.nodeId && draft.credentialType === "static"}
@@ -1164,15 +1160,14 @@ export default function RustProvidersPageClient() {
               }
               onChange={(event) => set("upstreamUrl", event.target.value)}
             />
-          </label>
-          <label className={labelClass}>
+          </FieldLabel>
+          <FieldLabel className={labelClass}>
             {draft.credentialType === "oauth"
               ? draft.oauthProvider === "github"
                 ? "GitHub Copilot token"
                 : "OAuth access token"
               : "API key or provider credential"}
-            <input
-              className={inputClass}
+            <TextInput
               type="password"
               autoComplete="new-password"
               value={draft.apiKey}
@@ -1186,12 +1181,11 @@ export default function RustProvidersPageClient() {
               }
               onChange={(event) => set("apiKey", event.target.value)}
             />
-          </label>
+          </FieldLabel>
           {draft.credentialType === "oauth" && (
-            <label className={labelClass}>
+            <FieldLabel className={labelClass}>
               {draft.oauthProvider === "github" ? "GitHub OAuth token" : "OAuth refresh token"}
-              <input
-                className={inputClass}
+              <TextInput
                 type="password"
                 autoComplete="new-password"
                 value={draft.refreshToken}
@@ -1200,40 +1194,39 @@ export default function RustProvidersPageClient() {
                 }
                 onChange={(event) => set("refreshToken", event.target.value)}
               />
-            </label>
+            </FieldLabel>
           )}
-          <label className={labelClass}>
+          <FieldLabel className={labelClass}>
             Credential expires {draft.credentialType === "oauth" ? "(required)" : "(optional)"}
-            <input
-              className={inputClass}
+            <TextInput
               type="datetime-local"
               value={draft.expiresAt}
               disabled={draft.authScheme === "none"}
               onChange={(event) => set("expiresAt", event.target.value)}
             />
-          </label>
-          <label className="flex items-center gap-2 self-end rounded-lg border border-black/10 px-3 py-2 text-sm dark:border-white/10">
-            <input
+          </FieldLabel>
+          <FieldLabel className="flex items-center gap-2 self-end rounded-lg border border-elevation-base-border px-3 py-2 text-sm">
+            <TextInput
               type="checkbox"
               checked={draft.enabled}
               onChange={(event) => set("enabled", event.target.checked)}
             />
             Enabled after save
-          </label>
+          </FieldLabel>
         </div>
         {catalogProvider?.id === draft.provider.trim() && (
-          <div className="mt-4 rounded-lg border border-black/10 p-3 text-xs dark:border-white/10">
+          <Surface className="mt-4 p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <strong className="text-text">
+              <strong className="text-foreground">
                 {catalogProvider.name ?? catalogProvider.id}: {catalogProvider.models.length} models
               </strong>
-              <span className="text-text-muted">First 12 shown</span>
+              <span className="text-ink-muted">First 12 shown</span>
             </div>
             <div className="mt-2 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
               {catalogProvider.models.slice(0, 12).map((model) => (
-                <div key={model.id} className="rounded bg-black/[0.03] p-2 dark:bg-white/[0.03]">
-                  <div className="truncate font-mono text-text">{model.id}</div>
-                  <div className="mt-1 flex flex-wrap gap-1 text-text-muted">
+                <div key={model.id} className="rounded bg-foreground/[0.03] p-2">
+                  <div className="truncate font-mono text-foreground">{model.id}</div>
+                  <div className="mt-1 flex flex-wrap gap-1 text-ink-muted">
                     {model.limit?.context && (
                       <span>{model.limit.context.toLocaleString()} context</span>
                     )}
@@ -1243,7 +1236,7 @@ export default function RustProvidersPageClient() {
                 </div>
               ))}
             </div>
-          </div>
+          </Surface>
         )}
         <div className="mt-4 flex flex-wrap gap-2">
           <Button loading={saving} onClick={() => void save()}>
@@ -1273,20 +1266,18 @@ export default function RustProvidersPageClient() {
         />
       )}
 
-      <label className="flex max-w-lg flex-col gap-1 text-sm">
+      <FieldLabel className="flex max-w-lg flex-col gap-1 text-sm">
         Search connections
-        <input className={inputClass} type="search" value={connectionSearch}
+        <TextInput type="search" value={connectionSearch}
           onChange={(event) => setConnectionSearch(event.target.value)}
           placeholder="Name, ID, provider or email" />
-      </label>
+      </FieldLabel>
       <div className="grid gap-3 lg:grid-cols-2">
         {loading ? (
-          <div className="text-sm text-text-muted" role="status">
-            Loading provider connections…
-          </div>
+          <LoadingStatus>Loading provider connections…</LoadingStatus>
         ) : visibleProviders.length === 0 ? (
           <Card>
-            <p className="text-sm text-text-muted">{connectionSearch.trim() ? "No connections match your search." : providerScope ? "No connections configured for this provider." : "No provider connections configured."}</p>
+            <p className="text-sm text-ink-muted">{connectionSearch.trim() ? "No connections match your search." : providerScope ? "No connections configured for this provider." : "No provider connections configured."}</p>
           </Card>
         ) : (
           visibleProviders.map((provider) => {
@@ -1311,18 +1302,18 @@ export default function RustProvidersPageClient() {
                 title={provider.label}
                 subtitle={`${provider.id} · ${catalogNames.get(provider.provider) ?? provider.provider} · tenant ${provider.tenant_id}`}
                 action={
-                  <span
-                    className={`rounded-full px-2 py-1 text-xs ${
+                  <Badge
+                    className={`${
                       provider.enabled
                         ? "bg-feedback-success-surface text-feedback-success-foreground"
-                        : "bg-black/5 text-text-muted dark:bg-white/5"
+                        : "bg-foreground/5 text-ink-muted"
                     }`}
                   >
                     {provider.enabled ? "Enabled" : "Disabled"}
-                  </span>
+                  </Badge>
                 }
               >
-                <dl className="grid gap-2 text-xs text-text-muted sm:grid-cols-2">
+                <dl className="grid gap-2 text-xs text-ink-muted sm:grid-cols-2">
                   <div>
                     <dt className="font-medium">Upstream</dt>
                     <dd className="break-all">{provider.upstream_url}</dd>
@@ -1381,20 +1372,20 @@ export default function RustProvidersPageClient() {
                   </div>
                 </dl>
                 {health && (
-                  <div className="mt-4 rounded-lg border border-black/10 p-3 dark:border-white/10">
+                  <Surface className="mt-4 p-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <div className="text-sm font-medium text-text">Runtime health</div>
-                        <div className="mt-2 grid gap-1 text-xs text-text-muted sm:grid-cols-2">
+                        <div className="text-sm font-medium text-foreground">Runtime health</div>
+                        <div className="mt-2 grid gap-1 text-xs text-ink-muted sm:grid-cols-2">
                           <div>
-                            Circuit: <span className="font-medium text-text">{health.state}</span>
+                            Circuit: <span className="font-medium text-foreground">{health.state}</span>
                             {health.failure_count > 0
                               ? " · " + health.failure_count + " failures"
                               : ""}
                           </div>
                           <div>
                             Cooldown:{" "}
-                            <span className="font-medium text-text">
+                            <span className="font-medium text-foreground">
                               {health.connection_retry_after_ms > 0
                                 ? health.terminal_status
                                   ? "blocked"
@@ -1421,18 +1412,18 @@ export default function RustProvidersPageClient() {
                           )}
                         </div>
                       </div>
-                      <span
+                      <Badge
                         className={
                           unhealthy
-                            ? "rounded-full bg-feedback-warning-surface px-2 py-1 text-xs text-feedback-warning-foreground"
-                            : "rounded-full bg-feedback-success-surface px-2 py-1 text-xs text-feedback-success-foreground"
+                            ? "bg-feedback-warning-surface text-feedback-warning-foreground"
+                            : "bg-feedback-success-surface text-feedback-success-foreground"
                         }
                       >
                         {unhealthy ? "Degraded" : "Healthy"}
-                      </span>
+                      </Badge>
                     </div>
                     {health.model_lockouts.length > 0 && (
-                      <div className="mt-2 space-y-1 text-xs text-text-muted">
+                      <div className="mt-2 space-y-1 text-xs text-ink-muted">
                         {health.model_lockouts.map((lockout) => (
                           <div key={lockout.model} className="break-all font-mono">
                             {lockout.model} · HTTP {lockout.status} · retry in{" "}
@@ -1442,12 +1433,11 @@ export default function RustProvidersPageClient() {
                       </div>
                     )}
                     {healthDraft && (
-                      <div className="mt-3 border-t border-black/10 pt-3 dark:border-white/10">
+                      <div className="mt-3 border-t border-elevation-base-border pt-3">
                         <div className="grid gap-2 sm:grid-cols-3">
-                          <label className={labelClass}>
+                          <FieldLabel className={labelClass}>
                             Failure threshold
-                            <input
-                              className={inputClass}
+                            <TextInput
                               type="number"
                               min={1}
                               max={1000}
@@ -1462,11 +1452,10 @@ export default function RustProvidersPageClient() {
                                 }))
                               }
                             />
-                          </label>
-                          <label className={labelClass}>
+                          </FieldLabel>
+                          <FieldLabel className={labelClass}>
                             Degradation threshold
-                            <input
-                              className={inputClass}
+                            <TextInput
                               type="number"
                               min={1}
                               max={1000}
@@ -1481,11 +1470,10 @@ export default function RustProvidersPageClient() {
                                 }))
                               }
                             />
-                          </label>
-                          <label className={labelClass}>
+                          </FieldLabel>
+                          <FieldLabel className={labelClass}>
                             Reset timeout (ms)
-                            <input
-                              className={inputClass}
+                            <TextInput
                               type="number"
                               min={1000}
                               max={86400000}
@@ -1500,7 +1488,7 @@ export default function RustProvidersPageClient() {
                                 }))
                               }
                             />
-                          </label>
+                          </FieldLabel>
                         </div>
                         <div className="mt-2">
                           <Button
@@ -1517,17 +1505,17 @@ export default function RustProvidersPageClient() {
                         </div>
                       </div>
                     )}
-                  </div>
+                  </Surface>
                 )}
-                <div className="mt-4 rounded-lg border border-black/10 p-3 dark:border-white/10">
+                <Surface className="mt-4 p-3">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <div className="text-sm font-medium text-text">Provider quota</div>
+                      <div className="text-sm font-medium text-foreground">Provider quota</div>
                       {quota ? (
-                        <div className="mt-2 grid gap-2 text-xs text-text-muted sm:grid-cols-2">
+                        <div className="mt-2 grid gap-2 text-xs text-ink-muted sm:grid-cols-2">
                           {quota.session && (
                             <div>
-                              <span className="font-medium text-text">Session: </span>
+                              <span className="font-medium text-foreground">Session: </span>
                               {quotaPercent(quota.session.remaining_percent)}
                               {quota.session.reset_at_unix_ms
                                 ? ` · resets ${quotaDate(quota.session.reset_at_unix_ms)}`
@@ -1536,7 +1524,7 @@ export default function RustProvidersPageClient() {
                           )}
                           {quota.weekly && (
                             <div>
-                              <span className="font-medium text-text">Weekly: </span>
+                              <span className="font-medium text-foreground">Weekly: </span>
                               {quotaPercent(quota.weekly.remaining_percent)}
                               {quota.weekly.reset_at_unix_ms
                                 ? ` · resets ${quotaDate(quota.weekly.reset_at_unix_ms)}`
@@ -1547,14 +1535,14 @@ export default function RustProvidersPageClient() {
                           <div>Valid until {quotaDate(quota.expires_at_unix_ms)}</div>
                         </div>
                       ) : (
-                        <p className="mt-1 text-xs text-text-muted">
+                        <p className="mt-1 text-xs text-ink-muted">
                           No quota snapshot collected yet.
                         </p>
                       )}
                     </div>
                     {quota && (
-                      <span
-                        className={`rounded-full px-2 py-1 text-xs ${
+                      <Badge
+                        className={`${
                           quotaExpired
                             ? "bg-feedback-warning-surface text-feedback-warning-foreground"
                             : quota.limit_reached
@@ -1567,22 +1555,22 @@ export default function RustProvidersPageClient() {
                           : quota.limit_reached
                             ? "Limit reached"
                             : "Current"}
-                      </span>
+                      </Badge>
                     )}
                   </div>
                   {quota?.models && quota.models.length > 0 && (
-                    <div className="mt-3 border-t border-black/10 pt-3 dark:border-white/10">
-                      <div className="text-xs font-medium text-text">Model quotas</div>
+                    <div className="mt-3 border-t border-elevation-base-border pt-3">
+                      <div className="text-xs font-medium text-foreground">Model quotas</div>
                       <div className="mt-2 grid gap-2">
                         {quota.models.map((modelQuota) => {
                           const expired = modelQuota.expires_at_unix_ms <= currentTimeMs;
                           return (
                             <div
                               key={modelQuota.model_id}
-                              className="rounded-md bg-black/[0.025] px-2.5 py-2 text-xs text-text-muted dark:bg-white/[0.04]"
+                              className="rounded-md bg-foreground/[0.025] px-2.5 py-2 text-xs text-ink-muted"
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="break-all font-mono text-text">
+                                <span className="break-all font-mono text-foreground">
                                   {modelQuota.model_id}
                                 </span>
                                 <span
@@ -1621,10 +1609,10 @@ export default function RustProvidersPageClient() {
                     </div>
                   )}
                   {quotaRefreshCategory && quotaRefreshCategory !== "refreshed" && (
-                    <p className="mt-2 text-xs text-feedback-warning-foreground" role="status">
+                    <Feedback as="p" tone="warning" className="mt-2 text-xs" role="status">
                       Latest refresh: {quotaRefreshCategory.replaceAll("_", " ")}. The last valid
                       snapshot was preserved.
-                    </p>
+                    </Feedback>
                   )}
                   {canRefreshQuota && provider.enabled && (
                     <div className="mt-3">
@@ -1641,19 +1629,18 @@ export default function RustProvidersPageClient() {
                       </Button>
                     </div>
                   )}
-                  <details className="mt-3 border-t border-black/10 pt-3 dark:border-white/10">
-                    <summary className="cursor-pointer text-xs font-medium text-text">
+                  <Disclosure className="mt-3 border-t border-elevation-base-border pt-3">
+                    <DisclosureSummary className="text-xs font-medium text-foreground">
                       Manual quota override
-                    </summary>
-                    <p className="mt-2 text-xs text-text-muted">
+                    </DisclosureSummary>
+                      <DisclosureContent><p className="mt-2 text-xs text-ink-muted">
                       Replaces the current provider and model quota snapshot until it expires or an
                       automatic refresh succeeds.
                     </p>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      <label className={labelClass}>
+                      <FieldLabel className={labelClass}>
                         Session remaining (%)
-                        <input
-                          className={inputClass}
+                        <TextInput
                           type="number"
                           min={0}
                           max={100}
@@ -1670,11 +1657,10 @@ export default function RustProvidersPageClient() {
                             }))
                           }
                         />
-                      </label>
-                      <label className={labelClass}>
+                      </FieldLabel>
+                      <FieldLabel className={labelClass}>
                         Session reset (optional)
-                        <input
-                          className={inputClass}
+                        <TextInput
                           type="datetime-local"
                           value={quotaDraft.sessionResetAt}
                           aria-label={`Session quota reset for ${provider.label}`}
@@ -1688,11 +1674,10 @@ export default function RustProvidersPageClient() {
                             }))
                           }
                         />
-                      </label>
-                      <label className={labelClass}>
+                      </FieldLabel>
+                      <FieldLabel className={labelClass}>
                         Weekly remaining (%)
-                        <input
-                          className={inputClass}
+                        <TextInput
                           type="number"
                           min={0}
                           max={100}
@@ -1709,11 +1694,10 @@ export default function RustProvidersPageClient() {
                             }))
                           }
                         />
-                      </label>
-                      <label className={labelClass}>
+                      </FieldLabel>
+                      <FieldLabel className={labelClass}>
                         Weekly reset (optional)
-                        <input
-                          className={inputClass}
+                        <TextInput
                           type="datetime-local"
                           value={quotaDraft.weeklyResetAt}
                           aria-label={`Weekly quota reset for ${provider.label}`}
@@ -1727,11 +1711,10 @@ export default function RustProvidersPageClient() {
                             }))
                           }
                         />
-                      </label>
-                      <label className={labelClass}>
+                      </FieldLabel>
+                      <FieldLabel className={labelClass}>
                         Snapshot TTL (seconds)
-                        <input
-                          className={inputClass}
+                        <TextInput
                           type="number"
                           min={1}
                           max={86400}
@@ -1745,9 +1728,9 @@ export default function RustProvidersPageClient() {
                             }))
                           }
                         />
-                      </label>
-                      <label className="flex items-center gap-2 self-end rounded-lg border border-black/10 px-3 py-2 text-sm dark:border-white/10">
-                        <input
+                      </FieldLabel>
+                      <FieldLabel className="flex items-center gap-2 self-end rounded-lg border border-elevation-base-border px-3 py-2 text-sm">
+                        <TextInput
                           type="checkbox"
                           checked={quotaDraft.limitReached}
                           aria-label={`Mark ${provider.label} quota as exhausted`}
@@ -1762,7 +1745,7 @@ export default function RustProvidersPageClient() {
                           }
                         />
                         Limit reached
-                      </label>
+                      </FieldLabel>
                     </div>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <Button
@@ -1784,13 +1767,13 @@ export default function RustProvidersPageClient() {
                         Clear quota
                       </Button>
                     </div>
-                  </details>
-                </div>
+                      </DisclosureContent>
+                    </Disclosure>
+                </Surface>
                 {provider.enabled && (
-                  <div className="mt-4 rounded-lg border border-black/10 p-3 dark:border-white/10">
+                  <Surface className="mt-4 p-3">
                     <div className="flex flex-col gap-2 sm:flex-row">
-                      <input
-                        className={inputClass}
+                      <TextInput
                         value={diagnosticModels[provider.id] ?? ""}
                         placeholder="Exact provider model ID"
                         maxLength={256}
@@ -1813,23 +1796,22 @@ export default function RustProvidersPageClient() {
                       </Button>
                     </div>
                     {diagnostics[provider.id] && (
-                      <p
+                      <Feedback as="p" tone="warning"
                         className={`mt-2 text-xs ${
                           diagnostics[provider.id].ok
                             ? "text-feedback-success-foreground"
                             : "text-feedback-warning-foreground"
                         }`}
-                        role="status"
-                      >
+                        role="status">
                         {diagnostics[provider.id].ok ? "Connected" : "Test failed"}:{" "}
                         {diagnostics[provider.id].category.replaceAll("_", " ")}
                         {diagnostics[provider.id].upstream_status
                           ? ` · HTTP ${diagnostics[provider.id].upstream_status}`
                           : ""}
                         {` · ${diagnostics[provider.id].latency_ms} ms`}
-                      </p>
+                      </Feedback>
                     )}
-                  </div>
+                  </Surface>
                 )}
                 <div className="mt-4 flex flex-wrap gap-2">
                   {provider.credential_type === "oauth" &&
@@ -1884,7 +1866,7 @@ export default function RustProvidersPageClient() {
                   >
                     Replace
                   </Button>
-                  {!providerScope && <a className="text-sm text-primary underline" href={`/dashboard/providers/${encodeURIComponent(provider.provider)}`}>View provider</a>}
+                  {!providerScope && <Link className="text-sm text-primary underline" href={`/dashboard/providers/${encodeURIComponent(provider.provider)}`}>View provider</Link>}
                   {provider.enabled && (
                     <Button
                       variant="danger"

@@ -328,7 +328,7 @@ pub async fn migrate(
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "OIDC settings", error)),
     };
-    let providers = match legacy_providers::stage(&source, &destination, storage_key).await {
+    let providers = match legacy_providers::stage_for_cutover(&source, &destination, storage_key).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "providers", error)),
     };
@@ -344,7 +344,7 @@ pub async fn migrate(
     reject_live_sidecars(&destination, "destination database")
         .map_err(|error| restore(&destination, &rollback, "final verification", &error))?;
 
-    Ok(CutoverReport {
+    let mut report = CutoverReport {
         version: 5,
         source: source.to_string_lossy().into_owned(),
         destination: destination.to_string_lossy().into_owned(),
@@ -397,5 +397,16 @@ pub async fn migrate(
             "verify providers, policies, counters and historical usage",
             "enable migrated providers and client keys only after verification",
         ],
-    })
+    };
+    if !report.providers.keyless_disabled.is_empty() {
+        report.follow_up.push(
+            "review provider destinations and connection grants before enabling keyless accounts",
+        );
+    }
+    if !report.providers.keyless_review.is_empty() {
+        report.follow_up.push(
+            "review keyless provider conflicts and speech calls without an identifiable owner",
+        );
+    }
+    Ok(report)
 }

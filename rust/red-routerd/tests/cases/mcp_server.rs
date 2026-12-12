@@ -948,3 +948,196 @@ async fn the_management_mcp_server_serves_skill_and_plugin_tools() {
     );
     gateway_task.abort();
 }
+
+#[tokio::test]
+async fn mcp_sync_pricing_previews_publishes_and_audits_the_configured_feed() {
+    use serde_json::{json, Value};
+    let _sessions = MANAGEMENT_MCP_TESTS.lock().await;
+    let requests = Arc::new(AtomicUsize::new(0));
+    let hits = requests.clone();
+    let app = Router::new().route(
+        "/litellm.json",
+        get(move || {
+            let hits = hits.clone();
+            async move {
+                if hits.fetch_add(1, Ordering::SeqCst) >= 2 {
+                    return Json(json!({"error":"invalid feed"}));
+                }
+                Json(json!({"openai/pricing-test": {
+                    "litellm_provider":"openai","input_cost_per_token":0.000001,
+                    "output_cost_per_token":0.000002
+                }}))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let fixture = format!("http://{}", listener.local_addr().unwrap());
+    let feed = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let folder = TempDir::new().unwrap();
+    let file = Url::from_file_path(folder.path().join("mcp-price.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let db = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new_with_pricing_sources(
+        db,
+        ADMIN_KEY,
+        STORAGE_KEY,
+        true,
+        &format!("{fixture}/catalog.json"),
+        &format!("{fixture}/litellm.json"),
+        Duration::from_secs(60),
+    )
+    .await
+    .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let admin = |path: &str| {
+        let request = client.get(format!("{base}{path}")).bearer_auth(ADMIN_KEY);
+        async move {
+            request
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        }
+    };
+    const WRITER: &str = "pricing-mcp-writer-1234567890-abcd";
+    const READER: &str = "pricing-mcp-reader-1234567890-abcd";
+    const CONNECT: &str = "pricing-mcp-connect-1234567890-abcd";
+    for (id, key, scopes) in [
+        ("price-writer", WRITER, json!(["manage", "pricing:write"])),
+        ("price-reader", READER, json!(["manage"])),
+        (
+            "price-connect",
+            CONNECT,
+            json!(["mcp:connect", "pricing:write"]),
+        ),
+    ] {
+        client
+            .put(format!("{base}/api/admin/client-keys/{id}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&json!({"label":id,"api_key":key,"enabled":true,"scopes":scopes}))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+    }
+    client
+        .put(format!("{base}/api/settings/mcp"))
+        .bearer_auth(ADMIN_KEY)
+        .json(&json!({"enforceScopes":true}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    const NAME: &str = "omniroute_sync_pricing";
+    let catalog = admin("/api/mcp/tools").await;
+    let entry = catalog["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == NAME)
+        .unwrap();
+    assert_eq!(entry["phase"], 2);
+    assert_eq!(entry["auditLevel"], "full");
+    assert_eq!(entry["sourceEndpoints"], json!(["/api/pricing/sync"]));
+    assert_eq!(entry["scopes"], json!(["pricing:write"]));
+    let call = |key: &str, args: Value| {
+        let request = client
+            .post(format!("{base}/api/mcp/stdio"))
+            .bearer_auth(key)
+            .header("x-mcp-stdio-session", "bridge-1")
+            .header("x-mcp-stdio-pid", "4242")
+            .json(&json!({
+                "jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":NAME, "arguments":args, "_meta":{"scopes":["pricing:write"]}}
+            }));
+        async move {
+            let reply = request
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap();
+            let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+            if reply["result"]["isError"] == true {
+                Err(text.to_owned())
+            } else {
+                Ok(serde_json::from_str::<Value>(text).unwrap())
+            }
+        }
+    };
+    // Metadata cannot grant a scope, nor can pricing:write alone grant
+    // instance management access to a key restricted to the MCP transport.
+    assert!(call(READER, json!({}))
+        .await
+        .unwrap_err()
+        .contains("Missing: pricing:write"));
+    assert!(call(CONNECT, json!({}))
+        .await
+        .unwrap_err()
+        .contains("[401]"));
+    for invalid in [
+        json!({"sources":[format!("{fixture}/other")]}),
+        json!({"dryRun":"true"}),
+        json!([]),
+    ] {
+        assert!(call(WRITER, invalid).await.unwrap_err().contains("-32602"));
+    }
+    assert_eq!(requests.load(Ordering::SeqCst), 0);
+
+    let preview = call(WRITER, json!({"dryRun":true,"sources":["litellm"]}))
+        .await
+        .unwrap();
+    assert_eq!(preview["data"]["openai"]["pricing-test"]["input"], 1.0);
+    assert_eq!(preview["dryRun"], true);
+    assert!(admin("/api/pricing/sync").await["lastSync"].is_null());
+    assert_eq!(
+        call(WRITER, json!({})).await.unwrap(),
+        json!({
+            "success":true,"dryRun":false,"source":"litellm","modelCount":1,"providerCount":1
+        })
+    );
+    let published = admin("/api/pricing/sync").await;
+    assert_eq!(published["lastSyncModelCount"], 1);
+    assert!(published["lastSync"].is_string());
+    assert!(call(WRITER, json!({})).await.unwrap_err().contains("[502]"));
+    assert_eq!(
+        admin("/api/pricing/sync").await["lastSync"],
+        published["lastSync"]
+    );
+    assert_eq!(requests.load(Ordering::SeqCst), 3);
+    let audit = admin("/api/mcp/audit?tool=omniroute_sync_pricing").await;
+    let rows = audit["entries"].as_array().unwrap();
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row["success"] == true && row["apiKeyId"] == "price-writer")
+            .count(),
+        2
+    );
+    assert!(rows
+        .iter()
+        .any(|row| row["errorCode"] == "scope_denied:missing_scopes"
+            && row["apiKeyId"] == "price-reader"));
+    assert!(rows.iter().any(|row| row["success"] == false
+        && row["errorCode"]
+            .as_str()
+            .is_some_and(|error| error.contains("[502]"))));
+    assert!(rows
+        .iter()
+        .all(|row| row["inputHash"].as_str().unwrap().len() == 64));
+    assert!(!audit.to_string().contains(WRITER));
+    let status = admin("/api/mcp/status").await;
+    assert_eq!(status["heartbeat"]["toolCount"], catalog["total"]);
+    gateway_task.abort();
+    feed.abort();
+}

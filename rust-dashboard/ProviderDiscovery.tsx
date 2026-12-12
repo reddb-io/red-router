@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Card } from "./components";
+import { Button, Card, Feedback, FieldLabel, TextInput } from "./components";
 import {
   providerDiscoveryConfig,
   discoverProviderModels,
@@ -111,7 +111,7 @@ function DiscoveryEditor({ id, onSelect, fixedPath }: {
       title="Discover connection models"
       subtitle="Query the models available through this account using its saved credential and custom headers."
     >
-      <p className="text-sm text-text-muted">
+      <p className="text-sm text-ink-muted">
         {fixedPath
           ? "Discovery queries the account's provider for its available models."
           : "Discovery uses the saved models path on the same host as this connection."}{" "}
@@ -119,31 +119,30 @@ function DiscoveryEditor({ id, onSelect, fixedPath }: {
       </p>
       {!fixedPath && (
         <>
-          <label className="mt-3 flex flex-col gap-1 text-sm">
+          <FieldLabel className="mt-3 flex flex-col gap-1 text-sm">
             Models path override
-            <input
-              className="rounded-lg border border-border bg-surface p-2"
+            <TextInput
               value={path}
               maxLength={2048}
               placeholder={config?.effective_models_path ?? "/v1/models"}
               disabled={busy || !config}
               onChange={(event) => setPath(event.target.value)}
             />
-          </label>
+          </FieldLabel>
           {config && (
-            <p className="mt-2 text-xs text-text-muted">
+            <p className="mt-2 text-xs text-ink-muted">
               Saved path: {config.effective_models_path ?? "Not configured"}
             </p>
           )}
         </>
       )}
       {!fixedPath && config?.legacy_inventory_available && (
-        <p className="mt-2 text-sm text-text-muted">
+        <p className="mt-2 text-sm text-ink-muted">
           Migrated models may be out of date. Discover models to verify current availability.
         </p>
       )}
       {config?.legacy_inventory_unverified && (
-        <p className="mt-2 text-sm text-text-muted">
+        <p className="mt-2 text-sm text-ink-muted">
           Restored models have not been verified with this provider. Discover models to update them.
         </p>
       )}
@@ -186,9 +185,9 @@ function DiscoveryEditor({ id, onSelect, fixedPath }: {
         </p>
       )}
       {error && (
-        <p role="alert" className="mt-2 text-sm text-error">
+        <Feedback as="p" role="alert" className="mt-2">
           {error}
-        </p>
+        </Feedback>
       )}
       {message && (
         <p role="status" className="mt-2 text-sm">
@@ -197,17 +196,16 @@ function DiscoveryEditor({ id, onSelect, fixedPath }: {
       )}
       {models && (
         <div className="mt-4">
-          <label className="flex flex-col gap-1 text-sm">
+          <FieldLabel className="flex flex-col gap-1 text-sm">
             Filter discovered models
-            <input
-              className="rounded-lg border border-border bg-surface p-2"
+            <TextInput
               value={filter}
               onChange={(event) => {
                 setFilter(event.target.value);
                 setPage(0);
               }}
             />
-          </label>
+          </FieldLabel>
           <p className="my-2 text-sm">
             {filtered.length} of {models.length} models · Page {visiblePage + 1} of {pages}
           </p>
@@ -217,7 +215,7 @@ function DiscoveryEditor({ id, onSelect, fixedPath }: {
                 <div className="min-w-0">
                   <code className="break-all text-xs">{model.id}</code>
                   {model.name && model.name !== model.id && <p className="text-sm">{model.name}</p>}
-                  <p className="text-xs text-text-muted">
+                  <p className="text-xs text-ink-muted">
                     Context: {model.context_length?.toLocaleString() ?? "Unknown"} · Max output:{" "}
                     {model.max_output_tokens?.toLocaleString() ?? "Unknown"}
                   </p>
@@ -234,7 +232,7 @@ function DiscoveryEditor({ id, onSelect, fixedPath }: {
               </li>
             ))}
           </ul>
-          {filtered.length === 0 && <p className="text-sm text-text-muted">No matching models.</p>}
+          {filtered.length === 0 && <p className="text-sm text-ink-muted">No matching models.</p>}
           <div className="mt-3 flex gap-2">
             <Button
               variant="secondary"

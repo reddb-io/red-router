@@ -1,7 +1,39 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { rustAdminFetch } from "./api/browserClient";
+import {
+  Button,
+  DataTable,
+  Feedback,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCaption,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextArea,
+  TextInput,
+} from "./components";
+
 
 type DefaultMode = "off" | "lite" | "standard" | "rtk" | "aggressive" | "ultra" | "codex-responses" | "stacked";
+const modes: Record<DefaultMode, string> = {
+  off: "Off",
+  lite: "Lite",
+  standard: "Caveman",
+  rtk: "RTK",
+  aggressive: "Aggressive",
+  ultra: "Ultra",
+  "codex-responses": "Responses tool outputs",
+  stacked: "Stacked (the default combo)",
+};
+const modeOptions = Object.entries(modes).map(([id, name]) => <option key={id} value={id}>{name}</option>);
 type EngineId =
   | "session-dedup"
   | "ccr"
@@ -45,6 +77,10 @@ type Caveman = {
 type Settings = {
   enabled: boolean;
   defaultMode: DefaultMode;
+  autoTriggerMode: DefaultMode;
+  autoTriggerTokens: number;
+  comboOverrides: Record<string, DefaultMode>;
+  proactiveConfig: { thresholdRatio: number };
   engines: Partial<Record<EngineId, { enabled: boolean; level?: string }>> | null;
   preserveSystemPrompt: boolean;
   lite: { compressToolResults: boolean; maxToolLength: number | null };
@@ -75,6 +111,10 @@ type Draft = {
   defaultCombo: "lossless" | "rtk-caveman";
   enabled: boolean;
   defaultMode: DefaultMode;
+  autoTriggerMode: DefaultMode;
+  autoTriggerTokens: string;
+  comboOverrides: { name: string; mode: DefaultMode }[];
+  thresholdRatio: string;
   explicitEngines: boolean;
   sessionDedup: boolean;
   ccr: boolean;
@@ -110,6 +150,10 @@ type Since = "24h" | "7d" | "30d" | "all";
 const defaults: Settings = {
   enabled: false,
   defaultMode: "off",
+  autoTriggerMode: "lite",
+  autoTriggerTokens: 0,
+  comboOverrides: {},
+  proactiveConfig: { thresholdRatio: 0.7 },
   engines: null,
   preserveSystemPrompt: true,
   lite: { compressToolResults: true, maxToolLength: null },
@@ -148,6 +192,7 @@ const defaults: Settings = {
 const withDefaults = (stored?: Partial<Settings>): Settings => ({
   ...defaults,
   ...stored,
+  proactiveConfig: { ...defaults.proactiveConfig, ...stored?.proactiveConfig },
   caveman: { ...defaults.caveman, ...stored?.caveman },
   rtk: { ...defaults.rtk, ...stored?.rtk },
   language: { ...defaults.language, ...stored?.language },
@@ -157,12 +202,15 @@ const lines = (text: string) =>
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-const fieldClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 
 function draftOf(settings: Settings): Draft {
   return {
     enabled: settings.enabled,
     defaultMode: settings.defaultMode,
+    autoTriggerMode: settings.autoTriggerMode,
+    autoTriggerTokens: String(settings.autoTriggerTokens),
+    comboOverrides: Object.entries(settings.comboOverrides).map(([name, mode]) => ({ name, mode })),
+    thresholdRatio: String(settings.proactiveConfig.thresholdRatio),
     explicitEngines: settings.engines !== null,
     sessionDedup: settings.engines?.["session-dedup"]?.enabled ?? true,
     ccr: settings.engines?.ccr?.enabled ?? false,
@@ -202,6 +250,10 @@ function draftOf(settings: Settings): Draft {
 
 function settingsOf(draft: Draft, base: Settings): Settings {
   const maxToolLength = draft.maxToolLength.trim();
+  const overrides = draft.comboOverrides.map(({ name, mode }) => [name.trim(), mode] as const);
+  if (overrides.some(([name]) => !name) || new Set(overrides.map(([name]) => name)).size !== overrides.length) {
+    throw new Error("Each override needs a distinct routing combo name.");
+  }
   return {
     ...base,
     rtk: {
@@ -220,6 +272,10 @@ function settingsOf(draft: Draft, base: Settings): Settings {
     defaultCombo: draft.defaultCombo,
     enabled: draft.enabled,
     defaultMode: draft.defaultMode,
+    autoTriggerMode: draft.autoTriggerMode,
+    autoTriggerTokens: Number(draft.autoTriggerTokens),
+    comboOverrides: Object.fromEntries(overrides),
+    proactiveConfig: { thresholdRatio: Number(draft.thresholdRatio) },
     engines: draft.explicitEngines
       ? {
           "session-dedup": { enabled: draft.sessionDedup },
@@ -270,29 +326,29 @@ function StatsTable({ title, rows }: { title: string; rows: Record<string, ModeS
   if (entries.length === 0) return null;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <caption className="text-left font-medium">{title}</caption>
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Runs</th>
-            <th>Tokens saved</th>
-            <th>Average saving</th>
-            <th>Without savings</th>
-          </tr>
-        </thead>
+      <DataTable className="w-full text-left text-sm">
+        <TableCaption className="text-left font-medium">{title}</TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHeading>Name</TableHeading>
+            <TableHeading>Runs</TableHeading>
+            <TableHeading>Tokens saved</TableHeading>
+            <TableHeading>Average saving</TableHeading>
+            <TableHeading>Without savings</TableHeading>
+          </TableRow>
+        </TableHeader>
         <tbody>
           {entries.map(([name, stats]) => (
-            <tr key={name}>
-              <td>{name}</td>
-              <td>{stats.count.toLocaleString()}</td>
-              <td>{stats.tokensSaved.toLocaleString()}</td>
-              <td>{stats.avgSavingsPct}%</td>
-              <td>{stats.skipped ?? "—"}</td>
-            </tr>
+            <TableRow key={name}>
+              <TableCell>{name}</TableCell>
+              <TableCell>{stats.count.toLocaleString()}</TableCell>
+              <TableCell>{stats.tokensSaved.toLocaleString()}</TableCell>
+              <TableCell>{stats.avgSavingsPct}%</TableCell>
+              <TableCell>{stats.skipped ?? "—"}</TableCell>
+            </TableRow>
           ))}
         </tbody>
-      </table>
+      </DataTable>
     </div>
   );
 }
@@ -379,57 +435,104 @@ export default function Compression() {
 
   return (
     <section className="space-y-6" aria-label="Prompt compression">
-      <div className="space-y-3 rounded border border-border p-4">
+      <Surface className="space-y-3 p-4">
         <div>
-          <h2 className="text-lg font-semibold">Prompt compression</h2>
-          <p className="text-sm text-text-muted">
-            Compression rewrites the request messages before they go upstream. Enabling it alone runs
-            nothing: a plan comes from the default mode, the engine map, or a per-request
-            <code> x-omniroute-compression </code> or <code>x-red-router-token-saver</code> header.
-            Stacked runs the default combo: session dedup, then lite. Caveman is lossy: it drops
-            pleasantries, hedges and filler words from user messages.
+          <PageTitle>Prompt compression</PageTitle>
+          <p className="text-sm text-ink-muted">
+            Choose how to shorten prompts before forwarding them. Lite removes redundant whitespace.
+            Caveman can remove words. Stacked runs a sequence of engines. With no plan selected,
+            enabling compression alone leaves prompts unchanged.
           </p>
         </div>
         {error && (
-          <p role="alert" className="text-error">
+          <Feedback as="p" role="alert">
             {error}
-          </p>
+          </Feedback>
         )}
         {notice && <p role="status">{notice}</p>}
         {loading ? (
-          <p>Loading…</p>
+          <LoadingStatus>Loading…</LoadingStatus>
         ) : (
           <form onSubmit={(event) => void save(event)} className="space-y-4">
-            <label className="block">
-              <input
+            <FieldLabel className="block">
+              <TextInput
                 type="checkbox"
                 checked={draft.enabled}
                 onChange={(event) => update({ enabled: event.target.checked })}
               />{" "}
               Enable prompt compression
-            </label>
-            <label className="block">
+            </FieldLabel>
+            <FieldLabel className="block">
               <span className="text-sm font-medium">Default mode</span>
-              <select
-                className={fieldClass}
+              <SelectField
                 value={draft.defaultMode}
                 disabled={draft.explicitEngines}
                 onChange={(event) => update({ defaultMode: event.target.value as DefaultMode })}
               >
-                <option value="off">Off (only per-request headers)</option>
-                <option value="lite">Lite</option>
-                <option value="standard">Caveman</option>
-                <option value="rtk">RTK</option>
-                <option value="aggressive">Aggressive</option>
-                <option value="ultra">Ultra</option>
-                <option value="codex-responses">Responses tool outputs</option>
-                <option value="stacked">Stacked (the default combo)</option>
-              </select>
-            </label>
-            <label className="block">
+                {modeOptions}
+              </SelectField>
+            </FieldLabel>
+            <FieldGroup className="space-y-3">
+              <FieldLegend>Automatic compression</FieldLegend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FieldLabel>
+                  Input tokens to trigger (0 disables)
+                  <TextInput type="number" min={0} step={1} required value={draft.autoTriggerTokens}
+                    onChange={(event) => update({ autoTriggerTokens: event.target.value })} />
+                </FieldLabel>
+                <FieldLabel>
+                  Trigger mode
+                  <SelectField value={draft.autoTriggerMode}
+                    onChange={(event) => update({ autoTriggerMode: event.target.value as DefaultMode })}>
+                    {modeOptions}
+                  </SelectField>
+                </FieldLabel>
+              </div>
+              <FieldLabel className="block">
+                Proactive compaction threshold (0.1–0.99)
+                <TextInput type="number" min={0.1} max={0.99} step="any" required value={draft.thresholdRatio}
+                  onChange={(event) => update({ thresholdRatio: event.target.value })} />
+              </FieldLabel>
+              <p className="text-sm text-ink-muted">
+                A threshold of 0.7 starts compaction at 70% of the context window remaining after tools.
+              </p>
+            </FieldGroup>
+            <FieldGroup className="space-y-3">
+              <FieldLegend>Routing combo overrides</FieldLegend>
+              <p className="text-sm text-ink-muted">
+                An explicit request header takes priority. A matching combo overrides the automatic trigger and default mode.
+              </p>
+              {draft.comboOverrides.map((entry, index) => {
+                const change = (patch: Partial<typeof entry>) => update({
+                  comboOverrides: draft.comboOverrides.map((row, i) => i === index ? { ...row, ...patch } : row),
+                });
+                return (
+                  <div key={index} className="flex flex-wrap items-end gap-2">
+                    <FieldLabel>
+                      Combo name
+                      <TextInput required value={entry.name} onChange={(event) => change({ name: event.target.value })} />
+                    </FieldLabel>
+                    <FieldLabel>
+                      Mode
+                      <SelectField value={entry.mode} onChange={(event) => change({ mode: event.target.value as DefaultMode })}>
+                        {modeOptions}
+                      </SelectField>
+                    </FieldLabel>
+                    <Button type="button" variant="secondary"
+                      onClick={() => update({ comboOverrides: draft.comboOverrides.filter((_, i) => i !== index) })}>
+                      Remove
+                    </Button>
+                  </div>
+                );
+              })}
+              <Button type="button" variant="secondary"
+                onClick={() => update({ comboOverrides: [...draft.comboOverrides, { name: "", mode: "lite" }] })}>
+                Add combo override
+              </Button>
+            </FieldGroup>
+            <FieldLabel className="block">
               <span className="text-sm font-medium">Default combo (stacked mode and its header)</span>
-              <select
-                className={fieldClass}
+              <SelectField
                 value={draft.defaultCombo}
                 onChange={(event) =>
                   update({ defaultCombo: event.target.value as "lossless" | "rtk-caveman" })
@@ -437,67 +540,66 @@ export default function Compression() {
               >
                 <option value="lossless">Session dedup, then lite</option>
                 <option value="rtk-caveman">RTK standard, then caveman full (older installs)</option>
-              </select>
-            </label>
-            <fieldset className="space-y-2 rounded border border-border p-3">
-              <legend className="text-sm font-medium">Engines</legend>
-              <label className="block">
-                <input
+              </SelectField>
+            </FieldLabel>
+            <FieldGroup className="space-y-2 rounded border border-elevation-base-border p-3">
+              <FieldLegend className="text-sm font-medium">Engines</FieldLegend>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.explicitEngines}
                   onChange={(event) => update({ explicitEngines: event.target.checked })}
                 />{" "}
                 Choose engines explicitly (overrides the default mode)
-              </label>
-              <label className="block">
-                <input
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.sessionDedup}
                   disabled={!draft.explicitEngines}
                   onChange={(event) => update({ sessionDedup: event.target.checked })}
                 />{" "}
                 Session dedup: replaces repeated multi-line blocks of earlier turns with a reference
-              </label>
-              <label className="block">
-                <input
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.ccr}
                   disabled={!draft.explicitEngines}
                   onChange={(event) => update({ ccr: event.target.checked })}
                 />{" "}
                 CCR: stores large blocks for the key and leaves a retrieve marker, for clients with the omniroute_ccr_retrieve MCP tool
-              </label>
-              <label className="block">
-                <input
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.lite}
                   disabled={!draft.explicitEngines}
                   onChange={(event) => update({ lite: event.target.checked })}
                 />{" "}
                 Lite: whitespace, repeated system prompts and long past tool results
-              </label>
-              <label className="block">
-                <input
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.caveman}
                   disabled={!draft.explicitEngines}
                   onChange={(event) => update({ caveman: event.target.checked })}
                 />{" "}
                 Caveman: rule-based removal of filler (lossy)
-              </label>
-              <label className="block">
-                <input
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.rtk}
                   disabled={!draft.explicitEngines}
                   onChange={(event) => update({ rtk: event.target.checked })}
                 />{" "}
                 RTK: command-aware filtering of tool output (lossy)
-              </label>
-              <label className="block">
+              </FieldLabel>
+              <FieldLabel className="block">
                 <span className="text-sm font-medium">RTK level in the stack</span>
-                <select
-                  className={fieldClass}
+                <SelectField
                   value={draft.rtkLevel}
                   disabled={!draft.explicitEngines || !draft.rtk}
                   onChange={(event) => update({ rtkLevel: event.target.value as RtkIntensity | "" })}
@@ -506,10 +608,10 @@ export default function Compression() {
                   <option value="minimal">Minimal</option>
                   <option value="standard">Standard</option>
                   <option value="aggressive">Aggressive</option>
-                </select>
-              </label>
-              <label className="block">
-                <input
+                </SelectField>
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.codexResponses}
                   disabled={!draft.explicitEngines}
@@ -517,27 +619,27 @@ export default function Compression() {
                 />{" "}
                 Responses tool outputs: compacts eligible Codex shell, patch, search, build and JSON
                 outputs
-              </label>
-              <label className="block">
-                <input
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.headroom}
                   disabled={!draft.explicitEngines}
                   onChange={(event) => update({ headroom: event.target.checked })}
                 />{" "}
                 Headroom: compacts JSON arrays of objects into tables (lossless)
-              </label>
-              <label className="block">
-                <input
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.relevance}
                   disabled={!draft.explicitEngines}
                   onChange={(event) => update({ relevance: event.target.checked })}
                 />{" "}
                 Relevance: keeps the user-message sentences about the last question (lossy)
-              </label>
-              <label className="block">
-                <input
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.llmlingua}
                   disabled={!draft.explicitEngines}
@@ -545,29 +647,28 @@ export default function Compression() {
                 />{" "}
                 LLMLingua: semantic pruning by a local model (no model is loaded, so it passes text
                 through)
-              </label>
-              <label className="block">
-                <input
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.aggressive}
                   disabled={!draft.explicitEngines}
                   onChange={(event) => update({ aggressive: event.target.checked })}
                 />{" "}
                 Aggressive: tool-result summaries and aging of older turns (lossy)
-              </label>
-              <label className="block">
-                <input
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.ultra}
                   disabled={!draft.explicitEngines}
                   onChange={(event) => update({ ultra: event.target.checked })}
                 />{" "}
                 Ultra: prunes low-value words from long prose, keeping code and URLs (lossy)
-              </label>
-              <label className="block">
+              </FieldLabel>
+              <FieldLabel className="block">
                 <span className="text-sm font-medium">Caveman level in the stack</span>
-                <select
-                  className={fieldClass}
+                <SelectField
                   value={draft.cavemanLevel}
                   disabled={!draft.explicitEngines || !draft.caveman}
                   onChange={(event) =>
@@ -578,127 +679,120 @@ export default function Compression() {
                   <option value="lite">Lite</option>
                   <option value="full">Full</option>
                   <option value="ultra">Ultra</option>
-                </select>
-              </label>
-            </fieldset>
-            <label className="block">
-              <input
+                </SelectField>
+              </FieldLabel>
+            </FieldGroup>
+            <FieldLabel className="block">
+              <TextInput
                 type="checkbox"
                 checked={draft.preserveSystemPrompt}
                 onChange={(event) => update({ preserveSystemPrompt: event.target.checked })}
               />{" "}
               Never compress the system prompt
-            </label>
-            <label className="block">
-              <input
+            </FieldLabel>
+            <FieldLabel className="block">
+              <TextInput
                 type="checkbox"
                 checked={draft.compressToolResults}
                 onChange={(event) => update({ compressToolResults: event.target.checked })}
               />{" "}
               Lite truncates long tool results of past turns
-            </label>
-            <label className="block">
+            </FieldLabel>
+            <FieldLabel className="block">
               <span className="text-sm font-medium">
                 Tool result limit in characters (256 to 1,000,000; blank for 2,000)
               </span>
-              <input
-                className={fieldClass}
+              <TextInput
                 inputMode="numeric"
                 value={draft.maxToolLength}
                 onChange={(event) => update({ maxToolLength: event.target.value })}
               />
-            </label>
-            <label className="block">
+            </FieldLabel>
+            <FieldLabel className="block">
               <span className="text-sm font-medium">Smallest deduplicated block in characters</span>
-              <input
-                className={fieldClass}
+              <TextInput
                 inputMode="numeric"
                 value={draft.minBlockChars}
                 onChange={(event) => update({ minBlockChars: event.target.value })}
               />
-            </label>
-            <fieldset className="space-y-2 rounded border border-border p-3">
-              <legend className="text-sm font-medium">Caveman</legend>
-              <label className="block">
-                <input
+            </FieldLabel>
+            <FieldGroup className="space-y-2 rounded border border-elevation-base-border p-3">
+              <FieldLegend className="text-sm font-medium">Caveman</FieldLegend>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.cavemanStacked}
                   onChange={(event) => update({ cavemanStacked: event.target.checked })}
                 />{" "}
                 Run caveman as a stacked step (alone, the Caveman mode always runs it)
-              </label>
-              <label className="block">
+              </FieldLabel>
+              <FieldLabel className="block">
                 <span className="text-sm font-medium">Intensity</span>
-                <select
-                  className={fieldClass}
+                <SelectField
                   value={draft.cavemanIntensity}
                   onChange={(event) => update({ cavemanIntensity: event.target.value as Intensity })}
                 >
                   <option value="lite">Lite: filler and pleasantries</option>
                   <option value="full">Full: also stock phrases and articles</option>
                   <option value="ultra">Ultra: also abbreviations</option>
-                </select>
-              </label>
-              <label className="block">
-                <input
+                </SelectField>
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.cavemanAssistant}
                   onChange={(event) => update({ cavemanAssistant: event.target.checked })}
                 />{" "}
                 Also compress assistant messages
-              </label>
-              <label className="block">
+              </FieldLabel>
+              <FieldLabel className="block">
                 <span className="text-sm font-medium">Shortest compressed message in characters</span>
-                <input
-                  className={fieldClass}
+                <TextInput
                   inputMode="numeric"
                   value={draft.minMessageLength}
                   onChange={(event) => update({ minMessageLength: event.target.value })}
                 />
-              </label>
-              <label className="block">
+              </FieldLabel>
+              <FieldLabel className="block">
                 <span className="text-sm font-medium">Skipped rules, one per line</span>
-                <textarea
-                  className={fieldClass}
+                <TextArea
                   rows={2}
                   value={draft.skipRules}
                   onChange={(event) => update({ skipRules: event.target.value })}
                 />
-              </label>
-              <label className="block">
+              </FieldLabel>
+              <FieldLabel className="block">
                 <span className="text-sm font-medium">
                   Preserved patterns (JavaScript regular expressions), one per line
                 </span>
-                <textarea
-                  className={fieldClass}
+                <TextArea
                   rows={4}
                   value={draft.preservePatterns}
                   onChange={(event) => update({ preservePatterns: event.target.value })}
                 />
-              </label>
-            </fieldset>
-            <fieldset className="space-y-2 rounded border border-border p-3">
-              <legend className="text-sm font-medium">Caveman languages</legend>
-              <label className="block">
-                <input
+              </FieldLabel>
+            </FieldGroup>
+            <FieldGroup className="space-y-2 rounded border border-elevation-base-border p-3">
+              <FieldLegend className="text-sm font-medium">Caveman languages</FieldLegend>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.languageEnabled}
                   onChange={(event) => update({ languageEnabled: event.target.checked })}
                 />{" "}
                 Use the language settings below (otherwise English)
-              </label>
-              <label className="block">
-                <input
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.languageAuto}
                   onChange={(event) => update({ languageAuto: event.target.checked })}
                 />{" "}
                 Detect the language of each message
-              </label>
-              <label className="block">
+              </FieldLabel>
+              <FieldLabel className="block">
                 <span className="text-sm font-medium">Default language</span>
-                <select
-                  className={fieldClass}
+                <SelectField
                   value={draft.languageDefault}
                   onChange={(event) => update({ languageDefault: event.target.value })}
                 >
@@ -707,12 +801,12 @@ export default function Compression() {
                       {language}
                     </option>
                   ))}
-                </select>
-              </label>
+                </SelectField>
+              </FieldLabel>
               <div className="flex flex-wrap gap-3" role="group" aria-label="Enabled packs">
                 {languages.map((language) => (
-                  <label key={language}>
-                    <input
+                  <FieldLabel key={language}>
+                    <TextInput
                       type="checkbox"
                       checked={draft.languagePacks.includes(language)}
                       onChange={(event) =>
@@ -724,75 +818,70 @@ export default function Compression() {
                       }
                     />{" "}
                     {language}
-                  </label>
+                  </FieldLabel>
                 ))}
               </div>
-            </fieldset>
-            <fieldset className="space-y-2 rounded border border-border p-3">
-              <legend className="text-sm font-medium">RTK</legend>
-              <label className="block">
+            </FieldGroup>
+            <FieldGroup className="space-y-2 rounded border border-elevation-base-border p-3">
+              <FieldLegend className="text-sm font-medium">RTK</FieldLegend>
+              <FieldLabel className="block">
                 <span className="text-sm font-medium">Intensity</span>
-                <select
-                  className={fieldClass}
+                <SelectField
                   value={draft.rtkIntensity}
                   onChange={(event) => update({ rtkIntensity: event.target.value as RtkIntensity })}
                 >
                   <option value="minimal">Minimal (1.5x the line budget)</option>
                   <option value="standard">Standard</option>
                   <option value="aggressive">Aggressive (half the line budget)</option>
-                </select>
-              </label>
-              <label className="block">
-                <input
+                </SelectField>
+              </FieldLabel>
+              <FieldLabel className="block">
+                <TextInput
                   type="checkbox"
                   checked={draft.rtkAssistant}
                   onChange={(event) => update({ rtkAssistant: event.target.checked })}
                 />{" "}
                 Also filter assistant messages
-              </label>
-              <label className="block">
+              </FieldLabel>
+              <FieldLabel className="block">
                 <span className="text-sm font-medium">Line budget per tool result</span>
-                <input
-                  className={fieldClass}
+                <TextInput
                   inputMode="numeric"
                   value={draft.rtkMaxLines}
                   onChange={(event) => update({ rtkMaxLines: event.target.value })}
                 />
-              </label>
-              <label className="block">
+              </FieldLabel>
+              <FieldLabel className="block">
                 <span className="text-sm font-medium">Character budget per tool result</span>
-                <input
-                  className={fieldClass}
+                <TextInput
                   inputMode="numeric"
                   value={draft.rtkMaxChars}
                   onChange={(event) => update({ rtkMaxChars: event.target.value })}
                 />
-              </label>
-            </fieldset>
-            <label className="block">
+              </FieldLabel>
+            </FieldGroup>
+            <FieldLabel className="block">
               <span className="text-sm font-medium">
                 Excluded models, one per line (<code>*</code> matches anything)
               </span>
-              <textarea
-                className={fieldClass}
+              <TextArea
                 rows={4}
                 value={draft.exclusions}
                 onChange={(event) => update({ exclusions: event.target.value })}
               />
-            </label>
-            <button type="submit" className="rounded border border-border px-3 py-2" disabled={busy}>
+            </FieldLabel>
+            <Button type="submit" disabled={busy}>
               {busy ? "Saving…" : "Save"}
-            </button>
+            </Button>
           </form>
         )}
-      </div>
+      </Surface>
 
-      <div className="space-y-3 rounded border border-border p-4" aria-label="Compression savings">
+      <Surface className="space-y-3 p-4" aria-label="Compression savings">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">Savings</h2>
+          <SectionTitle>Savings</SectionTitle>
           <div className="flex items-center gap-2">
-            <select
-              className="rounded border border-border bg-surface px-3 py-2"
+            <SelectField
               value={since}
               aria-label="Period"
               onChange={(event) => setSince(event.target.value as Since)}
@@ -801,22 +890,21 @@ export default function Compression() {
               <option value="7d">Last 7 days</option>
               <option value="30d">Last 30 days</option>
               <option value="all">All</option>
-            </select>
-            <button
+            </SelectField>
+            <Button variant="secondary"
               type="button"
-              className="rounded border border-border px-3 py-2"
               onClick={() => setRefresh((value) => value + 1)}
             >
               Refresh
-            </button>
+            </Button>
           </div>
         </div>
         {current?.error && (
-          <p role="alert" className="text-error">
+          <Feedback as="p" role="alert">
             {current.error}
-          </p>
+          </Feedback>
         )}
-        {!current && <p>Loading savings…</p>}
+        {!current && <LoadingStatus>Loading savings…</LoadingStatus>}
         {stats && stats.totalRequests === 0 && stats.totalSkipped === 0 && (
           <p>No compressed request in this period.</p>
         )}
@@ -832,7 +920,7 @@ export default function Compression() {
             <StatsTable title="By engine" rows={stats.byEngine} />
           </>
         )}
-      </div>
+      </Surface>
     </section>
   );
 }

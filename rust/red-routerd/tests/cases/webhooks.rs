@@ -9,7 +9,18 @@ async fn webhooks_sign_test_pings_and_report_unavailable_connections() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("webhooks.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    exercise_webhooks_dashboard(Backend::Sqlite, &url).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_dashboard_webhooks() {
+    let (backend, url) = disposable_dashboard_backend();
+    exercise_webhooks_dashboard(backend, &url).await;
+}
+
+async fn exercise_webhooks_dashboard(backend: Backend, url: &str) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
     // Private targets allowed: the receiver listens on loopback.
     let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, true)
         .await

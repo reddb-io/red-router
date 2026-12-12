@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useCallback, useEffect, useState } from "react";
 import {
   createRustRelayToken,
@@ -8,8 +9,22 @@ import {
   type RustClientKey,
   type RustRelayToken,
 } from "./api/browserClient";
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
+import {
+  Button,
+  DataTable,
+  Feedback,
+  FieldLabel,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
 
 function when(seconds: number | null): string {
   if (!seconds) return "never";
@@ -35,6 +50,7 @@ function positive(value: string, label: string): number | undefined {
 
 /** Legacy RelayProxyClient: relay tokens for external chat consumers. */
 export default function Relay() {
+  const { askConfirmation } = useDashboardDialogs();
   const [tokens, setTokens] = useState<RustRelayToken[]>([]);
   const [keys, setKeys] = useState<RustClientKey[]>([]);
   const [loading, setLoading] = useState(true);
@@ -116,8 +132,8 @@ export default function Relay() {
       await reload();
     }, "Cannot change the relay token");
 
-  const remove = (token: RustRelayToken) => {
-    if (!window.confirm(`Delete the relay token “${token.name}”? It stops working at once.`)) {
+  const remove = async (token: RustRelayToken) => {
+    if (!await askConfirmation(`Delete the relay token “${token.name}”? It stops working at once.`)) {
       return;
     }
     void run(async () => {
@@ -129,12 +145,12 @@ export default function Relay() {
 
   const keyLabel = (id: string) => keys.find((key) => key.id === id)?.label ?? id;
 
-  if (loading) return <main className="p-6">Loading relay tokens…</main>;
+  if (loading) return <main className="p-6"><LoadingStatus>Loading relay tokens…</LoadingStatus></main>;
   return (
     <main className="space-y-6 p-4 md:p-6" id="main-content">
       <header>
-        <h1 className="text-2xl font-semibold">Relay</h1>
-        <p className="mt-1 max-w-3xl text-sm text-text-muted">
+        <PageTitle>Relay</PageTitle>
+        <p className="mt-1 max-w-3xl text-sm text-ink-muted">
           Relay tokens let an external consumer call <code>/v1/relay/chat/completions</code> with{" "}
           <code>Authorization: Bearer relay_…</code> or <code>X-Relay-Token</code>. Each token runs
           as a client key, whose policy still applies; the token can only narrow it with allowed
@@ -142,39 +158,37 @@ export default function Relay() {
         </p>
       </header>
       {error && (
-        <p role="alert" className="rounded border border-error/30 p-3 text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && (
-        <p role="status" className="rounded border border-success/30 p-3 text-success">
+        <Feedback as="p" tone="success" role="status">
           {notice}
-        </p>
+        </Feedback>
       )}
       {secret && (
-        <div role="status" className="space-y-2 rounded border border-warning/30 p-3">
+        <Feedback tone="warning" role="status" className="space-y-2">
           <p className="text-sm font-medium">Relay token: copy it now, it is not shown again.</p>
           <code className="block break-all rounded bg-muted/50 p-2 text-sm">{secret}</code>
-        </div>
+        </Feedback>
       )}
 
-      <section className="space-y-4 rounded-xl border border-border bg-surface/50 p-4">
-        <h2 className="font-semibold">Create a relay token</h2>
+      <Surface as="section" className="space-y-4 p-4">
+        <SectionTitle>Create a relay token</SectionTitle>
         <div className="grid gap-3 md:grid-cols-3">
-          <label className="text-sm">
+          <FieldLabel className="text-sm">
             Name
-            <input
-              className={inputClass}
+            <TextInput
               value={name}
               maxLength={100}
               placeholder="edge-worker"
               onChange={(event) => setName(event.target.value)}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Runs as client key
-            <select
-              className={inputClass}
+            <SelectField
               value={clientKeyId}
               onChange={(event) => setClientKeyId(event.target.value)}
             >
@@ -184,103 +198,97 @@ export default function Relay() {
                   {key.label || key.id}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="text-sm">
+            </SelectField>
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Allowed models
-            <input
-              className={inputClass}
+            <TextInput
               value={models}
               placeholder="* (all), or claude-*, gpt-4o"
               onChange={(event) => setModels(event.target.value)}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Requests per minute
-            <input
-              className={inputClass}
+            <TextInput
               inputMode="numeric"
               value={perMinute}
               placeholder="60"
               onChange={(event) => setPerMinute(event.target.value)}
             />
-          </label>
-          <label className="text-sm">
+          </FieldLabel>
+          <FieldLabel className="text-sm">
             Requests per day
-            <input
-              className={inputClass}
+            <TextInput
               inputMode="numeric"
               value={perDay}
               placeholder="10000"
               onChange={(event) => setPerDay(event.target.value)}
             />
-          </label>
+          </FieldLabel>
         </div>
-        <button
+        <Button
           type="button"
-          className="rounded bg-primary px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
           disabled={busy}
           onClick={() => void create()}
         >
           Create relay token
-        </button>
-      </section>
+        </Button>
+      </Surface>
 
       <section className="space-y-3">
-        <h2 className="font-semibold">Relay tokens</h2>
+        <SectionTitle>Relay tokens</SectionTitle>
         {tokens.length === 0 ? (
-          <p className="text-sm text-text-muted">No relay tokens yet.</p>
+          <p className="text-sm text-ink-muted">No relay tokens yet.</p>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted/40 text-xs uppercase text-text-muted">
-                <tr>
-                  <th className="px-3 py-2">Name</th>
-                  <th className="px-3 py-2">Token</th>
-                  <th className="px-3 py-2">Client key</th>
-                  <th className="px-3 py-2">Models</th>
-                  <th className="px-3 py-2">Limits</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Last used</th>
-                  <th className="px-3 py-2" />
-                </tr>
-              </thead>
+          <div className="overflow-x-auto rounded-xl border border-elevation-base-border">
+            <DataTable className="w-full text-left text-sm">
+              <TableHeader className="bg-muted/40 text-xs uppercase text-ink-muted">
+                <TableRow>
+                  <TableHeading className="px-3 py-2">Name</TableHeading>
+                  <TableHeading className="px-3 py-2">Token</TableHeading>
+                  <TableHeading className="px-3 py-2">Client key</TableHeading>
+                  <TableHeading className="px-3 py-2">Models</TableHeading>
+                  <TableHeading className="px-3 py-2">Limits</TableHeading>
+                  <TableHeading className="px-3 py-2">Status</TableHeading>
+                  <TableHeading className="px-3 py-2">Last used</TableHeading>
+                  <TableHeading className="px-3 py-2" />
+                </TableRow>
+              </TableHeader>
               <tbody>
                 {tokens.map((token) => (
-                  <tr key={token.id} className="border-t border-border">
-                    <td className="px-3 py-2">{token.name}</td>
-                    <td className="px-3 py-2">
+                  <TableRow key={token.id} className="border-t border-elevation-base-border">
+                    <TableCell className="px-3 py-2">{token.name}</TableCell>
+                    <TableCell className="px-3 py-2">
                       <code>{token.tokenPrefix}…</code>
-                    </td>
-                    <td className="px-3 py-2">{keyLabel(token.clientKeyId)}</td>
-                    <td className="px-3 py-2">{patterns(token.allowedModels)}</td>
-                    <td className="px-3 py-2">
+                    </TableCell>
+                    <TableCell className="px-3 py-2">{keyLabel(token.clientKeyId)}</TableCell>
+                    <TableCell className="px-3 py-2">{patterns(token.allowedModels)}</TableCell>
+                    <TableCell className="px-3 py-2">
                       {token.maxRequestsPerMinute}/min, {token.maxRequestsPerDay}/day
-                    </td>
-                    <td className="px-3 py-2">{token.enabled ? "enabled" : "disabled"}</td>
-                    <td className="px-3 py-2">{when(token.lastUsedAt)}</td>
-                    <td className="space-x-3 px-3 py-2 text-right">
-                      <button
+                    </TableCell>
+                    <TableCell className="px-3 py-2">{token.enabled ? "enabled" : "disabled"}</TableCell>
+                    <TableCell className="px-3 py-2">{when(token.lastUsedAt)}</TableCell>
+                    <TableCell className="space-x-3 px-3 py-2 text-right">
+                      <Button variant="secondary"
                         type="button"
-                        className="disabled:opacity-50"
                         disabled={busy}
                         onClick={() => toggle(token)}
                       >
                         {token.enabled ? "Disable" : "Enable"}
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="danger"
                         type="button"
-                        className="text-error disabled:opacity-50"
                         disabled={busy}
                         onClick={() => remove(token)}
                       >
                         Delete
-                      </button>
-                    </td>
-                  </tr>
+                      </Button>
+                    </TableCell>
+                  </TableRow>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         )}
       </section>

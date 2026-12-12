@@ -1,8 +1,8 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { sidebarRail } from "@/shared/design-system/contracts/sidebar-rail.variants";
-import { tooltip } from "@/shared/design-system/contracts/tooltip.variants";
+import { sidebarRail } from "@reddb-io/design-system/app/recipes";
+import { button, tooltip } from "@reddb-io/design-system/base/recipes";
 import Icon from "@/shared/components/Icon";
 import { navIcon } from "@/shared/icons/navIcons";
 
@@ -56,6 +56,7 @@ export default function SidebarRail({
   paddingTop,
 }: SidebarRailProps) {
   const slots = sidebarRail();
+  const itemClass = button({ variant: "ghost", class: slots.item() });
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const [focusIndex, setFocusIndex] = useState(0);
   const [tip, setTip] = useState<TipState | null>(null);
@@ -92,7 +93,7 @@ export default function SidebarRail({
         style={{ paddingTop }}
       >
         {top && <div className={slots.region()}>{top}</div>}
-        <div className={slots.middle()}>
+        <div className={slots.region({ class: slots.middle() })}>
           <ul className={slots.list()}>
             {areas.map((area, index) => (
               <li key={area.id}>
@@ -101,7 +102,7 @@ export default function SidebarRail({
                   ref={(node) => {
                     refs.current[index] = node;
                   }}
-                  className={slots.item()}
+                  className={itemClass}
                   aria-pressed={area.id === selectedId}
                   aria-label={area.label}
                   tabIndex={index === tabStop ? 0 : -1}
@@ -115,8 +116,8 @@ export default function SidebarRail({
                   onMouseLeave={hideTip}
                   onKeyDown={(event) => onKeyDown(event, index)}
                 >
-                  <span className={slots.fallback()}>
-                    <Icon icon={navIcon(area.icon)} size="lg" color="current" />
+                  <span className={slots.face()}>
+                    <Icon icon={navIcon(area.icon)} size="md" color="current" />
                   </span>
                 </button>
               </li>
@@ -130,7 +131,7 @@ export default function SidebarRail({
                 <li key={action.id}>
                   <button
                     type="button"
-                    className={slots.item()}
+                    className={itemClass}
                     aria-label={action.label}
                     aria-pressed={pressedActionId === action.id ? true : undefined}
                     onClick={action.onSelect}
@@ -139,8 +140,8 @@ export default function SidebarRail({
                     onMouseEnter={(event) => showTip(event, action.label)}
                     onMouseLeave={hideTip}
                   >
-                    <span className={slots.fallback()}>
-                      <Icon icon={navIcon(action.icon)} size="lg" color="current" />
+                    <span className={slots.face()}>
+                      <Icon icon={navIcon(action.icon)} size="md" color="current" />
                     </span>
                   </button>
                 </li>
@@ -152,7 +153,7 @@ export default function SidebarRail({
       {tip && (
         <div
           role="tooltip"
-          className={`${tooltip()} pointer-events-none fixed`}
+          className={tooltip({ class: "pointer-events-none fixed" })}
           style={{ left: tip.x, top: tip.y, transform: "translateY(-50%)" }}
         >
           {tip.label}

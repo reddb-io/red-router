@@ -5,6 +5,26 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./app/recipes": {
+      "types": "./kits/app/src/recipes.ts",
+      "default": "./kits/app/src/recipes.ts"
+    },
+    "./base": {
+      "types": "./kits/base/react/src/index.ts",
+      "default": "./kits/base/react/src/index.ts"
+    },
+    "./base/recipes": {
+      "types": "./kits/base/src/recipes.ts",
+      "default": "./kits/base/src/recipes.ts"
+    },
+    "./data/Heatmap": {
+      "types": "./kits/data/react/src/Heatmap.tsx",
+      "default": "./kits/data/react/src/Heatmap.tsx"
+    },
+    "./marketing/recipes": {
+      "types": "./kits/marketing/src/recipes.ts",
+      "default": "./kits/marketing/src/recipes.ts"
+    },
     "./styles.css": "./styles/all.css",
     "./styles/all.css": "./styles/all.css",
     "./styles/application.css": "./styles/application.css",
@@ -12,5 +32,13 @@
   },
   "sideEffects": [
     "./styles/**/*.css"
-  ]
+  ],
+  "dependencies": {
+    "@base-ui/react": "1.9.0",
+    "tailwind-variants": "^3.1.1"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
 }

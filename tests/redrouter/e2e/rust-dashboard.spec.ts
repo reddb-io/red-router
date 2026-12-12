@@ -1,3 +1,4 @@
+import { selectDashboardOption } from "./dashboard-select";
 import { expect, test, type Route } from "@playwright/test";
 import { createServer, type Server } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -124,7 +125,9 @@ test("playground sends a multi-turn conversation using the supplied client key",
   await page.goto(`${origin}/dashboard/playground`);
   await page.getByLabel("API key", { exact: true }).fill("local-client-key");
   await page.getByRole("button", { name: "Load available models" }).click();
-  await expect(page.getByRole("status")).toHaveText("2 models available to this key.");
+  await expect(
+    page.getByRole("status").filter({ hasText: "2 models available to this key." })
+  ).toHaveText("2 models available to this key.");
   await expect(page.locator("#playground-models option")).toHaveCount(2);
   await page.getByLabel("API key", { exact: true }).fill("changed-key");
   await expect(page.locator("#playground-models option")).toHaveCount(0);
@@ -149,8 +152,8 @@ test("playground sends a multi-turn conversation using the supplied client key",
   expect(
     await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
   ).not.toContain("local-client-key");
-  page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
   await expect(page.getByText("Reply 1", { exact: true })).not.toBeVisible();
   await page.getByLabel("Stream responses").check();
   await page.getByLabel("Message", { exact: true }).fill("Stream this");
@@ -420,12 +423,14 @@ test("static dashboard uses Rust session and API routes", async ({ page, context
   await page.getByLabel("Name", { exact: true }).fill("Billing");
   await page.getByLabel("Webhook URL").fill("https://billing.example.com/usage");
   await page.getByLabel("Signing secret").fill("fixture-secret-123456789");
-  await page.getByLabel("Delivery mode").selectOption("window");
-  await page.getByLabel("Window size").selectOption("1800");
+  await selectDashboardOption(page, "Delivery mode", "window");
+  await selectDashboardOption(page, "Window size", "1800");
   await page.getByLabel("Limit to selected keys").check();
   await page.getByLabel("Database (key-one)").check();
   await page.getByRole("button", { name: "Save destination" }).click();
-  await expect(page.getByRole("status")).toHaveText("Usage destination saved.");
+  await expect(page.getByRole("status").filter({ hasText: "Usage destination saved." })).toHaveText(
+    "Usage destination saved."
+  );
   expect(created).toMatchObject({
     name: "Billing",
     type: "webhook",
@@ -437,11 +442,11 @@ test("static dashboard uses Rust session and API routes", async ({ page, context
 
   await page.getByRole("button", { name: "Add destination" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Events");
-  await page.getByLabel("Destination type").selectOption("kafka");
+  await selectDashboardOption(page, "Destination type", "kafka");
   await page.getByLabel("Brokers").fill("broker.example.com:9093");
   await page.getByLabel("Topic").fill("redrouter.usage");
   await page.getByLabel("Connect over TLS").check();
-  await page.getByLabel("SASL").selectOption("scram-sha-256");
+  await selectDashboardOption(page, "SASL", "scram-sha-256");
   await page.getByRole("button", { name: "Save destination" }).click();
   expect(created).toMatchObject({
     name: "Events",
@@ -524,7 +529,9 @@ test("static dashboard manages OIDC through Rust without exposing or clearing th
   await page.getByLabel("Allowed subjects (one per line)").fill("alice\nbob");
   await page.getByLabel("Required claims (JSON)").fill('{"groups":["admins"]}');
   await page.getByRole("button", { name: "Save OIDC settings" }).click();
-  await expect(page.getByRole("status")).toContainText("Sign in again");
+  await expect(page.getByRole("status").filter({ hasText: "Sign in again" })).toContainText(
+    "Sign in again"
+  );
   expect(saved).toMatchObject({
     issuer: "https://id.example",
     jwks_uri: "https://id.example/keys",
@@ -595,25 +602,27 @@ test("static dashboard browses and refreshes the Rust models.dev catalog", async
   });
   await page.goto(`${origin}/dashboard/model-catalog`);
   await expect(page.getByLabel("Provider", { exact: true })).toBeVisible({ timeout: 10_000 });
-  await page.getByLabel("Provider", { exact: true }).selectOption("example");
+  await selectDashboardOption(page, "Provider", "example");
   await expect(page.getByRole("cell", { name: "128,000", exact: true })).toBeVisible();
   await expect(page.getByText("$1.25")).toBeVisible();
   await page.getByLabel("Filter models").fill("alpha");
   await expect(page.getByText("beta")).not.toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await page.getByLabel("Capability", { exact: true }).selectOption("structured_output");
-  await page.getByLabel("Input modality").selectOption("image");
-  await page.getByLabel("Minimum context").selectOption("128000");
+  await selectDashboardOption(page, "Capability", "structured_output");
+  await selectDashboardOption(page, "Input modality", "image");
+  await selectDashboardOption(page, "Minimum context", "128000");
   await expect(page.getByRole("table", { name: "Model catalog" }).locator("tbody tr")).toHaveCount(
     1
   );
-  await page.getByText("Details for alpha", { exact: true }).click();
+  await page.locator("summary").filter({ hasText: "Details for alpha" }).click();
   await expect(page.getByText("example-family", { exact: true })).toBeVisible();
   await expect(page.getByText("$0.25", { exact: true })).toBeVisible();
   await expect(page.getByText("$0", { exact: true })).toBeVisible();
   await expect(page.getByText("Effort: Default, high", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Refresh catalog" }).click();
-  await expect(page.getByRole("status")).toHaveText("Catalog updated.");
+  await expect(page.getByRole("status").filter({ hasText: "Catalog updated." })).toHaveText(
+    "Catalog updated."
+  );
   expect(refreshes).toBe(1);
 });
 
@@ -659,7 +668,7 @@ test("catalog pagination, filtering, unknown prices and provider failure recover
     } else await route.fulfill({ status: 404, json: {} });
   });
   await page.goto(`${origin}/dashboard/models`);
-  await page.getByLabel("Provider", { exact: true }).selectOption("first");
+  await selectDashboardOption(page, "Provider", "first");
   const rows = page.getByRole("table", { name: "Model catalog" }).locator("tbody tr");
   await expect(rows).toHaveCount(50);
   await page.getByRole("button", { name: "Next page" }).click();
@@ -668,12 +677,12 @@ test("catalog pagination, filtering, unknown prices and provider failure recover
   await expect(rows).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Previous page" })).toBeDisabled();
   await page.getByRole("button", { name: "Clear filters" }).click();
-  await page.getByLabel("Sort by").selectOption("input-price");
-  await page.getByLabel("Sort direction").selectOption("desc");
+  await selectDashboardOption(page, "Sort by", "input-price");
+  await selectDashboardOption(page, "Sort direction", "desc");
   await expect(rows.first()).toContainText("model-54");
   await page.getByRole("button", { name: "Next page" }).click();
   await expect(rows.last()).toContainText("unknown");
-  await page.getByLabel("Provider", { exact: true }).selectOption("second");
+  await selectDashboardOption(page, "Provider", "second");
   await expect(page.getByRole("alert")).toContainText("Catalog unavailable");
   await expect(rows).toHaveCount(0);
   fail = false;
@@ -815,7 +824,7 @@ test("global catalog search paginates on the server and keeps provider identity"
     } else await route.fulfill({ status: 404, json: {} });
   });
   await page.goto(`${origin}/dashboard/model-catalog`);
-  await page.getByLabel("Provider", { exact: true }).selectOption("__all__");
+  await selectDashboardOption(page, "Provider", "__all__");
   const rows = page.getByRole("table", { name: "Model catalog" }).locator("tbody tr");
   await expect(rows).toHaveCount(50);
   await expect(page.getByText("Alpha · alpha").first()).toBeVisible();
@@ -924,7 +933,7 @@ test("editing a restricted empty key preserves denial until explicitly changed",
   await expect(page.getByLabel("Model access", { exact: true })).toHaveValue("restricted");
   await expect(page.getByLabel("Combo access", { exact: true })).toHaveValue("models");
   await expect(page.getByText(/Imported model rules preserve provider aliases/)).toBeVisible();
-  await page.getByLabel("Combo access", { exact: true }).selectOption("restricted");
+  await selectDashboardOption(page, "Combo access", "restricted");
   await page.getByLabel("Allowed combos", { exact: true }).fill("team-agents\ncombo/analysis");
   await page.getByLabel("Label", { exact: true }).fill("Renamed key");
   await page.getByRole("button", { name: "Save policy", exact: true }).click();
@@ -943,7 +952,7 @@ test("editing a restricted empty key preserves denial until explicitly changed",
     },
   });
   await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await page.getByLabel("Model access", { exact: true }).selectOption("all");
+  await selectDashboardOption(page, "Model access", "all");
   await page.getByRole("button", { name: "Save policy", exact: true }).click();
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1]).toMatchObject({
@@ -959,12 +968,12 @@ test("editing a restricted empty key preserves denial until explicitly changed",
   expect(writes[2]).toMatchObject({ allowed_combos: [] });
   await expect(page.getByText(/0 combo grants/)).toBeVisible();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await page.getByLabel("Combo access", { exact: true }).selectOption("models");
+  await selectDashboardOption(page, "Combo access", "models");
   await page.getByRole("button", { name: "Save policy", exact: true }).click();
   await expect.poll(() => writes.length).toBe(4);
   expect(writes[3]).toMatchObject({ allowed_combos: null });
   await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await page.getByLabel("Model access", { exact: true }).selectOption("restricted");
+  await selectDashboardOption(page, "Model access", "restricted");
   await page.getByLabel(/^Allowed models/).fill("cx/gpt-*\ncc/*");
   await page.getByLabel(/^Blocked models/).fill("codex/gpt-secret*");
   await page.getByRole("button", { name: "Save policy", exact: true }).click();

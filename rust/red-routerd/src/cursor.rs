@@ -438,7 +438,7 @@ fn estimate_token_count(text: &str) -> u64 {
 }
 
 /// Legacy `estimateInputTokens` of the request body.
-fn estimate_input_tokens(body: &JsJson) -> u64 {
+pub(crate) fn estimate_input_tokens(body: &JsJson) -> u64 {
     match body {
         JsJson::Object(members) if matches!(body.get("tools"), Some(JsJson::Array(_))) => {
             let tools = body.get("tools").map(JsJson::stringify).unwrap_or_default();
@@ -456,7 +456,7 @@ fn estimate_input_tokens(body: &JsJson) -> u64 {
 }
 
 /// Legacy `estimateOutputTokens`.
-fn estimate_output_tokens(length: usize) -> u64 {
+pub(crate) fn estimate_output_tokens(length: usize) -> u64 {
     if length == 0 {
         0
     } else {

@@ -1,12 +1,12 @@
 "use client";
 
 import Icon from "@/shared/components/Icon";
+import { navIcon } from "@/shared/icons/navIcons";
 import { primitiveIcon } from "@/shared/icons/primitiveIcons";
 import { ArrowBigUp, CircleAlert } from "lucide-react";
 import { useId, useState, useCallback } from "react";
 import { useTranslations } from "next-intl";
-import { cn } from "@/shared/utils/cn";
-import { input } from "@/shared/design-system/contracts/input.variants";
+import { field, input } from "@reddb-io/design-system/base/recipes";
 
 interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "size"> {
   label?: React.ReactNode;
@@ -35,6 +35,7 @@ export default function Input({
   ...props
 }: InputProps) {
   const t = useTranslations("common");
+  const slots = field();
   const generatedId = useId();
   const inputId = externalId || generatedId;
   const errorId = error ? `${inputId}-error` : undefined;
@@ -74,12 +75,12 @@ export default function Input({
     [errorId, showCapsLock ? capsLockId : undefined, hintId].filter(Boolean).join(" ") || undefined;
 
   return (
-    <div className={cn("flex flex-col gap-1.5", className)}>
+    <div className={slots.root({ class: className })}>
       {label && (
-        <label htmlFor={inputId} className="text-sm font-medium text-text-main">
+        <label htmlFor={inputId} className={slots.label()}>
           {label}
           {required && (
-            <span className="text-feedback-danger-foreground ml-1" aria-hidden="true">
+            <span className={slots.required()} aria-hidden="true">
               *
             </span>
           )}
@@ -87,14 +88,8 @@ export default function Input({
       )}
       <div className="relative">
         {icon && (
-          <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-text-muted">
-            {primitiveIcon(icon) ? (
-              <Icon icon={primitiveIcon(icon)!} size="lg" color="current" />
-            ) : (
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                {icon}
-              </span>
-            )}
+          <div className="pointer-events-none absolute inset-y-0 start-0 flex items-center ps-[var(--reddb-spatial-inset-sm)] text-ink-muted">
+            <Icon icon={primitiveIcon(icon) ?? navIcon(icon)} size="md" color="current" />
           </div>
         )}
         <input
@@ -121,10 +116,8 @@ export default function Input({
           }}
           className={input({
             class: [
-              // design.md: 44px targets on touch; iOS zooms into fields under 16px
-              "pointer-coarse:min-h-11 transition-[border-color,box-shadow,opacity] duration-150 ease-out",
-              "text-[16px] sm:text-sm",
-              icon && "pl-10",
+              icon &&
+                "ps-[calc(var(--reddb-spatial-inset-sm)+var(--reddb-spatial-icon-size-md)+var(--reddb-spatial-gap-md))]",
               inputClassName,
             ],
           })}
@@ -134,7 +127,10 @@ export default function Input({
       {showCapsLock && (
         <p
           id={capsLockId}
-          className="text-xs text-feedback-warning-foreground flex items-center gap-1 animate-in fade-in duration-200"
+          className={slots.help({
+            class:
+              "flex items-center gap-[var(--reddb-spatial-gap-sm)] text-feedback-warning-foreground",
+          })}
           role="status"
           aria-live="polite"
         >
@@ -145,7 +141,7 @@ export default function Input({
       {error && (
         <p
           id={errorId}
-          className="text-xs text-feedback-danger-foreground flex items-center gap-1"
+          className={slots.error({ class: "flex items-center gap-[var(--reddb-spatial-gap-sm)]" })}
           role="alert"
         >
           <Icon icon={CircleAlert} size="sm" color="current" />
@@ -153,7 +149,7 @@ export default function Input({
         </p>
       )}
       {hint && !error && (
-        <p id={hintId} className="text-xs text-text-muted">
+        <p id={hintId} className={slots.help()}>
           {hint}
         </p>
       )}

@@ -36,36 +36,44 @@ test("DS styles are pinned and byte-identical, including self-hosted fonts and l
   }
 });
 
-test("DS contracts are the pinned, byte-identical Kit appearance seams", () => {
-  const dir = join(root, manifest.contractsDest);
-  const actual = files(dir).sort();
-  assert.deepEqual(
-    actual,
-    manifest.contracts.map((name: string) => `${name}.variants.ts`).sort()
-  );
-  assert.deepEqual(actual, Object.keys(lock.contracts).sort());
-  for (const file of actual) {
-    const source = readFileSync(join(dir, file), "utf8");
-    assert.equal(createHash("sha256").update(source).digest("hex"), lock.contracts[file], file);
-    // The contracts must stay free of Svelte and of any import but tailwind-variants.
-    const imports = source.match(/^import .* from "[^"]+";$/gm) ?? [];
-    assert.ok(imports.every((line) => line.endsWith('from "tailwind-variants";')), file);
+test("the local React package exposes the selected Kit modules and no Svelte runtime", () => {
+  const pkg = JSON.parse(read(`${manifest.dest}/package.json`));
+  const rootPkg = JSON.parse(read("package.json"));
+  assert.equal(manifest.framework, "react");
+  assert.equal(rootPkg.devDependencies[pkg.name], "file:" + manifest.dest);
+  assert.equal(rootPkg.devDependencies["@base-ui/react"], pkg.dependencies["@base-ui/react"]);
+  for (const module of Object.keys(manifest.include)) {
+    const entry = pkg.exports["./" + module]?.default;
+    assert.ok(entry && lock.files[entry.slice(2)], module);
   }
-  const pkg = JSON.parse(read("package.json"));
-  assert.ok(pkg.dependencies["tailwind-variants"], "tailwind-variants is a runtime dependency");
+  assert.ok(Object.keys(lock.files).every((file) => !file.includes(".svelte")));
+  for (const dep of ["svelte", "layerchart", "@sveltejs/vite-plugin-svelte"]) {
+    assert.equal(rootPkg.devDependencies[dep], undefined);
+    assert.equal(pkg.dependencies[dep], undefined);
+  }
 });
 
-test("React foundation adoption brings neither Svelte nor component runtime dependencies", () => {
-  assert.deepEqual(manifest.kits, []);
-  assert.deepEqual(manifest.layers, []);
-  assert.deepEqual(manifest.styles, ["application"]);
-  const pkg = JSON.parse(read(`${manifest.dest}/package.json`));
-  assert.deepEqual(pkg.dependencies || {}, {});
-  assert.deepEqual(pkg.peerDependencies || {}, {});
-  assert.equal(
-    files(join(root, manifest.dest)).some((f) => f.endsWith(".svelte")),
-    false
+test("dashboard adapters delegate behavior to the upstream React components", () => {
+  const source = [read("rust-dashboard/components.tsx"), read("rust-dashboard/Icon.tsx")].join(
+    "\n"
   );
+  for (const component of manifest.include.base) {
+    assert.ok(source.includes("Kit." + component), component);
+    assert.ok(lock.files["kits/base/react/src/" + component + ".tsx"], component);
+  }
+  assert.match(
+    read("rust-dashboard/ActivityHeatmap.tsx"),
+    /@reddb-io\/design-system\/data\/Heatmap/
+  );
+  assert.match(read("rust-dashboard/SignInScreen.tsx"), /<Card\s/);
+});
+
+test("application styles and density stay enabled", () => {
+  assert.deepEqual(manifest.styles, ["application"]);
+  const css = read("rust-dashboard/dashboard.css");
+  assert.match(css, /vendor\/styles\/application\.css/);
+  assert.match(css, /@source .*vendor\/kits/);
+  assert.doesNotMatch(css, /globals\.css|material-symbols|fumadocs/);
   assert.match(read("src/app/globals.css"), /vendor\/styles\/application\.css/);
   assert.match(read("src/app/layout.tsx"), /data-theme="application"/);
   assert.match(read("src/app/layout.tsx"), /data-density="comfortable"/);
@@ -84,4 +92,33 @@ test("provider logos are build inputs, not installed production dependencies", (
   assert.deepEqual(npmLock.packages[""].dependencies, pkg.dependencies);
   assert.deepEqual(npmLock.packages[""].devDependencies, pkg.devDependencies);
   assert.match(read("next.config.mjs"), /transpilePackages:.*"@lobehub\/icons"/);
+});
+
+test("Rust dashboard screens use shared design-system controls", () => {
+  const sources = files(join(root, "rust-dashboard")).filter((name) => name.endsWith(".tsx"));
+  for (const source of sources) {
+    if (source === "components.tsx") continue;
+    const content = read("rust-dashboard/" + source);
+    assert.doesNotMatch(content, /\bwindow\.(?:confirm|prompt|alert)\(/, source);
+    assert.doesNotMatch(content, /material-symbols-outlined/, source);
+    const controls = Array.from(
+      content.matchAll(
+        /<(?:button|input|select|textarea|table|thead|caption|tr|th|td|details|summary|dialog|fieldset|legend|label|progress|meter)\b[^>]*>/gs
+      )
+    );
+    if (source === "main.tsx") {
+      assert.equal(controls.length, 1, "the area rail uses its own Kit item");
+      const railButton = content.split("<button")[1]?.split("</button>")[0];
+      assert.ok(
+        railButton?.includes("className={rail.item()}"),
+        "the native control uses the rail contract"
+      );
+    } else {
+      assert.deepEqual(
+        controls.map(([element]) => element),
+        [],
+        source
+      );
+    }
+  }
 });

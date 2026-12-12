@@ -13,7 +13,7 @@ import {
   type RustRuntimeStatus,
   type RustUsageSummary,
 } from "./api/browserClient";
-import { Button, Card } from "./components";
+import { Button, Card, Feedback, Link, PageTitle, StatusIndicator } from "./components";
 
 interface Snapshot {
   runtime: RustRuntimeStatus;
@@ -61,16 +61,7 @@ function money(microusd: number): string {
 }
 
 function Status({ ok, children }: { ok: boolean; children: string }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-medium ${
-        ok ? "bg-success/10 text-success" : "bg-error/10 text-error"
-      }`}
-    >
-      <span className={`h-2 w-2 rounded-full ${ok ? "bg-success" : "bg-error"}`} />
-      {children}
-    </span>
-  );
+  return <StatusIndicator state={ok ? "success" : "danger"}>{children}</StatusIndicator>;
 }
 
 export default function Overview() {
@@ -135,8 +126,8 @@ export default function Overview() {
     <section className="space-y-6 p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Operations overview</h1>
-          <p className="mt-1 text-sm text-text-muted">
+          <PageTitle>Operations overview</PageTitle>
+          <p className="mt-1 text-sm text-ink-muted">
             Monitor providers, routing, usage and account activity.
           </p>
         </div>
@@ -146,10 +137,10 @@ export default function Overview() {
       </div>
 
       {error ? (
-        <Card className="border-error/40" title="Control plane unavailable">
-          <p role="alert" className="text-sm text-error">
+        <Card className="border-feedback-danger-border" title="Control plane unavailable">
+          <Feedback as="p" role="alert">
             {error}
-          </p>
+          </Feedback>
         </Card>
       ) : null}
 
@@ -165,7 +156,7 @@ export default function Overview() {
             {snapshot?.runtime.ready ? "Proxy ready" : "Proxy not ready"}
           </Status>
           {snapshot?.runtime.checked_at ? (
-            <span className="self-center text-xs text-text-muted">
+            <span className="self-center text-xs text-ink-muted">
               Checked {new Date(snapshot.runtime.checked_at).toLocaleTimeString()}
             </span>
           ) : null}
@@ -186,7 +177,7 @@ export default function Overview() {
         ].map(([label, value, href]) => (
           <a key={String(label)} href={String(href)} className="block">
             <Card hover className="h-full">
-              <p className="text-sm text-text-muted">{label}</p>
+              <p className="text-sm text-ink-muted">{label}</p>
               <p className="mt-2 text-3xl font-semibold">{number(Number(value))}</p>
             </Card>
           </a>
@@ -197,27 +188,27 @@ export default function Overview() {
         <Card title="Usage" subtitle="Committed native ledger totals for the visible tenant scope.">
           <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
             <div>
-              <dt className="text-text-muted">Input tokens</dt>
+              <dt className="text-ink-muted">Input tokens</dt>
               <dd className="mt-1 font-semibold">{number(usage.tokens_input)}</dd>
             </div>
             <div>
-              <dt className="text-text-muted">Output tokens</dt>
+              <dt className="text-ink-muted">Output tokens</dt>
               <dd className="mt-1 font-semibold">{number(usage.tokens_output)}</dd>
             </div>
             <div>
-              <dt className="text-text-muted">Spend</dt>
+              <dt className="text-ink-muted">Spend</dt>
               <dd className="mt-1 font-semibold">{money(usage.amount_microusd)}</dd>
             </div>
             <div>
-              <dt className="text-text-muted">Pending requests</dt>
+              <dt className="text-ink-muted">Pending requests</dt>
               <dd className="mt-1 font-semibold">{number(usage.pending_request_count)}</dd>
             </div>
             <div>
-              <dt className="text-text-muted">Reserved tokens</dt>
+              <dt className="text-ink-muted">Reserved tokens</dt>
               <dd className="mt-1 font-semibold">{number(usage.pending_reserved_tokens)}</dd>
             </div>
             <div>
-              <dt className="text-text-muted">Reserved spend</dt>
+              <dt className="text-ink-muted">Reserved spend</dt>
               <dd className="mt-1 font-semibold">{money(usage.pending_reserved_microusd)}</dd>
             </div>
           </dl>
@@ -233,13 +224,9 @@ export default function Overview() {
               ["Export usage", "/dashboard/usage-sinks"],
               ["Manage organization", "/dashboard/organizations"],
             ].map(([label, href]) => (
-              <a
-                key={label}
-                className="rounded border border-border px-3 py-2 text-sm hover:bg-muted/50"
-                href={href}
-              >
+              <Link key={href} href={href} className="block py-2">
                 {label}
-              </a>
+              </Link>
             ))}
           </div>
         </Card>

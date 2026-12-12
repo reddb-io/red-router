@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useCallback, useEffect, useState } from "react";
 import {
   createRustWebhook,
@@ -13,6 +14,25 @@ import {
   type RustWebhookKind,
   type RustWebhookTestResult,
 } from "./api/browserClient";
+import {
+  Button,
+  DataTable,
+  Feedback,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
+
 
 /** Events the daemon emits today; the others are accepted but not sent yet. */
 const emittedEvents = new Set([
@@ -59,8 +79,6 @@ const emptyDraft: Draft = {
   hasSecret: false,
   hasMetadata: false,
 };
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 
 function fromWebhook(webhook: RustWebhook): Draft {
   const allEvents = webhook.events.includes("*");
@@ -109,6 +127,7 @@ function when(unixMs: number | null): string {
 }
 
 export default function Webhooks() {
+  const { askConfirmation } = useDashboardDialogs();
   const [webhooks, setWebhooks] = useState<RustWebhook[]>([]);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [loading, setLoading] = useState(true);
@@ -174,8 +193,8 @@ export default function Webhooks() {
       await reload();
     }, "Cannot update webhook");
 
-  const remove = (webhook: RustWebhook) => {
-    if (!window.confirm(`Delete the webhook to “${webhook.url}”?`)) return;
+  const remove = async (webhook: RustWebhook) => {
+    if (!await askConfirmation(`Delete the webhook to “${webhook.url}”?`)) return;
     void run(async () => {
       await deleteRustWebhook(webhook.id);
       if (draft.id === webhook.id) setDraft(emptyDraft);
@@ -200,41 +219,40 @@ export default function Webhooks() {
       await reload();
     }, "Cannot send the test ping");
 
-  if (loading) return <main className="p-6">Loading webhooks…</main>;
+  if (loading) return <main className="p-6"><LoadingStatus>Loading webhooks…</LoadingStatus></main>;
   return (
     <main className="space-y-6 p-4 md:p-6" id="main-content">
       <header>
-        <h1 className="text-2xl font-semibold">Webhooks</h1>
-        <p className="mt-1 max-w-3xl text-sm text-text-muted">
+        <PageTitle>Webhooks</PageTitle>
+        <p className="mt-1 max-w-3xl text-sm text-ink-muted">
           Send gateway events to your own endpoint, Slack, Discord or Telegram. Custom webhooks are
           signed with <code>X-Webhook-Signature</code> and retried after server errors; a webhook
           that fails ten times in a row is disabled.
         </p>
       </header>
       {error && (
-        <p role="alert" className="rounded border border-error/30 p-3 text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {notice && (
-        <p role="status" className="rounded border border-success/30 p-3 text-success">
+        <Feedback as="p" tone="success" role="status">
           {notice}
-        </p>
+        </Feedback>
       )}
       {createdSecret && (
-        <div role="status" className="space-y-2 rounded border border-warning/30 p-3">
+        <Feedback tone="warning" role="status" className="space-y-2">
           <p className="text-sm font-medium">Signing secret: copy it now, it is not shown again.</p>
           <code className="block break-all rounded bg-muted/50 p-2 text-sm">{createdSecret}</code>
-        </div>
+        </Feedback>
       )}
 
-      <section className="space-y-4 rounded-xl border border-border bg-surface/50 p-4">
-        <h2 className="font-semibold">{draft.id ? "Edit webhook" : "Add a webhook"}</h2>
+      <Surface as="section" className="space-y-4 p-4">
+        <SectionTitle>{draft.id ? "Edit webhook" : "Add a webhook"}</SectionTitle>
         <div className="grid gap-3 md:grid-cols-3">
-          <label className="text-sm">
+          <FieldLabel className="text-sm">
             Destination
-            <select
-              className={inputClass}
+            <SelectField
               value={draft.kind}
               onChange={(event) =>
                 setDraft({ ...draft, kind: event.target.value as RustWebhookKind })
@@ -245,12 +263,11 @@ export default function Webhooks() {
                   {kindLabels[kind]}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="text-sm md:col-span-2">
+            </SelectField>
+          </FieldLabel>
+          <FieldLabel className="text-sm md:col-span-2">
             {draft.kind === "telegram" ? "Chat id" : "URL"}
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.url}
               placeholder={
                 draft.kind === "telegram"
@@ -259,20 +276,18 @@ export default function Webhooks() {
               }
               onChange={(event) => setDraft({ ...draft, url: event.target.value })}
             />
-          </label>
-          <label className="text-sm md:col-span-3">
+          </FieldLabel>
+          <FieldLabel className="text-sm md:col-span-3">
             Description
-            <input
-              className={inputClass}
+            <TextInput
               value={draft.description}
               onChange={(event) => setDraft({ ...draft, description: event.target.value })}
             />
-          </label>
+          </FieldLabel>
           {draft.kind === "custom" && (
-            <label className="text-sm md:col-span-2">
+            <FieldLabel className="text-sm md:col-span-2">
               Signing secret
-              <input
-                className={inputClass}
+              <TextInput
                 type="password"
                 autoComplete="off"
                 value={draft.secret}
@@ -286,23 +301,22 @@ export default function Webhooks() {
                 }
                 onChange={(event) => setDraft({ ...draft, secret: event.target.value })}
               />
-            </label>
+            </FieldLabel>
           )}
           {draft.kind === "custom" && draft.id && draft.hasSecret && (
-            <label className="flex items-center gap-2 self-end text-sm">
-              <input
+            <FieldLabel className="flex items-center gap-2 self-end text-sm">
+              <TextInput
                 type="checkbox"
                 checked={draft.removeSecret}
                 onChange={(event) => setDraft({ ...draft, removeSecret: event.target.checked })}
               />
               Remove the signature
-            </label>
+            </FieldLabel>
           )}
           {draft.kind === "telegram" && (
-            <label className="text-sm md:col-span-2">
+            <FieldLabel className="text-sm md:col-span-2">
               Bot token
-              <input
-                className={inputClass}
+              <TextInput
                 type="password"
                 autoComplete="off"
                 value={draft.botToken}
@@ -311,24 +325,24 @@ export default function Webhooks() {
                 }
                 onChange={(event) => setDraft({ ...draft, botToken: event.target.value })}
               />
-            </label>
+            </FieldLabel>
           )}
         </div>
-        <fieldset className="space-y-2">
-          <legend className="text-sm font-medium">Events</legend>
-          <label className="flex items-center gap-2 text-sm">
-            <input
+        <FieldGroup className="space-y-2">
+          <FieldLegend className="text-sm font-medium">Events</FieldLegend>
+          <FieldLabel className="flex items-center gap-2 text-sm">
+            <TextInput
               type="checkbox"
               checked={draft.allEvents}
               onChange={(event) => setDraft({ ...draft, allEvents: event.target.checked })}
             />
             All events
-          </label>
+          </FieldLabel>
           {!draft.allEvents && (
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {rustWebhookEvents.map((event) => (
-                <label key={event} className="flex items-center gap-2 text-sm">
-                  <input
+                <FieldLabel key={event} className="flex items-center gap-2 text-sm">
+                  <TextInput
                     type="checkbox"
                     checked={draft.events.includes(event)}
                     onChange={(change) =>
@@ -342,109 +356,108 @@ export default function Webhooks() {
                   />
                   <code>{event}</code>
                   {!emittedEvents.has(event) && (
-                    <span className="text-xs text-text-muted">(not sent yet)</span>
+                    <span className="text-xs text-ink-muted">(not sent yet)</span>
                   )}
-                </label>
+                </FieldLabel>
               ))}
             </div>
           )}
-        </fieldset>
+        </FieldGroup>
         <div className="flex justify-end gap-2">
           {draft.id && (
-            <button type="button" onClick={() => setDraft(emptyDraft)}>
+            <Button variant="secondary" type="button" onClick={() => setDraft(emptyDraft)}>
               Cancel
-            </button>
+            </Button>
           )}
-          <button type="button" disabled={busy} onClick={() => void save()}>
+          <Button variant="secondary" type="button" disabled={busy} onClick={() => void save()}>
             {busy ? "Saving…" : draft.id ? "Save webhook" : "Add webhook"}
-          </button>
+          </Button>
         </div>
-      </section>
+      </Surface>
 
-      <section className="overflow-x-auto rounded-xl border border-border bg-surface/50">
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr>
-              <th className="p-3">Destination</th>
-              <th className="p-3">Events</th>
-              <th className="p-3">Last delivery</th>
-              <th className="p-3 text-right">Actions</th>
-            </tr>
-          </thead>
+      <Surface as="section" className="overflow-x-auto">
+        <DataTable className="w-full text-left text-sm">
+          <TableHeader>
+            <TableRow>
+              <TableHeading className="p-3">Destination</TableHeading>
+              <TableHeading className="p-3">Events</TableHeading>
+              <TableHeading className="p-3">Last delivery</TableHeading>
+              <TableHeading className="p-3 text-right">Actions</TableHeading>
+            </TableRow>
+          </TableHeader>
           <tbody>
             {webhooks.map((webhook) => (
-              <tr key={webhook.id} className="border-t border-border">
-                <td className="p-3">
+              <TableRow key={webhook.id} className="border-t border-elevation-base-border">
+                <TableCell className="p-3">
                   <strong className="break-all">{webhook.url}</strong>
-                  <div className="text-xs text-text-muted">
+                  <div className="text-xs text-ink-muted">
                     {kindLabels[webhook.kind] ?? webhook.kind} ·{" "}
                     {webhook.enabled ? "enabled" : "disabled"}
                     {webhook.description ? ` · ${webhook.description}` : ""}
                   </div>
-                </td>
-                <td className="p-3">
+                </TableCell>
+                <TableCell className="p-3">
                   {webhook.events.includes("*") ? "All" : webhook.events.join(", ")}
-                </td>
-                <td className="p-3">
+                </TableCell>
+                <TableCell className="p-3">
                   {when(webhook.last_triggered_at_unix_ms)}
                   {webhook.last_status !== null ? ` · HTTP ${webhook.last_status}` : ""}
                   {webhook.failure_count > 0 && (
-                    <div className="text-xs text-error">
+                    <div className="text-xs text-feedback-danger-foreground">
                       {webhook.failure_count} failure(s) in a row
                     </div>
                   )}
-                </td>
-                <td className="p-3">
+                </TableCell>
+                <TableCell className="p-3">
                   <div className="flex flex-wrap justify-end gap-2">
-                    <button type="button" disabled={busy} onClick={() => void test(webhook)}>
+                    <Button variant="secondary" type="button" disabled={busy} onClick={() => void test(webhook)}>
                       Test
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="secondary"
                       type="button"
                       disabled={busy}
                       onClick={() => void showDeliveries(webhook)}
                     >
                       Deliveries
-                    </button>
-                    <button type="button" onClick={() => setDraft(fromWebhook(webhook))}>
+                    </Button>
+                    <Button variant="secondary" type="button" onClick={() => setDraft(fromWebhook(webhook))}>
                       Edit
-                    </button>
-                    <button type="button" disabled={busy} onClick={() => void toggle(webhook)}>
+                    </Button>
+                    <Button variant="secondary" type="button" disabled={busy} onClick={() => void toggle(webhook)}>
                       {webhook.enabled ? "Disable" : "Enable"}
-                    </button>
-                    <button
+                    </Button>
+                    <Button variant="danger"
                       type="button"
-                      className="text-error"
                       disabled={busy}
                       onClick={() => remove(webhook)}
                     >
                       Delete
-                    </button>
+                    </Button>
                   </div>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
             {webhooks.length === 0 && (
-              <tr>
-                <td className="p-6 text-text-muted" colSpan={4}>
+              <TableRow>
+                <TableCell className="p-6 text-ink-muted" colSpan={4}>
                   No webhooks configured.
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             )}
           </tbody>
-        </table>
-      </section>
+        </DataTable>
+      </Surface>
 
       {selected && (
-        <section className="space-y-3 rounded-xl border border-border bg-surface/50 p-4">
+        <Surface as="section" className="space-y-3 p-4">
           <div className="flex items-start justify-between gap-4">
-            <h2 className="break-all font-semibold">Deliveries to {selected.url}</h2>
-            <button type="button" onClick={() => setSelected(null)}>
+            <SectionTitle className="break-all">Deliveries to {selected.url}</SectionTitle>
+            <Button variant="secondary" type="button" onClick={() => setSelected(null)}>
               Close
-            </button>
+            </Button>
           </div>
           {tested && (
-            <div role="status" className="space-y-1 rounded border border-border p-3 text-sm">
+            <Surface role="status" className="space-y-1 p-3 text-sm">
               <p>
                 Test ping {tested.delivered ? "delivered" : "failed"}
                 {tested.status ? ` · HTTP ${tested.status}` : ""} · {tested.latency_ms} ms
@@ -455,42 +468,42 @@ export default function Webhooks() {
                   {tested.response_body}
                 </pre>
               )}
-            </div>
+            </Surface>
           )}
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr>
-                <th className="p-2">When</th>
-                <th className="p-2">Event</th>
-                <th className="p-2">Result</th>
-                <th className="p-2">Latency</th>
-              </tr>
-            </thead>
+          <DataTable className="w-full text-left text-sm">
+            <TableHeader>
+              <TableRow>
+                <TableHeading className="p-2">When</TableHeading>
+                <TableHeading className="p-2">Event</TableHeading>
+                <TableHeading className="p-2">Result</TableHeading>
+                <TableHeading className="p-2">Latency</TableHeading>
+              </TableRow>
+            </TableHeader>
             <tbody>
               {deliveries.map((delivery) => (
-                <tr key={delivery.id} className="border-t border-border">
-                  <td className="p-2">{when(delivery.created_at_unix_ms)}</td>
-                  <td className="p-2">
+                <TableRow key={delivery.id} className="border-t border-elevation-base-border">
+                  <TableCell className="p-2">{when(delivery.created_at_unix_ms)}</TableCell>
+                  <TableCell className="p-2">
                     <code>{delivery.event_type}</code>
-                  </td>
-                  <td className={`p-2 ${delivery.status === "success" ? "" : "text-error"}`}>
+                  </TableCell>
+                  <TableCell className={`p-2 ${delivery.status === "success" ? "" : "text-feedback-danger-foreground"}`}>
                     {delivery.status}
                     {delivery.http_status !== null ? ` · HTTP ${delivery.http_status}` : ""}
                     {delivery.error ? ` · ${delivery.error}` : ""}
-                  </td>
-                  <td className="p-2">{delivery.latency_ms} ms</td>
-                </tr>
+                  </TableCell>
+                  <TableCell className="p-2">{delivery.latency_ms} ms</TableCell>
+                </TableRow>
               ))}
               {deliveries.length === 0 && (
-                <tr>
-                  <td className="p-4 text-text-muted" colSpan={4}>
+                <TableRow>
+                  <TableCell className="p-4 text-ink-muted" colSpan={4}>
                     No deliveries yet.
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               )}
             </tbody>
-          </table>
-        </section>
+          </DataTable>
+        </Surface>
       )}
     </main>
   );

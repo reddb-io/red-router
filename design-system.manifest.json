@@ -1,30 +1,89 @@
 {
   "source": "reddb-io/design-system",
-  "version": "2026.09",
-  "revision": "20b1cc16de0a4c1cc5a16bb96c98873e2ad4563b",
-  "producerRevision": "0e149fb3032c855c39e79ea147c3fe7cc5d0b85e",
+  "version": "2026.12.31",
+  "revision": "c5296c51d8670b4a284d8a80031302feffa4dba4",
+  "producerRevision": "c5296c51d8670b4a284d8a80031302feffa4dba4",
   "consumer": "red-router",
-  "kits": [],
+  "kits": [
+    "base",
+    "app",
+    "data",
+    "marketing"
+  ],
   "layers": [],
   "styles": [
     "application"
   ],
   "dest": "src/shared/design-system/vendor",
-  "contracts": [
-    "application-shell",
-    "badge",
-    "breadcrumbs",
-    "button",
-    "card",
-    "input",
-    "nav-item",
-    "page-heading",
-    "select",
-    "sidebar-layout",
-    "sidebar-navigation",
-    "sidebar-rail",
-    "tabs",
-    "tooltip"
-  ],
-  "contractsDest": "src/shared/design-system/contracts"
+  "framework": "react",
+  "include": {
+    "base": [
+      "Alert",
+      "Badge",
+      "Button",
+      "Card",
+      "Divider",
+      "EmptyState",
+      "Icon",
+      "Input",
+      "Label",
+      "Link",
+      "LoadingIndicator",
+      "Meter",
+      "Progress",
+      "Select",
+      "StatusIndicator",
+      "Tabs",
+      "Textarea",
+      "Tooltip"
+    ],
+    "base/recipes": [
+      "ButtonTone",
+      "ButtonVariant",
+      "DialogSize",
+      "Tone",
+      "alertDialog",
+      "alertDialogActions",
+      "badge",
+      "breadcrumbs",
+      "button",
+      "buttonSpinner",
+      "card",
+      "checkbox",
+      "dialog",
+      "dialogClose",
+      "disclosure",
+      "field",
+      "fieldset",
+      "fileInput",
+      "input",
+      "logo",
+      "logoMark",
+      "quietControl",
+      "radioGroup",
+      "sectionHeading",
+      "select",
+      "statusIndicator",
+      "steps",
+      "table",
+      "tabs",
+      "tooltip",
+      "typeRoleMerge"
+    ],
+    "app/recipes": [
+      "applicationShell",
+      "listRow",
+      "navItem",
+      "pageHeading",
+      "sidebarLayout",
+      "sidebarNavigation",
+      "sidebarRail"
+    ],
+    "marketing/recipes": [
+      "heroSection"
+    ],
+    "data/Heatmap": [
+      "Heatmap"
+    ]
+  }
 }

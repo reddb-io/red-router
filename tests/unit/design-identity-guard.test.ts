@@ -59,12 +59,12 @@ test("globals.css exposes the semantic radius utilities", () => {
 
 test("Button, Badge and Card render through the canonical DS contracts", () => {
   const button = read("../../src/shared/components/Button.tsx");
-  assert.ok(button.includes("design-system/contracts/button.variants"));
+  assert.ok(button.includes("@reddb-io/design-system/base/recipes"));
   assert.ok(!button.includes("--grad-brand"), "no brand gradient: the DS primary is a flat fill");
   for (const name of ["Badge", "Card"]) {
     const src = read(`../../src/shared/components/${name}.tsx`);
     assert.ok(
-      src.includes(`design-system/contracts/${name.toLowerCase()}.variants`),
+      src.includes("@reddb-io/design-system/base/recipes") && src.includes(name.toLowerCase() + "("),
       `${name} adopts its DS contract`
     );
   }
@@ -75,9 +75,9 @@ test("Modal keeps the card radius; Input / Select adopt their DS contracts", () 
   const input = read("../../src/shared/components/Input.tsx");
   const select = read("../../src/shared/components/Select.tsx");
   assert.ok(modal.includes("rounded-card"), "modal uses rounded-card");
-  assert.ok(input.includes("design-system/contracts/input.variants"), "input uses the DS contract");
+  assert.ok(input.includes("@reddb-io/design-system/base/recipes"), "input uses the DS contract");
   assert.ok(
-    select.includes("design-system/contracts/select.variants"),
+    select.includes("@reddb-io/design-system/base/recipes"),
     "select uses the DS contract"
   );
 });

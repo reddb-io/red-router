@@ -3,6 +3,7 @@ export interface RustAuthConfig {
   control_plane_enabled: boolean;
   oidc_browser_login: boolean;
   password_login: boolean;
+  local_setup_required?: boolean;
 }
 
 export interface RustRuntimeStatus {
@@ -724,11 +725,16 @@ export async function readRustRuntimeStatus(signal?: AbortSignal): Promise<RustR
   return { live, ready, checked_at: new Date().toISOString() };
 }
 
-export async function createRustAdminSession(adminKey: string): Promise<void> {
-  if (adminKey.length < 32 || adminKey.length > 512) {
-    throw new Error("The administrator key must contain between 32 and 512 characters.");
-  }
-  const response = await fetch("/api/auth/local/login", {
+export function createRustAdminSession(adminKey: string): Promise<void> {
+  return submitLocalAdmin("login", adminKey);
+}
+
+export function setUpRustAdmin(adminKey: string): Promise<void> {
+  return submitLocalAdmin("setup", adminKey);
+}
+
+async function submitLocalAdmin(action: "login" | "setup", adminKey: string): Promise<void> {
+  const response = await fetch(`/api/auth/local/${action}`, {
     method: "POST",
     cache: "no-store",
     credentials: "same-origin",
@@ -749,6 +755,15 @@ export async function rustAdminFetch(path: string, init: RequestInit = {}): Prom
 }
 
 async function rustAuthenticatedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  // A dot segment (also %2e), backslash or discarded whitespace must never
+  // turn a checked management route into a different browser request.
+  if (
+    !path.startsWith("/api/") ||
+    path.includes("#") ||
+    new URL(path, window.location.origin).pathname !== path.split("?", 1)[0]
+  ) {
+    throw new TypeError("management requests must use a canonical same-origin path");
+  }
   const csrf = readRustAdminCsrfCookie();
   if (!csrf) throw new Error("admin session is unavailable");
   const headers = new Headers(init.headers);
@@ -758,8 +773,46 @@ async function rustAuthenticatedFetch(path: string, init: RequestInit = {}): Pro
     ...init,
     cache: init.cache ?? "no-store",
     credentials: "same-origin",
+    mode: "same-origin",
+    redirect: "error",
     headers,
   });
+}
+
+// These Rust handlers authenticate the administrator but retain their legacy
+// URLs. Only the method/path pairs used by the SPA are permitted here. Never
+// broaden rustAdminFetch to all of /api or to inference and agent endpoints.
+const MANAGEMENT_ROUTES: readonly [RegExp, readonly string[]][] = [
+  [/^\/api\/a2a\/(?:status|tasks)$/, ["GET"]],
+  [/^\/api\/a2a\/tasks\/[^/]+\/cancel$/, ["POST"]],
+  [/^\/api\/acp\/agents$/, ["GET", "POST", "DELETE"]],
+  [/^\/api\/v1\/agents\/(?:tasks|credentials)$/, ["GET", "POST"]],
+  [/^\/api\/v1\/agents\/tasks\/[^/]+$/, ["GET", "POST", "DELETE"]],
+  [/^\/api\/v1\/agents\/health$/, ["GET"]],
+  [/^\/api\/conductor\/(?:fleet|tasks\/[^/]+)$/, ["GET"]],
+  [/^\/api\/conductor\/(?:ask|tasks|tasks\/[^/]+\/cancel)$/, ["POST"]],
+  [/^\/api\/plugins$/, ["GET", "POST"]],
+  [/^\/api\/plugins\/(?:scan|[^/]+\/(?:activate|deactivate))$/, ["POST"]],
+  [/^\/api\/plugins\/marketplace$/, ["GET"]],
+  [/^\/api\/plugins\/(?!scan$|marketplace$)[^/]+$/, ["GET", "DELETE"]],
+  [/^\/api\/plugins\/[^/]+\/config$/, ["PUT"]],
+  [/^\/api\/quota\/(?:groups|pools)$/, ["GET", "POST"]],
+  [/^\/api\/quota\/(?:groups|pools)\/[^/]+$/, ["PATCH", "DELETE"]],
+  [/^\/api\/quota\/(?:key-scopes|keys\/[^/]+\/models|pools\/[^/]+\/usage)$/, ["GET"]],
+  [/^\/api\/quota\/pools\/[^/]+\/schedules$/, ["GET", "PUT"]],
+  [/^\/api\/quota\/plans\/[^/]+$/, ["GET", "PUT", "DELETE"]],
+  [/^\/api\/(?:cli|relay)\/tokens$/, ["GET", "POST"]],
+  [/^\/api\/cli\/tokens\/[^/]+$/, ["DELETE"]],
+  [/^\/api\/relay\/tokens\/[^/]+$/, ["PATCH", "DELETE"]],
+];
+
+export async function rustManagementJson(path: string, init?: RequestInit): Promise<unknown> {
+  const pathname = path.split("?", 1)[0];
+  const method = init?.method ?? "GET";
+  if (!MANAGEMENT_ROUTES.some(([route, methods]) => route.test(pathname) && methods.includes(method))) {
+    throw new TypeError("unsupported same-origin Rust management request");
+  }
+  return readManagementJson(await rustAuthenticatedFetch(path, init));
 }
 
 /** Authenticated browser flow for providers whose authorization-code exchange is Rust-owned. */
@@ -1716,8 +1769,11 @@ function isRustCatalogModel(value: unknown): value is RustCatalogModel {
   );
 }
 
-async function rustAdminJson(path: string, init?: RequestInit): Promise<unknown> {
-  const response = await rustAdminFetch(path, init);
+export async function rustAdminJson(path: string, init?: RequestInit): Promise<unknown> {
+  return readManagementJson(await rustAdminFetch(path, init));
+}
+
+async function readManagementJson(response: Response): Promise<unknown> {
   const value: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     throw new Error(rustAdminError(value, response.status));
@@ -1736,6 +1792,8 @@ function rustAdminError(value: unknown, status: number): string {
     ) {
       return (error as { message: string }).message;
     }
+    const message = (value as { message?: unknown }).message;
+    if (typeof message === "string") return message;
   }
   return `Management request failed (${status})`;
 }
@@ -2011,13 +2069,13 @@ export interface RustQuotaPoolUsage {
 }
 
 export async function listRustQuotaGroups(): Promise<RustQuotaGroup[]> {
-  const value = (await rustAdminJson("/api/quota/groups")) as { groups?: RustQuotaGroup[] };
+  const value = (await rustManagementJson("/api/quota/groups")) as { groups?: RustQuotaGroup[] };
   if (!Array.isArray(value.groups)) throw new Error("Invalid quota group response");
   return value.groups;
 }
 
 export async function createRustQuotaGroup(name: string): Promise<RustQuotaGroup> {
-  const value = (await rustAdminJson("/api/quota/groups", jsonRequest("POST", { name }))) as {
+  const value = (await rustManagementJson("/api/quota/groups", jsonRequest("POST", { name }))) as {
     group?: RustQuotaGroup;
   };
   if (!value.group) throw new Error("Invalid quota group response");
@@ -2025,34 +2083,44 @@ export async function createRustQuotaGroup(name: string): Promise<RustQuotaGroup
 }
 
 export async function renameRustQuotaGroup(id: string, name: string): Promise<void> {
-  await rustAdminJson(
+  await rustManagementJson(
     `/api/quota/groups/${encodeURIComponent(id)}`,
     jsonRequest("PATCH", { name })
   );
 }
 
 export async function deleteRustQuotaGroup(id: string): Promise<void> {
-  await rustAdminJson(`/api/quota/groups/${encodeURIComponent(id)}`, { method: "DELETE" });
+  await rustManagementJson(`/api/quota/groups/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export async function listRustQuotaPools(): Promise<RustQuotaPool[]> {
-  const value = (await rustAdminJson("/api/quota/pools")) as { pools?: RustQuotaPool[] };
+  const value = (await rustManagementJson("/api/quota/pools")) as { pools?: RustQuotaPool[] };
   if (!Array.isArray(value.pools)) throw new Error("Invalid quota pool response");
   return value.pools;
 }
 
 export async function createRustQuotaPool(input: RustQuotaPoolInput): Promise<RustQuotaPool> {
-  const value = (await rustAdminJson("/api/quota/pools", jsonRequest("POST", input))) as {
+  const value = (await rustManagementJson("/api/quota/pools", jsonRequest("POST", input))) as {
     pool?: RustQuotaPool;
   };
   if (!value.pool) throw new Error("Invalid quota pool response");
   return value.pool;
 }
 
+export async function listRustQuotaKeyModels(id: string): Promise<string[]> {
+  const value = (await rustManagementJson(
+    `/api/quota/keys/${encodeURIComponent(id)}/models`
+  )) as { models?: unknown };
+  if (!Array.isArray(value.models) || !value.models.every((id) => typeof id === "string")) {
+    throw new Error("Invalid quota model list");
+  }
+  return value.models;
+}
+
 export async function listRustQuotaKeyScopes(): Promise<
   Array<{ apiKeyId: string; allowedQuotas: string[] }>
 > {
-  const value = (await rustAdminJson("/api/quota/key-scopes")) as {
+  const value = (await rustManagementJson("/api/quota/key-scopes")) as {
     scopes?: Array<{ apiKeyId: string; allowedQuotas: string[] }>;
   };
   if (!Array.isArray(value.scopes)) throw new Error("Invalid quota key scope response");
@@ -2063,7 +2131,7 @@ export async function updateRustQuotaPool(
   id: string,
   input: Partial<RustQuotaPoolInput> & { exclusive?: boolean }
 ): Promise<RustQuotaPool> {
-  const value = (await rustAdminJson(
+  const value = (await rustManagementJson(
     `/api/quota/pools/${encodeURIComponent(id)}`,
     jsonRequest("PATCH", input)
   )) as { pool?: RustQuotaPool };
@@ -2072,11 +2140,11 @@ export async function updateRustQuotaPool(
 }
 
 export async function deleteRustQuotaPool(id: string): Promise<void> {
-  await rustAdminJson(`/api/quota/pools/${encodeURIComponent(id)}`, { method: "DELETE" });
+  await rustManagementJson(`/api/quota/pools/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export async function readRustQuotaPoolUsage(id: string): Promise<RustQuotaPoolUsage> {
-  const value = (await rustAdminJson(`/api/quota/pools/${encodeURIComponent(id)}/usage`)) as {
+  const value = (await rustManagementJson(`/api/quota/pools/${encodeURIComponent(id)}/usage`)) as {
     usage?: RustQuotaPoolUsage;
   };
   if (!value.usage) throw new Error("Invalid quota pool usage response");
@@ -2084,7 +2152,7 @@ export async function readRustQuotaPoolUsage(id: string): Promise<RustQuotaPoolU
 }
 
 export async function readRustQuotaPlan(connectionId: string): Promise<RustQuotaPlan> {
-  const value = (await rustAdminJson(
+  const value = (await rustManagementJson(
     `/api/quota/plans/${encodeURIComponent(connectionId)}`
   )) as { plan?: RustQuotaPlan };
   if (!value.plan) throw new Error("Invalid quota plan response");
@@ -2095,14 +2163,14 @@ export async function replaceRustQuotaPlan(
   connectionId: string,
   dimensions: RustQuotaDimension[]
 ): Promise<void> {
-  await rustAdminJson(
+  await rustManagementJson(
     `/api/quota/plans/${encodeURIComponent(connectionId)}`,
     jsonRequest("PUT", { dimensions })
   );
 }
 
 export async function listRustQuotaSchedules(poolId: string): Promise<unknown[]> {
-  const value = (await rustAdminJson(
+  const value = (await rustManagementJson(
     `/api/quota/pools/${encodeURIComponent(poolId)}/schedules`
   )) as { schedules?: unknown[] };
   if (!Array.isArray(value.schedules)) throw new Error("Invalid quota schedule response");
@@ -2113,7 +2181,7 @@ export async function replaceRustQuotaSchedules(
   poolId: string,
   schedules: unknown[]
 ): Promise<unknown[]> {
-  const value = (await rustAdminJson(
+  const value = (await rustManagementJson(
     `/api/quota/pools/${encodeURIComponent(poolId)}/schedules`,
     jsonRequest("PUT", { schedules })
   )) as { schedules?: unknown[] };
@@ -2122,7 +2190,7 @@ export async function replaceRustQuotaSchedules(
 }
 
 export async function deleteRustQuotaPlan(connectionId: string): Promise<void> {
-  await rustAdminJson(`/api/quota/plans/${encodeURIComponent(connectionId)}`, {
+  await rustManagementJson(`/api/quota/plans/${encodeURIComponent(connectionId)}`, {
     method: "DELETE",
   });
 }
@@ -2329,8 +2397,19 @@ function isRustProxyHealth(value: unknown): value is RustProxyHealth {
   return typeof item.proxyId === "string" && typeof item.totalRequests === "number";
 }
 
+type ProxyManagementPath =
+  | "/api/v1/management/proxies"
+  | "/api/v1/management/proxies/assignments"
+  | "/api/v1/management/proxies/health"
+  | "/api/settings/proxies/pool";
+
+async function proxyBrowserJson(path: ProxyManagementPath, init?: RequestInit, search?: URLSearchParams) {
+  const suffix = search?.size ? "?" + search : "";
+  return readManagementJson(await rustAuthenticatedFetch(path + suffix, init));
+}
+
 export async function getRustProxyHealth(): Promise<RustProxyHealth[]> {
-  const value = (await rustAdminJson("/api/v1/management/proxies/health")) as {
+  const value = (await proxyBrowserJson("/api/v1/management/proxies/health")) as {
     items?: unknown;
   };
   if (!Array.isArray(value?.items) || !value.items.every(isRustProxyHealth)) {
@@ -2340,7 +2419,7 @@ export async function getRustProxyHealth(): Promise<RustProxyHealth[]> {
 }
 
 export async function listRustProxies(): Promise<RustProxy[]> {
-  const value = (await rustAdminJson("/api/v1/management/proxies?limit=200")) as {
+  const value = (await proxyBrowserJson("/api/v1/management/proxies", undefined, new URLSearchParams({ limit: "200" }))) as {
     items?: unknown;
   };
   if (!Array.isArray(value?.items) || !value.items.every(isRustProxy)) {
@@ -2350,13 +2429,13 @@ export async function listRustProxies(): Promise<RustProxy[]> {
 }
 
 export async function createRustProxy(input: RustProxyInput): Promise<RustProxy> {
-  const value = await rustAdminJson("/api/v1/management/proxies", jsonRequest("POST", input));
+  const value = await proxyBrowserJson("/api/v1/management/proxies", jsonRequest("POST", input));
   if (!isRustProxy(value)) throw new Error("Invalid proxy response");
   return value;
 }
 
 export async function updateRustProxy(id: string, input: RustProxyInput): Promise<RustProxy> {
-  const value = await rustAdminJson(
+  const value = await proxyBrowserJson(
     "/api/v1/management/proxies",
     jsonRequest("PATCH", { id, ...input })
   );
@@ -2365,14 +2444,13 @@ export async function updateRustProxy(id: string, input: RustProxyInput): Promis
 }
 
 export async function deleteRustProxy(id: string, force: boolean): Promise<void> {
-  await rustAdminJson(
-    `/api/v1/management/proxies?id=${encodeURIComponent(id)}${force ? "&force=1" : ""}`,
-    { method: "DELETE" }
-  );
+  const search = new URLSearchParams({ id });
+  if (force) search.set("force", "1");
+  await proxyBrowserJson("/api/v1/management/proxies", { method: "DELETE" }, search);
 }
 
 export async function listRustProxyAssignments(): Promise<RustProxyAssignment[]> {
-  const value = (await rustAdminJson("/api/v1/management/proxies/assignments?limit=200")) as {
+  const value = (await proxyBrowserJson("/api/v1/management/proxies/assignments", undefined, new URLSearchParams({ limit: "200" }))) as {
     items?: unknown;
   };
   if (!Array.isArray(value?.items)) throw new Error("Invalid proxy assignment response");
@@ -2388,7 +2466,7 @@ export async function addRustProxyPoolMember(
   scopeId: string,
   proxyId: string
 ): Promise<void> {
-  await rustAdminJson(
+  await proxyBrowserJson(
     "/api/settings/proxies/pool",
     jsonRequest("PUT", poolBody(scope, scopeId, { proxyId }))
   );
@@ -2399,7 +2477,7 @@ export async function removeRustProxyPoolMember(
   scopeId: string | null,
   proxyId: string
 ): Promise<void> {
-  await rustAdminJson("/api/settings/proxies/pool", {
+  await proxyBrowserJson("/api/settings/proxies/pool", {
     method: "DELETE",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(poolBody(scope, scopeId ?? "", { proxyId })),
@@ -2412,7 +2490,7 @@ export async function getRustProxyPoolStrategy(
 ): Promise<RustProxyStrategy> {
   const query = new URLSearchParams({ scope });
   if (scope !== "global") query.set("scopeId", scopeId);
-  const value = (await rustAdminJson(`/api/settings/proxies/pool?${query}`)) as {
+  const value = (await proxyBrowserJson("/api/settings/proxies/pool", undefined, query)) as {
     strategy?: unknown;
   };
   return typeof value?.strategy === "string"
@@ -2426,7 +2504,7 @@ export async function setRustProxyPoolStrategy(
   strategy: RustProxyStrategy,
   stickyWindowMinutes?: number
 ): Promise<void> {
-  await rustAdminJson(
+  await proxyBrowserJson(
     "/api/settings/proxies/pool",
     jsonRequest(
       "PATCH",
@@ -2497,7 +2575,7 @@ function isRustCliToken(value: unknown): value is RustCliToken {
 }
 
 export async function listRustCliTokens(): Promise<RustCliToken[]> {
-  const value = (await rustAdminJson("/api/cli/tokens")) as { tokens?: unknown };
+  const value = (await rustManagementJson("/api/cli/tokens")) as { tokens?: unknown };
   if (!Array.isArray(value?.tokens) || !value.tokens.every(isRustCliToken)) {
     throw new Error("Invalid access token response");
   }
@@ -2508,7 +2586,7 @@ export async function listRustCliTokens(): Promise<RustCliToken[]> {
 export async function createRustCliToken(
   input: RustCliTokenInput
 ): Promise<{ id: string; secret: string }> {
-  const value = (await rustAdminJson("/api/cli/tokens", jsonRequest("POST", input))) as {
+  const value = (await rustManagementJson("/api/cli/tokens", jsonRequest("POST", input))) as {
     id?: unknown;
     token?: unknown;
   };
@@ -2519,7 +2597,7 @@ export async function createRustCliToken(
 }
 
 export async function revokeRustCliToken(id: string): Promise<void> {
-  await rustAdminJson(`/api/cli/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+  await rustManagementJson(`/api/cli/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export async function issueRustClientKey(input: RustClientKeyInput): Promise<RustIssuedClientKey> {
@@ -3267,7 +3345,7 @@ function isRustRelayToken(value: unknown): value is RustRelayToken {
 }
 
 export async function listRustRelayTokens(): Promise<RustRelayToken[]> {
-  const value = await rustAdminJson("/api/relay/tokens");
+  const value = await rustManagementJson("/api/relay/tokens");
   if (!Array.isArray(value) || !value.every(isRustRelayToken)) {
     throw new Error("Invalid relay token response");
   }
@@ -3278,7 +3356,7 @@ export async function listRustRelayTokens(): Promise<RustRelayToken[]> {
 export async function createRustRelayToken(
   input: RustRelayTokenInput
 ): Promise<{ id: string; secret: string }> {
-  const value = (await rustAdminJson("/api/relay/tokens", jsonRequest("POST", input))) as {
+  const value = (await rustManagementJson("/api/relay/tokens", jsonRequest("POST", input))) as {
     id?: unknown;
     rawToken?: unknown;
   };
@@ -3289,12 +3367,12 @@ export async function createRustRelayToken(
 }
 
 export async function setRustRelayTokenEnabled(id: string, enabled: boolean): Promise<void> {
-  await rustAdminJson(
+  await rustManagementJson(
     `/api/relay/tokens/${encodeURIComponent(id)}`,
     jsonRequest("PATCH", { enabled })
   );
 }
 
 export async function deleteRustRelayToken(id: string): Promise<void> {
-  await rustAdminJson(`/api/relay/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+  await rustManagementJson(`/api/relay/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

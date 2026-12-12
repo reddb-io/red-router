@@ -18,7 +18,7 @@
 //! compression engine's store, scoped to the calling client key (or, for
 //! the instance admin, to the MCP session, as the legacy caller id falls
 //! back to the session); the proxied tools (`omniroute_route_request`,
-//! `_web_search`, `_x_search`, `_web_fetch`, `_cache_stats`, `_cache_flush`)
+//! `_web_search`, `_x_search`, `_web_fetch`, `_sync_pricing`, `_cache_stats`, `_cache_flush`)
 //! call the router's own routes in process as the caller (its credentials,
 //! else `OMNIROUTE_API_KEY`, as the legacy `omniRouteFetch`) and shape the
 //! answer like the legacy handlers; the memory tools (`omniroute_memory_*`)
@@ -157,7 +157,6 @@ pub(crate) const STDIO_PID_HEADER: &str = "x-mcp-stdio-pid";
 pub(crate) const STDIO_HEARTBEAT_MS: i64 = 5_000;
 const STDIO_STALE_MS: i64 = 3 * STDIO_HEARTBEAT_MS;
 
-const PRICING: &str = "the router has no LiteLLM pricing source; its pricing keeps the imported synced layer and the operator overrides";
 const RTK: &str = "RTK raw-output retention is not ported, so there are no samples to mine";
 const RADAR: &str = "the Radar free-model catalog is not ported";
 const NOTION: &str = "the Notion integration is not ported (no native Notion credentials)";
@@ -165,11 +164,10 @@ const OBSIDIAN: &str =
     "the Obsidian integration is not ported (no native Obsidian vault or sync settings)";
 const CORPUS: &str = "the local corpus is not ported (no native corpus directory settings)";
 /// The legacy tools not served, refused by name with the reason: the
-/// LiteLLM pricing sync, the RTK raw-output sample mining, the Radar
+/// RTK raw-output sample mining, the Radar
 /// catalog and the Notion, Obsidian and local corpus context sources (whose
 /// settings the cutover refuses).
-const UNPORTED_TOOLS: [(&str, &str); 35] = [
-    ("omniroute_sync_pricing", PRICING),
+const UNPORTED_TOOLS: [(&str, &str); 34] = [
     ("omniroute_rtk_discover", RTK),
     ("omniroute_rtk_learn", RTK),
     ("omniroute_radar_catalog", RADAR),
@@ -1027,12 +1025,11 @@ pub(crate) async fn handle_message(message: &Value, context: &ToolContext) -> Op
                 return Some(fail(id, -32602, &message));
             };
             let empty = Map::new();
-            let arguments = params
-                .and_then(|params| params.get("arguments"))
-                .and_then(Value::as_object)
-                .unwrap_or(&empty);
-            // The SDK validates the arguments before the handler runs.
-            if !(tool.validate)(arguments) {
+            let supplied = params.and_then(|params| params.get("arguments"));
+            let arguments = supplied.and_then(Value::as_object).unwrap_or(&empty);
+            // A malformed argument list must not run a mutating tool with
+            // defaults. The MCP SDK accepts an absent object, not an array.
+            if supplied.is_some_and(|value| !value.is_object()) || !(tool.validate)(arguments) {
                 return Some(reply(
                     id,
                     error_content(&format!(
@@ -1571,6 +1568,7 @@ async fn execute(name: &str, context: &ToolContext, args: &Args) -> Outcome {
         "omniroute_web_search" => web_search(context, args).await,
         "omniroute_x_search" => x_search(context, args).await,
         "omniroute_web_fetch" => web_fetch(context, args).await,
+        "omniroute_sync_pricing" => sync_pricing(context, args).await,
         "omniroute_cache_stats" => cache_stats(context).await,
         "omniroute_cache_flush" => cache_flush(context, args).await,
         "omniroute_memory_search" => memory_search(context, args).await,
@@ -2033,6 +2031,27 @@ async fn web_fetch(context: &ToolContext, args: &Args) -> Outcome {
     )
 }
 
+/// Legacy `advancedTools.ts::handleSyncPricing`. Keep the instance-admin
+/// check on the underlying route: pricing publication affects every tenant.
+/// Only the daemon chooses the LiteLLM URL and publishes a new generation.
+async fn sync_pricing(context: &ToolContext, args: &Args) -> Outcome {
+    let mut body =
+        json!({ "dryRun": args.get("dryRun").and_then(Value::as_bool).unwrap_or(false) });
+    if let Some(sources) = args.get("sources") {
+        body["sources"] = sources.clone();
+    }
+    proxied(
+        api(
+            context,
+            axum::http::Method::POST,
+            "/api/pricing/sync",
+            Some(&body),
+            UPSTREAM_TIMEOUT,
+        )
+        .await,
+    )
+}
+
 /// Legacy `handleCacheStats` over `GET /api/cache`.
 async fn cache_stats(context: &ToolContext) -> Outcome {
     let raw = match api(
@@ -2141,21 +2160,21 @@ fn memory_owner(context: &ToolContext, args: &Args) -> String {
         .unwrap_or_else(|| "mcp".to_owned())
 }
 
-/// The memory pool, or the tool error.
-async fn memory_pool(context: &ToolContext) -> Result<sqlx::AnyPool, String> {
+/// The configured memory store, or the tool error.
+fn memory_database(context: &ToolContext) -> Result<&crate::storage::Database, String> {
     let control = context
         .state
         .control_plane
         .as_ref()
         .ok_or("Management API is disabled")?;
-    control.memory_pool().await.cloned().map_err(str::to_owned)
+    control.memory_database().map_err(str::to_owned)
 }
 
 /// Legacy `omniroute_memory_search`: retrieval with the memory settings,
 /// always on, within the token budget.
 async fn memory_search(context: &ToolContext, args: &Args) -> Outcome {
     let owner = memory_owner(context, args);
-    let pool = match memory_pool(context).await {
+    let pool = match memory_database(context) {
         Ok(pool) => pool,
         Err(message) => return proxied(Err(message)),
     };
@@ -2189,7 +2208,7 @@ async fn memory_search(context: &ToolContext, args: &Args) -> Outcome {
     let Some(plan) = crate::memory::retrieval_plan(&forced, query) else {
         return proxied(Err("memory retrieval unavailable".to_owned()));
     };
-    let memories = match crate::control_plane::memories::retrieve(&pool, &owner, &plan).await {
+    let memories = match crate::control_plane::memories::retrieve(pool, &owner, &plan).await {
         Ok(memories) => memories,
         Err(message) => return proxied(Err(message.to_owned())),
     };
@@ -2220,7 +2239,7 @@ async fn memory_search(context: &ToolContext, args: &Args) -> Outcome {
 /// Legacy `omniroute_memory_add`.
 async fn memory_add(context: &ToolContext, args: &Args) -> Outcome {
     let owner = memory_owner(context, args);
-    let pool = match memory_pool(context).await {
+    let pool = match memory_database(context) {
         Ok(pool) => pool,
         Err(message) => return proxied(Err(message)),
     };
@@ -2243,7 +2262,7 @@ async fn memory_add(context: &ToolContext, args: &Args) -> Outcome {
             .unwrap_or_default(),
         expires_at: None,
     };
-    match crate::control_plane::memories::create(&pool, input).await {
+    match crate::control_plane::memories::create(pool, input).await {
         Ok(memory) => Outcome::ok(json!({
             "success": true,
             "data": {"memory": memory.view(), "message": "Memory created successfully"}
@@ -2257,7 +2276,7 @@ async fn memory_add(context: &ToolContext, args: &Args) -> Outcome {
 async fn memory_clear(context: &ToolContext, args: &Args) -> Outcome {
     use crate::control_plane::memories;
     let owner = memory_owner(context, args);
-    let pool = match memory_pool(context).await {
+    let pool = match memory_database(context) {
         Ok(pool) => pool,
         Err(message) => return proxied(Err(message)),
     };
@@ -2268,7 +2287,7 @@ async fn memory_clear(context: &ToolContext, args: &Args) -> Outcome {
         category: None,
         query: None,
     };
-    let listing = match memories::list(&pool, &filter, i64::MAX, 0).await {
+    let listing = match memories::list(pool, &filter, i64::MAX, 0).await {
         Ok(listing) => listing,
         Err(message) => return proxied(Err(message.to_owned())),
     };
@@ -2289,7 +2308,7 @@ async fn memory_clear(context: &ToolContext, args: &Args) -> Outcome {
         if !older {
             continue;
         }
-        if let Err(message) = memories::delete(&pool, &memory.id).await {
+        if let Err(message) = memories::delete(pool, &memory.id).await {
             return proxied(Err(message.to_owned()));
         }
         deleted += 1;
@@ -2341,7 +2360,7 @@ fn valid_query(args: &Args) -> bool {
         .is_some_and(|query| (1..=500).contains(&query.encode_utf16().count()))
 }
 
-static TOOLS: [Tool; 15] = [
+static TOOLS: [Tool; 16] = [
     Tool {
         name: "omniroute_ccr_store",
         description: "Store verbatim content in the caller-isolated in-memory CCR store and return a ccr:// reference plus the compatible CCR marker. Entries expire automatically and are not persisted across restarts.",
@@ -2580,6 +2599,37 @@ static TOOLS: [Tool; 15] = [
         },
     },
     Tool {
+        name: "omniroute_sync_pricing",
+        description: "Syncs pricing from the configured LiteLLM feed without overwriting operator prices. Requires instance management access. Use dryRun=true to preview without saving.",
+        scopes: &["pricing:write"],
+        source_endpoints: &["/api/pricing/sync"],
+        schema: || {
+            object_schema(
+                json!({
+                    "sources": {
+                        "type": "array", "minItems": 1,
+                        "items": {"type": "string", "enum": ["litellm"]},
+                        "description": "External pricing sources to sync from (default: ['litellm'])"
+                    },
+                    "dryRun": {
+                        "type": "boolean", "default": false,
+                        "description": "Preview prices without saving to the database"
+                    }
+                }),
+                &[],
+            )
+        },
+        validate: |args| {
+            args.keys().all(|key| matches!(key.as_str(), "sources" | "dryRun"))
+                && args.get("dryRun").is_none_or(Value::is_boolean)
+                && args.get("sources").is_none_or(|value| {
+                    value.as_array().is_some_and(|sources| {
+                        !sources.is_empty() && sources.iter().all(|source| source == "litellm")
+                    })
+                })
+        },
+    },
+    Tool {
         name: "omniroute_cache_stats",
         description: "Returns cache statistics including semantic cache hit rate, prompt cache metrics by provider, and idempotency layer stats.",
         scopes: &["read:cache"],
@@ -2702,7 +2752,7 @@ pub async fn tools(State(state): State<ProxyState>, headers: HeaderMap) -> Respo
                 "description": tool.description,
                 "scopes": tool.scopes,
                 "phase": 2,
-                "auditLevel": "basic",
+                "auditLevel": if tool.name == "omniroute_sync_pricing" { "full" } else { "basic" },
                 "sourceEndpoints": tool.source_endpoints,
             })
         })
@@ -2933,7 +2983,7 @@ pub async fn status(State(state): State<ProxyState>, headers: HeaderMap) -> Resp
                     "lastHeartbeatAt": proxy_registry::iso(peer.last_seen),
                     "version": env!("CARGO_PKG_VERSION"),
                     "transport": "stdio",
-                    "toolCount": TOOLS.len() + catalog::TOOLS.len(),
+                    "toolCount": served_tools().count(),
                     "pidAlive": peer.fresh(now),
                     "heartbeatAgeMs": (now - peer.last_seen).max(0),
                     "uptimeMs": (now - peer.started_at).max(0),
@@ -3256,12 +3306,6 @@ mod tests {
         )
         .await;
         assert_eq!(invalid["result"]["isError"], true);
-        let unported = call("omniroute_sync_pricing", json!({}), "mcp-test-key").await;
-        assert_eq!(unported["error"]["code"], -32602);
-        assert!(unported["error"]["message"]
-            .as_str()
-            .unwrap()
-            .ends_with(PRICING));
         let radar = call("omniroute_radar_catalog", json!({}), "mcp-test-key").await;
         assert!(radar["error"]["message"].as_str().unwrap().ends_with(RADAR));
         let listed = handle_message(
@@ -3274,6 +3318,44 @@ mod tests {
             listed["result"]["tools"].as_array().unwrap().len(),
             TOOLS.len() + catalog::tools().count()
         );
+    }
+
+    #[test]
+    fn mcp_sync_pricing_preserves_the_legacy_schema_and_fixed_source() {
+        let tool = served_tools()
+            .find(|tool| tool.name == "omniroute_sync_pricing")
+            .unwrap();
+        assert_eq!(tool.scopes, ["pricing:write"]);
+        assert_eq!(tool.source_endpoints, ["/api/pricing/sync"]);
+        let schema = tool.listing();
+        assert_eq!(
+            schema["inputSchema"]["properties"]["sources"]["items"]["enum"],
+            json!(["litellm"])
+        );
+        assert_eq!(
+            schema["inputSchema"]["properties"]["dryRun"]["default"],
+            false
+        );
+        for args in [
+            json!({}),
+            json!({"dryRun":true}),
+            json!({"sources":["litellm"]}),
+            json!({"sources":["litellm"], "dryRun":false}),
+        ] {
+            assert!((tool.validate)(args.as_object().unwrap()), "{args}");
+        }
+        for args in [
+            json!({"sources":"litellm"}),
+            json!({"dryRun":"yes"}),
+            json!({"dryRun":null}),
+            json!({"sources":[]}),
+            json!({"sources":[null]}),
+            json!({"sources":["litellm","https://example.invalid"]}),
+            json!({"url":"https://example.invalid"}),
+            json!({"dry_run":true}),
+        ] {
+            assert!(!(tool.validate)(args.as_object().unwrap()), "{args}");
+        }
     }
 
     #[test]

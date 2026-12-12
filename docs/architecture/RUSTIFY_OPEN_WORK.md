@@ -2,6 +2,10 @@
 
 This is the work list for anyone, human or agent, who picks up the TypeScript to Rust migration of Red Router from this checkpoint. Read [RUSTIFY_HANDOFF.md](RUSTIFY_HANDOFF.md) first for the goal, the rules and the CI; this file says what is left, in priority order, with enough detail to start an item without the history. The ledger [RUSTIFY_MIGRATION_QUEUE.md](RUSTIFY_MIGRATION_QUEUE.md) keeps the per-front detail of what is already ported.
 
+## Local follow-up, 2026-12-11
+
+The current working tree builds on `76df1761`. [This follow-up](RUSTIFY_2026-12-11.md) records the new translations, discovery, MCP and React delivery. The checkpoint below describes the earlier snapshot.
+
 ## Checkpoint
 
 - **Commit:** `main` at `2872c332` (2026-12-03). Every track pull request up to #426 is merged; no track branch holds unmerged work except the item marked in progress below.
@@ -28,12 +32,9 @@ Recurring clippy findings on this codebase, worth scanning for before the first 
 
 ## Priority 0: needed before the daemon can replace the legacy in daily use
 
-### 1. Combos served to every client protocol (in progress)
+### 1. Combos served to every client protocol
 
-- **Status:** in progress, branch `chore/track-ac-combo-clients`, based on `2872c332`.
-- **Gap:** a combo keeps the client protocol it was saved under and a client of another protocol answers 404 `Unknown model route`. Legacy combos have no protocol, and the cutover adopts every legacy combo as `openai`, so Claude Code and the Codex CLI cannot use any adopted combo.
-- **Plan in the branch:** at route compile, each conversational combo also compiles one client route per other conversational client protocol, each target rebuilt through `ProxyState::control_target` with `combo_protocols::attempt_protocol(client, account protocol)`; a target with no translation is dropped from that client route only. The rotation state (`cursor`, `last_good`, `sticky`) is shared between the combo and its client routes, with an index mapping so a dropped target does not shift positions. Every target dropped answers the legacy 404 `Combo has no executable targets`.
-- **Done when:** one combo saved as `openai` over OpenAI, Anthropic and Gemini accounts serves chat, Messages and Responses clients, whole and streamed, with fallback, a shared round-robin position, a provider pool, a nested combo, a key restricted to the combo name and an adopted legacy combo, all in integration tests.
+- **Status:** landed. The mixed_protocol_combos HTTP suite covers shared round-robin and fallback across Chat, Messages and Responses for both newly saved and imported combos.
 
 ### 2. Rehearsal with real accounts and real clients
 
@@ -55,42 +56,34 @@ Each item is independent unless noted. The translators live in `rust/red-routerd
 
 ### 4. Gemini-format client reaching other accounts
 
-- **Status:** open. Depends on nothing.
-- **Gap:** a client that speaks the Gemini API (`/v1beta/models/{model}:generateContent`, the Gemini CLI) reaches Gemini-protocol accounts only. The legacy translates it through the same hub (`open-sse/translator/`, the gemini to openai request translator and the openai to gemini response translator).
-- **What to do:** a pure module with request, whole-answer and stream translation and an oracle, as `messages_client_translation.rs` did, then a `Gemini` variant of `ClientTranslator` and the rows in `combo_protocols::translation` and `direct_provider_targets_for`. Follow pull requests #421 and #425 as the pattern.
+- **Status:** local implementation in `gemini_client_translation`, including the two URL actions, Chat request conversion, JSON and SSE output, direct providers and mixed combos. Seven legacy JSON fixtures and five SSE sequences are replayed by the isolated Rust module. The local HTTP test exercises direct and mixed-combo JSON, SSE, usage, fallback and rejection of unsupported cached content. Unsupported features such as cached content or native Google tools require a native account.
 
 ### 5. The `proxy_` tool-name prefix on requests translated to Claude
 
-- **Status:** open.
-- **Gap:** the legacy prefixes every tool name with `proxy_` on an OpenAI-format request it translates to Claude format, for every account kind, and restores the name on each `tool_use` of the answer (exact lookup in streams, case-insensitive for whole answers); the forced `tool_choice` name is left unprefixed. The native translator sends names as they are. No native code cloaks tool names for Claude OAuth accounts.
-- **What to do:** carry the name map from the request translation to the answer path in `lib.rs` (the Antigravity tool-name map added by #424 is the pattern). The `anthropic-translation` oracle already holds 48 prefixed rows under `prefixed`, not replayed yet.
+- **Status:** ported locally. The translating attempt owns the reverse tool-name map. Whole responses try exact then case-insensitive lookup. SSE uses exact lookup. Native Messages passthrough is unchanged.
 
-### 6. Left-outs of the Messages client translator
+### 6. Messages client translator
 
-- **Status:** open.
-- **Items:** the DeepSeek DSML text tool-call format (such a block reaches the client as text today); the two opt-in environment switches `OMNIROUTE_SYSTEM_INSTRUCTION_APPEND` and `OMNIROUTE_STRIP_SYSTEM_PREAMBLE`; request-side tool-name aliases (only the canonical Claude Code names are restored); the legacy stream layer's estimated usage and synthetic empty-response events; Antigravity thought signatures for a Messages client's tool history are looked up by the chat-form call ids only.
+- **Status:** local ports cover DSML, request aliases, optional system instruction and echo handling, missing usage estimates and empty stream errors. Signed tool history is scoped to the tenant and account. See the follow-up for differences and evidence.
 
 ### 7. Left-outs of the OpenAI to Anthropic translator
 
-- **Status:** open.
-- **Items:** `prepareClaudeRequest` (the cache-marker rewrite after translation); the text sanitising of `sanitizeOpenAIResponse` and `applyClientUsageBuffer`; the textual `<think>` tag parser; the `x-omniroute-thinking-marker: on` opt-in; the Vertex exception to the `ttl: "1h"` cache marker. Translated requests carry `cache_control` with `ttl: "1h"` like the legacy; if an Anthropic-compatible upstream rejects the ttl, limit it to first-party Anthropic.
+- **Status:** local ports cover cache marker placement and Vertex TTL exceptions, sanitizing Chat output, textual reasoning tags, and opt-in reasoning headers. The legacy client usage buffer is implemented for eligible translated JSON responses. Automatic promotion of textual tool instructions remains open. Usage sent to the ledger stays independent of presentation.
 
 ### 8. Left-outs of the Gemini, Antigravity and Responses paths
 
-- **Status:** open.
-- **Items:** the account-derived Antigravity session id (the translator is not given the account key, so the id is random); model limits beyond the bundled specs (the legacy also uses synced and learned limits); the legacy client usage buffer and the SSE heartbeat for a translated Responses client (the stream pump drops SSE comment events, which has no effect while the daemon sends none); Responses-protocol accounts are missing from the direct chat model listing (`direct_discovery_models` lists OpenAI, Anthropic and Antigravity accounts only).
+- **Implemented locally:** direct model discovery for translated accounts, Antigravity session derivation from the selected connection ID, and keepalive comments in translated Responses SSE. Translated JSON can also apply the client token buffer after settlement.
+- **Open:** model limits beyond bundled specifications, coverage of account identity after legacy cutover and usage display on unsupported streaming or cache paths.
 
 ### 9. Nested combos judged by the accounts they hold
 
-- **Status:** open, after item 1.
-- **Gap:** `combo_protocols::accepts_nested` decides by what a nested combo of that protocol could hold, not by what it holds. Since a Messages combo can hold every conversational account, an `openai-to-anthropic` parent can no longer flatten an `anthropic` combo that in fact holds only Anthropic accounts. Decide the nesting on the nested combo's actual targets, or drop unreachable targets as item 1 does for client routes.
+- **Status:** ported locally. Validation uses reachable leaf accounts and models, including nested provider pools. Changes to children must also satisfy their parents.
 
 ## Priority 2: providers and media
 
 ### 10. Vertex Veo video and Lyria music
 
-- **Status:** open. The Vertex credential landed (`google_service_account.rs`, `vertex.rs`).
-- **What to do:** Veo through `predictLongRunning` and `fetchPredictOperation` in `video_jobs.rs`, Lyria through `predict` in `music_media.rs`, replacing their `No credentials` answers; oracles as `video-media` and `music-media`.
+- **Status:** local port in `vertex_media.rs`, `video_jobs.rs` and `music_media.rs`. Veo submits once and polls the operation. Lyria returns the first WAV. Check the Vertex service-account HTTP fixture. Provider acceptance still needs a live run.
 
 ### 11. Codex image generation and edits
 
@@ -99,37 +92,43 @@ Each item is independent unless noted. The translators live in `rust/red-routerd
 
 ### 12. Keyless speech accounts at cutover
 
-- **Status:** open, small.
-- **Gap:** the legacy serves gTTS and Edge TTS with no connection at all; the native engines need an account, and the cutover creates none, so those requests answer `No credentials` after a cutover. Create the two keyless accounts at cutover when the legacy store used them, or always, and say which in the ledger.
+- **Status:** cutover creates disabled Edge TTS and gTTS accounts for tenants with successful legacy speech calls. Existing source or destination connections win. Inspect `providers.keyless_review` for conflicts or calls with no surviving owner. Review and enable each new connection explicitly.
 
 ### 13. Connectionless providers
 
-- **Status:** open (ledger row 1).
-- **Gap:** the legacy `enabledNoAuthProviders` setting serves providers without any connection (`NOAUTH_PROVIDERS` such as OpenCode Free and the Devin CLI bridge, `noAuth` and `anonymousFallback` registry entries such as kilocode and pollinations, keyless search endpoints), each through its own executor. The daemon serves configured connections only and the setting imports only when empty.
+- **Status:** partial (ledger row 1). Cutover supports `uncloseai` and its `unc` alias as disabled connections for the default tenant.
+- **Gap:** the legacy `enabledNoAuthProviders` setting serves providers without any connection (`NOAUTH_PROVIDERS` such as OpenCode Free and the Devin CLI bridge, `noAuth` and `anonymousFallback` registry entries such as kilocode and pollinations, keyless search endpoints), each through its own executor. Other opt-ins still require provider-specific contracts. Mixed lists containing unsupported providers fail the import.
 
 ### 14. Providers that need a pasted web-session cookie
 
 - **Status:** declared gaps, refused by name; needs a maintainer decision before any port.
 - **Items:** Adobe Firefly (upscale, edits, video), the UC persona path, Udio music, Veo AI Free.
 
-### 15. Media route details not ported
+### 15. Media route details
+
+Custom video, music and image edit routes now distinguish cooldowns (429 with Retry-After) from missing credentials. Bare video names follow the legacy registry. Resolving an ID does not imply a native transport exists.
 
 - **Status:** open, low priority.
-- **Items:** the legacy cost headers and call log on the media routes, `GET` and `OPTIONS` on them, rate-limited accounts answered as 429 on the newer media routes (image upscale does it; the custom video and edit routes do not), and custom image edits that do not require an endpoint declaration.
+- **Items:** the legacy cost headers and call log on the media routes, `GET` and `OPTIONS` on them, and custom image edits that do not require an endpoint declaration.
+
+### Request compression and quota model discovery
+
+- The Rust settings API, dashboard and cutover support `comboOverrides`, `autoTriggerTokens`, `autoTriggerMode` and `proactiveConfig.thresholdRatio`. The default token trigger is disabled and the default proactive ratio is 0.7. The accepted ratio is 0.1 through 0.99. Unsupported custom pipelines, active named profiles and adaptive modes still block import.
+- Instance administrators can call `GET /api/quota/keys/{id}/models` or use **View models** in the saved pool details. Only virtual models of the saved key are listed, using the same authorized listing as `/v1/models`.
 
 ## Priority 3: other fronts, from the ledger and not yet re-verified
 
 These come from ledger sentences that say "not ported" or "open". Item 3 has to confirm each before work starts, because some are stale.
 
-- **Row 2 (models and parameters):** the operator `thresholdRatio` of proactive compression; the combo `effort_tiers` listing and effort-variant rows; the cross-proxy dialect normalization.
+- **Row 2 (models and parameters):** the combo `effort_tiers` listing and effort-variant rows; the cross-proxy dialect normalization.
 - **Row 5 (cutover):** the retry for round-robin combos and the `failoverBeforeRetry` opt-in (refused at adoption); spend recorded by the legacy before the cutover is not carried into the native ledger, so day and week spend limits restart.
 - **Row 6 (organizations):** the `/api/tenant/routing` portal; tenant MFA is absent by design in favour of OIDC, with `auth_mfa` rows refusing the cutover.
 - **Row 7 (resilience):** the text-based quota cooldowns and the configured error rule table are ported and oracle-pinned but not wired, partly by maintainer decision (see the handoff's decisions); the Claude quota-scope cache.
 - **Rows 8 and 12 (dashboard and playground):** navigation, onboarding, the remaining settings pages, the playground controls and the provider-scoped `/v1/providers/{provider}/images/generations`, `/limits` and `/voices` routes.
 - **Row 9 (analytics):** the OTLP span exporter; the provider, model, key and account rows beyond the breakdown endpoint.
-- **Row 10 (webhooks, quotas, proxies):** `GET /api/quota/keys/{id}/models`, the soft-policy deprioritization of a combo step, the gate on Fusion panel members and embeddings, the `OMNIROUTE_LOG_EXPORT_CRON` override.
-- **Row 13 (cache and compression):** the per-key `cache_default_mode` bypass, the compression auto-trigger, compression combos and assignments, the local SLM tier.
-- **Row 14 (MCP, skills, memory):** management MCP tools refused by name (`sync_pricing`, the two RTK tools, `radar_catalog`, the Notion, Obsidian and local corpus families; the pool tools are absent by design); the builtin skill handlers and their docker sandbox; the skills.sh and GitHub collector installers; the agent-skills REST routes; the routing-decision log of smart routing.
+- **Row 10 (webhooks, quotas, proxies):** the soft-policy deprioritization of a combo step, the gate on Fusion panel members and embeddings, the `OMNIROUTE_LOG_EXPORT_CRON` override.
+- **Row 13 (cache and compression):** the per-key `cache_default_mode` bypass, custom compression pipelines and profile assignments, the local SLM tier.
+- **Row 14 (MCP, skills, memory):** management MCP tools refused by name (the two RTK tools, `radar_catalog`, the Notion, Obsidian and local corpus families; the pool tools are absent by design); the builtin skill handlers and their docker sandbox; the skills.sh and GitHub collector installers; the agent-skills REST routes; the routing-decision log of smart routing.
 - **Row 15 (agents and bridges):** the capacity adapter; the audio-track speech-to-text of the video bridge has no legacy caller and is absent by decision.
 
 ## Out of scope by maintainer decision

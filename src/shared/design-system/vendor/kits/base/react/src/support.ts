@@ -1,0 +1,28 @@
+// Canonical non-component Extension Seams used by the directional Kits.
+export { warnDeprecated } from "../../src/deprecation";
+export { warnA11y } from "../../src/core/a11y";
+export { typeRoleMerge } from "../../src/type-roles";
+export { SCHEMA_ORG, absoluteUrl, isAbsoluteUrl, jsonLdScript, serializeJsonLd, breadcrumbList, type JsonLdDocument, type JsonLdNode } from "../../src/structured-data";
+export { card, type CardPadding, type CardVariant } from "../../src/card.variants";
+export type { StackGap } from "../../src/stack.variants";
+export { list } from "../../src/list.variants";
+export { gridList, type GridListColumn } from "../../src/grid-list.variants";
+export { mediaObject } from "../../src/media-object.variants";
+export { formatPercent, normalizeRange } from "../../src/progress.behavior";
+export type { ButtonVariant } from "../../src/button.variants";
+export { quietControl } from "../../src/quiet-control.variants";
+export type { ComboboxOption } from "../../src/combobox.variants";
+export { dropdownMenu, type DropdownMenuSize } from "../../src/dropdown-menu.variants";
+export { dropdownMenuGroups, dropdownMenuItems } from "../../src/core/dropdown-menu";
+export type { DropdownMenuEntry, DropdownMenuItem } from "./DropdownMenu";
+export type { NavigationMenuOrientation, NavigationMenuSize } from "../../src/navigation-menu.variants";
+export type { NavigationMenuEntry, NavigationMenuLink } from "../../src/navigation-menu.behavior";
+export { popover } from "../../src/popover.variants";
+export type { SectionHeadingLevel, SectionHeadingSize } from "../../src/section-heading.variants";
+export type { HeadingLevel } from "../../src/heading.variants";
+export type { ToggleGroupSize } from "../../src/toggle-group.variants";
+export type { TabsSize } from "../../src/tabs.variants";
+export { NAVBAR_ALIGNMENTS, NAVBAR_COLLAPSE, type NavbarCollapse, type NavbarAlign, type NavbarLink } from "../../src/core/navbar";
+export { useNavigation } from "./NavigationScope";
+export { useValue as useControllableValue, useNativeFormReset } from "./state";
+export { usePortalAppearance } from "./state";

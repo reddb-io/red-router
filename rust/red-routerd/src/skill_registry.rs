@@ -27,14 +27,16 @@
 //! skills.sh and GitHub collector installers (they fetch from the network)
 //! and running a skill from the executions route.
 use super::*;
+use crate::storage::Database;
+use crate::usage_store::UsageRow;
 use serde_json::{Map, Value};
-use sqlx::any::AnyRow;
-use sqlx::AnyPool;
 
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_skills (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, api_key_id TEXT NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL, description TEXT, schema TEXT NOT NULL, handler TEXT NOT NULL, enabled BIGINT NOT NULL, mode TEXT NOT NULL, source_provider TEXT, tags TEXT NOT NULL, install_count BIGINT NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)";
+pub(crate) const CREATE_PORTABLE: &str = "CREATE TABLE IF NOT EXISTS redrouter_skills (id TEXT PRIMARY KEY, api_key_id TEXT NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL, description TEXT, schema TEXT NOT NULL, handler TEXT NOT NULL, enabled BIGINT NOT NULL, mode TEXT NOT NULL, source_provider TEXT, tags TEXT NOT NULL, install_count BIGINT NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)";
 pub(crate) const CREATE_KEY_INDEX: &str =
     "CREATE INDEX IF NOT EXISTS redrouter_skills_key ON redrouter_skills (api_key_id, name)";
 pub(crate) const CREATE_EXECUTIONS: &str = "CREATE TABLE IF NOT EXISTS redrouter_skill_executions (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, skill_id TEXT NOT NULL, api_key_id TEXT NOT NULL, session_id TEXT, input TEXT NOT NULL, output TEXT, status TEXT NOT NULL, error_message TEXT, duration_ms BIGINT, created_at TEXT NOT NULL)";
+pub(crate) const CREATE_EXECUTIONS_PORTABLE: &str = "CREATE TABLE IF NOT EXISTS redrouter_skill_executions (id TEXT PRIMARY KEY, skill_id TEXT NOT NULL, api_key_id TEXT NOT NULL, session_id TEXT, input TEXT NOT NULL, output TEXT, status TEXT NOT NULL, error_message TEXT, duration_ms BIGINT, created_at TEXT NOT NULL)";
 pub(crate) const CREATE_EXECUTIONS_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_skill_executions_key ON redrouter_skill_executions (api_key_id, created_at)";
 
 const SELECT: &str = "SELECT id, api_key_id, name, version, description, schema, handler, enabled, mode, source_provider, tags, install_count, created_at, updated_at FROM redrouter_skills";
@@ -100,29 +102,29 @@ pub(crate) fn parse_tags(raw: Option<&str>) -> Vec<String> {
     }
 }
 
-fn read_row(row: &AnyRow) -> Result<Skill, &'static str> {
+fn read_row(row: &UsageRow) -> Result<Skill, &'static str> {
     let invalid = |_| "cannot read skill";
-    let schema: String = row.try_get("schema").map_err(invalid)?;
-    let mode: String = row.try_get("mode").map_err(invalid)?;
-    let source: Option<String> = row.try_get("source_provider").map_err(invalid)?;
-    let tags: Option<String> = row.try_get("tags").map_err(invalid)?;
-    let description: Option<String> = row.try_get("description").map_err(invalid)?;
-    let enabled: i64 = row.try_get("enabled").map_err(invalid)?;
+    let schema: String = row.get("schema").map_err(invalid)?;
+    let mode: String = row.get("mode").map_err(invalid)?;
+    let source: Option<String> = row.get("source_provider").map_err(invalid)?;
+    let tags: Option<String> = row.get("tags").map_err(invalid)?;
+    let description: Option<String> = row.get("description").map_err(invalid)?;
+    let enabled: i64 = row.get("enabled").map_err(invalid)?;
     Ok(Skill {
-        id: row.try_get("id").map_err(invalid)?,
-        api_key_id: row.try_get("api_key_id").map_err(invalid)?,
-        name: row.try_get("name").map_err(invalid)?,
-        version: row.try_get("version").map_err(invalid)?,
+        id: row.get("id").map_err(invalid)?,
+        api_key_id: row.get("api_key_id").map_err(invalid)?,
+        name: row.get("name").map_err(invalid)?,
+        version: row.get("version").map_err(invalid)?,
         description: description.unwrap_or_default(),
         schema: serde_json::from_str(&schema).map_err(|_| "cannot read skill")?,
-        handler: row.try_get("handler").map_err(invalid)?,
+        handler: row.get("handler").map_err(invalid)?,
         enabled: enabled == 1,
         mode: crate::skills::stored_mode(&mode),
         source_provider: crate::skills::stored_source(source.as_deref()),
         tags: parse_tags(tags.as_deref()),
-        install_count: row.try_get("install_count").map_err(invalid)?,
-        created_at: row.try_get("created_at").map_err(invalid)?,
-        updated_at: row.try_get("updated_at").map_err(invalid)?,
+        install_count: row.get("install_count").map_err(invalid)?,
+        created_at: row.get("created_at").map_err(invalid)?,
+        updated_at: row.get("updated_at").map_err(invalid)?,
     })
 }
 
@@ -157,7 +159,7 @@ pub(crate) struct NewSkill {
 }
 
 /// Legacy `register`: a new row, whatever skills already share the name.
-pub(crate) async fn register(pool: &AnyPool, input: NewSkill) -> Result<Skill, &'static str> {
+pub(crate) async fn register(pool: &Database, input: NewSkill) -> Result<Skill, &'static str> {
     let now = now_iso()?;
     let skill = Skill {
         id: random_uuid_v4().map_err(|_| "cannot generate a skill id")?,
@@ -180,8 +182,8 @@ pub(crate) async fn register(pool: &AnyPool, input: NewSkill) -> Result<Skill, &
 }
 
 /// Write one skill row as it is.
-pub(crate) async fn insert(pool: &AnyPool, skill: &Skill) -> Result<(), &'static str> {
-    sqlx::query("INSERT INTO redrouter_skills (id, api_key_id, name, version, description, schema, handler, enabled, mode, source_provider, tags, install_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+pub(crate) async fn insert(pool: &Database, skill: &Skill) -> Result<(), &'static str> {
+    UsageQuery::dashboard("INSERT INTO redrouter_skills (id, api_key_id, name, version, description, schema, handler, enabled, mode, source_provider, tags, install_count, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)")
         .bind(&skill.id)
         .bind(&skill.api_key_id)
         .bind(&skill.name)
@@ -196,16 +198,21 @@ pub(crate) async fn insert(pool: &AnyPool, skill: &Skill) -> Result<(), &'static
         .bind(skill.install_count)
         .bind(&skill.created_at)
         .bind(&skill.updated_at)
-        .execute(pool)
+        .execute(&mut UsageSession::read(pool).await?)
         .await
         .map(|_| ())
         .map_err(|_| "cannot write skill")
 }
 
 /// Every skill, in registration order (legacy `list()` without a key).
-pub(crate) async fn list_all(pool: &AnyPool) -> Result<Vec<Skill>, &'static str> {
-    let rows = sqlx::query(&format!("{SELECT} ORDER BY seq"))
-        .fetch_all(pool)
+pub(crate) async fn list_all(pool: &Database) -> Result<Vec<Skill>, &'static str> {
+    let order = if UsageDialect::of(pool)? == UsageDialect::Sqlite {
+        "seq"
+    } else {
+        "created_at, id"
+    };
+    let rows = UsageQuery::dashboard(format!("{SELECT} ORDER BY {order}"))
+        .fetch_all(&mut UsageSession::read(pool).await?)
         .await
         .map_err(|_| "cannot read skills")?;
     rows.iter().map(read_row).collect()
@@ -213,25 +220,27 @@ pub(crate) async fn list_all(pool: &AnyPool) -> Result<Vec<Skill>, &'static str>
 
 /// Legacy `updateSkill` with the enabled and mode columns kept in step;
 /// `false` when no skill has the id.
-pub(crate) async fn set_mode(pool: &AnyPool, id: &str, mode: &str) -> Result<bool, &'static str> {
-    sqlx::query("UPDATE redrouter_skills SET enabled = ?, mode = ?, updated_at = ? WHERE id = ?")
-        .bind(i64::from(mode != "off"))
-        .bind(mode)
-        .bind(now_iso()?)
-        .bind(id)
-        .execute(pool)
-        .await
-        .map(|result| result.rows_affected() > 0)
-        .map_err(|_| "cannot write skill")
+pub(crate) async fn set_mode(pool: &Database, id: &str, mode: &str) -> Result<bool, &'static str> {
+    UsageQuery::dashboard(
+        "UPDATE redrouter_skills SET enabled = $1, mode = $2, updated_at = $3 WHERE id = $4",
+    )
+    .bind(i64::from(mode != "off"))
+    .bind(mode)
+    .bind(now_iso()?)
+    .bind(id)
+    .execute(&mut UsageSession::read(pool).await?)
+    .await
+    .map(|result| result > 0)
+    .map_err(|_| "cannot write skill")
 }
 
 /// Legacy `unregisterById`.
-pub(crate) async fn delete(pool: &AnyPool, id: &str) -> Result<bool, &'static str> {
-    sqlx::query("DELETE FROM redrouter_skills WHERE id = ?")
+pub(crate) async fn delete(pool: &Database, id: &str) -> Result<bool, &'static str> {
+    UsageQuery::dashboard("DELETE FROM redrouter_skills WHERE id = $1")
         .bind(id)
-        .execute(pool)
+        .execute(&mut UsageSession::read(pool).await?)
         .await
-        .map(|result| result.rows_affected() > 0)
+        .map(|result| result > 0)
         .map_err(|_| "cannot delete skill")
 }
 
@@ -271,34 +280,45 @@ impl Execution {
 
 /// Legacy `listExecutions` and `countExecutions`: newest first.
 async fn list_executions(
-    pool: &AnyPool,
+    pool: &Database,
     api_key_id: Option<&str>,
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<Execution>, i64), &'static str> {
     let filter = if api_key_id.is_some() {
-        " WHERE api_key_id = ?"
+        " WHERE api_key_id = $1"
     } else {
         ""
     };
-    let count_sql = format!("SELECT COUNT(*) FROM redrouter_skill_executions{filter}");
-    let mut count = sqlx::query_scalar::<_, i64>(&count_sql);
+    let count_sql = format!("SELECT COUNT(*) AS total FROM redrouter_skill_executions{filter}");
+    let mut count = UsageQuery::dashboard(count_sql);
     if let Some(key) = api_key_id {
         count = count.bind(key);
     }
     let total = count
-        .fetch_one(pool)
+        .fetch_one(&mut UsageSession::read(pool).await?)
         .await
-        .map_err(|_| "cannot read skill executions")?;
-    let page_sql = format!("SELECT id, skill_id, api_key_id, session_id, input, output, status, error_message, duration_ms, created_at FROM redrouter_skill_executions{filter} ORDER BY created_at DESC, seq DESC LIMIT ? OFFSET ?");
-    let mut page = sqlx::query(&page_sql);
+        .map_err(|_| "cannot read skill executions")?
+        .get("total")?;
+    let order = if UsageDialect::of(pool)? == UsageDialect::Sqlite {
+        "seq"
+    } else {
+        "id"
+    };
+    let pagination = if api_key_id.is_some() {
+        "LIMIT $2 OFFSET $3"
+    } else {
+        "LIMIT $1 OFFSET $2"
+    };
+    let page_sql = format!("SELECT id, skill_id, api_key_id, session_id, input, output, status, error_message, duration_ms, created_at FROM redrouter_skill_executions{filter} ORDER BY created_at DESC, {order} DESC {pagination}");
+    let mut page = UsageQuery::dashboard(page_sql);
     if let Some(key) = api_key_id {
         page = page.bind(key);
     }
     let rows = page
         .bind(limit)
         .bind(offset)
-        .fetch_all(pool)
+        .fetch_all(&mut UsageSession::read(pool).await?)
         .await
         .map_err(|_| "cannot read skill executions")?;
     let invalid = |_| "cannot read skill executions";
@@ -306,16 +326,16 @@ async fn list_executions(
         .iter()
         .map(|row| {
             Ok(Execution {
-                id: row.try_get("id").map_err(invalid)?,
-                skill_id: row.try_get("skill_id").map_err(invalid)?,
-                api_key_id: row.try_get("api_key_id").map_err(invalid)?,
-                session_id: row.try_get("session_id").map_err(invalid)?,
-                input: row.try_get("input").map_err(invalid)?,
-                output: row.try_get("output").map_err(invalid)?,
-                status: row.try_get("status").map_err(invalid)?,
-                error_message: row.try_get("error_message").map_err(invalid)?,
-                duration_ms: row.try_get("duration_ms").map_err(invalid)?,
-                created_at: row.try_get("created_at").map_err(invalid)?,
+                id: row.get("id").map_err(invalid)?,
+                skill_id: row.get("skill_id").map_err(invalid)?,
+                api_key_id: row.get("api_key_id").map_err(invalid)?,
+                session_id: row.get("session_id").map_err(invalid)?,
+                input: row.get("input").map_err(invalid)?,
+                output: row.get("output").map_err(invalid)?,
+                status: row.get("status").map_err(invalid)?,
+                error_message: row.get("error_message").map_err(invalid)?,
+                duration_ms: row.get("duration_ms").map_err(invalid)?,
+                created_at: row.get("created_at").map_err(invalid)?,
             })
         })
         .collect::<Result<Vec<_>, &'static str>>()?;
@@ -323,15 +343,10 @@ async fn list_executions(
 }
 
 impl ControlPlane {
-    pub(crate) async fn skill_pool(&self) -> Result<&AnyPool, &'static str> {
-        // Like the request log, skills live on the SQLite store.
-        if self.0.native_usage.read().await.is_none() {
-            return Err("skill storage unavailable");
-        }
-        self.0
-            .database
-            .sql_pool()
-            .ok_or("skill storage unavailable")
+    pub(crate) async fn skill_pool(&self) -> Result<&Database, &'static str> {
+        let db = self.0.database.as_ref();
+        UsageDialect::of(db).map_err(|_| "skill storage unavailable")?;
+        Ok(db)
     }
 
     /// The `skills` setting.
@@ -455,7 +470,7 @@ async fn run_builtin(
 /// `Handler not found` error. The answer is the run's projected output,
 /// else its error.
 async fn execute(
-    pool: &AnyPool,
+    pool: &Database,
     skill: &Skill,
     identifier: &str,
     (api_key_id, session_id): (&str, &str),
@@ -495,7 +510,7 @@ pub(crate) struct Run {
 /// recorded in `redrouter_skill_executions`; a handler that is not a ported
 /// builtin is the legacy `Handler not found` error (recorded, then thrown).
 pub(crate) async fn record_run(
-    pool: &AnyPool,
+    pool: &Database,
     skill: &Skill,
     (api_key_id, session_id): (&str, &str),
     caller: Option<crate::skill_builtins::Caller<'_>>,
@@ -505,14 +520,14 @@ pub(crate) async fn record_run(
     let (Ok(id), Ok(created_at)) = (random_uuid_v4(), now_iso()) else {
         return Err("Skill execution failed".to_owned());
     };
-    let recorded = sqlx::query("INSERT INTO redrouter_skill_executions (id, skill_id, api_key_id, session_id, input, status, created_at) VALUES (?, ?, ?, ?, ?, 'running', ?)")
+    let recorded = UsageQuery::dashboard("INSERT INTO redrouter_skill_executions (id, skill_id, api_key_id, session_id, input, status, created_at) VALUES ($1, $2, $3, $4, $5, 'running', $6)")
         .bind(&id)
         .bind(&skill.id)
         .bind(api_key_id)
         .bind((!session_id.is_empty()).then_some(session_id))
         .bind(input.to_string())
         .bind(&created_at)
-        .execute(pool)
+        .execute(&mut UsageSession::read(pool).await?)
         .await;
     if recorded.is_err() {
         return Err("Skill execution failed".to_owned());
@@ -520,23 +535,23 @@ pub(crate) async fn record_run(
     let Some(run) = run_builtin(&skill.handler, api_key_id, caller, input).await else {
         let error = safe_error(&format!("Handler not found: {}", skill.handler));
         let duration = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
-        let _ = sqlx::query("UPDATE redrouter_skill_executions SET status = 'error', error_message = ?, duration_ms = ? WHERE id = ?")
+        let _ = UsageQuery::dashboard("UPDATE redrouter_skill_executions SET status = 'error', error_message = $1, duration_ms = $2 WHERE id = $3")
             .bind(&error)
             .bind(duration)
             .bind(&id)
-            .execute(pool)
+            .execute(&mut UsageSession::read(pool).await?)
             .await;
         return Err(error);
     };
     let duration = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
-    let _ = sqlx::query("UPDATE redrouter_skill_executions SET output = ?, status = ?, error_message = ?, duration_ms = ? WHERE id = ?")
+    UsageQuery::dashboard("UPDATE redrouter_skill_executions SET output = $1, status = $2, error_message = $3, duration_ms = $4 WHERE id = $5")
         .bind(run.output.as_ref().map(Value::to_string))
         .bind(run.status)
         .bind(run.error.as_deref())
         .bind(duration)
         .bind(&id)
-        .execute(pool)
-        .await;
+        .execute(&mut UsageSession::read(pool).await?)
+        .await.map_err(|_| "Skill execution failed".to_owned())?;
     Ok(Run {
         id,
         skill_id: skill.id.clone(),
@@ -550,26 +565,26 @@ pub(crate) async fn record_run(
 /// Legacy `setEnabledById`: switches the owner's skill only (mode `on` or
 /// `off`, enabled in step); `false` when the owner has no skill with the id.
 pub(crate) async fn set_owned_enabled(
-    pool: &AnyPool,
+    pool: &Database,
     id: &str,
     api_key_id: &str,
     enabled: bool,
 ) -> Result<bool, &'static str> {
-    sqlx::query("UPDATE redrouter_skills SET enabled = ?, mode = ?, updated_at = ? WHERE id = ? AND api_key_id = ?")
+    UsageQuery::dashboard("UPDATE redrouter_skills SET enabled = $1, mode = $2, updated_at = $3 WHERE id = $4 AND api_key_id = $5")
         .bind(i64::from(enabled))
         .bind(if enabled { "on" } else { "off" })
         .bind(now_iso()?)
         .bind(id)
         .bind(api_key_id)
-        .execute(pool)
+        .execute(&mut UsageSession::read(pool).await?)
         .await
-        .map(|result| result.rows_affected() > 0)
+        .map(|result| result > 0)
         .map_err(|_| "cannot write skill")
 }
 
 /// Legacy `listExecutions(apiKeyId, limit)` of the MCP tool: newest first.
 pub(crate) async fn recent_executions(
-    pool: &AnyPool,
+    pool: &Database,
     api_key_id: Option<&str>,
     limit: i64,
 ) -> Result<Vec<Execution>, &'static str> {
@@ -608,7 +623,7 @@ impl ControlPlane {
     ) -> Value {
         match tool {
             ServerTool::Memory(name) => {
-                let result = match self.memory_pool().await {
+                let result = match self.memory_database() {
                     Ok(pool) => {
                         let settings = self.memory_settings().await;
                         let context = crate::memory_tools::Context {
@@ -750,7 +765,7 @@ impl ControlPlane {
     ) -> Result<Value, String> {
         if let Some(tool) = crate::memory_tools::tool_for(&call.name).filter(|_| tools.memory_tools)
         {
-            let pool = self.memory_pool().await?;
+            let pool = self.memory_database()?;
             let settings = self.memory_settings().await;
             let context = crate::memory_tools::Context {
                 state: Some(state),
@@ -789,10 +804,9 @@ impl ControlPlane {
     ) -> Result<Vec<crate::tool_loop::Executed>, crate::tool_loop::ExecutionError> {
         use crate::tool_fence::{Claim, Finished};
         use crate::tool_loop::{Executed, ExecutionError};
-        let pool = self
-            .skill_pool()
-            .await
-            .map_err(|_| ExecutionError::Unknown)?;
+        // The execution fence has its own SQL-only tables. A backend
+        // without a fence must not run a tool without replay protection.
+        let pool = self.0.database.sql_pool().ok_or(ExecutionError::Unknown)?;
         let replay = |call: &crate::tool_loop::ToolCall, finished: Finished| {
             if finished.success {
                 Ok(Executed {

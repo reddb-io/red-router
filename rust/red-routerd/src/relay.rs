@@ -28,37 +28,37 @@
 //! logged when its body ends, fails or is dropped (legacy
 //! `finalizeReadableStream`), not when its head arrives.
 use super::*;
+use crate::usage_store::UsageRow;
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
 
-pub(crate) const CREATE_TOKENS: &str = "CREATE TABLE IF NOT EXISTS redrouter_relay_tokens (id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, token_prefix TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', combo_id TEXT, allowed_models TEXT NOT NULL DEFAULT '[]', max_tokens_per_request INTEGER NOT NULL DEFAULT 128000, max_requests_per_minute INTEGER NOT NULL DEFAULT 60, max_requests_per_day INTEGER NOT NULL DEFAULT 10000, max_cost_per_day REAL NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, expires_at INTEGER, last_used_at INTEGER, metadata TEXT NOT NULL DEFAULT '{}', client_key_id TEXT NOT NULL)";
-pub(crate) const CREATE_RATE_LIMITS: &str = "CREATE TABLE IF NOT EXISTS redrouter_relay_rate_limits (token_id TEXT NOT NULL, window_start INTEGER NOT NULL, request_count INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, PRIMARY KEY (token_id, window_start))";
-pub(crate) const CREATE_LOGS: &str = "CREATE TABLE IF NOT EXISTS redrouter_relay_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, token_id TEXT NOT NULL, request_id TEXT, model TEXT, prompt_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, status TEXT NOT NULL, status_code INTEGER NOT NULL, latency_ms INTEGER NOT NULL, client_ip TEXT, user_agent TEXT, created_at INTEGER NOT NULL)";
+pub(crate) const CREATE_TOKENS: &str = "CREATE TABLE IF NOT EXISTS redrouter_relay_tokens (id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, token_prefix TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', combo_id TEXT, allowed_models TEXT NOT NULL DEFAULT '[]', max_tokens_per_request BIGINT NOT NULL DEFAULT 128000, max_requests_per_minute BIGINT NOT NULL DEFAULT 60, max_requests_per_day BIGINT NOT NULL DEFAULT 10000, max_cost_per_day REAL NOT NULL DEFAULT 0, enabled BIGINT NOT NULL DEFAULT 1, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, expires_at BIGINT, last_used_at BIGINT, metadata TEXT NOT NULL DEFAULT '{}', client_key_id TEXT NOT NULL)";
+pub(crate) const CREATE_RATE_LIMITS: &str = "CREATE TABLE IF NOT EXISTS redrouter_relay_rate_limits (token_id TEXT NOT NULL, window_start BIGINT NOT NULL, request_count BIGINT NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, PRIMARY KEY (token_id, window_start))";
+pub(crate) const CREATE_LOGS: &str = "CREATE TABLE IF NOT EXISTS redrouter_relay_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, token_id TEXT NOT NULL, request_id TEXT, model TEXT, prompt_tokens BIGINT NOT NULL DEFAULT 0, completion_tokens BIGINT NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, status TEXT NOT NULL, status_code BIGINT NOT NULL, latency_ms BIGINT NOT NULL, client_ip TEXT, user_agent TEXT, created_at BIGINT NOT NULL)";
 pub(crate) const CREATE_LOGS_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_relay_logs_token ON redrouter_relay_logs (token_id, created_at)";
+
+pub(crate) const CREATE_REMOTE_LOGS: &str = "CREATE TABLE IF NOT EXISTS redrouter_relay_logs (id BIGINT NOT NULL, token_id TEXT NOT NULL, request_id TEXT, model TEXT, prompt_tokens BIGINT NOT NULL DEFAULT 0, completion_tokens BIGINT NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, status TEXT NOT NULL, status_code BIGINT NOT NULL, latency_ms BIGINT NOT NULL, client_ip TEXT, user_agent TEXT, created_at BIGINT NOT NULL, PRIMARY KEY (token_id, id))";
+pub(crate) const PORTABLE_SCHEMA: &[&str] = &[
+    CREATE_TOKENS,
+    CREATE_RATE_LIMITS,
+    CREATE_REMOTE_LOGS,
+    CREATE_LOGS_INDEX,
+];
+
+// RedDB uses unique indexes for these two compound keys.
+pub(crate) const REDDB_SCHEMA: &[&str] = &[
+    CREATE_TOKENS,
+    "CREATE TABLE IF NOT EXISTS redrouter_relay_rate_limits (token_id TEXT NOT NULL, window_start BIGINT NOT NULL, request_count BIGINT NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS redrouter_relay_rate_unique ON redrouter_relay_rate_limits (token_id, window_start)",
+    "CREATE TABLE IF NOT EXISTS redrouter_relay_logs (id BIGINT NOT NULL, token_id TEXT NOT NULL, request_id TEXT, model TEXT, prompt_tokens BIGINT NOT NULL DEFAULT 0, completion_tokens BIGINT NOT NULL DEFAULT 0, cost REAL NOT NULL DEFAULT 0, status TEXT NOT NULL, status_code BIGINT NOT NULL, latency_ms BIGINT NOT NULL, client_ip TEXT, user_agent TEXT, created_at BIGINT NOT NULL)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS redrouter_relay_log_unique ON redrouter_relay_logs (token_id, id)",
+    CREATE_LOGS_INDEX,
+];
 
 const TOKEN_COLUMNS: &str = "id, name, token_prefix, description, combo_id, allowed_models, max_tokens_per_request, max_requests_per_minute, max_requests_per_day, max_cost_per_day, enabled, created_at, updated_at, expires_at, last_used_at, client_key_id";
 const STORAGE_UNAVAILABLE: &str = "relay token storage unavailable";
 const FALLBACK_PATH: &str = "/api/v1/relay/chat/completions";
 const MAX_BODY: usize = 16 * 1024 * 1024;
-
-type TokenRow = (
-    String,
-    String,
-    String,
-    String,
-    Option<String>,
-    String,
-    i64,
-    i64,
-    i64,
-    f64,
-    i64,
-    i64,
-    i64,
-    Option<i64>,
-    Option<i64>,
-    String,
-);
 
 /// One relay token, without its hash.
 #[derive(Clone, Debug)]
@@ -82,25 +82,25 @@ pub(crate) struct RelayToken {
 }
 
 impl RelayToken {
-    fn from_row(row: TokenRow) -> Self {
-        Self {
-            id: row.0,
-            name: row.1,
-            token_prefix: row.2,
-            description: row.3,
-            combo_id: row.4,
-            allowed_models: row.5,
-            max_tokens_per_request: row.6,
-            max_requests_per_minute: row.7,
-            max_requests_per_day: row.8,
-            max_cost_per_day: row.9,
-            enabled: row.10 == 1,
-            created_at: row.11,
-            updated_at: row.12,
-            expires_at: row.13,
-            last_used_at: row.14,
-            client_key_id: row.15,
-        }
+    fn from_row(row: UsageRow) -> Result<Self, &'static str> {
+        Ok(Self {
+            id: row.get("id")?,
+            name: row.get("name")?,
+            token_prefix: row.get("token_prefix")?,
+            description: row.get("description")?,
+            combo_id: row.get("combo_id")?,
+            allowed_models: row.get("allowed_models")?,
+            max_tokens_per_request: row.get("max_tokens_per_request")?,
+            max_requests_per_minute: row.get("max_requests_per_minute")?,
+            max_requests_per_day: row.get("max_requests_per_day")?,
+            max_cost_per_day: row.get("max_cost_per_day")?,
+            enabled: row.get::<i64>("enabled")? == 1,
+            created_at: row.get("created_at")?,
+            updated_at: row.get("updated_at")?,
+            expires_at: row.get("expires_at")?,
+            last_used_at: row.get("last_used_at")?,
+            client_key_id: row.get("client_key_id")?,
+        })
     }
 
     /// The legacy camelCase token view.
@@ -272,40 +272,36 @@ fn parse_input(body: &Value, create: bool) -> Result<TokenInput, &'static str> {
 }
 
 impl ControlPlane {
-    fn relay_pool(&self) -> Result<&sqlx::AnyPool, &'static str> {
-        self.0.database.sql_pool().ok_or(STORAGE_UNAVAILABLE)
-    }
-
     async fn relay_tokens(&self) -> Result<Vec<RelayToken>, &'static str> {
-        sqlx::query_as::<_, TokenRow>(&format!(
+        UsageQuery::dashboard(format!(
             "SELECT {TOKEN_COLUMNS} FROM redrouter_relay_tokens ORDER BY created_at DESC, id ASC"
         ))
-        .fetch_all(self.relay_pool()?)
+        .fetch_all(&mut UsageSession::read(&self.0.database).await?)
         .await
-        .map(|rows| rows.into_iter().map(RelayToken::from_row).collect())
+        .and_then(|rows| rows.into_iter().map(RelayToken::from_row).collect())
         .map_err(|_| STORAGE_UNAVAILABLE)
     }
 
     async fn relay_token(&self, id: &str) -> Result<Option<RelayToken>, &'static str> {
-        sqlx::query_as::<_, TokenRow>(&format!(
+        UsageQuery::dashboard(format!(
             "SELECT {TOKEN_COLUMNS} FROM redrouter_relay_tokens WHERE id = $1"
         ))
         .bind(id)
-        .fetch_optional(self.relay_pool()?)
+        .fetch_optional(&mut UsageSession::read(&self.0.database).await?)
         .await
-        .map(|row| row.map(RelayToken::from_row))
+        .and_then(|row| row.map(RelayToken::from_row).transpose())
         .map_err(|_| STORAGE_UNAVAILABLE)
     }
 
     /// Legacy `getRelayTokenByHash`: enabled tokens only.
     async fn relay_token_by_hash(&self, hash: &str) -> Result<Option<RelayToken>, &'static str> {
-        sqlx::query_as::<_, TokenRow>(&format!(
+        UsageQuery::dashboard(format!(
             "SELECT {TOKEN_COLUMNS} FROM redrouter_relay_tokens WHERE token_hash = $1 AND enabled = 1"
         ))
         .bind(hash)
-        .fetch_optional(self.relay_pool()?)
+        .fetch_optional(&mut UsageSession::read(&self.0.database).await?)
         .await
-        .map(|row| row.map(RelayToken::from_row))
+        .and_then(|row| row.map(RelayToken::from_row).transpose())
         .map_err(|_| STORAGE_UNAVAILABLE)
     }
 
@@ -329,7 +325,7 @@ impl ControlPlane {
                 .map_err(|_| STORAGE_UNAVAILABLE)?;
         let metadata = serde_json::to_string(&input.metadata.clone().unwrap_or_default())
             .map_err(|_| STORAGE_UNAVAILABLE)?;
-        sqlx::query("INSERT INTO redrouter_relay_tokens (id, name, token_hash, token_prefix, description, combo_id, allowed_models, max_tokens_per_request, max_requests_per_minute, max_requests_per_day, max_cost_per_day, enabled, created_at, updated_at, expires_at, metadata, client_key_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12, $13, $14, $15, $16)")
+        UsageQuery::dashboard("INSERT INTO redrouter_relay_tokens (id, name, token_hash, token_prefix, description, combo_id, allowed_models, max_tokens_per_request, max_requests_per_minute, max_requests_per_day, max_cost_per_day, enabled, created_at, updated_at, expires_at, metadata, client_key_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12, $13, $14, $15, $16)")
             .bind(&id)
             .bind(input.name.as_deref().unwrap_or_default())
             .bind(sha256_hex(&secret))
@@ -346,7 +342,7 @@ impl ControlPlane {
             .bind(input.expires_at)
             .bind(&metadata)
             .bind(input.client_key_id.as_deref().unwrap_or_default())
-            .execute(self.relay_pool()?)
+            .execute(&mut UsageSession::read(&self.0.database).await?)
             .await
             .map_err(|_| "cannot write relay token")?;
         let token = self.relay_token(&id).await?.ok_or(STORAGE_UNAVAILABLE)?;
@@ -360,64 +356,69 @@ impl ControlPlane {
         input: &TokenInput,
     ) -> Result<Option<RelayToken>, &'static str> {
         let now = now_secs()?;
-        let pool = self.relay_pool()?;
-        let result = if let Some(enabled) = input.enabled {
-            sqlx::query(
-                "UPDATE redrouter_relay_tokens SET enabled = $1, updated_at = $2 WHERE id = $3",
-            )
-            .bind(i64::from(enabled))
-            .bind(now)
-            .bind(id)
-            .execute(pool)
-            .await
+        let mut update =
+            UsageQuery::dashboard("UPDATE redrouter_relay_tokens SET updated_at = $1").bind(now);
+        if let Some(enabled) = input.enabled {
+            update.push(", enabled = ").push_bind(i64::from(enabled));
         } else {
-            let allowed = match &input.allowed_models {
-                Some(models) => {
-                    Some(serde_json::to_string(models).map_err(|_| STORAGE_UNAVAILABLE)?)
-                }
-                None => None,
-            };
-            sqlx::query("UPDATE redrouter_relay_tokens SET updated_at = $1, name = COALESCE($2, name), description = COALESCE($3, description), combo_id = COALESCE($4, combo_id), allowed_models = COALESCE($5, allowed_models), max_tokens_per_request = COALESCE($6, max_tokens_per_request), max_requests_per_minute = COALESCE($7, max_requests_per_minute), max_requests_per_day = COALESCE($8, max_requests_per_day), max_cost_per_day = COALESCE($9, max_cost_per_day), client_key_id = COALESCE($10, client_key_id) WHERE id = $11")
-                .bind(now)
-                .bind(input.name.as_deref())
-                .bind(input.description.as_deref())
-                .bind(input.combo_id.as_deref())
-                .bind(allowed)
-                .bind(input.max_tokens_per_request)
-                .bind(input.max_requests_per_minute)
-                .bind(input.max_requests_per_day)
-                .bind(input.max_cost_per_day)
-                .bind(input.client_key_id.as_deref())
-                .bind(id)
-                .execute(pool)
-                .await
-        };
-        result.map_err(|_| "cannot write relay token")?;
+            // Use only the columns present in the PATCH. The statement never
+            // needs an untyped NULL and leaves unrelated concurrent edits intact.
+            if let Some(value) = &input.name {
+                update.push(", name = ").push_bind(value);
+            }
+            if let Some(value) = &input.description {
+                update.push(", description = ").push_bind(value);
+            }
+            if let Some(value) = &input.combo_id {
+                update.push(", combo_id = ").push_bind(value);
+            }
+            if let Some(value) = &input.allowed_models {
+                update
+                    .push(", allowed_models = ")
+                    .push_bind(serde_json::to_string(value).map_err(|_| STORAGE_UNAVAILABLE)?);
+            }
+            if let Some(value) = input.max_tokens_per_request {
+                update.push(", max_tokens_per_request = ").push_bind(value);
+            }
+            if let Some(value) = input.max_requests_per_minute {
+                update.push(", max_requests_per_minute = ").push_bind(value);
+            }
+            if let Some(value) = input.max_requests_per_day {
+                update.push(", max_requests_per_day = ").push_bind(value);
+            }
+            if let Some(value) = input.max_cost_per_day {
+                update.push(", max_cost_per_day = ").push_bind(value);
+            }
+            if let Some(value) = &input.client_key_id {
+                update.push(", client_key_id = ").push_bind(value);
+            }
+        }
+        update.push(" WHERE id = ").push_bind(id);
+        update
+            .execute(&mut UsageSession::read(&self.0.database).await?)
+            .await
+            .map_err(|_| "cannot write relay token")?;
         self.relay_token(id).await
     }
 
     /// Legacy `deleteRelayToken`, with its cascading counters and logs.
     async fn delete_relay_token(&self, id: &str) -> Result<(), &'static str> {
-        let mut transaction = self
-            .relay_pool()?
-            .begin()
-            .await
-            .map_err(|_| STORAGE_UNAVAILABLE)?;
-        for statement in [
-            "DELETE FROM redrouter_relay_rate_limits WHERE token_id = $1",
-            "DELETE FROM redrouter_relay_logs WHERE token_id = $1",
-            "DELETE FROM redrouter_relay_tokens WHERE id = $1",
-        ] {
-            sqlx::query(statement)
-                .bind(id)
-                .execute(&mut *transaction)
-                .await
-                .map_err(|_| "cannot delete relay token")?;
-        }
-        transaction
-            .commit()
-            .await
-            .map_err(|_| "cannot delete relay token")
+        let scope = format!("relay:{}", id);
+        usage_transaction!(&self.0.database, &scope, async |transaction| {
+            for statement in [
+                "DELETE FROM redrouter_relay_rate_limits WHERE token_id = $1",
+                "DELETE FROM redrouter_relay_logs WHERE token_id = $1",
+                "DELETE FROM redrouter_relay_tokens WHERE id = $1",
+            ] {
+                UsageQuery::dashboard(statement)
+                    .bind(id)
+                    .execute(transaction)
+                    .await
+                    .map_err(|_| "cannot delete relay token")?;
+            }
+            Ok(())
+        })
+        .await
     }
 
     /// Legacy `checkRateLimit`: the token's minute then day request counts;
@@ -426,23 +427,30 @@ impl ControlPlane {
         let now = now_secs()?;
         let minute = now.div_euclid(60) * 60;
         let day = now.div_euclid(86_400) * 86_400;
-        let pool = self.relay_pool()?;
-        let minute_count: Option<i64> = sqlx::query_scalar("SELECT request_count FROM redrouter_relay_rate_limits WHERE token_id = $1 AND window_start = $2")
+        let mut db = UsageSession::read(&self.0.database).await?;
+        let minute_count = UsageQuery::dashboard("SELECT request_count FROM redrouter_relay_rate_limits WHERE token_id = $1 AND window_start = $2")
             .bind(&token.id)
             .bind(minute)
-            .fetch_optional(pool)
-            .await
-            .map_err(|_| STORAGE_UNAVAILABLE)?;
-        if minute_count.unwrap_or(0) >= token.max_requests_per_minute {
+            .fetch_optional(&mut db).await?
+            .map(|row| row.get::<i64>("request_count")).transpose()?.unwrap_or_default();
+        if minute_count >= token.max_requests_per_minute {
             return Ok(Some(60 - now.rem_euclid(60)));
         }
-        let day_count: Option<i64> = sqlx::query_scalar("SELECT SUM(request_count) FROM redrouter_relay_rate_limits WHERE token_id = $1 AND window_start >= $2")
+        let total = db.dialect().sum("request_count");
+        // On RedDB 1.48.10 a compound token + range lookup can miss
+        // existing buckets. Keep the token lookup and filter the non-null
+        // timestamp with the equivalent negated comparison on the server.
+        let cutoff = if db.dialect() == UsageDialect::Red {
+            "NOT (window_start < $2)"
+        } else {
+            "window_start >= $2"
+        };
+        let day_count = UsageQuery::dashboard(format!("SELECT {total} AS total_requests FROM redrouter_relay_rate_limits WHERE token_id = $1 AND {cutoff}"))
             .bind(&token.id)
             .bind(day)
-            .fetch_one(pool)
-            .await
-            .map_err(|_| STORAGE_UNAVAILABLE)?;
-        if day_count.unwrap_or(0) >= token.max_requests_per_day {
+            .fetch_optional(&mut db).await?
+            .map(|row| row.sum("total_requests")).transpose()?.unwrap_or_default();
+        if day_count >= token.max_requests_per_day {
             return Ok(Some(86_400 - now.rem_euclid(86_400)));
         }
         Ok(None)
@@ -452,24 +460,58 @@ impl ControlPlane {
     async fn record_relay_usage(&self, usage: &Usage<'_>) -> Result<(), &'static str> {
         let now = now_secs()?;
         let minute = now.div_euclid(60) * 60;
-        let mut transaction = self
-            .relay_pool()?
-            .begin()
-            .await
-            .map_err(|_| STORAGE_UNAVAILABLE)?;
-        sqlx::query("INSERT INTO redrouter_relay_rate_limits (token_id, window_start, request_count, cost) VALUES ($1, $2, 1, 0) ON CONFLICT (token_id, window_start) DO UPDATE SET request_count = redrouter_relay_rate_limits.request_count + 1")
-            .bind(usage.token_id)
-            .bind(minute)
-            .execute(&mut *transaction)
-            .await
-            .map_err(|_| STORAGE_UNAVAILABLE)?;
-        sqlx::query("UPDATE redrouter_relay_tokens SET last_used_at = $1 WHERE id = $2")
+        let scope = format!("relay:{}", usage.token_id);
+        usage_transaction!(&self.0.database, &scope, async |transaction| {
+            Self::write_relay_usage(transaction, usage, now, minute).await
+        })
+        .await
+    }
+
+    async fn write_relay_usage(
+        transaction: &mut UsageSession,
+        usage: &Usage<'_>,
+        now: i64,
+        minute: i64,
+    ) -> Result<(), &'static str> {
+        // A per-token transaction serializes writers from different replicas.
+        let counter = UsageQuery::dashboard("SELECT request_count FROM redrouter_relay_rate_limits WHERE token_id = $1 AND window_start = $2")
+            .bind(usage.token_id).bind(minute).fetch_optional(transaction).await?;
+        if let Some(counter) = counter {
+            let next = counter
+                .get::<i64>("request_count")?
+                .checked_add(1)
+                .ok_or(STORAGE_UNAVAILABLE)?;
+            UsageQuery::dashboard("UPDATE redrouter_relay_rate_limits SET request_count = $1 WHERE token_id = $2 AND window_start = $3")
+                .bind(next).bind(usage.token_id).bind(minute).execute(transaction).await?;
+        } else {
+            UsageQuery::dashboard("INSERT INTO redrouter_relay_rate_limits (token_id, window_start, request_count, cost) VALUES ($1, $2, 1, 0)")
+                .bind(usage.token_id).bind(minute).execute(transaction).await?;
+        }
+        UsageQuery::dashboard("UPDATE redrouter_relay_tokens SET last_used_at = $1 WHERE id = $2")
             .bind(now)
             .bind(usage.token_id)
-            .execute(&mut *transaction)
+            .execute(transaction)
             .await
             .map_err(|_| STORAGE_UNAVAILABLE)?;
-        sqlx::query("INSERT INTO redrouter_relay_logs (token_id, request_id, model, prompt_tokens, completion_tokens, cost, status, status_code, latency_ms, client_ip, user_agent, created_at) VALUES ($1, $2, NULL, 0, 0, 0, $3, $4, $5, $6, $7, $8)")
+        let insert_log = if transaction.dialect() == UsageDialect::Sqlite {
+            UsageQuery::dashboard("INSERT INTO redrouter_relay_logs (token_id, request_id, model, prompt_tokens, completion_tokens, cost, status, status_code, latency_ms, client_ip, user_agent, created_at) VALUES ($1, $2, NULL, 0, 0, 0, $3, $4, $5, $6, $7, $8)")
+        } else {
+            // Remote log IDs remain numeric and ordered for the same token.
+            let last = UsageQuery::dashboard(
+                "SELECT id FROM redrouter_relay_logs WHERE token_id = $1 ORDER BY id DESC LIMIT 1",
+            )
+            .bind(usage.token_id)
+            .fetch_optional(transaction)
+            .await?;
+            let next = last
+                .map(|row| row.get::<i64>("id"))
+                .transpose()?
+                .unwrap_or_default()
+                .checked_add(1)
+                .ok_or(STORAGE_UNAVAILABLE)?;
+            UsageQuery::dashboard("INSERT INTO redrouter_relay_logs (id, token_id, request_id, model, prompt_tokens, completion_tokens, cost, status, status_code, latency_ms, client_ip, user_agent, created_at) VALUES ($1, $2, $3, NULL, 0, 0, 0, $4, $5, $6, $7, $8, $9)").bind(next)
+        };
+        insert_log
             .bind(usage.token_id)
             .bind(usage.request_id)
             .bind(usage.status)
@@ -478,56 +520,52 @@ impl ControlPlane {
             .bind(usage.client_ip)
             .bind(usage.user_agent)
             .bind(now)
-            .execute(&mut *transaction)
+            .execute(transaction)
             .await
             .map_err(|_| STORAGE_UNAVAILABLE)?;
-        transaction.commit().await.map_err(|_| STORAGE_UNAVAILABLE)
+        Ok(())
     }
 
     /// Legacy `getRelayUsage` and `getRelayLogs` for a token's detail view.
     async fn relay_activity(&self, id: &str) -> Result<Value, &'static str> {
         let now = now_secs()?;
-        let pool = self.relay_pool()?;
+        let mut db = UsageSession::read(&self.0.database).await?;
         let mut usage = Map::new();
         for (name, since) in [("lastHour", now - 3_600), ("lastDay", now - 86_400)] {
-            let (count, cost): (i64, f64) = sqlx::query_as("SELECT COUNT(*), COALESCE(SUM(cost), 0.0) FROM redrouter_relay_logs WHERE token_id = $1 AND created_at >= $2")
-                .bind(id)
-                .bind(since)
-                .fetch_one(pool)
-                .await
-                .map_err(|_| STORAGE_UNAVAILABLE)?;
+            // Same compound-index constraint as relay_rate_check.
+            let cutoff = if db.dialect() == UsageDialect::Red {
+                "NOT (created_at < $2)"
+            } else {
+                "created_at >= $2"
+            };
+            let totals = UsageQuery::dashboard(format!("SELECT COUNT(*) AS requests, SUM(cost) AS total_cost FROM redrouter_relay_logs WHERE token_id = $1 AND {cutoff}"))
+                .bind(id).bind(since).fetch_optional(&mut db).await?;
+            let (count, cost) = if let Some(row) = totals {
+                (
+                    row.get::<i64>("requests")?,
+                    row.get::<Option<f64>>("total_cost")?.unwrap_or_default(),
+                )
+            } else {
+                (0, 0.0)
+            };
             usage.insert(
                 name.into(),
                 json!({"requestCount": count, "totalCost": cost}),
             );
         }
-        type LogRow = (
-            i64,
-            String,
-            Option<String>,
-            String,
-            i64,
-            i64,
-            Option<String>,
-            Option<String>,
-            i64,
-        );
-        let logs: Vec<LogRow> = sqlx::query_as("SELECT id, token_id, request_id, status, status_code, latency_ms, client_ip, user_agent, created_at FROM redrouter_relay_logs WHERE token_id = $1 ORDER BY created_at DESC, id DESC LIMIT 20")
-            .bind(id)
-            .fetch_all(pool)
-            .await
-            .map_err(|_| STORAGE_UNAVAILABLE)?;
-        let logs: Vec<Value> = logs
-            .into_iter()
-            .map(|log| {
-                json!({
-                    "id": log.0, "token_id": log.1, "request_id": log.2, "model": null,
-                    "prompt_tokens": 0, "completion_tokens": 0, "cost": 0,
-                    "status": log.3, "status_code": log.4, "latency_ms": log.5,
-                    "client_ip": log.6, "user_agent": log.7, "created_at": log.8,
-                })
-            })
-            .collect();
+        let rows = UsageQuery::dashboard("SELECT id, token_id, request_id, status, status_code, latency_ms, client_ip, user_agent, created_at FROM redrouter_relay_logs WHERE token_id = $1 ORDER BY created_at DESC, id DESC LIMIT 20")
+            .bind(id).fetch_all(&mut db).await?;
+        let mut logs = Vec::with_capacity(rows.len());
+        for row in rows {
+            logs.push(json!({
+                "id": row.get::<i64>("id")?, "token_id": row.get::<String>("token_id")?,
+                "request_id": row.get::<Option<String>>("request_id")?, "model": null,
+                "prompt_tokens": 0, "completion_tokens": 0, "cost": 0,
+                "status": row.get::<String>("status")?, "status_code": row.get::<i64>("status_code")?,
+                "latency_ms": row.get::<i64>("latency_ms")?, "client_ip": row.get::<Option<String>>("client_ip")?,
+                "user_agent": row.get::<Option<String>>("user_agent")?, "created_at": row.get::<i64>("created_at")?,
+            }));
+        }
         Ok(json!({"usage": usage, "logs": logs}))
     }
 }

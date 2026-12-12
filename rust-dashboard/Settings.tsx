@@ -1,6 +1,27 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { rustAdminFetch } from "./api/browserClient";
-import { Button, Card } from "./components";
+import {
+  Button,
+  Card,
+  DataTable,
+  Feedback,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  Link,
+  LoadingStatus,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  Surface,
+  Tabs,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextArea,
+  TextInput,
+} from "./components";
 
 type GlobalSettings = Record<string, unknown>;
 type SaveSetting = (key: string, value: unknown) => Promise<unknown>;
@@ -14,9 +35,6 @@ const sections: readonly { id: SettingsSectionId; label: string; description: st
   { id: "ai", label: "AI", description: "Responses state and provider fast tiers" },
   { id: "routing", label: "Routing", description: "Account selection and combo behaviour" },
 ];
-
-const inputClass =
-  "w-full rounded border border-border bg-surface px-3 py-2 text-text-main disabled:opacity-60";
 
 /** The settings section a legacy settings URL opens. */
 export function settingsSectionFromPath(path: string): SettingsSectionId {
@@ -109,15 +127,15 @@ function useSectionSave(save: SaveSetting) {
   return { busy, error, notice, run };
 }
 
-function Feedback({ error, notice }: { error: string; notice: string }) {
+function SettingsFeedback({ error, notice }: { error: string; notice: string }) {
   return (
     <>
       {error && (
-        <p role="alert" className="mt-3 text-sm text-error">
+        <Feedback as="p" role="alert" className="mt-3">
           {error}
-        </p>
+        </Feedback>
       )}
-      {notice && <p className="mt-3 text-sm text-success">{notice}</p>}
+      {notice && <Feedback className="mt-3" tone="success">{notice}</Feedback>}
     </>
   );
 }
@@ -137,27 +155,27 @@ function Toggle({
 }) {
   return (
     <div>
-      <label className="flex items-center gap-2 text-sm font-medium">
-        <input
+      <FieldLabel className="flex items-center gap-2 text-sm font-medium">
+        <TextInput
           type="checkbox"
           checked={checked}
           disabled={disabled}
           onChange={(event) => onChange(event.target.checked)}
         />
         {label}
-      </label>
-      {hint && <p className="ms-6 mt-1 text-xs text-text-muted">{hint}</p>}
+      </FieldLabel>
+      {hint && <p className="ms-6 mt-1 text-xs text-ink-muted">{hint}</p>}
     </div>
   );
 }
 
 function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <label className="block text-sm font-medium">
+    <FieldLabel className="block text-sm font-medium">
       {label}
       <div className="mt-1 font-normal">{children}</div>
-      {hint && <span className="mt-1 block text-xs font-normal text-text-muted">{hint}</span>}
-    </label>
+      {hint && <span className="mt-1 block text-xs font-normal text-ink-muted">{hint}</span>}
+    </FieldLabel>
   );
 }
 
@@ -177,8 +195,7 @@ function PromptsSection({ settings, save }: { settings: GlobalSettings; save: Sa
           label="System prompt"
           hint={`${prompt.length.toLocaleString()} of 100,000 characters. A request's own system message is kept after this one.`}
         >
-          <textarea
-            className={inputClass}
+          <TextArea
             rows={8}
             maxLength={100_000}
             disabled={busy}
@@ -193,7 +210,7 @@ function PromptsSection({ settings, save }: { settings: GlobalSettings; save: Sa
           Save prompt
         </Button>
       </div>
-      <Feedback error={error} notice={notice} />
+      <SettingsFeedback error={error} notice={notice} />
     </Card>
   );
 }
@@ -316,11 +333,11 @@ function CacheSection({ settings, save }: { settings: GlobalSettings; save: Save
             label="Client prompt cache markers"
             hint="Auto keeps cache_control markers only for Claude Code clients; Always keeps every client's markers; Never strips them."
           >
-            <select className={inputClass} value={mode} disabled={busy} onChange={(event) => setMode(event.target.value)}>
+            <SelectField value={mode} disabled={busy} onChange={(event) => setMode(event.target.value)}>
               <option value="auto">Auto</option>
               <option value="always">Always preserve</option>
               <option value="never">Never preserve</option>
-            </select>
+            </SelectField>
           </Field>
           <Button
             disabled={busy}
@@ -337,7 +354,7 @@ function CacheSection({ settings, save }: { settings: GlobalSettings; save: Save
             Save cache settings
           </Button>
         </div>
-        <Feedback error={error} notice={notice} />
+        <SettingsFeedback error={error} notice={notice} />
       </Card>
       <Card
         title="Stored answers"
@@ -355,10 +372,10 @@ function CacheSection({ settings, save }: { settings: GlobalSettings; save: Save
         {statItems.length > 0 && (
           <dl className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-6">
             {statItems.map(([label, value]) => (
-              <div key={label} className="rounded border border-border p-3">
-                <dt className="text-xs text-text-muted">{label}</dt>
+              <Surface key={label} className="p-3">
+                <dt className="text-xs text-ink-muted">{label}</dt>
                 <dd className="mt-1 text-lg font-semibold">{value}</dd>
-              </div>
+              </Surface>
             ))}
           </dl>
         )}
@@ -370,8 +387,8 @@ function CacheSection({ settings, save }: { settings: GlobalSettings; save: Save
             setQuery(search.trim());
           }}
         >
-          <input
-            className={`${inputClass} max-w-sm`}
+          <TextInput
+            className="max-w-sm"
             aria-label="Search cached answers"
             placeholder="Signature or model"
             value={search}
@@ -382,32 +399,32 @@ function CacheSection({ settings, save }: { settings: GlobalSettings; save: Save
           </Button>
         </form>
         {entries && entries.entries.length === 0 && (
-          <p className="text-sm text-text-muted">No stored answers{query ? " match this search" : ""}.</p>
+          <p className="text-sm text-ink-muted">No stored answers{query ? " match this search" : ""}.</p>
         )}
         {entries && entries.entries.length > 0 && (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="text-xs text-text-muted">
-                <tr>
-                  <th className="py-2 pe-3">Model</th>
-                  <th className="py-2 pe-3">Signature</th>
-                  <th className="py-2 pe-3">Hits</th>
-                  <th className="py-2 pe-3">Tokens saved</th>
-                  <th className="py-2 pe-3">Expires</th>
-                  <th className="py-2" />
-                </tr>
-              </thead>
+            <DataTable className="w-full text-left text-sm">
+              <TableHeader className="text-xs text-ink-muted">
+                <TableRow>
+                  <TableHeading className="py-2 pe-3">Model</TableHeading>
+                  <TableHeading className="py-2 pe-3">Signature</TableHeading>
+                  <TableHeading className="py-2 pe-3">Hits</TableHeading>
+                  <TableHeading className="py-2 pe-3">Tokens saved</TableHeading>
+                  <TableHeading className="py-2 pe-3">Expires</TableHeading>
+                  <TableHeading className="py-2" />
+                </TableRow>
+              </TableHeader>
               <tbody>
                 {entries.entries.map((entry) => (
-                  <tr key={entry.signature} className="border-t border-border">
-                    <td className="py-2 pe-3">{entry.model}</td>
-                    <td className="max-w-[16rem] truncate py-2 pe-3 font-mono text-xs" title={entry.signature}>
+                  <TableRow key={entry.signature} className="border-t border-elevation-base-border">
+                    <TableCell className="py-2 pe-3">{entry.model}</TableCell>
+                    <TableCell className="max-w-[16rem] truncate py-2 pe-3 font-mono text-xs" title={entry.signature}>
                       {entry.signature}
-                    </td>
-                    <td className="py-2 pe-3">{entry.hit_count}</td>
-                    <td className="py-2 pe-3">{entry.tokens_saved.toLocaleString()}</td>
-                    <td className="py-2 pe-3">{new Date(entry.expires_at).toLocaleString()}</td>
-                    <td className="py-2 text-end">
+                    </TableCell>
+                    <TableCell className="py-2 pe-3">{entry.hit_count}</TableCell>
+                    <TableCell className="py-2 pe-3">{entry.tokens_saved.toLocaleString()}</TableCell>
+                    <TableCell className="py-2 pe-3">{new Date(entry.expires_at).toLocaleString()}</TableCell>
+                    <TableCell className="py-2 text-end">
                       <Button
                         variant="ghost"
                         disabled={cacheBusy}
@@ -421,11 +438,11 @@ function CacheSection({ settings, save }: { settings: GlobalSettings; save: Save
                       >
                         Remove
                       </Button>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         )}
         {entries && entries.totalPages > 1 && (
@@ -441,7 +458,7 @@ function CacheSection({ settings, save }: { settings: GlobalSettings; save: Save
             </Button>
           </div>
         )}
-        <Feedback error={cacheError} notice={cacheNotice} />
+        <SettingsFeedback error={cacheError} notice={cacheNotice} />
       </Card>
     </div>
   );
@@ -450,6 +467,10 @@ function CacheSection({ settings, save }: { settings: GlobalSettings; save: Save
 function RequestsSection({ settings, save }: { settings: GlobalSettings; save: SaveSetting }) {
   const [bodyMb, setBodyMb] = useState(numberText(settings.max_body_size_mb));
   const [windowMs, setWindowMs] = useState(numberText(settings.idempotency_window_ms));
+  const previousBuffer = numberText(settings.usage_token_buffer ?? 2000);
+  const [tokenBuffer, setTokenBuffer] = useState(previousBuffer);
+  const buffer = Number(tokenBuffer);
+  const bufferValid = tokenBuffer.trim() !== "" && Number.isInteger(buffer) && buffer >= 0 && buffer <= 50000;
   const [stripPrefix, setStripPrefix] = useState(settings.strip_model_prefix === true);
   const [skipContext, setSkipContext] = useState(settings.context_window_checks_disabled === true);
   const { busy, error, notice, run } = useSectionSave(save);
@@ -465,6 +486,7 @@ function RequestsSection({ settings, save }: { settings: GlobalSettings; save: S
     }
     if (bodyMb) entries.push(["max_body_size_mb", body]);
     if (windowMs) entries.push(["idempotency_window_ms", replayMs]);
+    if (tokenBuffer !== previousBuffer) entries.push(["usage_token_buffer", buffer]);
     void run(entries, "Request settings saved.");
   }
   return (
@@ -474,8 +496,7 @@ function RequestsSection({ settings, save }: { settings: GlobalSettings; save: S
           label="Request body limit (MiB)"
           hint="1 to 500. Blank keeps the server's configured limit (10 MiB unless overridden)."
         >
-          <input
-            className={inputClass}
+          <TextInput
             inputMode="numeric"
             disabled={busy}
             value={bodyMb}
@@ -487,13 +508,27 @@ function RequestsSection({ settings, save }: { settings: GlobalSettings; save: S
           label="Replay window (ms)"
           hint="An identical chat request inside this window gets the first answer again. Blank keeps 5000 ms."
         >
-          <input
-            className={inputClass}
+          <TextInput
             inputMode="numeric"
             disabled={busy}
             value={windowMs}
             aria-invalid={!windowValid}
             onChange={(event) => setWindowMs(event.target.value)}
+          />
+        </Field>
+        <Field
+          label="Claude bridge token buffer"
+          hint="Adds 0–50,000 tokens to eligible JSON usage shown to clients. Billing and quotas use actual usage. Set 0 to disable. USAGE_TOKEN_BUFFER takes precedence."
+        >
+          <TextInput
+            type="number"
+            min={0}
+            max={50000}
+            step={1}
+            disabled={busy}
+            value={tokenBuffer}
+            aria-invalid={!bufferValid}
+            onChange={(event) => setTokenBuffer(event.target.value)}
           />
         </Field>
       </div>
@@ -513,10 +548,10 @@ function RequestsSection({ settings, save }: { settings: GlobalSettings; save: S
           hint="The provider decides whether a long prompt fits; the model's output cap still applies."
         />
       </div>
-      <Button className="mt-4" disabled={busy || !bodyValid || !windowValid} onClick={submit}>
+      <Button className="mt-4" disabled={busy || !bodyValid || !windowValid || !bufferValid} onClick={submit}>
         Save request settings
       </Button>
-      <Feedback error={error} notice={notice} />
+      <SettingsFeedback error={error} notice={notice} />
     </Card>
   );
 }
@@ -564,8 +599,7 @@ function AiSection({ settings, save }: { settings: GlobalSettings; save: SaveSet
           label="Responses previous_response_id"
           hint="Auto strips it for translated traffic unless the input would be empty; Strip always removes it; Preserve forwards it. Outside Preserve a request naming a previous response gets previous_response_not_found so the client resends its history."
         >
-          <select
-            className={inputClass}
+          <SelectField
             value={responsesMode}
             disabled={busy}
             onChange={(event) => setResponsesMode(event.target.value)}
@@ -573,24 +607,24 @@ function AiSection({ settings, save }: { settings: GlobalSettings; save: SaveSet
             <option value="auto">Auto</option>
             <option value="strip">Strip</option>
             <option value="preserve">Preserve</option>
-          </select>
+          </SelectField>
         </Field>
-        <fieldset className="space-y-3 rounded border border-border p-3">
-          <legend className="px-1 text-sm font-semibold">Codex service tier</legend>
+        <FieldGroup className="space-y-3 rounded border border-elevation-base-border p-3">
+          <FieldLegend className="px-1 text-sm font-semibold">Codex service tier</FieldLegend>
           <Toggle label="Request a service tier for Codex models" checked={codexEnabled} disabled={busy} onChange={setCodexEnabled} />
           <Field label="Tier">
-            <select className={inputClass} value={codexTier} disabled={busy} onChange={(event) => setCodexTier(event.target.value)}>
+            <SelectField value={codexTier} disabled={busy} onChange={(event) => setCodexTier(event.target.value)}>
               <option value="priority">Priority (Fast)</option>
               <option value="flex">Flex</option>
               <option value="default">Default</option>
-            </select>
+            </SelectField>
           </Field>
           <Field label="Eligible models" hint="One per line. Blank uses the default Fast-eligible models.">
-            <textarea className={inputClass} rows={3} disabled={busy} value={codexModels} onChange={(event) => setCodexModels(event.target.value)} />
+            <TextArea rows={3} disabled={busy} value={codexModels} onChange={(event) => setCodexModels(event.target.value)} />
           </Field>
-        </fieldset>
-        <fieldset className="space-y-3 rounded border border-border p-3">
-          <legend className="px-1 text-sm font-semibold">Claude Fast Mode</legend>
+        </FieldGroup>
+        <FieldGroup className="space-y-3 rounded border border-elevation-base-border p-3">
+          <FieldLegend className="px-1 text-sm font-semibold">Claude Fast Mode</FieldLegend>
           <Toggle
             label="Ask a paired CLIProxyAPI for Anthropic Fast Mode"
             checked={claudeEnabled}
@@ -598,30 +632,30 @@ function AiSection({ settings, save }: { settings: GlobalSettings; save: SaveSet
             onChange={setClaudeEnabled}
           />
           <Field label="Supported models" hint="One per line; dated variants match. Blank uses the default Claude models.">
-            <textarea className={inputClass} rows={3} disabled={busy} value={claudeModels} onChange={(event) => setClaudeModels(event.target.value)} />
+            <TextArea rows={3} disabled={busy} value={claudeModels} onChange={(event) => setClaudeModels(event.target.value)} />
           </Field>
-        </fieldset>
+        </FieldGroup>
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Claude classifier compatibility" hint="Adjusts Claude Code classifier requests: off, only when detected, or always.">
-            <select className={inputClass} value={classifier} disabled={busy} onChange={(event) => setClassifier(event.target.value)}>
+            <SelectField value={classifier} disabled={busy} onChange={(event) => setClassifier(event.target.value)}>
               <option value="off">Off</option>
               <option value="auto">Auto</option>
               <option value="always">Always</option>
-            </select>
+            </SelectField>
           </Field>
           <Field label="Antigravity thought signatures" hint="Whether cached thought signatures are replayed to Antigravity.">
-            <select className={inputClass} value={signatures} disabled={busy} onChange={(event) => setSignatures(event.target.value)}>
+            <SelectField value={signatures} disabled={busy} onChange={(event) => setSignatures(event.target.value)}>
               <option value="enabled">Use the signature cache</option>
               <option value="bypass">Bypass</option>
               <option value="bypass-strict">Bypass (strict)</option>
-            </select>
+            </SelectField>
           </Field>
         </div>
         <Button disabled={busy} onClick={submit}>
           Save AI settings
         </Button>
       </div>
-      <Feedback error={error} notice={notice} />
+      <SettingsFeedback error={error} notice={notice} />
     </Card>
   );
 }
@@ -708,18 +742,17 @@ function RoutingSection({ settings, save }: { settings: GlobalSettings; save: Sa
       >
         <div className="grid gap-4 md:grid-cols-2">
           <Field label="Default strategy">
-            <select className={inputClass} value={strategy} disabled={busy} onChange={(event) => setStrategy(event.target.value)}>
+            <SelectField value={strategy} disabled={busy} onChange={(event) => setStrategy(event.target.value)}>
               <option value="">Fill first (default)</option>
               {accountStrategies.map((item) => (
                 <option key={item.value} value={item.value}>
                   {item.label}
                 </option>
               ))}
-            </select>
+            </SelectField>
           </Field>
           <Field label="Sticky round-robin limit" hint="Requests sent to one account before rotating. Blank keeps 3.">
-            <input
-              className={inputClass}
+            <TextInput
               inputMode="numeric"
               disabled={busy}
               value={limit}
@@ -728,21 +761,19 @@ function RoutingSection({ settings, save }: { settings: GlobalSettings; save: Sa
             />
           </Field>
         </div>
-        <h4 className="mt-5 text-sm font-semibold">Provider overrides</h4>
-        {rows.length === 0 && <p className="mt-1 text-sm text-text-muted">Every provider uses the default.</p>}
+        <SectionTitle as="h4" className="mt-5">Provider overrides</SectionTitle>
+        {rows.length === 0 && <p className="mt-1 text-sm text-ink-muted">Every provider uses the default.</p>}
         <ul className="mt-2 space-y-2">
           {rows.map((row, index) => (
             <li key={index} className="grid gap-2 md:grid-cols-[1fr_1fr_8rem_auto]">
-              <input
-                className={inputClass}
+              <TextInput
                 aria-label="Provider id"
                 placeholder="Provider id"
                 disabled={busy}
                 value={row.provider}
                 onChange={(event) => updateRow(index, { provider: event.target.value })}
               />
-              <select
-                className={inputClass}
+              <SelectField
                 aria-label="Provider strategy"
                 disabled={busy}
                 value={row.strategy}
@@ -754,9 +785,8 @@ function RoutingSection({ settings, save }: { settings: GlobalSettings; save: Sa
                     {item.label}
                   </option>
                 ))}
-              </select>
-              <input
-                className={inputClass}
+              </SelectField>
+              <TextInput
                 aria-label="Provider sticky limit"
                 placeholder="Inherit"
                 inputMode="numeric"
@@ -787,8 +817,8 @@ function RoutingSection({ settings, save }: { settings: GlobalSettings; save: Sa
       <Card title="Combo defaults" subtitle="Applied to every combo that does not set its own value.">
         <div className="space-y-3">
           <Field label="Combo round-robin batch" hint="1 to 1000 requests per target before a round-robin combo rotates. Blank uses the account sticky limit.">
-            <input
-              className={`${inputClass} max-w-xs`}
+            <TextInput
+              className="max-w-xs"
               inputMode="numeric"
               disabled={busy}
               value={comboLimit}
@@ -825,11 +855,11 @@ function RoutingSection({ settings, save }: { settings: GlobalSettings; save: Sa
             hint="Expand provider-pool targets per account for balancing strategies."
           />
         </div>
-        <p className="mt-4 text-sm text-text-muted">
+        <p className="mt-4 text-sm text-ink-muted">
           Quota preflight, cooldowns and circuit breakers live on the{" "}
-          <a className="text-primary hover:underline" href="/dashboard/provider-resilience">
+          <Link className="text-primary hover:underline" href="/dashboard/provider-resilience">
             Resilience
-          </a>{" "}
+          </Link>{" "}
           page.
         </p>
       </Card>
@@ -837,7 +867,7 @@ function RoutingSection({ settings, save }: { settings: GlobalSettings; save: Sa
         <Button disabled={busy || !valid} onClick={submit}>
           Save routing settings
         </Button>
-        <Feedback error={error} notice={notice} />
+        <SettingsFeedback error={error} notice={notice} />
       </div>
     </div>
   );
@@ -888,43 +918,19 @@ export default function Settings() {
   return (
     <section className="space-y-6 p-6">
       <div>
-        <h1 className="text-2xl font-semibold">Settings</h1>
-        <p className="mt-1 text-sm text-text-muted">Gateway-wide behaviour stored by the daemon and applied to every request.</p>
+        <PageTitle>Settings</PageTitle>
+        <p className="mt-1 text-sm text-ink-muted">Gateway-wide behaviour stored by the daemon and applied to every request.</p>
       </div>
-      <div role="tablist" aria-label="Settings sections" className="flex flex-wrap gap-2">
-        {sections.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={section === item.id}
-            title={item.description}
-            onClick={() => choose(item.id)}
-            className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
-              section === item.id
-                ? "border-primary bg-primary/10 text-foreground"
-                : "border-border text-ink-muted hover:bg-foreground/8 hover:text-foreground"
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-      {error && (
-        <p role="alert" className="text-sm text-error">
-          {error}
-        </p>
-      )}
-      {!settings && !error && <p className="text-sm text-text-muted">Loading settings…</p>}
-      {settings && (
-        <div role="tabpanel" aria-label={sections.find((item) => item.id === section)?.label}>
-          {section === "prompts" && <PromptsSection settings={settings} save={save} />}
-          {section === "cache" && <CacheSection settings={settings} save={save} />}
-          {section === "requests" && <RequestsSection settings={settings} save={save} />}
-          {section === "ai" && <AiSection settings={settings} save={save} />}
-          {section === "routing" && <RoutingSection settings={settings} save={save} />}
-        </div>
-      )}
+      <Tabs label="Settings sections" items={sections} value={section} onValueChange={choose}>
+        <p className="text-sm text-ink-muted">{sections.find((item) => item.id === section)?.description}</p>
+        {error && <Feedback>{error}</Feedback>}
+        {!settings && !error && <LoadingStatus>Loading settings…</LoadingStatus>}
+        {settings && section === "prompts" && <PromptsSection settings={settings} save={save} />}
+        {settings && section === "cache" && <CacheSection settings={settings} save={save} />}
+        {settings && section === "requests" && <RequestsSection settings={settings} save={save} />}
+        {settings && section === "ai" && <AiSection settings={settings} save={save} />}
+        {settings && section === "routing" && <RoutingSection settings={settings} save={save} />}
+      </Tabs>
     </section>
   );
 }

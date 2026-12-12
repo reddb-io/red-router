@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
+import { Button, Feedback, FieldLabel, SectionTitle, Surface, TextInput } from "./components";
+
 
 type LegacyOidc = {
   enabled: boolean;
@@ -14,8 +16,6 @@ type LegacyOidc = {
   adopted: boolean;
 };
 type Adoption = { jit_admin: boolean; callback_uri: string; notices: string[] };
-
-const fieldClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
 
 /** The legacy OIDC settings the cutover staged, adopted online. */
 export default function LegacyOidcAdoption({ onAdopted }: { onAdopted: () => void }) {
@@ -71,9 +71,9 @@ export default function LegacyOidcAdoption({ onAdopted }: { onAdopted: () => voi
 
   if (!legacy) return null;
   return (
-    <section className="space-y-3 rounded border border-border p-4">
-      <h2 className="text-lg font-semibold">Legacy OIDC settings</h2>
-      <p className="text-text-muted">
+    <Surface as="section" className="space-y-3 p-4">
+      <SectionTitle>Legacy OIDC settings</SectionTitle>
+      <p className="text-ink-muted">
         The cutover staged the legacy single sign-on settings: issuer {legacy.issuer || "(none)"},
         client {legacy.client_id || "(none)"}
         {legacy.has_client_secret ? " with a client secret" : " without a client secret"},{" "}
@@ -82,37 +82,36 @@ export default function LegacyOidcAdoption({ onAdopted }: { onAdopted: () => voi
         issuer and saves the native configuration.
       </p>
       {error && (
-        <p role="alert" className="text-error">
+        <Feedback as="p" role="alert">
           {error}
-        </p>
+        </Feedback>
       )}
       {legacy.adopted ? (
         <p role="status">The legacy OIDC settings are adopted.</p>
       ) : (
         <>
-          <label className="block">
+          <FieldLabel className="block">
             Public dashboard origin
-            <input
-              className={fieldClass}
+            <TextInput
               type="url"
               value={origin}
               onChange={(event) => setOrigin(event.target.value)}
             />
-          </label>
+          </FieldLabel>
           {legacy.has_access_policy && (
-            <label className="block">
-              <input
+            <FieldLabel className="block">
+              <TextInput
                 type="checkbox"
                 checked={jitAdmin}
                 onChange={(event) => setJitAdmin(event.target.checked)}
               />{" "}
               Bind identities that pass the legacy policy as instance administrators (legacy
               behaviour)
-            </label>
+            </FieldLabel>
           )}
-          <button type="button" disabled={busy || !origin.trim()} onClick={() => void adopt()}>
+          <Button variant="secondary" type="button" disabled={busy || !origin.trim()} onClick={() => void adopt()}>
             Adopt legacy OIDC settings
-          </button>
+          </Button>
         </>
       )}
       {result && (
@@ -121,12 +120,12 @@ export default function LegacyOidcAdoption({ onAdopted }: { onAdopted: () => voi
             Register <code>{result.callback_uri}</code> as the callback with the identity provider.
           </p>
           {result.notices.map((notice) => (
-            <p key={notice} className="text-text-muted">
+            <p key={notice} className="text-ink-muted">
               {notice}
             </p>
           ))}
         </div>
       )}
-    </section>
+    </Surface>
   );
 }

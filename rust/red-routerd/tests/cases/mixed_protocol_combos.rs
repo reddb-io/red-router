@@ -302,6 +302,17 @@ async fn a_chat_combo_mixes_accounts_of_every_translated_protocol() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    // Gemini client requests now use the Chat bridge. A non-conversational
+    // upstream still has no translation and must be rejected at save time.
+    let (status, body) = put_combo(
+        "gemini-from-chat",
+        serde_json::json!({
+            "protocol":"gemini","strategy":"priority",
+            "targets":[{"provider_id":"mix-openai","model":"gpt-mixed"}]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
     for (reason, combo) in [
         (
             "a single-family combo holds its one provider protocol",
@@ -311,10 +322,10 @@ async fn a_chat_combo_mixes_accounts_of_every_translated_protocol() {
             }),
         ),
         (
-            "no translator serves a Gemini client from a chat account",
+            "a Gemini client cannot dispatch to an embeddings account",
             serde_json::json!({
                 "protocol":"gemini","strategy":"priority",
-                "targets":[{"provider_id":"mix-openai","model":"gpt-mixed"}]
+                "targets":[{"provider_id":"mix-embed","model":"text-embedding-3-small"}]
             }),
         ),
         (
@@ -620,6 +631,155 @@ impl MixedClient {
 }
 
 #[tokio::test]
+async fn nested_combo_checks_concrete_accounts_before_saving_and_dispatching() {
+    let (_directory, control) = messages_client_control("nested-accounts.sqlite").await;
+    let upstream = mixed_upstream().await;
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    mixed_accounts(&client, &base, upstream.address).await;
+    let put = |path: &str, body: serde_json::Value, expected: StatusCode| {
+        let path = path.to_owned();
+        let request = client
+            .put(format!("{base}/api/admin/{path}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&body);
+        async move {
+            let response = request.send().await.unwrap();
+            assert_eq!(
+                response.status(),
+                expected,
+                "{path}: {}",
+                response.text().await.unwrap()
+            );
+        }
+    };
+
+    // Messages can serve many account protocols, but this particular combo
+    // contains only Claude. The single-family parent can translate for it.
+    put(
+        "combos/nested-messages",
+        serde_json::json!({
+            "protocol":"anthropic",
+            "targets":[{"provider_id":"mix-claude","model":"claude-mixed"}]
+        }),
+        StatusCode::OK,
+    )
+    .await;
+    let parent = |child: &str| {
+        serde_json::json!({
+            "protocol":"openai-to-anthropic",
+            "targets":[{"kind":"combo-ref","combo_id":child}]
+        })
+    };
+    put(
+        "combos/nested-family",
+        parent("nested-messages"),
+        StatusCode::OK,
+    )
+    .await;
+    put(
+        "client-keys/nested-client",
+        serde_json::json!({
+            "label":"Nested","api_key":RUST_CLIENT_KEY,"enabled":true,
+            "allowed_models":["nested-family"],"allowed_combos":["nested-family"]
+        }),
+        StatusCode::OK,
+    )
+    .await;
+    MixedClient::Chat
+        .assert_reply(&client, &base, "nested-family", false, "from claude")
+        .await;
+
+    // Insert a second, broad parent. An otherwise legal edit of the leaf
+    // must still respect the single-family grandparent, even through a pool.
+    put(
+        "combos/nested-bridge",
+        serde_json::json!({
+            "protocol":"openai-responses",
+            "targets":[{"kind":"combo-ref","combo_id":"nested-messages"}]
+        }),
+        StatusCode::OK,
+    )
+    .await;
+    put(
+        "combos/nested-family",
+        parent("nested-bridge"),
+        StatusCode::OK,
+    )
+    .await;
+    put(
+        "combos/nested-messages",
+        serde_json::json!({
+            "protocol":"anthropic",
+            "targets":[{"kind":"provider-pool","provider_id":"anthropic","model":"claude-mixed"}]
+        }),
+        StatusCode::OK,
+    )
+    .await;
+    put(
+        "combos/nested-messages",
+        serde_json::json!({
+            "protocol":"anthropic",
+            "targets":[
+                 {"provider_id":"mix-claude","model":"claude-mixed"},
+                 {"provider_id":"mix-openai","model":"gpt-mixed"}
+            ]
+        }),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+    put(
+        "providers/nested-unreachable",
+        serde_json::json!({
+            "provider":"anthropic","api_key":"mix-openai-secret",
+            "upstream_url":format!("http://{}/openai/v1/chat/completions", upstream.address)
+        }),
+        // A valid provider conflicts with the live ancestor combo.
+        StatusCode::CONFLICT,
+    )
+    .await;
+    // Nesting cannot bypass the strategy guard for a pool.
+    put(
+        "combos/nested-rr",
+        serde_json::json!({
+            "strategy":"round-robin",
+            "targets":[{"kind":"combo-ref","combo_id":"nested-messages"}]
+        }),
+        StatusCode::BAD_REQUEST,
+    )
+    .await;
+    let persisted = client
+        .get(format!("{base}/api/admin/combos"))
+        .bearer_auth(ADMIN_KEY)
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    let leaf = persisted["combos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|combo| combo["id"] == "nested-messages")
+        .unwrap();
+    assert_eq!(leaf["targets"][0]["kind"], "provider-pool");
+    for (protocol, stream) in [
+        (MixedClient::Chat, true),
+        (MixedClient::Messages, false),
+        (MixedClient::Responses, false),
+    ] {
+        protocol
+            .assert_reply(&client, &base, "nested-family", stream, "from claude")
+            .await;
+    }
+    assert_eq!(upstream.calls("claude"), 4);
+    assert_eq!(upstream.calls("openai"), 0);
+    gateway_task.abort();
+    upstream.task.abort();
+}
+
+#[tokio::test]
 async fn one_combo_rotates_and_falls_back_across_all_three_clients() {
     let (_directory, control) = messages_client_control("combo-clients.sqlite").await;
     let upstream = mixed_upstream().await;
@@ -875,6 +1035,278 @@ async fn a_mixed_legacy_combo_adopts_whole_and_walks_its_protocols() {
     assert_eq!(upstream.calls("gemini"), 3);
     assert_eq!(upstream.calls("responses"), 0);
 
+    gateway_task.abort();
+    upstream.task.abort();
+}
+
+#[tokio::test]
+async fn direct_model_discovery_lists_translated_accounts_with_dispatch_filters() {
+    use serde_json::{json, Value};
+    let (_directory, control) = messages_client_control("discovery-translated.sqlite").await;
+    let upstream = mixed_upstream().await;
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    mixed_accounts(&client, &base, upstream.address).await;
+    // The "openai" pool has only Responses and embeddings accounts. The
+    // latter must never publish chat rows, even with the same provider ID.
+    for (provider, id, hidden) in [
+        ("openai", "gpt-4.1", false),
+        ("openai", "private-price", true),
+        ("openai", "not-for-this-key", false),
+        ("openai", "excluded", false),
+        ("gemini", "gemini-2.5-flash", false),
+        ("gemini", "unsafe/model", false),
+    ] {
+        client
+            .post(format!("{base}/api/admin/provider-models"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&json!({"provider":provider,"metadata":{"id":id},"hidden":hidden}))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+    }
+    client
+        .put(format!(
+            "{base}/api/admin/providers/mix-responses/model-rules"
+        ))
+        .bearer_auth(ADMIN_KEY)
+        .json(&json!({"excluded_models":["excluded"],"revision":null}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    let list = |id: &str, key: &str, extra: Value| {
+        let mut body = json!({
+            "label":id, "api_key":key, "scopes":["inference:chat"],
+            "allowed_models":["openai/*","gemini/*"],
+            "blocked_models":["openai/not-for-this-key"],
+            "public_models_only":true
+        });
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let save = client
+            .put(format!("{base}/api/admin/client-keys/{id}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&body);
+        let models = client.get(format!("{base}/v1/models")).bearer_auth(key);
+        async move {
+            save.send().await.unwrap().error_for_status().unwrap();
+            let listed = models
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap();
+            let mut ids = listed["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["id"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>();
+            ids.sort();
+            ids
+        }
+    };
+    assert!(list(
+        "embed-only",
+        "translated-embed-key-1234567890",
+        json!({"allowed_provider_ids":["mix-embed"]})
+    )
+    .await
+    .is_empty());
+    assert_eq!(
+        list(
+            "responses-only",
+            "translated-responses-key-1234567890",
+            json!({"allowed_provider_ids":["mix-responses"]})
+        )
+        .await,
+        ["openai/gpt-4.1"]
+    );
+    assert!(list(
+        "combos-only",
+        "translated-combos-key-1234567890",
+        json!({"catalog_scope":"combos"})
+    )
+    .await
+    .is_empty());
+    // A descriptive catalog entry alone is visible only to keys that
+    // allow models beyond the operator's published inventory.
+    assert_eq!(
+        list(
+            "descriptive",
+            "translated-catalog-key-1234567890",
+            json!({"public_models_only":false,"allowed_models":["openai/gpt-3.5-turbo"]})
+        )
+        .await,
+        ["openai/gpt-3.5-turbo"]
+    );
+    assert_eq!(
+        list("translated", RUST_CLIENT_KEY, json!({})).await,
+        ["gemini/gemini-2.5-flash", "openai/gpt-4.1"]
+    );
+    assert!(upstream.seen.lock().unwrap().is_empty());
+
+    for (model, expected) in [
+        ("openai/gpt-4.1", "from responses"),
+        ("gemini/gemini-2.5-flash", "from gemini"),
+    ] {
+        for stream in [false, true] {
+            MixedClient::Chat
+                .assert_reply(&client, &base, model, stream, expected)
+                .await;
+        }
+    }
+    for model in [
+        "openai/gpt-3.5-turbo",
+        "openai/not-for-this-key",
+        "openai/excluded",
+        "gemini/unsafe/model",
+    ] {
+        let response = MixedClient::Chat
+            .request(&client, &base, model, false)
+            .send()
+            .await
+            .unwrap();
+        assert_ne!(response.status(), StatusCode::OK, "{model}");
+    }
+    assert_eq!(upstream.calls("responses"), 2);
+    assert_eq!(upstream.calls("gemini"), 2);
+    gateway_task.abort();
+    upstream.task.abort();
+}
+
+#[tokio::test]
+async fn gemini_client_routes_a_combo_and_never_forwards_the_google_action_to_chat() {
+    use serde_json::{json, Value};
+    let (_directory, control) = messages_client_control("gemini-hub.sqlite").await;
+    let upstream = mixed_upstream().await;
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    mixed_accounts(&client, &base, upstream.address).await;
+    for (path, body) in [
+        (
+            "combos/gemini-hub",
+            json!({
+                "protocol":"openai","fallback":true,
+                "targets":[
+                    {"provider_id":"mix-openai","model":"gpt-mixed"},
+                    {"provider_id":"mix-claude","model":"claude-mixed"}
+                ]
+            }),
+        ),
+        (
+            "client-keys/gemini-hub-client",
+            json!({
+                "label":"Gemini client","api_key":RUST_CLIENT_KEY,"enabled":true,
+                "allowed_models":["gemini-hub","openai-compatible/gpt-mixed"],
+                "allowed_combos":["gemini-hub"]
+            }),
+        ),
+    ] {
+        client
+            .put(format!("{base}/api/admin/{path}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+    }
+    let prompt = json!({"contents":[{"role":"user","parts":[{"text":"hi"}]}],
+        "generationConfig":{"maxOutputTokens":64}});
+    let invoke = |action: &str, request: &Value| {
+        client
+            .post(format!("{base}/v1beta/models/{action}"))
+            .header("x-goog-api-key", RUST_CLIENT_KEY)
+            .json(request)
+    };
+    let mut unsupported = prompt.clone();
+    unsupported["cachedContent"] = "cachedContents/local".into();
+    let refused = invoke("gemini-hub:generateContent", &unsupported)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        refused.status(),
+        StatusCode::BAD_REQUEST,
+        "{}",
+        refused.text().await.unwrap()
+    );
+    assert!(upstream.seen.lock().unwrap().is_empty());
+
+    for route in [
+        "openai-compatible/gpt-mixed:generateContent",
+        "gemini-hub:generateContent",
+    ] {
+        let result: Value = invoke(route, &prompt)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            result["candidates"][0]["content"]["parts"][0]["text"],
+            "from openai"
+        );
+        assert_eq!(result["candidates"][0]["finishReason"], "STOP");
+        assert_eq!(result["usageMetadata"]["totalTokenCount"], 12);
+        let sent = upstream.last("openai");
+        assert_eq!(sent["messages"][0]["content"], "hi");
+        assert_eq!(sent["model"], "gpt-mixed");
+        assert!(sent.get("contents").is_none());
+    }
+    for (retry, text) in [(false, "from openai"), (true, "from claude")] {
+        upstream.fail[0].store(retry, Ordering::SeqCst);
+        let response = invoke("gemini-hub:streamGenerateContent?alt=sse", &prompt)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        let wire = response.text().await.unwrap();
+        assert!(!wire.contains("[DONE]"));
+        assert!(!wire.contains("mix-openai-secret"));
+        let frames = wire
+            .lines()
+            .filter_map(|line| line.strip_prefix("data:"))
+            .map(|data| serde_json::from_str::<Value>(data).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            frames
+                .iter()
+                .filter(|v| v["candidates"][0]["content"]["parts"][0]["text"] == text)
+                .count(),
+            1
+        );
+        assert_eq!(
+            frames
+                .iter()
+                .filter(|v| v["candidates"][0]["finishReason"] == "STOP")
+                .count(),
+            1
+        );
+        assert_eq!(
+            frames
+                .iter()
+                .filter(|v| v.get("usageMetadata").is_some())
+                .count(),
+            1
+        );
+    }
+    assert_eq!(upstream.calls("claude"), 1);
     gateway_task.abort();
     upstream.task.abort();
 }

@@ -10,10 +10,11 @@ const panel = read("src/shared/components/shell/SidebarPanel.tsx");
 const layout = read("src/shared/components/layouts/DashboardLayout.tsx");
 
 test("the side rail and panel render through the design system's contracts", () => {
-  assert.ok(rail.includes("design-system/contracts/sidebar-rail.variants"));
-  assert.ok(panel.includes("design-system/contracts/sidebar-navigation.variants"));
-  assert.ok(panel.includes("design-system/contracts/nav-item.variants"));
-  assert.ok(panel.includes("navItem({ active })"));
+  assert.ok(rail.includes("@reddb-io/design-system/app/recipes"));
+  assert.ok(panel.includes("@reddb-io/design-system/app/recipes"));
+  assert.match(rail, /sidebarRail\(/);
+  assert.match(panel, /sidebarNavigation\(/);
+  assert.ok(panel.includes("navItem({ current: active })"));
   // The old selection language was a tinted red fill.
   for (const source of [sidebar, rail, panel]) {
     assert.equal(source.includes("bg-primary/10 text-primary"), false);

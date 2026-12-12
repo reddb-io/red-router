@@ -1,4 +1,4 @@
-//! Video generation for xAI, Novita, Runway and the media-only accounts
+//! Video generation for Vertex Veo, xAI, Novita, Runway and the media-only accounts
 //! (legacy `/v1/videos/*` routes; see `video_media.rs` for the latter).
 //!
 //! The asynchronous job flow follows `src/app/api/v1/_shared/xaiAsyncVideo.ts`
@@ -21,6 +21,9 @@ mod custom_edit;
 mod jina_foundation;
 #[path = "video_media.rs"]
 pub(crate) mod media;
+#[path = "video_registry.rs"]
+mod video_registry;
+use video_registry::parse_video_model;
 #[path = "ocr.rs"]
 mod ocr;
 #[path = "image_upscale.rs"]
@@ -42,6 +45,13 @@ const MAX_MULTIPART_BODY: usize = 64 * 1024 * 1024;
 const MAX_IDEMPOTENCY_KEY: usize = 256;
 /// The most of a provider answer read (a job id or a job status).
 const MAX_PROVIDER_ANSWER: usize = 1024 * 1024;
+const VERTEX: &str = "vertex";
+/// Vertex entries in the legacy videoRegistry.ts bare-model index.
+const VEO_MODELS: [&str; 3] = [
+    "veo-3.0-generate-001",
+    "veo-3.0-fast-generate-001",
+    "veo-2.0-generate-001",
+];
 const XAI: &str = "xai";
 const XAI_MODEL: &str = "grok-imagine-video";
 const XAI_ROUTE: &str = "xai/grok-imagine-video";
@@ -79,36 +89,6 @@ const SHAPE: [&str; 7] = [
     "aspect_ratio",
     "resolution",
     "video_id",
-];
-/// Legacy `VIDEO_PROVIDERS` ids and aliases, in registry order
-/// (`parseModelFromRegistry`; oracle `video-generation`).
-const REGISTRY: [(&str, Option<&str>); 26] = [
-    ("agnes", None),
-    ("qwen-cloud-token-plan", Some("qct")),
-    ("bailian-coding-plan", Some("bcp")),
-    ("vertex", None),
-    ("fal-ai", None),
-    ("googleflow", Some("flow")),
-    ("kie", None),
-    ("haiper", None),
-    ("leonardo", None),
-    ("pollinations", None),
-    ("minimax", None),
-    ("together", None),
-    ("replicate", None),
-    ("comfyui", None),
-    ("sdwebui", None),
-    ("veoaifree-web", Some("veo-free")),
-    ("runwayml", None),
-    ("deepinfra", None),
-    ("alibaba", Some("ali")),
-    ("qwen-cloud", Some("qwc")),
-    ("segmind", None),
-    ("novita", None),
-    ("xai", None),
-    ("uc", None),
-    ("adobe-firefly", Some("firefly")),
-    ("nanogpt", None),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -908,9 +888,9 @@ async fn admit_model(
     None
 }
 
-/// The key's accounts of a video provider that can take a video request, the
-/// provider's account strategy first; only bearer credentials are presented.
-async fn video_targets(
+/// The key's accounts in provider-strategy order, restricted to this tenant,
+/// the key's connection grants and the requested model.
+async fn routed_targets(
     control: &ControlPlane,
     policy: &ClientPolicy,
     provider: &str,
@@ -920,16 +900,102 @@ async fn video_targets(
         .identity()
         .map_or("red", |identity| identity.tenant_id.as_ref());
     let route = format!("{provider}/{model}");
-    match control
+    control
         .direct_provider_targets(tenant, &route, ProviderProtocol::OpenAi, policy)
         .await
-    {
-        Ok(Some(targets)) => targets
-            .into_iter()
-            .filter(|target| target.auth_scheme == ProviderAuthScheme::Bearer)
-            .collect(),
-        _ => Vec::new(),
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+/// The asynchronous xAI and OCR paths present bearer tokens only.
+async fn video_targets(
+    control: &ControlPlane,
+    policy: &ClientPolicy,
+    provider: &str,
+    model: &str,
+) -> Vec<crate::ModelTarget> {
+    routed_targets(control, policy, provider, model)
+        .await
+        .into_iter()
+        .filter(|target| target.auth_scheme == ProviderAuthScheme::Bearer)
+        .collect()
+}
+
+/// The connection and model lockouts are shared with chat. Only active
+/// cooldowns contribute a reset time, never terminal or ungranted accounts.
+async fn media_available(
+    availability: &crate::availability::ProviderAvailability,
+    model: &str,
+    earliest: &mut Option<u64>,
+) -> Result<bool, &'static str> {
+    use crate::availability::AvailabilityDecision;
+    match availability.try_acquire(model).await? {
+        AvailabilityDecision::Permit(_) => Ok(true),
+        AvailabilityDecision::Blocked {
+            retry_after_ms,
+            terminal_status,
+            ..
+        } => {
+            if terminal_status.is_none() {
+                let until = u64::try_from(unix_time_ms()?)
+                    .unwrap_or_default()
+                    .saturating_add(retry_after_ms);
+                *earliest = Some(earliest.map_or(until, |time| time.min(until)));
+            }
+            Ok(false)
+        }
     }
+}
+
+fn media_unavailable(reason: &'static str) -> Box<Response> {
+    Box::new(crate::error(StatusCode::SERVICE_UNAVAILABLE, reason))
+}
+
+/// Synchronous media on a chat account. Use the native provider to select
+/// connections and the caller's spelling in the HTTP error.
+async fn routed_media_target(
+    control: &ControlPlane,
+    policy: &ClientPolicy,
+    provider: &str,
+    model: &str,
+    named: &str,
+) -> Result<Option<crate::ModelTarget>, Box<Response>> {
+    let leased = control
+        .leased_connections()
+        .await
+        .map_err(media_unavailable)?;
+    let targets = routed_targets(control, policy, provider, model).await;
+    let now = unix_time_ms().map_err(media_unavailable)?;
+    let mut earliest: Option<u64> = None;
+    for target in targets {
+        if target
+            .provider_id
+            .as_deref()
+            .is_some_and(|id| leased.contains(id))
+            || (target.credential_expires_at_unix > 0
+                && now / 1_000 >= target.credential_expires_at_unix)
+            || !(target.auth_scheme == ProviderAuthScheme::Bearer
+                || (provider == VERTEX && target.auth_scheme == ProviderAuthScheme::QueryKey))
+        {
+            continue;
+        }
+        if let Some(availability) = &target.availability {
+            if !media_available(availability, &target.model, &mut earliest)
+                .await
+                .map_err(media_unavailable)?
+            {
+                continue;
+            }
+        }
+        return Ok(Some(target));
+    }
+    if let Some(until) = earliest {
+        return Err(Box::new(crate::control_plane::web_fetch::rate_limited(
+            named, until,
+        )));
+    }
+    Ok(None)
 }
 
 /// `POST /v1/videos/generations`: the job flow with `Prefer: respond-async`,
@@ -1362,25 +1428,6 @@ fn unsafe_model_id(model: &str) -> bool {
         || model
             .split('/')
             .any(|segment| segment == "." || segment == "..")
-}
-
-/// Legacy `parseVideoModel`: a registry prefix (id or alias) names the
-/// provider; of the bare names only xAI's model is known natively.
-fn parse_video_model(model: &str) -> Option<(&'static str, &str)> {
-    if unsafe_model_id(model) {
-        return None;
-    }
-    for (id, alias) in REGISTRY {
-        for prefix in std::iter::once(id).chain(alias) {
-            if let Some(rest) = model
-                .strip_prefix(prefix)
-                .and_then(|rest| rest.strip_prefix('/'))
-            {
-                return Some((id, rest));
-            }
-        }
-    }
-    (model == XAI_MODEL).then_some((XAI, model))
 }
 
 /// JavaScript `String(value)` for the values a provider answer carries.
@@ -1824,34 +1871,37 @@ enum MediaLookup {
 }
 
 impl ControlPlane {
-    /// The first usable account of a media-only provider in the caller's
-    /// tenant, in pool order (a terminal status or a cooldown skips it).
+    /// Native media providers use the same connection grants and lease
+    /// exclusions as custom nodes. Missing credentials stay distinct from
+    /// temporary unavailability until the route builds its own response.
     async fn media_account(
         &self,
-        tenant_id: &str,
+        policy: &ClientPolicy,
         provider: &str,
-    ) -> Result<Option<MediaAccount>, &'static str> {
-        self.media_account_where(tenant_id, provider, |_| true)
+        model: &str,
+    ) -> Result<Option<MediaAccount>, Box<Response>> {
+        let tenant = policy
+            .identity()
+            .map_or("red", |identity| identity.tenant_id.as_ref());
+        let leased = self.leased_connections().await.map_err(media_unavailable)?;
+        let native = if provider == "googleflow" {
+            "agy"
+        } else {
+            provider
+        };
+        let lookup = self
+            .media_account_for_model(tenant, native, model, |id| {
+                policy.provider_allowed(Some(id)) && !leased.contains(id)
+            })
             .await
-    }
-
-    /// The first usable account of a media-only provider among those the
-    /// filter admits by connection id (a key's connection grants).
-    async fn media_account_where(
-        &self,
-        tenant_id: &str,
-        provider: &str,
-        admitted: impl Fn(&str) -> bool,
-    ) -> Result<Option<MediaAccount>, &'static str> {
-        Ok(
-            match self
-                .media_account_lookup(tenant_id, provider, admitted)
-                .await?
-            {
-                MediaLookup::Ready(account) => Some(account),
-                MediaLookup::RateLimited(_) | MediaLookup::Missing => None,
-            },
-        )
+            .map_err(media_unavailable)?;
+        match lookup {
+            MediaLookup::Ready(account) => Ok(Some(account)),
+            MediaLookup::RateLimited(until) => Err(Box::new(
+                crate::control_plane::web_fetch::rate_limited(provider, until),
+            )),
+            MediaLookup::Missing => Ok(None),
+        }
     }
 
     /// The first usable account of a provider among those the filter admits,
@@ -1861,6 +1911,17 @@ impl ControlPlane {
         &self,
         tenant_id: &str,
         provider: &str,
+        admitted: impl Fn(&str) -> bool,
+    ) -> Result<MediaLookup, &'static str> {
+        self.media_account_for_model(tenant_id, provider, "", admitted)
+            .await
+    }
+
+    async fn media_account_for_model(
+        &self,
+        tenant_id: &str,
+        provider: &str,
+        model: &str,
         admitted: impl Fn(&str) -> bool,
     ) -> Result<MediaLookup, &'static str> {
         let accounts = {
@@ -1874,29 +1935,13 @@ impl ControlPlane {
                 .cloned()
                 .unwrap_or_default()
         };
-        let now = u64::try_from(unix_time_ms()?).unwrap_or_default();
         let mut earliest: Option<u64> = None;
         for account in accounts
             .iter()
             .filter(|account| account.record.enabled && admitted(&account.record.id))
         {
-            let status = self
-                .availability_for(&account.record.id)
-                .await
-                .status()
-                .await
-                .ok();
-            if status
-                .as_ref()
-                .is_some_and(|status| status.terminal_status.is_some())
-            {
-                continue;
-            }
-            if let Some(until) = status
-                .map(|status| status.connection_cooldown_until_unix_ms)
-                .filter(|until| *until > now)
-            {
-                earliest = Some(earliest.map_or(until, |earliest| earliest.min(until)));
+            let availability = self.availability_for(&account.record.id).await;
+            if !media_available(&availability, model, &mut earliest).await? {
                 continue;
             }
             let api_key = decrypt_async(
@@ -2711,24 +2756,23 @@ async fn attempt_custom(
             provider: custom.named,
         };
     }
-    let leased = match control.leased_connections().await {
-        Ok(leased) => leased,
-        Err(_) => return Attempt::Abort(Box::new(storage_unavailable())),
-    };
-    let Some(target) = video_targets(control, policy, &custom.provider, &custom.model)
-        .await
-        .into_iter()
-        .find(|target| {
-            target
-                .provider_id
-                .as_deref()
-                .is_none_or(|id| !leased.contains(id))
-        })
-    else {
-        return Attempt::Refused {
-            status: 400,
-            message: format!("No credentials for custom video provider: {}", custom.named),
-        };
+    let target = match routed_media_target(
+        control,
+        policy,
+        &custom.provider,
+        &custom.model,
+        &custom.named,
+    )
+    .await
+    {
+        Ok(Some(target)) => target,
+        Ok(None) => {
+            return Attempt::Refused {
+                status: 400,
+                message: format!("No credentials for custom video provider: {}", custom.named),
+            }
+        }
+        Err(refusal) => return Attempt::Abort(refusal),
     };
     let usage = match begin_usage(
         state,
@@ -2796,40 +2840,25 @@ async fn attempt(
             format!("Video provider {provider} is not served by the native router"),
         );
     }
-    // Legacy getProviderCredentials skips accounts other owners lease.
-    let leased = match control.leased_connections().await {
-        Ok(leased) => leased,
-        Err(_) => return Attempt::Abort(Box::new(storage_unavailable())),
-    };
-    let unavailable = |reason: &'static str| {
-        Attempt::Abort(Box::new(crate::error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            reason,
-        )))
-    };
-    let credential = if provider == "googleflow" {
-        // Legacy resolveVideoCredentialProvider: Google Flow presents the
-        // Antigravity Google OAuth credential (any usable account).
-        match control.media_account(tenant, "agy").await {
+    let credential = if provider == "googleflow" || crate::media_providers::is_media_only(provider)
+    {
+        match control.media_account(policy, provider, &routed).await {
             Ok(account) => account.map(Credential::Media),
-            Err(reason) => return unavailable(reason),
-        }
-    } else if crate::media_providers::is_media_only(provider) {
-        match control.media_account(tenant, provider).await {
-            Ok(account) => account.map(Credential::Media),
-            Err(reason) => return unavailable(reason),
+            Err(refusal) => return Attempt::Abort(refusal),
         }
     } else {
-        video_targets(control, policy, credential_provider(provider), &routed)
-            .await
-            .into_iter()
-            .find(|target| {
-                target
-                    .provider_id
-                    .as_deref()
-                    .is_none_or(|id| !leased.contains(id))
-            })
-            .map(|target| Credential::Target(Box::new(target)))
+        match routed_media_target(
+            control,
+            policy,
+            credential_provider(provider),
+            &routed,
+            provider,
+        )
+        .await
+        {
+            Ok(account) => account.map(|target| Credential::Target(Box::new(target))),
+            Err(refusal) => return Attempt::Abort(refusal),
+        }
     };
     let Some(credential) = credential else {
         return refused(
@@ -2843,7 +2872,7 @@ async fn attempt(
     if let Some(format) = unsupported_format(provider) {
         return refused(400, format!("Unsupported video format: {format}"));
     }
-    if !matches!(provider, XAI | NOVITA | RUNWAY)
+    if !matches!(provider, XAI | NOVITA | RUNWAY | VERTEX)
         && !media::SERVED.contains(&provider)
         && !media::DUAL_USE.contains(&provider)
     {
@@ -2873,6 +2902,15 @@ async fn attempt(
                 .map(media::Generated::now)
         }
         Credential::Media(account) => media::generate(provider, account, &routed, input).await,
+        Credential::Target(target) if provider == VERTEX => {
+            media::vertex_media::generate(
+                target,
+                control.0.allow_private,
+                media::vertex_media::Kind::Veo,
+                input,
+            )
+            .await
+        }
         Credential::Target(target) if media::DUAL_USE.contains(&provider) => {
             media::generate_for_target(provider, target, control.0.allow_private, &routed, input)
                 .await
@@ -3045,9 +3083,9 @@ mod tests {
         }
         let registry: Vec<(String, Option<String>)> =
             serde_json::from_value(oracle()["registry"].clone()).unwrap();
-        let native: Vec<(String, Option<String>)> = REGISTRY
+        let native: Vec<(String, Option<String>)> = super::video_registry::REGISTRY
             .iter()
-            .map(|(id, alias)| ((*id).to_owned(), alias.map(str::to_owned)))
+            .map(|(id, alias, _)| ((*id).to_owned(), alias.map(str::to_owned)))
             .collect();
         assert_eq!(native, registry);
     }

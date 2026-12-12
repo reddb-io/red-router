@@ -6,10 +6,19 @@ import {
   removeAcpAgent,
   type AcpAgentListing,
 } from "./api/acpAgents";
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
-const buttonClass =
-  "rounded border border-border px-3 py-1.5 text-sm text-text-main hover:bg-surface disabled:opacity-50";
+import {
+  Button,
+  DataTable,
+  FieldLabel,
+  PageTitle,
+  SectionTitle,
+  SelectField,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextInput,
+} from "./components";
 
 const emptyDraft = {
   id: "",
@@ -73,88 +82,85 @@ export default function AcpAgents() {
     }, "Agent added.");
 
   const field = (key: keyof typeof emptyDraft, label: string, placeholder = "") => (
-    <label className="flex flex-col gap-1 text-sm">
+    <FieldLabel className="flex flex-col gap-1 text-sm">
       {label}
-      <input
-        className={inputClass}
+      <TextInput
         placeholder={placeholder}
         value={draft[key]}
         onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
       />
-    </label>
+    </FieldLabel>
   );
 
   return (
     <div className="flex flex-col gap-6">
       <header>
-        <h1 className="text-xl font-semibold text-text-main">ACP agents</h1>
-        <p className="text-sm text-text-muted">
+        <PageTitle className="text-foreground">ACP agents</PageTitle>
+        <p className="text-sm text-ink-muted">
           CLI agents found on the gateway host. Each agent&apos;s version command runs directly (no
           shell) with a five-second limit; results are cached for a minute. A custom agent&apos;s
           command must run its own binary with at most one version flag.
         </p>
       </header>
-      {error && <p className="text-sm text-red-500">{error}</p>}
-      {notice && <p className="text-sm text-green-600">{notice}</p>}
+      {error && <p className="text-sm text-feedback-danger-foreground">{error}</p>}
+      {notice && <p className="text-sm text-feedback-success-foreground">{notice}</p>}
 
       <section className="flex flex-col gap-3">
         <div className="flex items-center gap-3">
-          <h2 className="font-medium text-text-main">
+          <SectionTitle className="text-foreground">
             Agents
             {listing &&
               ` (${listing.summary.installed} of ${listing.summary.total} installed, ${listing.summary.custom} custom)`}
-          </h2>
-          <button
-            className={buttonClass}
+          </SectionTitle>
+          <Button variant="secondary" type="submit"
             disabled={busy}
             onClick={() => void run(refreshAcpAgents, "Agents detected again.")}
           >
             Detect again
-          </button>
+          </Button>
         </div>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-text-muted">
-              <th>Agent</th>
-              <th>Binary</th>
-              <th>Version</th>
-              <th>Provider</th>
-              <th>Protocol</th>
-              <th />
-            </tr>
-          </thead>
+        <DataTable className="w-full text-sm">
+          <TableHeader>
+            <TableRow className="text-left text-ink-muted">
+              <TableHeading>Agent</TableHeading>
+              <TableHeading>Binary</TableHeading>
+              <TableHeading>Version</TableHeading>
+              <TableHeading>Provider</TableHeading>
+              <TableHeading>Protocol</TableHeading>
+              <TableHeading />
+            </TableRow>
+          </TableHeader>
           <tbody>
             {(listing?.agents ?? []).map((agent) => (
-              <tr key={`${agent.isCustom ? "custom" : "built-in"}-${agent.id}`} className="align-top">
-                <td>
-                  {agent.name} <code className="text-text-muted">{agent.id}</code>
-                  {agent.isCustom && <span className="ml-2 text-xs text-text-muted">custom</span>}
-                </td>
-                <td className="break-all">
+              <TableRow key={`${agent.isCustom ? "custom" : "built-in"}-${agent.id}`} className="align-top">
+                <TableCell>
+                  {agent.name} <code className="text-ink-muted">{agent.id}</code>
+                  {agent.isCustom && <span className="ml-2 text-xs text-ink-muted">custom</span>}
+                </TableCell>
+                <TableCell className="break-all">
                   <code>{agent.versionCommand}</code>
-                </td>
-                <td>{agent.installed ? agent.version || "installed" : "not found"}</td>
-                <td>{agent.providerAlias}</td>
-                <td>{agent.protocol}</td>
-                <td>
+                </TableCell>
+                <TableCell>{agent.installed ? agent.version || "installed" : "not found"}</TableCell>
+                <TableCell>{agent.providerAlias}</TableCell>
+                <TableCell>{agent.protocol}</TableCell>
+                <TableCell>
                   {agent.isCustom && (
-                    <button
-                      className={buttonClass}
+                    <Button variant="secondary" type="submit"
                       disabled={busy}
                       onClick={() => void run(() => removeAcpAgent(agent.id), "Agent removed.")}
                     >
                       Remove
-                    </button>
+                    </Button>
                   )}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
           </tbody>
-        </table>
+        </DataTable>
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-medium text-text-main">Add a custom agent</h2>
+        <SectionTitle className="text-foreground">Add a custom agent</SectionTitle>
         <div className="grid gap-3 md:grid-cols-3">
           {field("id", "Id", "my-agent")}
           {field("name", "Name", "My agent")}
@@ -162,10 +168,9 @@ export default function AcpAgents() {
           {field("versionCommand", "Version command", "my-agent --version")}
           {field("providerAlias", "Provider alias (optional)")}
           {field("spawnArgs", "Spawn arguments (space separated)")}
-          <label className="flex flex-col gap-1 text-sm">
+          <FieldLabel className="flex flex-col gap-1 text-sm">
             Protocol
-            <select
-              className={inputClass}
+            <SelectField
               value={draft.protocol}
               onChange={(event) =>
                 setDraft({ ...draft, protocol: event.target.value as "stdio" | "http" })
@@ -173,17 +178,16 @@ export default function AcpAgents() {
             >
               <option value="stdio">stdio</option>
               <option value="http">http</option>
-            </select>
-          </label>
+            </SelectField>
+          </FieldLabel>
         </div>
         <div>
-          <button
-            className={buttonClass}
+          <Button variant="secondary" type="submit"
             disabled={busy || !draft.id || !draft.name || !draft.binary || !draft.versionCommand}
             onClick={() => void add()}
           >
             Add agent
-          </button>
+          </Button>
         </div>
       </section>
     </div>

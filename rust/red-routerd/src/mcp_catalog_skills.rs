@@ -86,15 +86,17 @@ fn skill_owner(context: &ToolContext, args: &Args) -> Option<String> {
     })
 }
 
-async fn skill_pool(context: &ToolContext) -> Result<(&ControlPlane, sqlx::AnyPool), String> {
+async fn skill_pool(
+    context: &ToolContext,
+) -> Result<(&ControlPlane, &crate::storage::Database), String> {
     let control = control(context)?;
-    let pool = control.skill_pool().await.map_err(str::to_owned)?.clone();
+    let pool = control.skill_pool().await.map_err(str::to_owned)?;
     Ok((control, pool))
 }
 
 /// The skills the owner sees (all of them without an owner).
 async fn visible_skills(
-    pool: &sqlx::AnyPool,
+    pool: &crate::storage::Database,
     owner: Option<&str>,
 ) -> Result<Vec<skill_registry::Skill>, String> {
     let skills = skill_registry::list_all(pool)
@@ -113,7 +115,7 @@ async fn visible_skills(
 async fn skills_list(context: &ToolContext, args: &Args) -> Outcome {
     let owner = skill_owner(context, args);
     let skills = match skill_pool(context).await {
-        Ok((_, pool)) => visible_skills(&pool, owner.as_deref()).await,
+        Ok((_, pool)) => visible_skills(pool, owner.as_deref()).await,
         Err(error) => Err(error),
     };
     let skills = match skills {
@@ -149,7 +151,7 @@ async fn skills_enable(context: &ToolContext, args: &Args) -> Outcome {
         .and_then(Value::as_bool)
         .unwrap_or_default();
     let switched = match skill_pool(context).await {
-        Ok((_, pool)) => skill_registry::set_owned_enabled(&pool, skill_id, &owner, enabled)
+        Ok((_, pool)) => skill_registry::set_owned_enabled(pool, skill_id, &owner, enabled)
             .await
             .map_err(str::to_owned),
         Err(error) => Err(error),
@@ -178,7 +180,7 @@ async fn skills_execute(context: &ToolContext, args: &Args) -> Outcome {
             SKILL_FAILED,
         );
     }
-    let skills = match visible_skills(&pool, Some(owner.as_str())).await {
+    let skills = match visible_skills(pool, Some(owner.as_str())).await {
         Ok(skills) => skills,
         Err(error) => return thrown(&error, SKILL_FAILED),
     };
@@ -202,8 +204,7 @@ async fn skills_execute(context: &ToolContext, args: &Args) -> Outcome {
         .and_then(|policy| policy.identity())
         .filter(|identity| Some(&*identity.id) == context.caller.key_id.as_deref());
     let caller = identity.map(|identity| (control, identity));
-    match skill_registry::record_run(&pool, skill, (owner.as_str(), session), caller, &input).await
-    {
+    match skill_registry::record_run(pool, skill, (owner.as_str(), session), caller, &input).await {
         Ok(run) => served(json!({
             "id": run.id,
             "skillId": run.skill_id,
@@ -227,7 +228,7 @@ async fn skills_executions(context: &ToolContext, args: &Args) -> Outcome {
         .filter(|limit| *limit > 0)
         .unwrap_or(50);
     let executions = match skill_pool(context).await {
-        Ok((_, pool)) => skill_registry::recent_executions(&pool, owner.as_deref(), limit)
+        Ok((_, pool)) => skill_registry::recent_executions(pool, owner.as_deref(), limit)
             .await
             .map_err(str::to_owned),
         Err(error) => Err(error),

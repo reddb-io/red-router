@@ -1,5 +1,15 @@
 import { useEffect, useState } from "react";
 import { rustAdminFetch } from "./api/browserClient";
+import {
+  DataTable,
+  LoadingStatus,
+  TableCaption,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+} from "./components";
+
 
 type Row = {
   tenant_id: string;
@@ -53,36 +63,36 @@ export default function InFlightRequests({ refresh }: { refresh: number }) {
   }, [refresh]);
 
   const current = result?.refresh === refresh ? result : null;
-  if (current?.error) return <p className="text-error">{current.error}</p>;
+  if (current?.error) return <p className="text-feedback-danger-foreground">{current.error}</p>;
   const rows = current?.rows;
-  if (!rows) return <p>Loading in-flight requests…</p>;
+  if (!rows) return <LoadingStatus>Loading in-flight requests…</LoadingStatus>;
   if (rows.length === 0) return <p className="text-sm">No requests in flight.</p>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <caption className="text-left font-semibold">In flight now</caption>
-        <thead>
-          <tr>
-            <th>Provider account</th>
-            <th>Model</th>
-            <th>Tenant</th>
-            <th>Requests</th>
-          </tr>
-        </thead>
+      <DataTable className="w-full text-left text-sm">
+        <TableCaption className="text-left font-semibold">In flight now</TableCaption>
+        <TableHeader>
+          <TableRow>
+            <TableHeading>Provider account</TableHeading>
+            <TableHeading>Model</TableHeading>
+            <TableHeading>Tenant</TableHeading>
+            <TableHeading>Requests</TableHeading>
+          </TableRow>
+        </TableHeader>
         <tbody>
           {rows.map((row) => (
-            <tr key={`${row.tenant_id}|${row.provider_id}|${row.model}`}>
-              <td>
+            <TableRow key={`${row.tenant_id}|${row.provider_id}|${row.model}`}>
+              <TableCell>
                 {row.provider_name}
                 {row.provider_name !== row.provider_id && <small> ({row.provider_id})</small>}
-              </td>
-              <td>{row.model}</td>
-              <td>{row.tenant_id}</td>
-              <td>{row.count.toLocaleString()}</td>
-            </tr>
+              </TableCell>
+              <TableCell>{row.model}</TableCell>
+              <TableCell>{row.tenant_id}</TableCell>
+              <TableCell>{row.count.toLocaleString()}</TableCell>
+            </TableRow>
           ))}
         </tbody>
-      </table>
+      </DataTable>
     </div>
   );
 }

@@ -44,6 +44,8 @@ use axum::{
 };
 use futures_util::StreamExt;
 use serde_json::{json, Value};
+use std::time::Duration;
+use tokio::time::{self, Instant, MissedTickBehavior};
 
 use crate::messages_client_translation as messages;
 use crate::responses_client_stream::{ResponsesClientStream, ResponsesEvent};
@@ -67,6 +69,8 @@ pub(crate) enum ClientTranslator {
     Messages,
     /// An OpenAI Responses client on an account reached in the chat form.
     Responses,
+    /// Gemini clients using the Chat hub, except for native Gemini accounts.
+    Gemini,
 }
 
 /// What the request seam needs to know about the attempt's account.
@@ -80,6 +84,8 @@ pub(crate) struct HubTarget<'a> {
     pub(crate) provider: Option<&'a str>,
     /// The client is GitHub Copilot (legacy `isCopilotClient`).
     pub(crate) copilot_client: bool,
+    /// Gemini streaming is selected by the route action, never by caller JSON.
+    pub(crate) gemini_stream: bool,
 }
 
 /// A client request its translator refuses: the chat form cannot carry it
@@ -141,6 +147,13 @@ impl ClientTranslator {
                 | ProviderProtocol::OpenAiToAntigravity
                 | ProviderProtocol::OpenAiToGemini,
             ) => Self::Responses,
+            (
+                ProviderProtocol::Gemini,
+                ProviderProtocol::OpenAi
+                | ProviderProtocol::OpenAiToAnthropic
+                | ProviderProtocol::OpenAiToResponses
+                | ProviderProtocol::OpenAiToAntigravity,
+            ) => Self::Gemini,
             _ => Self::None,
         }
     }
@@ -170,6 +183,15 @@ impl ClientTranslator {
     pub(crate) fn request(self, body: &Value, model: &str, target: HubTarget<'_>) -> Option<Value> {
         match self {
             Self::None => None,
+            Self::Gemini => {
+                let mut chat =
+                    crate::gemini_client_translation::request(body, model, target.gemini_stream)
+                        .ok()?;
+                if target.gemini_stream {
+                    chat["stream_options"] = json!({"include_usage":true});
+                }
+                Some(chat)
+            }
             Self::Responses => {
                 let options = responses::RequestOptions {
                     provider: target.provider,
@@ -229,6 +251,7 @@ impl ClientTranslator {
                         responses_target: target.responses_target,
                     },
                 );
+                messages::normalize_tool_names(&mut chat, target.provider);
                 if stream {
                     chat["stream_options"] = json!({ "include_usage": true });
                 }
@@ -242,6 +265,11 @@ impl ClientTranslator {
     pub(crate) fn refusal(self, body: &Value) -> Option<ClientRefusal> {
         match self {
             Self::None | Self::Messages => None,
+            Self::Gemini => crate::gemini_client_translation::request(body, "", false)
+                .err()
+                .map(|_| ClientRefusal {
+                    message: "Unsupported Gemini request for Chat translation".to_owned(),
+                }),
             Self::Responses => responses::responses_to_chat_request(
                 &Value::Null,
                 body,
@@ -255,7 +283,7 @@ impl ClientTranslator {
     }
 
     /// The answer seams of this translator for the client request `body`.
-    pub(crate) fn answer(self, body: &Value) -> Option<ClientAnswer> {
+    pub(crate) fn answer(self, body: Value, provider: Option<&str>) -> Option<ClientAnswer> {
         match self {
             Self::None => None,
             // The request translation names the namespace tools the answer
@@ -263,16 +291,21 @@ impl ClientTranslator {
             Self::Responses => Some(ClientAnswer::Responses {
                 context: responses::responses_to_chat_request(
                     &Value::Null,
-                    body,
+                    &body,
                     &responses::RequestOptions::default(),
                 )
                 .map_or_else(
-                    |_| responses::ResponseContext::for_request(body),
+                    |_| responses::ResponseContext::for_request(&body),
                     |request| request.response,
                 ),
             }),
+            Self::Gemini => Some(ClientAnswer::Gemini {
+                model: body["model"].as_str().unwrap_or_default().to_owned(),
+            }),
             Self::Messages => Some(ClientAnswer::Messages {
-                thinking: messages::requested_thinking(body),
+                thinking: messages::requested_thinking(&body),
+                aliases: messages::request_tool_names(&body, provider),
+                estimate: messages::EstimateSource::from_request(body),
             }),
         }
     }
@@ -282,9 +315,15 @@ impl ClientTranslator {
 /// client request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ClientAnswer {
+    Gemini {
+        model: String,
+    },
     Messages {
         /// The client asked for thinking blocks.
         thinking: bool,
+        /// Only the provider that answered may have rewritten these names.
+        aliases: Vec<(String, String)>,
+        estimate: Option<messages::EstimateSource>,
     },
     Responses {
         /// The tools and the choice count of the request the answer restores.
@@ -298,6 +337,11 @@ pub(crate) struct UntranslatableAnswer;
 
 /// Seam 3: the client stream of one answer, fed the chat chunks in order.
 pub(crate) trait ClientStream {
+    /// Some translators send their terminal event before upstream EOF.
+    fn is_complete(&self) -> bool {
+        false
+    }
+
     /// One chat chunk, as the SSE frames it produces.
     fn push(&mut self, chunk: &Value) -> Vec<String>;
     /// A failure event the chat stream carried instead of a chunk.
@@ -320,24 +364,38 @@ impl ClientAnswer {
     /// Seam 2: the chat completion `chat` as the client's whole answer.
     pub(crate) fn response(&self, chat: &Value) -> Result<Value, UntranslatableAnswer> {
         match self {
-            Self::Messages { thinking } => {
-                messages::chat_response_to_message(chat, &[], Some(*thinking), messages::now_ms())
-                    .map_err(|_| UntranslatableAnswer)
-            }
+            Self::Messages {
+                thinking, aliases, ..
+            } => messages::chat_response_to_message(
+                chat,
+                aliases,
+                Some(*thinking),
+                messages::now_ms(),
+            )
+            .map_err(|_| UntranslatableAnswer),
             Self::Responses { context } => {
                 responses::chat_completion_to_response(chat, context).ok_or(UntranslatableAnswer)
             }
+            Self::Gemini { model } => crate::gemini_client_translation::response(chat, model),
         }
     }
 
     /// Seam 3: a new client stream for one answer.
     pub(crate) fn stream(&self) -> Box<dyn ClientStream + Send> {
         match self {
-            Self::Messages { thinking } => Box::new(MessagesClientStream(
-                messages::MessagesStream::new(Some(*thinking), Vec::new()),
-            )),
+            Self::Messages {
+                thinking,
+                aliases,
+                estimate,
+            } => Box::new(MessagesClientStream {
+                translator: messages::MessagesStream::new(Some(*thinking), aliases.clone()),
+                delivery: messages::Delivery::new(estimate.clone()),
+            }),
             Self::Responses { context } => {
                 Box::new(ResponsesFrames(ResponsesClientStream::new(context.clone())))
+            }
+            Self::Gemini { model } => {
+                Box::new(crate::gemini_client_translation::GeminiStream::new(model))
             }
         }
     }
@@ -349,6 +407,9 @@ impl ClientAnswer {
                 "type": "error",
                 "error": { "type": "api_error", "message": message },
             }),
+            Self::Gemini { .. } => {
+                json!({"error":{"message":message,"code":502,"status":"UNAVAILABLE"}})
+            }
             Self::Responses { .. } => crate::public_error::build_error_body(
                 StatusCode::BAD_GATEWAY.as_u16(),
                 message,
@@ -359,7 +420,10 @@ impl ClientAnswer {
     }
 }
 
-struct MessagesClientStream(messages::MessagesStream);
+struct MessagesClientStream {
+    translator: messages::MessagesStream,
+    delivery: messages::Delivery,
+}
 
 fn frames(events: Vec<Value>) -> Vec<String> {
     events.iter().map(messages::sse_frame).collect()
@@ -367,10 +431,21 @@ fn frames(events: Vec<Value>) -> Vec<String> {
 
 impl ClientStream for MessagesClientStream {
     fn push(&mut self, chunk: &Value) -> Vec<String> {
-        frames(self.0.push(Some(chunk)))
+        if self.delivery.terminal() {
+            return Vec::new();
+        }
+        self.delivery.observe(chunk);
+        frames(
+            self.delivery
+                .events(self.translator.push(Some(chunk)), false),
+        )
     }
 
     fn fail(&mut self, error: &Value) -> Vec<String> {
+        if self.delivery.terminal() {
+            return Vec::new();
+        }
+        self.delivery.terminate();
         let text = |key: &str| error.get(key).and_then(Value::as_str);
         frames(vec![json!({
             "type": "error",
@@ -382,7 +457,7 @@ impl ClientStream for MessagesClientStream {
     }
 
     fn finish(&mut self) -> Vec<String> {
-        frames(self.0.finish())
+        frames(self.delivery.events(self.translator.finish(), true))
     }
 }
 
@@ -398,6 +473,10 @@ fn response_frames(events: Vec<ResponsesEvent>) -> Vec<String> {
 }
 
 impl ClientStream for ResponsesFrames {
+    fn is_complete(&self) -> bool {
+        self.0.is_complete()
+    }
+
     fn push(&mut self, chunk: &Value) -> Vec<String> {
         response_frames(self.0.push(chunk))
     }
@@ -539,6 +618,77 @@ fn media_type(response: &Response) -> String {
         .unwrap_or_default()
 }
 
+/// Legacy runtimeTimeouts.readTimeoutMs(allowZero: true). The Responses
+/// keepalive is independent of the generic OMNIROUTE_SSE_COMMENTS toggle.
+fn responses_heartbeat_period(raw: Option<&str>) -> Option<Duration> {
+    let millis = raw
+        .and_then(|value| value.trim().parse::<f64>().ok())
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .map_or(15_000, |value| value.floor() as u64);
+    (millis > 0).then(|| Duration::from_millis(millis))
+}
+
+/// Emit the legacy OPENAI_RESPONSES_KEEPALIVE_FRAME between client events.
+/// This is downstream of accounting. No invented response id, usage, sequence
+/// number or progress event. The body owns both the timer and the chat source:
+/// a slow reader queues no ticks, and a disconnect drops them together.
+fn translated_stream(body: Body, answer: &ClientAnswer, interval: Option<&str>) -> Body {
+    let heartbeat = match answer {
+        ClientAnswer::Responses { .. } => responses_heartbeat_period(interval).and_then(|period| {
+            let mut timer = time::interval_at(Instant::now().checked_add(period)?, period);
+            timer.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            Some(timer)
+        }),
+        ClientAnswer::Messages { .. } | ClientAnswer::Gemini { .. } => None,
+    };
+    let state = (
+        body.into_data_stream(),
+        StreamPump::new(answer.stream()),
+        heartbeat,
+    );
+    Body::from_stream(futures_util::stream::unfold(
+        state,
+        |(mut chat, mut pump, mut heartbeat)| async move {
+            let result = loop {
+                if pump.ended {
+                    return None;
+                }
+                let next = if let Some(timer) = &mut heartbeat {
+                    tokio::select! {
+                        biased;
+                        chunk = chat.next() => chunk,
+                        _ = timer.tick() => break Ok(Bytes::from_static(b": keepalive\n\n")),
+                    }
+                } else {
+                    chat.next().await
+                };
+                let frames = match next {
+                    Some(Ok(bytes)) => pump.feed(&bytes),
+                    Some(Err(error)) => {
+                        // A client stream that reports the failure itself
+                        // ends with its own terminal event; any other is cut.
+                        let frames = pump.abort();
+                        if frames.is_empty() {
+                            break Err(error);
+                        }
+                        frames
+                    }
+                    None => pump.end(),
+                };
+                // A trailing usage frame can complete a response before the
+                // chat sentinel. Still drain the chat source as before.
+                if heartbeat.is_some() && pump.stream.is_complete() {
+                    heartbeat = None;
+                }
+                if !frames.is_empty() {
+                    break Ok(Bytes::from(frames));
+                }
+            };
+            Some((result, (chat, pump, heartbeat)))
+        },
+    ))
+}
+
 /// Seams 2 and 3 on the answer of the attempts: a successful chat completion
 /// or chat stream of a client-translated attempt becomes the client's answer.
 /// Any other answer (a failure, an answer no translated attempt gave) passes
@@ -558,31 +708,8 @@ pub(crate) async fn translate_answer(
     let (mut parts, body) = response.into_parts();
     parts.headers.remove(header::CONTENT_LENGTH);
     if media == "text/event-stream" {
-        let state = (body.into_data_stream(), StreamPump::new(answer.stream()));
-        let translated = futures_util::stream::unfold(state, |(mut chat, mut pump)| async move {
-            loop {
-                if pump.ended {
-                    return None;
-                }
-                let frames = match chat.next().await {
-                    Some(Ok(bytes)) => pump.feed(&bytes),
-                    Some(Err(error)) => {
-                        // A client stream that reports the failure itself
-                        // ends with its own terminal event; any other is cut.
-                        let frames = pump.abort();
-                        if frames.is_empty() {
-                            return Some((Err(error), (chat, pump)));
-                        }
-                        frames
-                    }
-                    None => pump.end(),
-                };
-                if !frames.is_empty() {
-                    return Some((Ok::<_, axum::Error>(Bytes::from(frames)), (chat, pump)));
-                }
-            }
-        });
-        return Response::from_parts(parts, Body::from_stream(translated));
+        let interval = std::env::var("SSE_HEARTBEAT_INTERVAL_MS").ok();
+        return Response::from_parts(parts, translated_stream(body, &answer, interval.as_deref()));
     }
     if media != "application/json" {
         return Response::from_parts(parts, body);
@@ -639,6 +766,43 @@ mod tests {
             .await
             .unwrap();
         String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[test]
+    fn gemini_action_controls_streaming_and_preserves_native_fallback() {
+        use ProviderProtocol::*;
+        let body = json!({"contents":[{"parts":[{"text":"hi"}]}],"stream":true});
+        assert_eq!(
+            ClientTranslator::for_attempt(Gemini, Gemini),
+            ClientTranslator::None
+        );
+        for target in [
+            OpenAi,
+            OpenAiToAnthropic,
+            OpenAiToResponses,
+            OpenAiToAntigravity,
+        ] {
+            let translator = ClientTranslator::for_attempt(Gemini, target);
+            assert_eq!(translator, ClientTranslator::Gemini);
+            for stream in [false, true] {
+                let chat = translator
+                    .request(
+                        &body,
+                        "target",
+                        HubTarget {
+                            gemini_stream: stream,
+                            ..HubTarget::default()
+                        },
+                    )
+                    .unwrap();
+                assert_eq!(chat["stream"], stream);
+                assert_eq!(chat["model"], "target");
+                assert_eq!(chat["stream_options"]["include_usage"] == true, stream);
+            }
+        }
+        let native_only = json!({"contents":[{"parts":[{"text":"hi"}]}],"cachedContent":"cache"});
+        assert!(ClientTranslator::Gemini.refusal(&native_only).is_some());
+        assert!(ClientTranslator::None.refusal(&native_only).is_none());
     }
 
     #[test]
@@ -699,10 +863,90 @@ mod tests {
         assert!(ClientTranslator::None
             .request(&body, "gpt-x", HubTarget::default())
             .is_none());
-        assert!(ClientTranslator::None.answer(&body).is_none());
+        assert!(ClientTranslator::None.answer(body, None).is_none());
         assert_eq!(
-            ClientTranslator::Messages.answer(&json!({ "thinking": { "type": "enabled" } })),
-            Some(ClientAnswer::Messages { thinking: true })
+            ClientTranslator::Messages.answer(json!({ "thinking": { "type": "enabled" } }), None),
+            Some(ClientAnswer::Messages {
+                thinking: true,
+                aliases: Vec::new(),
+                estimate: None,
+            })
+        );
+    }
+
+    fn messages_answer() -> ClientAnswer {
+        ClientTranslator::Messages.answer(json!({}), None).unwrap()
+    }
+
+    #[test]
+    fn messages_delivery_matches_stream_layer_usage_and_empty_guards() {
+        let oracle: Value =
+            serde_json::from_str(include_str!("messages_client_translation_oracle.json")).unwrap();
+        for case in oracle["delivery"].as_array().unwrap() {
+            let answer = ClientTranslator::Messages
+                .answer(case["body"].clone(), Some("openai"))
+                .unwrap();
+            assert!(!format!("{answer:?}").contains("hiThere"));
+            let mut stream = answer.stream();
+            let mut output = String::new();
+            for chunk in case["chunks"].as_array().unwrap() {
+                output.extend(stream.push(chunk));
+            }
+            output.extend(stream.finish());
+            let actual: Vec<Value> = output
+                .lines()
+                .filter_map(|line| line.strip_prefix("data: "))
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            assert_eq!(Value::Array(actual), case["events"], "{}", case["name"]);
+            assert!(stream.finish().is_empty());
+        }
+    }
+
+    #[test]
+    fn messages_does_not_turn_an_upstream_error_into_an_empty_success_or_second_error() {
+        let mut pump = StreamPump::new(messages_answer().stream());
+        let start = pump.feed(b"data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n");
+        assert!(start.contains("event: message_start"));
+        let end =
+            pump.feed(b"data: {\"error\":{\"message\":\"upstream busy\"}}\n\ndata: [DONE]\n\n");
+        assert_eq!(end.matches("event: error").count(), 1);
+        assert!(end.contains("upstream busy"));
+        assert!(!end.contains("message_stop"));
+        assert!(pump.end().is_empty());
+    }
+
+    #[test]
+    fn messages_names_follow_the_answering_attempt_in_json_and_sse() {
+        let translator = ClientTranslator::Messages;
+        let request = json!({"tools":[{"name":"internal.lookup"}]});
+        let chat = translator
+            .request(
+                &request,
+                "model",
+                HubTarget {
+                    provider: Some("nvidia"),
+                    ..HubTarget::default()
+                },
+            )
+            .unwrap();
+        let name = &chat["tools"][0]["function"]["name"];
+        assert_eq!(name, "internal_lookup_8790218d0756");
+        let call = json!({"id":"call_1","index":0,"function":{"name":name,"arguments":"{}"}});
+        let completion = json!({"choices":[{"message":{"content":"hello","tool_calls":[call]},"finish_reason":"tool_calls"}]});
+        let answer = translator.answer(request.clone(), Some("nvidia")).unwrap();
+        let message = answer.response(&completion).unwrap();
+        assert_eq!(message["content"][1]["name"], "internal.lookup");
+        let mut stream = answer.stream();
+        let frames = stream
+            .push(&json!({"choices":[{"delta":{"tool_calls":[call]}}]}))
+            .concat();
+        assert!(frames.contains(r#""name":"internal.lookup""#), "{frames}");
+        // A fallback that used the original wire name cannot inherit NVIDIA's aliases.
+        let direct = translator.answer(request, Some("openai")).unwrap();
+        assert_eq!(
+            direct.response(&completion).unwrap()["content"][1]["name"],
+            *name
         );
     }
 
@@ -714,7 +958,7 @@ mod tests {
             "usage": { "prompt_tokens": 7, "completion_tokens": 2 },
         });
         let response = Json(chat).into_response();
-        let answer = slot(Some(ClientAnswer::Messages { thinking: false }));
+        let answer = slot(Some(messages_answer()));
         let translated = translate_answer(response, &answer).await;
         assert_eq!(translated.status(), StatusCode::OK);
         let message: Value = serde_json::from_str(&body_text(translated).await).unwrap();
@@ -734,7 +978,7 @@ mod tests {
         assert_eq!(value, chat);
         // A failure keeps its own body.
         let failure = (StatusCode::BAD_GATEWAY, Json(json!({ "error": "x" }))).into_response();
-        let answer = slot(Some(ClientAnswer::Messages { thinking: false }));
+        let answer = slot(Some(messages_answer()));
         let passed = translate_answer(failure, &answer).await;
         assert_eq!(passed.status(), StatusCode::BAD_GATEWAY);
         assert_eq!(body_text(passed).await, r#"{"error":"x"}"#);
@@ -747,7 +991,7 @@ mod tests {
                 { "id": "c1", "function": { "name": "f", "arguments": "{broken" } },
             ] } }],
         });
-        let answer = slot(Some(ClientAnswer::Messages { thinking: false }));
+        let answer = slot(Some(messages_answer()));
         let response = translate_answer(Json(chat).into_response(), &answer).await;
         assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
         let body: Value = serde_json::from_str(&body_text(response).await).unwrap();
@@ -782,7 +1026,7 @@ mod tests {
             header::CONTENT_TYPE,
             header::HeaderValue::from_static("text/event-stream; charset=utf-8"),
         );
-        let answer = slot(Some(ClientAnswer::Messages { thinking: false }));
+        let answer = slot(Some(messages_answer()));
         let text = body_text(translate_answer(response, &answer).await).await;
         let kinds: Vec<&str> = text
             .lines()
@@ -808,7 +1052,7 @@ mod tests {
 
     #[test]
     fn a_stream_failure_becomes_an_error_event() {
-        let mut pump = StreamPump::new(ClientAnswer::Messages { thinking: false }.stream());
+        let mut pump = StreamPump::new(messages_answer().stream());
         let out = pump.feed(
             b"data: {\"error\":{\"type\":\"overloaded_error\",\"message\":\"busy\"}}\r\n\r\n: ping\n\n",
         );
@@ -835,7 +1079,7 @@ mod tests {
     }
 
     fn responses_answer() -> std::sync::Mutex<Option<ClientAnswer>> {
-        slot(ClientTranslator::Responses.answer(&responses_request()))
+        slot(ClientTranslator::Responses.answer(responses_request(), None))
     }
 
     fn event_stream(text: String) -> Response {
@@ -858,6 +1102,110 @@ mod tests {
         text.lines()
             .filter_map(|line| line.strip_prefix("event: "))
             .collect()
+    }
+
+    #[test]
+    fn responses_heartbeat_uses_the_legacy_transport_interval() {
+        for raw in [None, Some(""), Some("NaN"), Some("-1"), Some("bad")] {
+            assert_eq!(
+                responses_heartbeat_period(raw),
+                Some(Duration::from_secs(15))
+            );
+        }
+        assert_eq!(responses_heartbeat_period(Some(" 0 ")), None);
+        assert_eq!(responses_heartbeat_period(Some("0.9")), None);
+        assert_eq!(
+            responses_heartbeat_period(Some(" 21.9 ")),
+            Some(Duration::from_millis(21))
+        );
+    }
+
+    fn chat_pipe() -> (tokio::sync::mpsc::Sender<Bytes>, Body) {
+        let (send, receive) = tokio::sync::mpsc::channel::<Bytes>(1);
+        let source = futures_util::stream::unfold(receive, |mut receiver| async move {
+            let frame = receiver.recv().await?;
+            Some((Ok::<_, std::convert::Infallible>(frame), receiver))
+        });
+        (send, Body::from_stream(source))
+    }
+
+    #[tokio::test]
+    async fn responses_heartbeat_preserves_split_frames_usage_and_terminal_order() {
+        let answer = responses_answer().into_inner().unwrap().unwrap();
+        let (send, body) = chat_pipe();
+        let mut data = translated_stream(body, &answer, Some("5")).into_data_stream();
+        let first = format!(
+            "data: {}\n\n",
+            text_chunk(json!({"content":"Olá"}), Value::Null)
+        );
+        let (left, right) = first.split_at(15);
+        send.send(Bytes::copy_from_slice(left.as_bytes()))
+            .await
+            .unwrap();
+        let beat = time::timeout(Duration::from_secs(5), data.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(&beat[..], b": keepalive\n\n");
+        // Upstream comments cannot create extra client events. A real frame
+        // already available wins over a delayed timer tick.
+        send.send(Bytes::from(format!(
+            "{right}: ping\n\ndata: {}\n\n",
+            text_chunk(json!({}), json!("stop"))
+        )))
+        .await
+        .unwrap();
+        let opened = data.next().await.unwrap().unwrap();
+        let opened = std::str::from_utf8(&opened).unwrap();
+        assert_eq!(event_names(opened)[0], "response.created");
+        assert!(opened.contains(r#""sequence_number":1"#));
+        assert!(opened.contains(r#""delta":"Olá""#));
+        assert!(!opened.contains("response.completed"));
+        let beat = time::timeout(Duration::from_secs(5), data.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(&beat[..], b": keepalive\n\n");
+        send.send(Bytes::from_static(b"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":3,\"total_tokens\":12}}\n\n")).await.unwrap();
+        let terminal = data.next().await.unwrap().unwrap();
+        let terminal = std::str::from_utf8(&terminal).unwrap();
+        assert_eq!(event_names(terminal), ["response.completed"]);
+        assert!(terminal.contains(r#""input_tokens":9"#));
+        assert!(terminal.contains(r#""output_tokens":3"#));
+        // Usage can precede the chat sentinel by arbitrarily many ticks.
+        assert!(time::timeout(Duration::from_millis(30), data.next())
+            .await
+            .is_err());
+        send.send(Bytes::from_static(b"data: [DONE]\n\ndata: [DONE]\n\n"))
+            .await
+            .unwrap();
+        assert!(data.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn responses_heartbeat_respects_backpressure_disconnect_and_protocol() {
+        let responses = responses_answer().into_inner().unwrap().unwrap();
+        for (answer, interval) in [(&responses, "0"), (&messages_answer(), "5")] {
+            let (send, body) = chat_pipe();
+            let mut data = translated_stream(body, answer, Some(interval)).into_data_stream();
+            assert!(time::timeout(Duration::from_millis(30), data.next())
+                .await
+                .is_err());
+            drop(data);
+            assert!(send.is_closed());
+        }
+
+        let (send, body) = chat_pipe();
+        let mut data = translated_stream(body, &responses, Some("5")).into_data_stream();
+        send.send(Bytes::from_static(b": ping\n\n")).await.unwrap();
+        time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(send.capacity(), 0, "no pulling without client demand");
+        let beat = data.next().await.unwrap().unwrap();
+        assert_eq!(&beat[..], b": keepalive\n\n");
+        drop(data);
+        assert!(send.is_closed());
     }
 
     #[test]
@@ -1092,7 +1440,7 @@ mod tests {
     #[test]
     fn a_responses_stream_failure_waits_for_the_terminal_event() {
         let answer = ClientTranslator::Responses
-            .answer(&responses_request())
+            .answer(responses_request(), None)
             .unwrap();
         let mut pump = StreamPump::new(answer.stream());
         let opened = pump.feed(

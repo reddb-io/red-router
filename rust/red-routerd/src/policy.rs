@@ -528,6 +528,15 @@ impl ClientPolicies {
         matched
     }
 
+    /// Management-only lookup. A disabled key still exists, but has no visible models.
+    pub(crate) fn contains_stored_id(&self, id: &str) -> bool {
+        self.entries.iter().any(|policy| {
+            policy
+                .identity()
+                .is_some_and(|identity| &*identity.id == id)
+        })
+    }
+
     /// The active key a batch runs as: the stored key with this id, or the
     /// environment key for the legacy `env-key` owner.
     pub(crate) fn by_owner(&self, owner: &str) -> Option<&ClientPolicy> {

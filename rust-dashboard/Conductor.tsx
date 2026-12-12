@@ -1,3 +1,4 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useEffect, useState } from "react";
 import {
   askFaro,
@@ -9,16 +10,27 @@ import {
   type FaroAnswer,
   type FleetSnapshot,
 } from "./api/conductor";
-
-const inputClass = "w-full rounded border border-border bg-surface px-3 py-2 text-text-main";
-const buttonClass =
-  "rounded border border-border px-3 py-1.5 text-sm text-text-main hover:bg-surface disabled:opacity-50";
+import {
+  Button,
+  DataTable,
+  FieldLabel,
+  PageTitle,
+  SectionTitle,
+  Surface,
+  TableCell,
+  TableHeader,
+  TableHeading,
+  TableRow,
+  TextArea,
+  TextInput,
+} from "./components";
 
 const emptyDraft = { repoUrl: "", prompt: "", baseRef: "", mode: "", cli: "", model: "" };
 
 const POLL_MS = 5_000;
 
 export default function Conductor() {
+  const { askConfirmation } = useDashboardDialogs();
   const [fleet, setFleet] = useState<FleetSnapshot | null>(null);
   const [revision, setRevision] = useState(0);
   const [detail, setDetail] = useState<ConductorTaskDetail | null>(null);
@@ -78,127 +90,124 @@ export default function Conductor() {
     }, "Task created.");
 
   const field = (key: keyof typeof emptyDraft, label: string, placeholder = "") => (
-    <label className="flex flex-col gap-1 text-sm">
+    <FieldLabel className="flex flex-col gap-1 text-sm">
       {label}
-      <input
-        className={inputClass}
+      <TextInput
         placeholder={placeholder}
         value={draft[key]}
         onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
       />
-    </label>
+    </FieldLabel>
   );
 
   return (
     <div className="flex flex-col gap-6">
       <header>
-        <h1 className="text-xl font-semibold text-text-main">Conductor</h1>
-        <p className="text-sm text-text-muted">
+        <PageTitle className="text-foreground">Conductor</PageTitle>
+        <p className="text-sm text-ink-muted">
           The OmniConductor fleet (<code>CONDUCTOR_HUB_URL</code>). Hub tasks are mirrored into the
           A2A task list as <code>conductor</code> tasks, and fleet CLIs are advertised on the Agent
           Cards. Hub tokens stay on the server.
         </p>
       </header>
-      {error && <p className="text-sm text-red-500">{error}</p>}
-      {notice && <p className="text-sm text-green-600">{notice}</p>}
+      {error && <p className="text-sm text-feedback-danger-foreground">{error}</p>}
+      {notice && <p className="text-sm text-feedback-success-foreground">{notice}</p>}
       {fleet?.offline && (
-        <p className="text-sm text-text-muted">The hub is not configured or is offline.</p>
+        <p className="text-sm text-ink-muted">The hub is not configured or is offline.</p>
       )}
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-medium text-text-main">Runners ({fleet?.runners.length ?? 0})</h2>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-text-muted">
-              <th>Runner</th>
-              <th>CLIs</th>
-              <th>State</th>
-            </tr>
-          </thead>
+        <SectionTitle className="text-foreground">Runners ({fleet?.runners.length ?? 0})</SectionTitle>
+        <DataTable className="w-full text-sm">
+          <TableHeader>
+            <TableRow className="text-left text-ink-muted">
+              <TableHeading>Runner</TableHeading>
+              <TableHeading>CLIs</TableHeading>
+              <TableHeading>State</TableHeading>
+            </TableRow>
+          </TableHeader>
           <tbody>
             {(fleet?.runners ?? []).map((runner) => (
-              <tr key={runner.id}>
-                <td>
-                  {runner.name} <code className="text-text-muted">{runner.id}</code>
-                </td>
-                <td>{runner.clis.join(", ")}</td>
-                <td>{runner.online ? (runner.draining ? "draining" : "online") : "offline"}</td>
-              </tr>
+              <TableRow key={runner.id}>
+                <TableCell>
+                  {runner.name} <code className="text-ink-muted">{runner.id}</code>
+                </TableCell>
+                <TableCell>{runner.clis.join(", ")}</TableCell>
+                <TableCell>{runner.online ? (runner.draining ? "draining" : "online") : "offline"}</TableCell>
+              </TableRow>
             ))}
           </tbody>
-        </table>
+        </DataTable>
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-medium text-text-main">Tasks ({fleet?.tasks.length ?? 0})</h2>
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-text-muted">
-              <th>Task</th>
-              <th>Status</th>
-              <th>Mode</th>
-              <th>Repository</th>
-              <th>Runner</th>
-              <th>Result</th>
-              <th />
-            </tr>
-          </thead>
+        <SectionTitle className="text-foreground">Tasks ({fleet?.tasks.length ?? 0})</SectionTitle>
+        <DataTable className="w-full text-sm">
+          <TableHeader>
+            <TableRow className="text-left text-ink-muted">
+              <TableHeading>Task</TableHeading>
+              <TableHeading>Status</TableHeading>
+              <TableHeading>Mode</TableHeading>
+              <TableHeading>Repository</TableHeading>
+              <TableHeading>Runner</TableHeading>
+              <TableHeading>Result</TableHeading>
+              <TableHeading />
+            </TableRow>
+          </TableHeader>
           <tbody>
             {(fleet?.tasks ?? []).map((task) => (
-              <tr key={task.id} className="align-top">
-                <td>
+              <TableRow key={task.id} className="align-top">
+                <TableCell>
                   <code>{task.id}</code>
-                </td>
-                <td>{task.status}</td>
-                <td>{task.mode}</td>
-                <td className="break-all">{task.repo ?? ""}</td>
-                <td>{task.runner ?? ""}</td>
-                <td className="break-all">
+                </TableCell>
+                <TableCell>{task.status}</TableCell>
+                <TableCell>{task.mode}</TableCell>
+                <TableCell className="break-all">{task.repo ?? ""}</TableCell>
+                <TableCell>{task.runner ?? ""}</TableCell>
+                <TableCell className="break-all">
                   {task.error ?? task.summary ?? ""}
-                  {task.branch && <code className="ml-2 text-text-muted">{task.branch}</code>}
-                </td>
-                <td className="flex gap-2">
-                  <button
-                    className={buttonClass}
+                  {task.branch && <code className="ml-2 text-ink-muted">{task.branch}</code>}
+                </TableCell>
+                <TableCell className="flex gap-2">
+                  <Button variant="secondary" type="submit"
                     disabled={busy}
                     onClick={() =>
                       void run(async () => setDetail(await getConductorTask(task.id)), "")
                     }
                   >
                     Details
-                  </button>
-                  <button
-                    className={buttonClass}
+                  </Button>
+                  <Button variant="secondary" type="submit"
                     disabled={busy}
-                    onClick={() => {
-                      if (window.confirm(`Cancel Conductor task ${task.id}?`))
+                    onClick={async () => {
+                      if (await askConfirmation(`Cancel Conductor task ${task.id}?`))
                         void run(() => cancelConductorTask(task.id), "Cancellation requested.");
                     }}
                   >
                     Cancel
-                  </button>
-                </td>
-              </tr>
+                  </Button>
+                </TableCell>
+              </TableRow>
             ))}
           </tbody>
-        </table>
+        </DataTable>
         {detail && (
-          <div className="flex flex-col gap-2 rounded border border-border p-3 text-sm">
+          <Surface className="flex flex-col gap-2 p-3 text-sm">
             <div className="flex items-center gap-3">
-              <h3 className="font-medium text-text-main">
+              <SectionTitle as="h3" className="text-foreground">
                 Task <code>{detail.id}</code>
-              </h3>
-              <button className={buttonClass} onClick={() => setDetail(null)}>
+              </SectionTitle>
+              <Button variant="secondary" type="submit" onClick={() => setDetail(null)}>
                 Close
-              </button>
+              </Button>
             </div>
             <pre className="whitespace-pre-wrap break-all">{JSON.stringify(detail, null, 2)}</pre>
-          </div>
+          </Surface>
         )}
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-medium text-text-main">New task</h2>
+        <SectionTitle className="text-foreground">New task</SectionTitle>
         <div className="grid gap-3 md:grid-cols-3">
           {field("repoUrl", "Repository URL", "https://github.com/org/repo")}
           {field("baseRef", "Base ref (default main)")}
@@ -206,63 +215,57 @@ export default function Conductor() {
           {field("cli", "CLI profile (optional)")}
           {field("model", "Model (optional)")}
         </div>
-        <label className="flex flex-col gap-1 text-sm">
+        <FieldLabel className="flex flex-col gap-1 text-sm">
           Prompt
-          <textarea
-            className={inputClass}
+          <TextArea
             rows={3}
             value={draft.prompt}
             onChange={(event) => setDraft({ ...draft, prompt: event.target.value })}
           />
-        </label>
+        </FieldLabel>
         <div>
-          <button
-            className={buttonClass}
+          <Button variant="secondary" type="submit"
             disabled={busy || !draft.repoUrl || !draft.prompt}
             onClick={() => void create()}
           >
             Create task
-          </button>
+          </Button>
         </div>
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="font-medium text-text-main">Ask Faro</h2>
-        <textarea
-          className={inputClass}
+        <SectionTitle className="text-foreground">Ask Faro</SectionTitle>
+        <TextArea
           rows={2}
           maxLength={4000}
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
         />
         <div className="flex gap-2">
-          <button
-            className={buttonClass}
+          <Button variant="secondary" type="submit"
             disabled={busy || !question.trim()}
             onClick={() => void run(async () => setAnswer(await askFaro(question)), "")}
           >
             Ask
-          </button>
+          </Button>
           {answer?.pending != null && (
             <>
-              <button
-                className={buttonClass}
+              <Button variant="secondary" type="submit"
                 disabled={busy}
                 onClick={() => void run(async () => setAnswer(await askFaro("sim")), "")}
               >
                 Confirm
-              </button>
-              <button
-                className={buttonClass}
+              </Button>
+              <Button variant="secondary" type="submit"
                 disabled={busy}
                 onClick={() => void run(async () => setAnswer(await askFaro("não")), "")}
               >
                 Decline
-              </button>
+              </Button>
             </>
           )}
         </div>
-        {answer && <p className="whitespace-pre-wrap text-sm text-text-main">{answer.text}</p>}
+        {answer && <p className="whitespace-pre-wrap text-sm text-foreground">{answer.text}</p>}
       </section>
     </div>
   );

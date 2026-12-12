@@ -1,6 +1,7 @@
+import { useDashboardDialogs } from "./DashboardDialogs";
 import { useCallback, useEffect, useState } from "react";
 import ProviderHeaders from "./ProviderHeaders";
-import { Button, Card } from "./components";
+import { Button, Card, Feedback, FieldLabel, SelectField, Surface, TextInput } from "./components";
 import {
   listProviderNodes,
   saveProviderNode,
@@ -19,8 +20,6 @@ const empty: ProviderNodeInput = {
   models_path: null,
   apply_to_connections: false,
 };
-const field =
-  "w-full rounded-lg border border-black/10 dark:border-white/10 bg-surface px-3 py-2 text-sm text-text";
 const protocols = [
   ["openai", "OpenAI Chat Completions"],
   ["openai-responses", "OpenAI Responses"],
@@ -48,6 +47,7 @@ export default function ProviderNodes({
   onNodes: (nodes: ProviderNode[]) => void;
   onUpdated: () => void;
 }) {
+  const { askConfirmation } = useDashboardDialogs();
   const [nodes, setNodes] = useState<ProviderNode[]>([]);
   const [editor, setEditor] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -105,7 +105,7 @@ export default function ProviderNodes({
     }
   };
   const remove = async (node: ProviderNode) => {
-    if (!window.confirm(`Remove provider definition “${node.name}”?`)) return;
+    if (!await askConfirmation(`Remove provider definition “${node.name}”?`)) return;
     setBusy(true);
     setError("");
     try {
@@ -140,10 +140,9 @@ export default function ProviderNodes({
         >
           Add provider definition
         </Button>
-        <span className="text-xs text-text-muted">{nodes.length} definitions</span>
+        <span className="text-xs text-ink-muted">{nodes.length} definitions</span>
         {nodes.length > 5 && (
-          <input
-            className={field}
+          <TextInput
             aria-label="Filter provider definitions"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
@@ -151,9 +150,9 @@ export default function ProviderNodes({
         )}
       </div>
       {error && (
-        <p role="alert" className="mt-3 text-sm text-feedback-danger-foreground">
+        <Feedback as="p" role="alert" className="mt-3">
           {error}
-        </p>
+        </Feedback>
       )}
       {editor && (
         <form
@@ -163,10 +162,9 @@ export default function ProviderNodes({
             void save();
           }}
         >
-          <label className="text-xs text-text-muted md:col-span-2">
+          <FieldLabel className="text-xs text-ink-muted md:col-span-2">
             Setup preset
-            <select
-              className={field}
+            <SelectField
               value={preset}
               disabled={editing || busy}
               onChange={(event) => {
@@ -187,12 +185,11 @@ export default function ProviderNodes({
             >
               <option value="">Custom definition</option>
               <option value="vibeproxy-openai">VibeProxy (OpenAI compatible)</option>
-            </select>
-          </label>
-          <label className="text-xs text-text-muted">
+            </SelectField>
+          </FieldLabel>
+          <FieldLabel className="text-xs text-ink-muted">
             Definition ID
-            <input
-              className={field}
+            <TextInput
               value={id}
               disabled={editing || busy}
               required
@@ -200,32 +197,29 @@ export default function ProviderNodes({
               maxLength={128}
               onChange={(event) => setId(event.target.value)}
             />
-          </label>
-          <label className="text-xs text-text-muted">
+          </FieldLabel>
+          <FieldLabel className="text-xs text-ink-muted">
             Definition name
-            <input
-              className={field}
+            <TextInput
               value={draft.name}
               required
               maxLength={200}
               onChange={(event) => setDraft({ ...draft, name: event.target.value })}
             />
-          </label>
-          <label className="text-xs text-text-muted">
+          </FieldLabel>
+          <FieldLabel className="text-xs text-ink-muted">
             Provider prefix
-            <input
-              className={field}
+            <TextInput
               value={draft.prefix}
               required
               maxLength={64}
               placeholder="company-gateway"
               onChange={(event) => setDraft({ ...draft, prefix: event.target.value })}
             />
-          </label>
-          <label className="text-xs text-text-muted">
+          </FieldLabel>
+          <FieldLabel className="text-xs text-ink-muted">
             Definition protocol
-            <select
-              className={field}
+            <SelectField
               value={draft.protocol}
               onChange={(event) =>
                 setDraft({
@@ -239,45 +233,42 @@ export default function ProviderNodes({
                   {label}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="text-xs text-text-muted md:col-span-2">
+            </SelectField>
+          </FieldLabel>
+          <FieldLabel className="text-xs text-ink-muted md:col-span-2">
             Base URL
-            <input
-              className={field}
+            <TextInput
               value={draft.base_url}
               type="url"
               required
               placeholder="https://gateway.example/v1"
               onChange={(event) => setDraft({ ...draft, base_url: event.target.value })}
             />
-          </label>
-          <label className="text-xs text-text-muted">
+          </FieldLabel>
+          <FieldLabel className="text-xs text-ink-muted">
             Inference path
-            <input
-              className={field}
+            <TextInput
               value={draft.chat_path}
               maxLength={500}
               placeholder="Protocol default"
               onChange={(event) => setDraft({ ...draft, chat_path: event.target.value })}
             />
-          </label>
-          <label className="text-xs text-text-muted">
+          </FieldLabel>
+          <FieldLabel className="text-xs text-ink-muted">
             Model discovery path
-            <input
-              className={field}
+            <TextInput
               value={draft.models_path ?? ""}
               maxLength={500}
               placeholder="/models"
               onChange={(event) => setDraft({ ...draft, models_path: event.target.value })}
             />
-          </label>
-          <p className="text-xs text-text-muted md:col-span-2">
+          </FieldLabel>
+          <p className="text-xs text-ink-muted md:col-span-2">
             Paths are appended to the base URL. An account can override its model discovery path.
           </p>
           {editing && linked(id) > 0 && (
-            <label className="flex items-start gap-2 text-sm md:col-span-2">
-              <input
+            <FieldLabel className="flex items-start gap-2 text-sm md:col-span-2">
+              <TextInput
                 type="checkbox"
                 checked={draft.apply_to_connections ?? false}
                 onChange={(event) =>
@@ -287,7 +278,7 @@ export default function ProviderNodes({
               Apply endpoint, protocol or prefix changes to {linked(id)} linked accounts. Their
               existing credentials will be used at the new endpoint; connection-specific headers
               detach when the destination changes.
-            </label>
+            </FieldLabel>
           )}
           <div className="flex gap-2 md:col-span-2">
             <Button type="submit" disabled={busy}>
@@ -311,16 +302,16 @@ export default function ProviderNodes({
       )}
       <div className="mt-4 space-y-3">
         {filtered.slice(0, 100).map((node) => (
-          <div
+          <Surface
             key={node.id}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-black/10 p-3 dark:border-white/10"
+            className="flex flex-wrap items-center justify-between gap-3 p-3"
           >
             <div className="min-w-0">
               <p className="text-sm font-medium">
-                {node.name} <span className="font-normal text-text-muted">({node.prefix})</span>
+                {node.name} <span className="font-normal text-ink-muted">({node.prefix})</span>
               </p>
-              <p className="break-all text-xs text-text-muted">{node.upstream_url}</p>
-              <p className="text-xs text-text-muted">{linked(node.id)} linked accounts</p>
+              <p className="break-all text-xs text-ink-muted">{node.upstream_url}</p>
+              <p className="text-xs text-ink-muted">{linked(node.id)} linked accounts</p>
             </div>
             <div className="flex gap-2">
               <Button
@@ -357,11 +348,11 @@ export default function ProviderNodes({
                 Remove definition
               </Button>
             </div>
-          </div>
+          </Surface>
         ))}
       </div>
       {filtered.length > 100 && (
-        <p className="mt-2 text-xs text-text-muted">
+        <p className="mt-2 text-xs text-ink-muted">
           Showing the first 100 matches. Filter to find a definition.
         </p>
       )}
