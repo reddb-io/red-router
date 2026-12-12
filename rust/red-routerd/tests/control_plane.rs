@@ -12774,6 +12774,7 @@ include!("cases/output_token_budget.rs");
 include!("cases/model_capability_overrides.rs");
 include!("cases/catalog_feature_flags.rs");
 include!("cases/cc_discovery.rs");
+include!("cases/api_catalog.rs");
 include!("cases/quota_pools.rs");
 include!("cases/cli_tokens.rs");
 include!("cases/proxy_registry.rs");

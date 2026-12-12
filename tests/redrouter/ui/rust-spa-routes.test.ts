@@ -3,7 +3,7 @@ import { resolveSpaPage, spaPageRoutes } from "../../../rust-dashboard/routes";
 
 describe("Rust SPA route compatibility", () => {
   it("owns a unique canonical route for every Rust dashboard surface", () => {
-    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(38);
+    expect(spaPageRoutes.map((page) => page.id)).toHaveLength(43);
     expect(new Set(spaPageRoutes.map((page) => page.id)).size).toBe(spaPageRoutes.length);
     expect(new Set(spaPageRoutes.map((page) => page.path)).size).toBe(spaPageRoutes.length);
   });
@@ -12,6 +12,13 @@ describe("Rust SPA route compatibility", () => {
     ["/", "overview"],
     ["/home", "overview"],
     ["/proxy/endpoint", "endpoints"],
+    ["/dashboard/api-endpoints", "api-endpoints"],
+    ["/dashboard/agent-skills", "agent-skills"],
+    ["/dashboard/radar", "radar"],
+    ["/dashboard/cache", "settings"],
+    ["/dashboard/analytics/route-trace", "route-trace"],
+    ["/dashboard/settings/feature-flags", "feature-flags"],
+    ["/system/settings/feature-flags", "feature-flags"],
     ["/tools/playground", "playground"],
     ["/dashboard/batch", "batches"],
     ["/dashboard/batch/files", "files"],
@@ -73,7 +80,6 @@ describe("Rust SPA route compatibility", () => {
   it("does not pretend unsupported product areas have been ported", () => {
     expect(resolveSpaPage("/optimize/token-saver/engines/caveman")).toBeNull();
     expect(resolveSpaPage("/agents/mcp")).toBeNull();
-    expect(resolveSpaPage("/dashboard/settings/feature-flags")).toBeNull();
     expect(resolveSpaPage("/dashboard/settings/general")).toBeNull();
     expect(resolveSpaPage("/api/not-real")).toBeNull();
   });

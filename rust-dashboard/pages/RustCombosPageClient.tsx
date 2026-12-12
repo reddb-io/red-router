@@ -29,6 +29,7 @@ import {
   type RustCombo,
   type RustComboInput,
   type RustComboProtocol,
+  type RustComboReferenceTarget,
   type RustComboStrategy,
   type RustComboTarget,
   type RustProvider,
@@ -167,6 +168,12 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Combo request failed";
 }
 
+// Concrete model targets omit "kind" on the wire. Keep their type distinct
+// from a reference even with the legacy tsconfig's non-strict null checking.
+function isReference(target: RustComboTarget): target is RustComboReferenceTarget {
+  return target.kind === "combo-ref";
+}
+
 function comboDraft(combo: RustCombo): Draft {
   return {
     id: combo.id,
@@ -198,7 +205,7 @@ function comboDraft(combo: RustCombo): Draft {
       retryDelayMs: String(combo.pipeline?.retryDelayMs ?? 1_000),
     },
     targets: combo.targets.map((target) =>
-      target.kind === "combo-ref"
+      isReference(target)
         ? { ...EMPTY_TARGET, kind: "combo-ref", comboId: target.combo_id }
         : {
             ...EMPTY_TARGET,
@@ -263,7 +270,7 @@ function comboInput(draft: Draft, providers: RustProvider[], combos: RustCombo[]
     throw new Error("A combo must contain between one and eight targets");
   }
   const providerById = new Map(providers.map((provider) => [provider.id, provider]));
-  const targets: RustComboTarget[] = draft.targets.map((target, index) => {
+  const targets = draft.targets.map((target, index): RustComboTarget => {
     if (target.kind === "combo-ref") {
       const comboId = target.comboId.trim();
       const nested = combos.find((combo) => combo.id === comboId);
@@ -324,7 +331,7 @@ function comboInput(draft: Draft, providers: RustProvider[], combos: RustCombo[]
     };
   });
   const targetKeys = targets.map((target) =>
-    target.kind === "combo-ref"
+    isReference(target)
       ? `combo\u0000${target.combo_id}`
       : `${target.provider_id}\u0000${target.model}`
   );
@@ -334,7 +341,7 @@ function comboInput(draft: Draft, providers: RustProvider[], combos: RustCombo[]
   if (
     draft.strategy === "weighted" &&
     targets.reduce(
-      (total, target) => total + (target.kind === "combo-ref" ? 0 : (target.weight ?? 0)),
+      (total, target) => total + (isReference(target) ? 0 : (target.weight ?? 0)),
       0
     ) !== 100
   ) {
@@ -418,7 +425,7 @@ function comboInput(draft: Draft, providers: RustProvider[], combos: RustCombo[]
     fusion?.judgeModel &&
     !targets.some(
       (target) =>
-        target.kind !== "combo-ref" &&
+        !isReference(target) &&
         (target.model === fusion.judgeModel ||
           `${target.provider_id}/${target.model}` === fusion.judgeModel)
     )
@@ -544,7 +551,7 @@ export default function RustCombosPageClient() {
     setEditingId(combo.id);
     setDraft(comboDraft(combo));
     for (const target of combo.targets) {
-      if (target.kind !== "combo-ref") void loadCatalog(target.provider_id);
+      if (!isReference(target)) void loadCatalog(target.provider_id);
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -1244,7 +1251,7 @@ export default function RustCombosPageClient() {
           >
             <div className="grid gap-2">
               {combo.targets.map((target, index) => {
-                if (target.kind === "combo-ref") {
+                if (isReference(target)) {
                   return (
                     <Surface
                       key={`combo-${target.combo_id}`}

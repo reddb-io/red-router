@@ -1,0 +1,1960 @@
+{
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/v1/models",
+      "tags": [
+        "Models"
+      ],
+      "summary": "List available models",
+      "description": "List models visible to this client.",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "GET",
+      "path": "/v1/models/info",
+      "tags": [
+        "models"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/models/{model}",
+      "tags": [
+        "V1 Models"
+      ],
+      "summary": "GET models › <model>",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "GET",
+      "path": "/v1/catalog",
+      "tags": [
+        "catalog"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/capabilities",
+      "tags": [
+        "capabilities"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/key",
+      "tags": [
+        "key"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "tags": [
+        "Chat"
+      ],
+      "summary": "Create chat completion",
+      "description": "OpenAI-compatible chat completions endpoint. Routes to configured providers.",
+      "parameters": [],
+      "requestBody": true,
+      "body": {
+        "$ref": "#/components/schemas/ChatCompletionRequest"
+      },
+      "responses": [
+        "200",
+        "401",
+        "502"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/responses",
+      "tags": [
+        "Responses"
+      ],
+      "summary": "Create response (OpenAI Responses API)",
+      "description": "OpenAI Responses API endpoint.",
+      "parameters": [],
+      "requestBody": true,
+      "body": {
+        "type": "object"
+      },
+      "responses": [
+        "200",
+        "401"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/completions",
+      "tags": [
+        "V1 Completions"
+      ],
+      "summary": "POST completions",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/responses/compact",
+      "tags": [
+        "responses"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/embeddings",
+      "tags": [
+        "Embeddings"
+      ],
+      "summary": "Create embeddings",
+      "description": "",
+      "parameters": [],
+      "requestBody": true,
+      "body": {
+        "type": "object",
+        "required": [
+          "input",
+          "model"
+        ],
+        "order": [
+          "input",
+          "model",
+          "dimensions",
+          "encoding_format"
+        ],
+        "properties": {
+          "input": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EmbeddingMultimodalItem"
+                }
+              }
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "dimensions": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "encoding_format": {
+            "type": "string",
+            "enum": [
+              "float",
+              "base64"
+            ]
+          }
+        }
+      },
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/multimodal-embeddings",
+      "tags": [
+        "Embeddings"
+      ],
+      "summary": "Create embeddings (Jina multimodal-embeddings alias)",
+      "description": "An alias for POST /v1/embeddings.",
+      "parameters": [],
+      "requestBody": true,
+      "body": {
+        "type": "object",
+        "required": [
+          "input",
+          "model"
+        ]
+      },
+      "responses": [
+        "200",
+        "401"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ocr",
+      "tags": [
+        "Images"
+      ],
+      "summary": "Document OCR",
+      "description": "Extract text from a document or image.",
+      "parameters": [],
+      "requestBody": true,
+      "body": {
+        "type": "object",
+        "order": [
+          "model",
+          "document"
+        ],
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "document": {
+            "type": "object"
+          }
+        }
+      },
+      "responses": [
+        "200",
+        "400",
+        "401",
+        "500"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/classify",
+      "tags": [
+        "V1 Classify"
+      ],
+      "summary": "POST classify",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/segment",
+      "tags": [
+        "V1 Segment"
+      ],
+      "summary": "POST segment",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/images/generations",
+      "tags": [
+        "Images"
+      ],
+      "summary": "Generate images",
+      "description": "",
+      "parameters": [],
+      "requestBody": true,
+      "body": {
+        "type": "object",
+        "required": [
+          "prompt"
+        ],
+        "order": [
+          "prompt",
+          "model",
+          "n",
+          "size"
+        ],
+        "properties": {
+          "prompt": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "n": {
+            "type": "integer",
+            "default": 1
+          },
+          "size": {
+            "type": "string",
+            "default": "1024x1024"
+          }
+        }
+      },
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/images/edits",
+      "tags": [
+        "V1 Images"
+      ],
+      "summary": "POST images › edits",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/images/upscale",
+      "tags": [
+        "V1 Images"
+      ],
+      "summary": "POST images › upscale",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/files",
+      "tags": [
+        "V1 Files"
+      ],
+      "summary": "POST files",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "GET",
+      "path": "/v1/files",
+      "tags": [
+        "V1 Files"
+      ],
+      "summary": "GET files",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "GET",
+      "path": "/v1/files/{id}",
+      "tags": [
+        "V1 Files"
+      ],
+      "summary": "GET files › <id>",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/files/{id}",
+      "tags": [
+        "V1 Files"
+      ],
+      "summary": "DELETE files › <id>",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "GET",
+      "path": "/v1/files/{id}/content",
+      "tags": [
+        "V1 Files"
+      ],
+      "summary": "GET files › <id> › content",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/batches",
+      "tags": [
+        "V1 Batches"
+      ],
+      "summary": "POST batches",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "GET",
+      "path": "/v1/batches",
+      "tags": [
+        "V1 Batches"
+      ],
+      "summary": "GET batches",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/batches/delete-completed",
+      "tags": [
+        "V1 Batches"
+      ],
+      "summary": "DELETE batches › delete completed",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "GET",
+      "path": "/v1/batches/{id}",
+      "tags": [
+        "V1 Batches"
+      ],
+      "summary": "GET batches › <id>",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/batches/{id}/cancel",
+      "tags": [
+        "V1 Batches"
+      ],
+      "summary": "POST batches › <id> › cancel",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/videos/generations",
+      "tags": [
+        "V1 Videos"
+      ],
+      "summary": "POST videos › generations",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/videos/edits",
+      "tags": [
+        "videos"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/videos/extensions",
+      "tags": [
+        "videos"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/videos/{id}",
+      "tags": [
+        "videos"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/music/generations",
+      "tags": [
+        "V1 Music"
+      ],
+      "summary": "POST music › generations",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/relay/chat/completions",
+      "tags": [
+        "V1 Relay"
+      ],
+      "summary": "POST relay › chat › completions",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/relay/chat/completions/bifrost",
+      "tags": [
+        "V1 Relay"
+      ],
+      "summary": "POST relay › chat › completions › bifrost",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/session-leases",
+      "tags": [
+        "Session Leases"
+      ],
+      "summary": "Acquire, inspect, renew, or release an exclusive managed connection lease",
+      "description": "Acquire, inspect, renew or release an exclusive connection lease.",
+      "parameters": [
+        {
+          "name": "X-OmniRoute-Lease-Owner",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^vlo_[A-Za-z0-9_-]{43}$"
+          }
+        }
+      ],
+      "requestBody": true,
+      "body": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "action",
+              "model"
+            ],
+            "order": [
+              "action",
+              "model"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action",
+              "generation"
+            ],
+            "order": [
+              "action",
+              "generation"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "generation": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action",
+              "generation"
+            ],
+            "order": [
+              "action",
+              "generation"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "generation": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action",
+              "generation"
+            ],
+            "order": [
+              "action",
+              "generation",
+              "reason"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "generation": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "OWNER_EXIT",
+                  "CLIENT_CANCELLED"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "responses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "409",
+        "415",
+        "429"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/audio/speech",
+      "tags": [
+        "Audio"
+      ],
+      "summary": "Generate speech audio",
+      "description": "Text-to-speech endpoint. Routes to configured TTS providers.",
+      "parameters": [],
+      "requestBody": true,
+      "body": {
+        "type": "object",
+        "required": [
+          "input"
+        ],
+        "order": [
+          "input",
+          "model",
+          "voice"
+        ],
+        "properties": {
+          "input": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "voice": {
+            "type": "string"
+          }
+        }
+      },
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/audio/transcriptions",
+      "tags": [
+        "Audio"
+      ],
+      "summary": "Transcribe audio",
+      "description": "Audio-to-text transcription endpoint.",
+      "parameters": [],
+      "requestBody": true,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/audio/translations",
+      "tags": [
+        "Audio"
+      ],
+      "summary": "Translate audio to English",
+      "description": "Translate uploaded audio to English.",
+      "parameters": [],
+      "requestBody": true,
+      "responses": [
+        "200",
+        "400",
+        "401",
+        "500"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/moderations",
+      "tags": [
+        "Moderations"
+      ],
+      "summary": "Create moderation",
+      "description": "Content moderation endpoint. Routes to configured moderation providers.",
+      "parameters": [],
+      "requestBody": true,
+      "body": {
+        "type": "object",
+        "required": [
+          "input"
+        ],
+        "order": [
+          "input"
+        ],
+        "properties": {
+          "input": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/rerank",
+      "tags": [
+        "Rerank"
+      ],
+      "summary": "Rerank documents",
+      "description": "Document reranking endpoint.",
+      "parameters": [],
+      "requestBody": true,
+      "body": {
+        "type": "object",
+        "required": [
+          "query",
+          "documents"
+        ],
+        "order": [
+          "query",
+          "documents",
+          "model"
+        ],
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "model": {
+            "type": "string"
+          }
+        }
+      },
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/search",
+      "tags": [
+        "Search"
+      ],
+      "summary": "Run a unified search",
+      "description": "Search using a configured provider.",
+      "parameters": [],
+      "requestBody": true,
+      "body": {
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "order": [
+          "query",
+          "provider",
+          "max_results",
+          "search_type",
+          "offset",
+          "country",
+          "language",
+          "time_range",
+          "content",
+          "filters",
+          "provider_options",
+          "strict_filters"
+        ],
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "max_results": {
+            "type": "integer",
+            "default": 5,
+            "minimum": 1
+          },
+          "search_type": {
+            "type": "string",
+            "enum": [
+              "web",
+              "news",
+              "x"
+            ],
+            "default": "web"
+          },
+          "offset": {
+            "type": "integer",
+            "default": 0,
+            "minimum": 0
+          },
+          "country": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "time_range": {
+            "type": "string",
+            "enum": [
+              "any",
+              "hour",
+              "day",
+              "week",
+              "month",
+              "year"
+            ]
+          },
+          "content": {
+            "type": "object",
+            "order": [
+              "snippet",
+              "full_page",
+              "format",
+              "max_characters"
+            ],
+            "properties": {
+              "snippet": {
+                "type": "boolean",
+                "default": true
+              },
+              "full_page": {
+                "type": "boolean",
+                "default": false
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "markdown"
+                ],
+                "default": "text"
+              },
+              "max_characters": {
+                "type": "integer",
+                "minimum": 100
+              }
+            }
+          },
+          "filters": {
+            "type": "object",
+            "order": [
+              "include_domains",
+              "exclude_domains",
+              "safe_search"
+            ],
+            "properties": {
+              "include_domains": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "exclude_domains": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "safe_search": {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "moderate",
+                  "strict"
+                ]
+              }
+            }
+          },
+          "provider_options": {
+            "type": "object"
+          },
+          "strict_filters": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "responses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "429",
+        "500",
+        "502"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "GET",
+      "path": "/v1/search",
+      "tags": [
+        "Search"
+      ],
+      "summary": "List search providers",
+      "description": "Lists configured search providers and their supported search types.",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/web/fetch",
+      "tags": [
+        "V1 Web"
+      ],
+      "summary": "POST web › fetch",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/messages",
+      "tags": [
+        "Messages"
+      ],
+      "summary": "Create message (Anthropic-compatible)",
+      "description": "Anthropic Messages API endpoint. Routes to Claude providers.",
+      "parameters": [],
+      "requestBody": true,
+      "body": {
+        "$ref": "#/components/schemas/MessagesRequest"
+      },
+      "responses": [
+        "200",
+        "401"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/providers/{provider}/chat/completions",
+      "tags": [
+        "Chat"
+      ],
+      "summary": "Create chat completion (provider-specific)",
+      "description": "Routes to a specific provider by name.",
+      "parameters": [
+        {
+          "name": "provider",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": true,
+      "body": {
+        "$ref": "#/components/schemas/ChatCompletionRequest"
+      },
+      "responses": [
+        "200",
+        "401"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/providers/{provider}/embeddings",
+      "tags": [
+        "Embeddings"
+      ],
+      "summary": "Create embeddings (provider-specific)",
+      "description": "",
+      "parameters": [
+        {
+          "name": "provider",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": true,
+      "body": {
+        "type": "object"
+      },
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "GET",
+      "path": "/v1/providers/{provider}/models",
+      "tags": [
+        "Models"
+      ],
+      "summary": "List models for a specific provider",
+      "description": "Returns only models for the selected provider with provider prefix removed from each model id.",
+      "parameters": [
+        {
+          "in": "path",
+          "name": "provider",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "Provider id or alias (for example `openai`, `claude`, `cc`)."
+        }
+      ],
+      "requestBody": false,
+      "responses": [
+        "200",
+        "400"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/api/chat",
+      "tags": [
+        "Chat"
+      ],
+      "summary": "Ollama-compatible chat endpoint",
+      "description": "Provides compatibility with Ollama's /api/chat format.",
+      "parameters": [],
+      "requestBody": true,
+      "body": {
+        "type": "object"
+      },
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/messages/count_tokens",
+      "tags": [
+        "Messages"
+      ],
+      "summary": "Count tokens for a message",
+      "description": "",
+      "parameters": [],
+      "requestBody": true,
+      "body": {
+        "type": "object"
+      },
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/responses/input_tokens",
+      "tags": [
+        "responses"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/status",
+      "tags": [
+        "V1 Me"
+      ],
+      "summary": "GET me › status",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "GET",
+      "path": "/v1/explain/routing",
+      "tags": [
+        "Telemetry"
+      ],
+      "summary": "Routing explainability snapshot",
+      "description": "Read recent routing events and quality measurements for providers and models.",
+      "parameters": [
+        {
+          "name": "limit",
+          "in": "query",
+          "required": false,
+          "description": "Events/quality rows to return; clamped to 1–500 (default 50).",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 50
+          }
+        }
+      ],
+      "requestBody": false,
+      "responses": [
+        "200",
+        "401",
+        "500"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "GET",
+      "path": "/v1/ws",
+      "tags": [
+        "Chat"
+      ],
+      "summary": "Chat completion over WebSocket (handshake + upgrade)",
+      "description": "Upgrade to a WebSocket for chat requests and cancellation.",
+      "parameters": [
+        {
+          "name": "handshake",
+          "in": "query",
+          "description": "Set to `1` to receive the JSON connection descriptor instead of upgrading.",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "1"
+            ]
+          }
+        }
+      ],
+      "requestBody": false,
+      "responses": [
+        "101",
+        "200",
+        "401",
+        "403",
+        "426"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "POST",
+      "path": "/v1/providers/{provider}/images/generations",
+      "tags": [
+        "Images"
+      ],
+      "summary": "Generate images (provider-specific)",
+      "description": "",
+      "parameters": [
+        {
+          "name": "provider",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "requestBody": true,
+      "body": {
+        "type": "object"
+      },
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    },
+    {
+      "method": "GET",
+      "path": "/v1/providers/{provider}/voices",
+      "tags": [
+        "providers"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/providers/{provider}/voices",
+      "tags": [
+        "providers"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/providers/{provider}/voices/{voice_id}",
+      "tags": [
+        "providers"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/providers/{provider}/voices/{voice_id}",
+      "tags": [
+        "providers"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/providers/{provider}/voices/{voice_id}",
+      "tags": [
+        "providers"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/mcp",
+      "tags": [
+        "mcp"
+      ],
+      "summary": "",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/antigravity",
+      "tags": [
+        "V1 Antigravity"
+      ],
+      "summary": "POST antigravity",
+      "description": "",
+      "parameters": [],
+      "requestBody": false,
+      "responses": [
+        "200"
+      ],
+      "loopbackOnly": false,
+      "alwaysProtected": false,
+      "internal": false,
+      "documented": true
+    }
+  ],
+  "schemas": {
+    "ChatCompletionRequest": {
+      "type": "object",
+      "required": [
+        "model",
+        "messages"
+      ],
+      "order": [
+        "model",
+        "messages",
+        "stream",
+        "temperature",
+        "max_tokens",
+        "top_p",
+        "n",
+        "stop",
+        "frequency_penalty",
+        "presence_penalty",
+        "seed",
+        "logprobs",
+        "top_logprobs",
+        "response_format",
+        "tools",
+        "tool_choice",
+        "parallel_tool_calls",
+        "service_tier",
+        "user"
+      ],
+      "properties": {
+        "model": {
+          "type": "string",
+          "example": "gpt-4o"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "role"
+            ],
+            "order": [
+              "role",
+              "content",
+              "name",
+              "tool_call_id",
+              "tool_calls",
+              "function_call"
+            ],
+            "properties": {
+              "role": {
+                "type": "string",
+                "example": "user"
+              },
+              "content": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "tool_call_id": {
+                "type": "string"
+              },
+              "tool_calls": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "function_call": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "stream": {
+          "type": "boolean",
+          "default": false
+        },
+        "temperature": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max_tokens": {
+          "type": "integer"
+        },
+        "top_p": {
+          "type": "number",
+          "minimum": 0
+        },
+        "n": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1
+        },
+        "stop": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "frequency_penalty": {
+          "type": "number",
+          "minimum": -2
+        },
+        "presence_penalty": {
+          "type": "number",
+          "minimum": -2
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "logprobs": {
+          "type": "boolean"
+        },
+        "top_logprobs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "response_format": {
+          "type": "object",
+          "order": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "example": "json_object"
+            }
+          }
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "tool_choice": {
+          "oneOf": [
+            {
+              "type": "string",
+              "example": "auto"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "parallel_tool_calls": {
+          "type": "boolean",
+          "default": true
+        },
+        "service_tier": {
+          "type": "string",
+          "example": "auto"
+        },
+        "user": {
+          "type": "string"
+        }
+      }
+    },
+    "EmbeddingMultimodalItem": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "text"
+          ],
+          "order": [
+            "type",
+            "text"
+          ],
+          "properties": {
+            "type": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "source"
+          ],
+          "order": [
+            "type",
+            "source"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "image",
+                "audio",
+                "video",
+                "document"
+              ]
+            },
+            "source": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "url"
+                  ],
+                  "order": [
+                    "type",
+                    "url"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "data",
+                    "media_type"
+                  ],
+                  "order": [
+                    "type",
+                    "data",
+                    "media_type"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "string",
+                      "format": "byte"
+                    },
+                    "media_type": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "MessagesRequest": {
+      "type": "object",
+      "required": [
+        "model",
+        "messages",
+        "max_tokens"
+      ],
+      "order": [
+        "model",
+        "messages",
+        "max_tokens",
+        "stream",
+        "system"
+      ],
+      "properties": {
+        "model": {
+          "type": "string",
+          "example": "claude-sonnet-4-5-20250514"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "role",
+              "content"
+            ],
+            "order": [
+              "role",
+              "content"
+            ],
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "assistant"
+                ]
+              },
+              "content": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "max_tokens": {
+          "type": "integer"
+        },
+        "stream": {
+          "type": "boolean",
+          "default": false
+        },
+        "system": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -9,6 +9,7 @@ import {
   DataTable,
   Feedback,
   FieldLabel,
+  Link,
   LoadingStatus,
   PageTitle,
   SelectField,
@@ -18,7 +19,6 @@ import {
   TableRow,
   TextInput,
 } from "./components";
-
 
 type Usage = {
   tokens_input: number;
@@ -61,7 +61,9 @@ function isPage(value: unknown): value is Page {
 
 function usageText(usage: Usage | null): string {
   if (!usage) return "—";
-  const reasoning = usage.tokens_reasoning ? ` / ${usage.tokens_reasoning.toLocaleString()} reasoning` : "";
+  const reasoning = usage.tokens_reasoning
+    ? ` / ${usage.tokens_reasoning.toLocaleString()} reasoning`
+    : "";
   return `${usage.tokens_input.toLocaleString()} in / ${usage.tokens_output.toLocaleString()} out${reasoning}`;
 }
 
@@ -70,7 +72,7 @@ function costText(usage: Usage | null): string {
   return usage.amount_usd === null ? "Unpriced" : `$${usage.amount_usd.toFixed(6)}`;
 }
 
-export default function RequestLog() {
+export default function RequestLog({ trace = false }: { trace?: boolean } = {}) {
   const [draft, setDraft] = useState<Filters>({ keyId: "", requestId: "", outcome: "" });
   const [selection, setSelection] = useState<{ filters: Filters; cursor: string | null }>({
     filters: { keyId: "", requestId: "", outcome: "" },
@@ -80,7 +82,19 @@ export default function RequestLog() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
-  const [explaining, setExplaining] = useState<string | null>(null);
+  const [explaining, setExplaining] = useState<string | null>(() => {
+    const id = trace ? new URLSearchParams(window.location.search).get("id") : null;
+    return id && /^[a-zA-Z0-9_-]{1,128}$/.test(id) ? id : null;
+  });
+
+  function explain(id: string | null) {
+    setExplaining(id);
+    if (!trace) return;
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("id", id);
+    else url.searchParams.delete("id");
+    window.history.replaceState(window.history.state, "", url);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -92,11 +106,10 @@ export default function RequestLog() {
     if (selection.cursor) query.set("cursor", selection.cursor);
     rustAdminFetch(`/api/admin/request-log?${query}`, { signal: controller.signal })
       .then(async (response) => {
-        if (response.status === 501) throw new Error("The request log needs SQLite storage.");
         if (!response.ok) throw new Error(`Request log unavailable (${response.status})`);
         const data: unknown = await response.json();
         if (!isPage(data)) throw new Error("Invalid request log");
-        setPage(data);
+        if (!controller.signal.aborted) setPage(data);
       })
       .catch((cause) => {
         if (!controller.signal.aborted)
@@ -109,21 +122,31 @@ export default function RequestLog() {
   }, [selection, refresh]);
 
   const navigate = (next: { filters: Filters; cursor: string | null }) => {
+    explain(null);
     setLoading(true);
     setError("");
     setSelection(next);
   };
 
   return (
-    <section className="mx-auto flex max-w-6xl flex-col gap-4 p-6">
-      <PageTitle>Request log</PageTitle>
-      <p>
-        Every upstream attempt of the last 7 days, newest first · UTC. Attempts of one request share
-        a request ID, so a fallback reads as consecutive attempts.
-      </p>
-      <RequestSummary refresh={refresh} />
-      <InFlightRequests refresh={refresh} />
-      <ModelLatency refresh={refresh} />
+    <section className="mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-4 p-6">
+      <PageTitle>{trace ? "Route trace" : "Request log"}</PageTitle>
+      {trace ? (
+        <p>
+          Find a request ID and choose an attempt to inspect its provider, fallbacks and timing. You
+          can share the selected trace with another administrator using the page URL.
+        </p>
+      ) : (
+        <>
+          <p>
+            Every upstream attempt of the last 7 days, newest first · UTC. Attempts of one request
+            share a request ID, so a fallback reads as consecutive attempts.
+          </p>
+          <RequestSummary refresh={refresh} />
+          <InFlightRequests refresh={refresh} />
+          <ModelLatency refresh={refresh} />
+        </>
+      )}
       <form
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
@@ -165,10 +188,9 @@ export default function RequestLog() {
             <option value="error">Failed</option>
           </SelectField>
         </FieldLabel>
-        <Button type="submit">
-          Filter
-        </Button>
-        <Button variant="secondary"
+        <Button type="submit">Filter</Button>
+        <Button
+          variant="secondary"
           type="button"
           onClick={() => {
             setLoading(true);
@@ -179,7 +201,12 @@ export default function RequestLog() {
           Refresh
         </Button>
       </form>
-      {explaining && <RouteExplanation id={explaining} onClose={() => setExplaining(null)} />}
+      {explaining && <RouteExplanation id={explaining} onClose={() => explain(null)} />}
+      {explaining && !trace && (
+        <Link href={`/dashboard/analytics/route-trace?id=${encodeURIComponent(explaining)}`}>
+          Open route trace
+        </Link>
+      )}
       {loading && <LoadingStatus>Loading requests…</LoadingStatus>}
       {error && (
         <Feedback as="p" role="alert">
@@ -207,11 +234,16 @@ export default function RequestLog() {
                   <TableRow key={entry.id}>
                     <TableCell>{new Date(entry.created_at_unix_ms).toISOString()}</TableCell>
                     <TableCell>
-                      <Button variant="ghost"
+                      <Button
+                        variant="ghost"
                         type="button"
                         title="Show every attempt of this request"
                         onClick={() => {
-                          const filters = { keyId: "", requestId: entry.request_id, outcome: "" as const };
+                          const filters = {
+                            keyId: "",
+                            requestId: entry.request_id,
+                            outcome: "" as const,
+                          };
                           setDraft(filters);
                           navigate({ filters, cursor: null });
                         }}
@@ -219,12 +251,13 @@ export default function RequestLog() {
                         {entry.request_id}
                       </Button>{" "}
                       #{entry.attempt}{" "}
-                      <Button variant="ghost"
+                      <Button
+                        variant="ghost"
                         type="button"
                         title="Explain why this request went where it went"
-                        onClick={() => setExplaining(entry.id)}
+                        onClick={() => explain(entry.id)}
                       >
-                        Explain
+                        {trace ? "Trace" : "Explain"}
                       </Button>
                     </TableCell>
                     <TableCell>
@@ -264,12 +297,17 @@ export default function RequestLog() {
           {page.requests.length === 0 && <p>No requests in this period.</p>}
           <div className="flex gap-4">
             {selection.cursor && (
-              <Button variant="secondary" type="button" onClick={() => navigate({ ...selection, cursor: null })}>
+              <Button
+                variant="secondary"
+                type="button"
+                onClick={() => navigate({ ...selection, cursor: null })}
+              >
                 First page
               </Button>
             )}
             {page.next_cursor && (
-              <Button variant="secondary"
+              <Button
+                variant="secondary"
                 type="button"
                 onClick={() => navigate({ ...selection, cursor: page.next_cursor })}
               >

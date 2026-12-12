@@ -83,8 +83,10 @@ test("every dashboard route loads without a server error or a rejected admin req
       await page.waitForLoadState("networkidle", { timeout: 25_000 });
       await expect(page.getByText(/admin requests must use|unsupported same-origin/)).toHaveCount(0);
       if (route.id === "usage") {
-        const chart = page.locator("figure").filter({ has: page.locator("svg rect") }).first();
-        await expect(chart.locator("svg rect")).toHaveCount(365);
+        // The DS loads charts on intersection. Other charts precede the year view.
+        const chart = page.getByRole("img", { name: "Tokens per day over the last year (UTC)" });
+        await chart.scrollIntoViewIfNeeded();
+        await expect(chart.locator("rect[data-heatmap-step]")).toHaveCount(365);
       }
     });
   }

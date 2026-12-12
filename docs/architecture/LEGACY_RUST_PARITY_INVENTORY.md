@@ -15,13 +15,13 @@ The prioritized behavioral backlog is [LEGACY_RUST_PARITY_BACKLOG.md](LEGACY_RUS
   "areas": 8,
   "navigationGroups": 33,
   "navigationSurfaces": 106,
-  "spaPages": 38,
-  "missingSpaRoutes": 43,
-  "partialSpaRoutes": 61,
+  "spaPages": 43,
+  "missingSpaRoutes": 37,
+  "partialSpaRoutes": 67,
   "externalLinks": 2,
   "oldApiRouteFiles": 803,
-  "rustRegisteredPaths": 345,
-  "samePathCandidates": 175,
+  "rustRegisteredPaths": 346,
+  "samePathCandidates": 176,
   "v1RemapCandidates": 42,
   "mcpManagementTools": 66,
   "mcpKeyScopedTools": 10,
@@ -42,7 +42,7 @@ Partial means an existing page resolves the URL, not that the named functionalit
 | home | analytics / Search | `/dashboard/analytics/search` | — | missing-spa-route |
 | home | analytics / Evals | `/dashboard/analytics/evals` | — | missing-spa-route |
 | home | analytics / Cache health | `/dashboard/analytics/cache-health` | — | missing-spa-route |
-| home | analytics / Route trace | `/dashboard/analytics/route-trace` | — | missing-spa-route |
+| home | analytics / Route trace | `/dashboard/analytics/route-trace` | route-trace | partial-requires-behavior-review |
 | home | analytics / Provider stats | `/dashboard/provider-stats` | overview | partial-requires-behavior-review |
 | home | setup / Setup | `/dashboard/setup` | setup | partial-requires-behavior-review |
 | proxy | endpoint-keys / Endpoint | `/dashboard/endpoint` | endpoints | partial-requires-behavior-review |
@@ -53,7 +53,7 @@ Partial means an existing page resolves the URL, not that the named functionalit
 | proxy | providers / Providers | `/dashboard/providers` | providers | partial-requires-behavior-review |
 | proxy | providers / Free tiers | `/dashboard/free-tiers` | — | missing-spa-route |
 | proxy | providers / Rankings | `/dashboard/free-provider-rankings` | — | missing-spa-route |
-| proxy | providers / Radar | `/dashboard/radar` | — | missing-spa-route |
+| proxy | providers / Radar | `/dashboard/radar` | radar | partial-requires-behavior-review |
 | proxy | providers / Local services | `/dashboard/providers/services` | providers | partial-requires-behavior-review |
 | proxy | providers / Media providers | `/dashboard/media-providers` | playground | partial-requires-behavior-review |
 | proxy | providers / Relay | `/dashboard/relay` | relay | partial-requires-behavior-review |
@@ -78,10 +78,10 @@ Partial means an existing page resolves the URL, not that the named functionalit
 | optimize | token-saver / Exclusions | `/dashboard/compression/exclusions` | compression | partial-requires-behavior-review |
 | optimize | token-saver / Live | `/dashboard/compression/live` | — | missing-spa-route |
 | optimize | token-saver / Analytics | `/dashboard/analytics/compression` | — | missing-spa-route |
-| optimize | cache / Cache | `/dashboard/cache` | — | missing-spa-route |
+| optimize | cache / Cache | `/dashboard/cache` | settings | partial-requires-behavior-review |
 | optimize | cache / Media | `/dashboard/cache/media` | — | missing-spa-route |
 | optimize | skills / Skills | `/dashboard/skills` | skills | partial-requires-behavior-review |
-| optimize | skills / Catalog | `/dashboard/agent-skills` | — | missing-spa-route |
+| optimize | skills / Catalog | `/dashboard/agent-skills` | agent-skills | partial-requires-behavior-review |
 | optimize | skills / Prompt styles | `/dashboard/skills/styles` | — | missing-spa-route |
 | optimize | memory / Memory | `/dashboard/memory` | memory | partial-requires-behavior-review |
 | agents | agents / CLI code | `/dashboard/cli-code` | — | missing-spa-route |
@@ -112,7 +112,7 @@ Partial means an existing page resolves the URL, not that the named functionalit
 | observe | integrations / Webhooks | `/dashboard/webhooks` | webhooks | partial-requires-behavior-review |
 | observe | integrations / Log export | `/dashboard/log-export` | usage-sinks | partial-requires-behavior-review |
 | observe | integrations / Usage sinks | `/dashboard/usage-sinks` | usage-sinks | partial-requires-behavior-review |
-| observe | integrations / API endpoints | `/dashboard/api-endpoints` | — | missing-spa-route |
+| observe | integrations / API endpoints | `/dashboard/api-endpoints` | api-endpoints | partial-requires-behavior-review |
 | tools | playground / Playground | `/dashboard/playground` | playground | partial-requires-behavior-review |
 | tools | translator / Translator | `/dashboard/translator` | translator | partial-requires-behavior-review |
 | tools | search-tools / Search tools | `/dashboard/search-tools` | — | missing-spa-route |
@@ -132,7 +132,7 @@ Partial means an existing page resolves the URL, not that the named functionalit
 | system | settings / Advanced | `/dashboard/settings/advanced` | settings | partial-requires-behavior-review |
 | system | settings / Modality bridge | `/dashboard/settings/modality-bridge` | — | missing-spa-route |
 | system | settings / Access tokens | `/dashboard/settings/access-tokens` | access-tokens | partial-requires-behavior-review |
-| system | settings / Feature flags | `/dashboard/settings/feature-flags` | — | missing-spa-route |
+| system | settings / Feature flags | `/dashboard/settings/feature-flags` | feature-flags | partial-requires-behavior-review |
 | system | settings / Cache | `/dashboard/settings/cache` | settings | partial-requires-behavior-review |
 | system | settings / Sidebar | `/dashboard/settings/sidebar` | — | missing-spa-route |
 | system | settings / Outbound proxies | `/dashboard/system/proxy` | proxies | partial-requires-behavior-review |
@@ -210,7 +210,7 @@ Exact normalized path matches and mechanical `/api/v1` → `/v1` candidates do n
 | network | 1 | 0 | 0 |
 | oauth | 21 | 0 | 0 |
 | omniroute | 2 | 0 | 0 |
-| openapi | 2 | 0 | 0 |
+| openapi | 2 | 1 | 0 |
 | playground | 5 | 0 | 0 |
 | plugins | 8 | 8 | 0 |
 | policies | 1 | 0 | 0 |

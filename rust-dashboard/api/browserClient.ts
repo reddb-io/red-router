@@ -754,7 +754,11 @@ export async function rustAdminFetch(path: string, init: RequestInit = {}): Prom
   return rustAuthenticatedFetch(path, init);
 }
 
-async function rustAuthenticatedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+async function rustAuthenticatedFetch(
+  path: string,
+  init: RequestInit = {},
+  accept = "application/json"
+): Promise<Response> {
   // A dot segment (also %2e), backslash or discarded whitespace must never
   // turn a checked management route into a different browser request.
   if (
@@ -768,7 +772,7 @@ async function rustAuthenticatedFetch(path: string, init: RequestInit = {}): Pro
   if (!csrf) throw new Error("admin session is unavailable");
   const headers = new Headers(init.headers);
   headers.set(CSRF_HEADER, csrf);
-  headers.set("Accept", "application/json");
+  headers.set("Accept", accept);
   return fetch(path, {
     ...init,
     cache: init.cache ?? "no-store",
@@ -783,6 +787,15 @@ async function rustAuthenticatedFetch(path: string, init: RequestInit = {}): Pro
 // URLs. Only the method/path pairs used by the SPA are permitted here. Never
 // broaden rustAdminFetch to all of /api or to inference and agent endpoints.
 const MANAGEMENT_ROUTES: readonly [RegExp, readonly string[]][] = [
+  [/^\/api\/settings\/feature-flags$/, ["GET", "PUT", "DELETE"]],
+  [/^\/api\/settings\/cc-discovery-metrics$/, ["GET"]],
+  [/^\/api\/providers\/[^/]+\/cc-alias$/, ["GET", "PUT"]],
+  [/^\/api\/radar\/(?:status|catalog|referrals|offers|intel)$/, ["GET"]],
+  [/^\/api\/radar\/settings$/, ["GET", "POST"]],
+  [/^\/api\/radar\/(?:sync|sync-all|offers\/sync|intel\/sync)$/, ["POST"]],
+  [/^\/api\/radar\/local-model-state$/, ["GET", "PATCH", "PUT", "DELETE"]],
+  [/^\/api\/agent-skills(?:\/(?!generate$)[a-zA-Z0-9_-]+)?$/, ["GET"]],
+  [/^\/api\/openapi\/spec$/, ["GET"]],
   [/^\/api\/a2a\/(?:status|tasks)$/, ["GET"]],
   [/^\/api\/a2a\/tasks\/[^/]+\/cancel$/, ["POST"]],
   [/^\/api\/acp\/agents$/, ["GET", "POST", "DELETE"]],
@@ -813,6 +826,22 @@ export async function rustManagementJson(path: string, init?: RequestInit): Prom
     throw new TypeError("unsupported same-origin Rust management request");
   }
   return readManagementJson(await rustAuthenticatedFetch(path, init));
+}
+
+/** Only the packaged skill reader serves Markdown. Keep the JSON route policy separate. */
+export async function rustManagementText(path: string, init: RequestInit = {}): Promise<string> {
+  if (
+    (init.method ?? "GET") !== "GET" ||
+    !/^\/api\/agent-skills\/[a-zA-Z0-9_-]+\/raw$/.test(path)
+  ) {
+    throw new TypeError("unsupported same-origin Rust text request");
+  }
+  const response = await rustAuthenticatedFetch(path, { signal: init.signal }, "text/markdown");
+  if (!response.ok) throw new Error(rustAdminError(await response.json().catch(() => null), response.status));
+  if (response.headers.get("content-type")?.split(";")[0]?.trim() !== "text/markdown") {
+    throw new Error("Invalid skill document");
+  }
+  return response.text();
 }
 
 /** Authenticated browser flow for providers whose authorization-code exchange is Rust-owned. */

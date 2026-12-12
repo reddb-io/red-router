@@ -37,6 +37,7 @@ const ORACLES = {
   "codex-images": { script: "codex-images-oracle", arg: "root-path", hooks: [], out: `${src}/codex_images_oracle.json` },
   "log-export-job": { script: "log-export-job-oracle", arg: "root-path", hooks: [], out: `${src}/log_export_job_oracle.json` },
   "mcp-radar": { script: "mcp-radar-catalog", arg: "root-url", hooks: [], out: `${src}/mcp_radar_oracle.json` },
+  "api-catalog": { script: "api-catalog", arg: "root-path", hooks: [], out: `${src}/api_catalog.json` },
   "radar-auxiliary": { script: "radar-auxiliary", arg: "root-url", hooks: [], out: `${src}/radar_auxiliary_oracle.json` },
   "claude-textual-tools": { script: "claude-textual-tools-oracle", arg: "root-path", hooks: FULL, out: `${src}/translation/claude_textual_tools_oracle.json` },
   "model-parity": { script: "model-parity-oracle", arg: "root-path", hooks: [], out: `${src}/model_parity_oracle.json` },

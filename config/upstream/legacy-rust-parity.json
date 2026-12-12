@@ -7,13 +7,13 @@
     "areas": 8,
     "navigationGroups": 33,
     "navigationSurfaces": 106,
-    "spaPages": 38,
-    "missingSpaRoutes": 43,
-    "partialSpaRoutes": 61,
+    "spaPages": 43,
+    "missingSpaRoutes": 37,
+    "partialSpaRoutes": 67,
     "externalLinks": 2,
     "oldApiRouteFiles": 803,
-    "rustRegisteredPaths": 345,
-    "samePathCandidates": 175,
+    "rustRegisteredPaths": 346,
+    "samePathCandidates": 176,
     "v1RemapCandidates": 42,
     "mcpManagementTools": 66,
     "mcpKeyScopedTools": 10,
@@ -96,8 +96,8 @@
       "label": "Route trace",
       "path": "/dashboard/analytics/route-trace",
       "oldSource": "src/app/(dashboard)/dashboard/analytics/route-trace/page.tsx",
-      "spaTarget": null,
-      "status": "missing-spa-route",
+      "spaTarget": "route-trace",
+      "status": "partial-requires-behavior-review",
       "acceptance": "Open: compare UI actions, API semantics, persistence, tenant isolation and behavioral tests. URL resolution alone does not count."
     },
     {
@@ -206,8 +206,8 @@
       "label": "Radar",
       "path": "/dashboard/radar",
       "oldSource": "src/app/(dashboard)/dashboard/radar/page.tsx",
-      "spaTarget": null,
-      "status": "missing-spa-route",
+      "spaTarget": "radar",
+      "status": "partial-requires-behavior-review",
       "acceptance": "Open: compare UI actions, API semantics, persistence, tenant isolation and behavioral tests. URL resolution alone does not count."
     },
     {
@@ -456,8 +456,8 @@
       "label": "Cache",
       "path": "/dashboard/cache",
       "oldSource": "src/app/(dashboard)/dashboard/cache/page.tsx",
-      "spaTarget": null,
-      "status": "missing-spa-route",
+      "spaTarget": "settings",
+      "status": "partial-requires-behavior-review",
       "acceptance": "Open: compare UI actions, API semantics, persistence, tenant isolation and behavioral tests. URL resolution alone does not count."
     },
     {
@@ -486,8 +486,8 @@
       "label": "Catalog",
       "path": "/dashboard/agent-skills",
       "oldSource": "src/app/(dashboard)/dashboard/agent-skills/page.tsx",
-      "spaTarget": null,
-      "status": "missing-spa-route",
+      "spaTarget": "agent-skills",
+      "status": "partial-requires-behavior-review",
       "acceptance": "Open: compare UI actions, API semantics, persistence, tenant isolation and behavioral tests. URL resolution alone does not count."
     },
     {
@@ -796,8 +796,8 @@
       "label": "API endpoints",
       "path": "/dashboard/api-endpoints",
       "oldSource": "src/app/(dashboard)/dashboard/api-endpoints/page.tsx",
-      "spaTarget": null,
-      "status": "missing-spa-route",
+      "spaTarget": "api-endpoints",
+      "status": "partial-requires-behavior-review",
       "acceptance": "Open: compare UI actions, API semantics, persistence, tenant isolation and behavioral tests. URL resolution alone does not count."
     },
     {
@@ -996,8 +996,8 @@
       "label": "Feature flags",
       "path": "/dashboard/settings/feature-flags",
       "oldSource": "src/app/(dashboard)/dashboard/settings/feature-flags/page.tsx",
-      "spaTarget": null,
-      "status": "missing-spa-route",
+      "spaTarget": "feature-flags",
+      "status": "partial-requires-behavior-review",
       "acceptance": "Open: compare UI actions, API semantics, persistence, tenant isolation and behavioral tests. URL resolution alone does not count."
     },
     {
@@ -4164,9 +4164,14 @@
       "methods": [
         "GET"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/openapi/spec",
+        "methods": [
+          "GET"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/openapi/try",
@@ -12081,6 +12086,12 @@
     },
     {
       "path": "/api/mcp/tools",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/openapi/spec",
       "methods": [
         "GET"
       ]

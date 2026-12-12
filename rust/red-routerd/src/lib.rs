@@ -4325,6 +4325,7 @@ pub fn router(state: ProxyState) -> Router {
             post(control_plane::mcp_server::post_sse).get(control_plane::mcp_server::get_sse),
         )
         .route("/api/mcp/tools", get(control_plane::mcp_server::tools))
+        .route("/api/openapi/spec", get(control_plane::api_catalog::get))
         .route(
             "/api/agent-skills",
             get(control_plane::mcp_server::agent_skills),

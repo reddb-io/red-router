@@ -26,6 +26,11 @@ import { redRouterLogo } from "./brand";
 
 const Overview = lazy(() => import("./Overview"));
 const Endpoints = lazy(() => import("./Endpoints"));
+const ApiEndpoints = lazy(() => import("./ApiEndpoints"));
+const Radar = lazy(() => import("./Radar"));
+const AgentSkills = lazy(() => import("./AgentSkills"));
+const FeatureFlags = lazy(() => import("./FeatureFlags"));
+const RouteTrace = lazy(() => import("./RouteTrace"));
 const Mcp = lazy(() => import("./Mcp"));
 const Playground = lazy(() => import("./Playground"));
 const BatchWorkspace = lazy(() => import("./BatchWorkspace"));
@@ -65,6 +70,11 @@ const Translator = lazy(() => import("./Translator"));
 const pageComponents: Record<SpaPageId, ComponentType> = {
   overview: Overview,
   endpoints: Endpoints,
+  "api-endpoints": ApiEndpoints,
+  radar: Radar,
+  "agent-skills": AgentSkills,
+  "feature-flags": FeatureFlags,
+  "route-trace": RouteTrace,
   mcp: Mcp,
   playground: Playground,
   batches: BatchWorkspace,
@@ -124,7 +134,7 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Routing",
     description: "Providers, models and fallback",
     icon: "alt_route",
-    pages: ["endpoints", "mcp", "providers", "resilience", "models", "combos", "compression"],
+    pages: ["endpoints", "mcp", "providers", "resilience", "models", "radar", "combos", "compression"],
   },
   {
     id: "access",
@@ -138,27 +148,32 @@ const navigationAreas: readonly NavigationArea[] = [
     label: "Observe",
     description: "Usage, exports, alerts and audit",
     icon: "monitoring",
-    pages: ["usage", "pricing", "legacy-usage", "usage-sinks", "request-log", "webhooks", "audit"],
+    pages: ["usage", "pricing", "legacy-usage", "usage-sinks", "request-log", "route-trace", "webhooks", "audit"],
   },
   {
     id: "tools",
     label: "Tools",
     description: "Test your gateway",
     icon: "build",
-    pages: ["playground", "batches", "files", "translator", "skills"],
+    pages: ["playground", "api-endpoints", "batches", "files", "translator", "skills", "agent-skills"],
   },
   {
     id: "system",
     label: "System",
     description: "Settings, authentication and security",
     icon: "settings",
-    pages: ["settings", "guardrails", "memory", "a2a", "acp-agents", "conductor", "cloud-agents", "orchestration", "plugins", "oidc", "access-tokens", "proxies"],
+    pages: ["settings", "feature-flags", "guardrails", "memory", "a2a", "acp-agents", "conductor", "cloud-agents", "orchestration", "plugins", "oidc", "access-tokens", "proxies"],
   },
 ] as const;
 
 const pageIcons: Record<SpaPageId, IconName> = {
   overview: "space_dashboard",
   endpoints: "cable",
+  "api-endpoints": "terminal",
+  "agent-skills": "smart_toy",
+  radar: "radar",
+  "route-trace": "alt_route",
+  "feature-flags": "flag",
   playground: "science",
   batches: "stacks",
   files: "folder_open",

@@ -3,6 +3,8 @@ pub use crate::policy::AccessScheduleConfig;
 #[path = "antigravity_bootstrap.rs"]
 mod antigravity_bootstrap;
 pub(crate) use antigravity_bootstrap::AgyRequestProject;
+#[path = "api_catalog.rs"]
+pub(crate) mod api_catalog;
 #[path = "catalog_aliases.rs"]
 pub(crate) mod catalog_aliases;
 #[path = "catalog_effort.rs"]

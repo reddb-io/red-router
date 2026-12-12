@@ -849,6 +849,28 @@ GET = "red_routerd::control_plane::mcp_server::catalog::skills::agent_api::agent
 dynamic = "-"
 
 [[module]]
+ts = "src/app/api/openapi/spec/route.ts"
+status = "ported"
+rust = "api_catalog.rs"
+module = "red_routerd::control_plane::api_catalog"
+ported_at = "2026-12-12T19:47:16Z"
+ts_base = "97bec5857991609f1e4f8b430b4fa54c4ebeb0da"
+tests = [
+    "tests/unit/openapi-spec-example-body.test.ts",
+    "tests/unit/openapi-spec-route.test.ts",
+]
+notes = "Admin-protected subset of the historical spec. Rust uses a pinned projection of registered client operations and schema examples compared to the TypeScript oracle. No arbitrary request relay."
+
+[module.ts_blobs]
+"src/app/api/openapi/spec/route.ts" = "37c5a9daf84ba61d5bbaeafa4e6b216f63e76991"
+"tests/unit/openapi-spec-example-body.test.ts" = "b3db12fccfcab8c2efcd33a624e434835fcaa317"
+"tests/unit/openapi-spec-route.test.ts" = "5b133e6aa805b882b11b635626017963dca5e58e"
+
+[module.symbols]
+GET = "red_routerd::control_plane::api_catalog::get"
+generateExampleFromSchema = "red_routerd::control_plane::api_catalog::generate_example_from_schema"
+
+[[module]]
 ts = "src/app/api/providers/[id]/cc-alias/route.ts"
 status = "in_progress"
 

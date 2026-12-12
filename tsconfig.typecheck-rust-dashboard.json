@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false,
+    "strictNullChecks": true,
+    "types": ["node", "vite/client", "react", "react-dom"]
+  },
+  "include": [
+    "rust-dashboard/**/*.ts",
+    "rust-dashboard/**/*.tsx",
+    "tests/redrouter/e2e/rust-*-dashboard.spec.ts",
+    "tests/redrouter/native/agent-skills-dashboard.test.ts",
+    "tests/redrouter/native/rust-api-catalog.test.ts",
+    "tests/redrouter/native/rust-feature-flags.test.ts",
+    "tests/redrouter/native/rust-radar.test.ts"
+  ]
+}

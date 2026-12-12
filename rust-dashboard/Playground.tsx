@@ -576,7 +576,7 @@ export default function Playground() {
         </FieldLabel>
       </Card>
 
-      <Tabs label="Playground modes" items={modes} value={mode} onValueChange={setMode} disabled={busy}>
+      <Tabs<Mode> label="Playground modes" items={modes} value={mode} onValueChange={setMode} disabled={busy}>
         {(mode === "chat" || mode === "compare") && (
           <Disclosure className="rounded border border-elevation-base-border bg-elevation-base-surface p-4">
             <DisclosureSummary className="font-semibold">Parameters</DisclosureSummary>

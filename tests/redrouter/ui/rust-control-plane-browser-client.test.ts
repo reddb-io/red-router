@@ -5,7 +5,11 @@ import { listAcpAgents, removeAcpAgent } from "../../../rust-dashboard/api/acpAg
 import { cloudAgentTaskAction, listCloudAgentTasks } from "../../../rust-dashboard/api/cloudAgents";
 import { cancelConductorTask } from "../../../rust-dashboard/api/conductor";
 import { loadOrchestration } from "../../../rust-dashboard/api/orchestration";
-import { listPlugins, savePluginConfig, setPluginActive } from "../../../rust-dashboard/api/plugins";
+import {
+  listPlugins,
+  savePluginConfig,
+  setPluginActive,
+} from "../../../rust-dashboard/api/plugins";
 import {
   authorizeRustProviderOAuth,
   clearRustComboRoutePin,
@@ -65,6 +69,7 @@ import {
   rotateRustProviderOAuth,
   rustAdminFetch,
   rustManagementJson,
+  rustManagementText,
   rustProviderOAuthFetch,
   rustProviderSessionFetch,
   rustTokenLimitFetch,
@@ -450,6 +455,40 @@ describe("Rust control-plane browser client", () => {
     expect(degraded.conductor).toBe("offline");
   });
 
+  it("reads authenticated Markdown only from the packaged skill reader", async () => {
+    document.cookie = "redrouter_admin_csrf=fixture-token; Path=/";
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("# Example", { headers: { "Content-Type": "text/markdown; charset=utf-8" } })
+      )
+      .mockResolvedValueOnce(Response.json({}));
+    vi.stubGlobal("fetch", fetch);
+    for (const path of [
+      "/api/agent-skills/../raw",
+      "/api/agent-skills/a/raw?x",
+      "/api/openapi/spec",
+    ]) {
+      await expect(rustManagementText(path)).rejects.toThrow("same-origin");
+    }
+    for (const path of [
+      "/api/agent-skills/generate",
+      "/api/openapi/spec",
+      "/api/settings/feature-flags",
+    ]) {
+      await expect(rustManagementJson(path, { method: "POST" })).rejects.toThrow("same-origin");
+    }
+    const path = "/api/agent-skills/red-router-auth/raw";
+    await expect(rustManagementText(path, { method: "PUT" })).rejects.toThrow("same-origin");
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(rustManagementText(path)).resolves.toBe("# Example");
+    const init = fetch.mock.calls[0][1];
+    expect(init.credentials).toBe("same-origin");
+    expect(new Headers(init.headers).get("Accept")).toBe("text/markdown");
+    expect(new Headers(init.headers).get("x-red-router-csrf")).toBe("fixture-token");
+    await expect(rustManagementText(path)).rejects.toThrow("Invalid skill document");
+  });
+
   it("uses only registered Rust management operations and keeps admin routes separate", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
@@ -485,8 +524,16 @@ describe("Rust control-plane browser client", () => {
         path === "/api/relay/tokens"
           ? []
           : {
-              enabled: true, tasks: {}, agents: [], plugins: [], groups: [], pools: [],
-              models: ["qtSd/team/mock/demo"], scopes: [], schedules: [], tokens: [],
+              enabled: true,
+              tasks: {},
+              agents: [],
+              plugins: [],
+              groups: [],
+              pools: [],
+              models: ["qtSd/team/mock/demo"],
+              scopes: [],
+              schedules: [],
+              tokens: [],
             }
       )
     );

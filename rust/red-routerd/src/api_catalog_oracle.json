@@ -1,0 +1,89 @@
+{
+  "POST /v1/chat/completions": {
+    "model": "gpt-4o",
+    "messages": [
+      {
+        "role": null,
+        "content": null,
+        "name": null,
+        "tool_call_id": null
+      }
+    ],
+    "stream": false,
+    "temperature": 0,
+    "max_tokens": 0
+  },
+  "POST /v1/responses": {},
+  "POST /v1/embeddings": {
+    "input": "Sample text",
+    "model": "openai/gpt-4o",
+    "dimensions": 1,
+    "encoding_format": "float"
+  },
+  "POST /v1/multimodal-embeddings": {},
+  "POST /v1/ocr": {
+    "model": "openai/gpt-4o",
+    "document": {}
+  },
+  "POST /v1/images/generations": {
+    "prompt": "Write a function to sort an array",
+    "model": "openai/gpt-4o",
+    "n": 1,
+    "size": "1024x1024"
+  },
+  "POST /v1/session-leases": {
+    "action": "string",
+    "model": "openai/gpt-4o"
+  },
+  "POST /v1/audio/speech": {
+    "input": "Sample text",
+    "model": "openai/gpt-4o",
+    "voice": "string"
+  },
+  "POST /v1/moderations": {
+    "input": "Sample text"
+  },
+  "POST /v1/rerank": {
+    "query": "What is the capital of France?",
+    "documents": [
+      "string"
+    ],
+    "model": "openai/gpt-4o"
+  },
+  "POST /v1/search": {
+    "query": "What is the capital of France?",
+    "provider": "openai",
+    "max_results": 5,
+    "search_type": "web"
+  },
+  "POST /v1/messages": {
+    "model": "claude-sonnet-4-5-20250514",
+    "messages": [
+      {
+        "role": null,
+        "content": null
+      }
+    ],
+    "max_tokens": 0,
+    "stream": false,
+    "system": "You are a concise, helpful assistant."
+  },
+  "POST /v1/providers/{provider}/chat/completions": {
+    "model": "gpt-4o",
+    "messages": [
+      {
+        "role": null,
+        "content": null,
+        "name": null,
+        "tool_call_id": null
+      }
+    ],
+    "stream": false,
+    "temperature": 0,
+    "max_tokens": 0
+  },
+  "POST /v1/providers/{provider}/embeddings": {},
+  "POST /v1/api/chat": {},
+  "POST /v1/messages/count_tokens": {},
+  "POST /v1/providers/{provider}/images/generations": {}
+}

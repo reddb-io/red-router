@@ -1,6 +1,11 @@
 export type SpaPageId =
   | "overview"
   | "endpoints"
+  | "api-endpoints"
+  | "radar"
+  | "feature-flags"
+  | "agent-skills"
+  | "route-trace"
   | "mcp"
   | "playground"
   | "batches"
@@ -67,6 +72,32 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
     path: "/dashboard/endpoint",
     label: "Endpoint",
     aliases: ["/proxy/endpoint"],
+  },
+  {
+    id: "api-endpoints",
+    path: "/dashboard/api-endpoints",
+    label: "API endpoints",
+  },
+  {
+    id: "radar",
+    path: "/dashboard/radar",
+    label: "Radar",
+  },
+  {
+    id: "agent-skills",
+    path: "/dashboard/agent-skills",
+    label: "Agent skills",
+  },
+  {
+    id: "feature-flags",
+    path: "/dashboard/settings/feature-flags",
+    label: "Feature flags",
+    aliases: ["/system/settings/feature-flags"],
+  },
+  {
+    id: "route-trace",
+    path: "/dashboard/analytics/route-trace",
+    label: "Route trace",
   },
   {
     id: "mcp",
@@ -298,6 +329,7 @@ export const spaPageRoutes: readonly SpaPageRoute[] = [
       "/system/settings",
       "/dashboard/settings/prompts",
       "/dashboard/settings/cache",
+      "/dashboard/cache",
       "/dashboard/settings/advanced",
       "/dashboard/settings/ai",
       "/dashboard/settings/routing",
