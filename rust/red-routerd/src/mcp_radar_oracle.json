@@ -1,0 +1,686 @@
+{
+  "sourceHash": "55a0edaa52c3e26754602a1f804be1e21cd4a3cfd17d3c87942e6dda6381b695",
+  "count": 489,
+  "idsHash": "44f12975aed0a1b136c45b718355271ae8fb6a25f3694128120bb5c92cce9673",
+  "groq": {
+    "meta": null,
+    "models": [
+      {
+        "provider": "groq",
+        "modelId": "openai/gpt-oss-120b",
+        "displayName": "GPT-OSS 120B",
+        "familyId": null,
+        "quota": {
+          "monthlyTokens": 6000000,
+          "creditTokens": 0,
+          "freeType": "recurring-daily",
+          "limits": null
+        },
+        "capabilities": null,
+        "enabled": true,
+        "origin": "baseline",
+        "disabledBy": null
+      },
+      {
+        "provider": "groq",
+        "modelId": "openai/gpt-oss-20b",
+        "displayName": "GPT-OSS 20B",
+        "familyId": null,
+        "quota": {
+          "monthlyTokens": 6000000,
+          "creditTokens": 0,
+          "freeType": "recurring-daily",
+          "limits": null
+        },
+        "capabilities": null,
+        "enabled": true,
+        "origin": "baseline",
+        "disabledBy": null
+      },
+      {
+        "provider": "groq",
+        "modelId": "openai/gpt-oss-safeguard-20b",
+        "displayName": "GPT-OSS Safeguard 20B",
+        "familyId": null,
+        "quota": {
+          "monthlyTokens": 6000000,
+          "creditTokens": 0,
+          "freeType": "recurring-daily",
+          "limits": null
+        },
+        "capabilities": null,
+        "enabled": true,
+        "origin": "baseline",
+        "disabledBy": null
+      },
+      {
+        "provider": "groq",
+        "modelId": "qwen/qwen3.6-27b",
+        "displayName": "Qwen3.6 27B",
+        "familyId": null,
+        "quota": {
+          "monthlyTokens": 6000000,
+          "creditTokens": 0,
+          "freeType": "recurring-daily",
+          "limits": null
+        },
+        "capabilities": null,
+        "enabled": true,
+        "origin": "baseline",
+        "disabledBy": null
+      },
+      {
+        "provider": "groq",
+        "modelId": "qwen/qwen3.8-27b",
+        "displayName": "Qwen3.8 27B",
+        "familyId": null,
+        "quota": {
+          "monthlyTokens": 6000000,
+          "creditTokens": 0,
+          "freeType": "recurring-daily",
+          "limits": null
+        },
+        "capabilities": null,
+        "enabled": true,
+        "origin": "baseline",
+        "disabledBy": null
+      }
+    ]
+  },
+  "cases": [
+    {
+      "args": {},
+      "raw": {
+        "meta": {
+          "version": "2026.08.08.1",
+          "tier": "community",
+          "fetchedAt": "2026-08-08T20:00:00Z",
+          "generatedAt": "omitted"
+        },
+        "entries": [
+          {
+            "provider": " groq ",
+            "modelId": "llama",
+            "displayName": "Llama on Groq",
+            "familyId": "llama-family",
+            "monthlyTokens": 200,
+            "creditTokens": 0,
+            "freeType": "recurring-daily",
+            "enabled": true,
+            "origin": "radar",
+            "capabilities": {
+              "tools": true,
+              "vision": false,
+              "thinking": false
+            },
+            "limits": {
+              "rpm": 30
+            },
+            "setup": {
+              "keyUrl": "https://secret.example/key",
+              "steps": [
+                "do not expose"
+              ]
+            }
+          },
+          {
+            "provider": "cerebras",
+            "modelId": "llama",
+            "familyId": "llama-family",
+            "monthlyTokens": 300,
+            "freeType": "recurring-daily",
+            "enabled": false,
+            "disabledBy": "radar",
+            "origin": "radar",
+            "capabilities": {
+              "tools": true,
+              "vision": false,
+              "thinking": true
+            },
+            "limits": {
+              "rpd": 100
+            }
+          },
+          {
+            "provider": "groq",
+            "modelId": "﻿alpha ",
+            "freeType": false,
+            "familyId": false,
+            "origin": "local",
+            "monthlyTokens": -10,
+            "creditTokens": "10",
+            "capabilities": {
+              "tools": "yes"
+            },
+            "limits": {
+              "rpm": -1,
+              "tpm": 3.5
+            }
+          },
+          {
+            "provider": "Beta",
+            "modelId": "b",
+            "origin": "other",
+            "disabledBy": "local",
+            "capabilities": {},
+            "limits": []
+          },
+          {
+            "provider": "",
+            "modelId": "missing"
+          },
+          {
+            "provider": "A",
+            "modelId": " "
+          },
+          null
+        ]
+      },
+      "expected": {
+        "meta": {
+          "version": "2026.08.08.1",
+          "tier": "community",
+          "fetchedAt": "2026-08-08T20:00:00Z"
+        },
+        "models": [
+          {
+            "provider": "Beta",
+            "modelId": "b",
+            "displayName": "b",
+            "familyId": null,
+            "quota": {
+              "monthlyTokens": 0,
+              "creditTokens": 0,
+              "freeType": "unknown",
+              "limits": null
+            },
+            "capabilities": null,
+            "enabled": true,
+            "origin": "baseline",
+            "disabledBy": null
+          },
+          {
+            "provider": "groq",
+            "modelId": "alpha",
+            "displayName": "alpha",
+            "familyId": null,
+            "quota": {
+              "monthlyTokens": 0,
+              "creditTokens": 0,
+              "freeType": "unknown",
+              "limits": {
+                "rpm": null,
+                "rpd": null,
+                "tpm": 3.5,
+                "tpd": null
+              }
+            },
+            "capabilities": {
+              "tools": false,
+              "vision": false,
+              "thinking": false
+            },
+            "enabled": true,
+            "origin": "local",
+            "disabledBy": null
+          },
+          {
+            "provider": "groq",
+            "modelId": "llama",
+            "displayName": "Llama on Groq",
+            "familyId": "llama-family",
+            "quota": {
+              "monthlyTokens": 200,
+              "creditTokens": 0,
+              "freeType": "recurring-daily",
+              "limits": {
+                "rpm": 30,
+                "rpd": null,
+                "tpm": null,
+                "tpd": null
+              }
+            },
+            "capabilities": {
+              "tools": true,
+              "vision": false,
+              "thinking": false
+            },
+            "enabled": true,
+            "origin": "radar",
+            "disabledBy": null
+          }
+        ]
+      }
+    },
+    {
+      "args": {
+        "enabledOnly": false
+      },
+      "raw": {
+        "meta": {
+          "version": "2026.08.08.1",
+          "tier": "community",
+          "fetchedAt": "2026-08-08T20:00:00Z",
+          "generatedAt": "omitted"
+        },
+        "entries": [
+          {
+            "provider": " groq ",
+            "modelId": "llama",
+            "displayName": "Llama on Groq",
+            "familyId": "llama-family",
+            "monthlyTokens": 200,
+            "creditTokens": 0,
+            "freeType": "recurring-daily",
+            "enabled": true,
+            "origin": "radar",
+            "capabilities": {
+              "tools": true,
+              "vision": false,
+              "thinking": false
+            },
+            "limits": {
+              "rpm": 30
+            },
+            "setup": {
+              "keyUrl": "https://secret.example/key",
+              "steps": [
+                "do not expose"
+              ]
+            }
+          },
+          {
+            "provider": "cerebras",
+            "modelId": "llama",
+            "familyId": "llama-family",
+            "monthlyTokens": 300,
+            "freeType": "recurring-daily",
+            "enabled": false,
+            "disabledBy": "radar",
+            "origin": "radar",
+            "capabilities": {
+              "tools": true,
+              "vision": false,
+              "thinking": true
+            },
+            "limits": {
+              "rpd": 100
+            }
+          },
+          {
+            "provider": "groq",
+            "modelId": "﻿alpha ",
+            "freeType": false,
+            "familyId": false,
+            "origin": "local",
+            "monthlyTokens": -10,
+            "creditTokens": "10",
+            "capabilities": {
+              "tools": "yes"
+            },
+            "limits": {
+              "rpm": -1,
+              "tpm": 3.5
+            }
+          },
+          {
+            "provider": "Beta",
+            "modelId": "b",
+            "origin": "other",
+            "disabledBy": "local",
+            "capabilities": {},
+            "limits": []
+          },
+          {
+            "provider": "",
+            "modelId": "missing"
+          },
+          {
+            "provider": "A",
+            "modelId": " "
+          },
+          null
+        ]
+      },
+      "expected": {
+        "meta": {
+          "version": "2026.08.08.1",
+          "tier": "community",
+          "fetchedAt": "2026-08-08T20:00:00Z"
+        },
+        "models": [
+          {
+            "provider": "Beta",
+            "modelId": "b",
+            "displayName": "b",
+            "familyId": null,
+            "quota": {
+              "monthlyTokens": 0,
+              "creditTokens": 0,
+              "freeType": "unknown",
+              "limits": null
+            },
+            "capabilities": null,
+            "enabled": true,
+            "origin": "baseline",
+            "disabledBy": null
+          },
+          {
+            "provider": "cerebras",
+            "modelId": "llama",
+            "displayName": "llama",
+            "familyId": "llama-family",
+            "quota": {
+              "monthlyTokens": 300,
+              "creditTokens": 0,
+              "freeType": "recurring-daily",
+              "limits": {
+                "rpm": null,
+                "rpd": 100,
+                "tpm": null,
+                "tpd": null
+              }
+            },
+            "capabilities": {
+              "tools": true,
+              "vision": false,
+              "thinking": true
+            },
+            "enabled": false,
+            "origin": "radar",
+            "disabledBy": "radar"
+          },
+          {
+            "provider": "groq",
+            "modelId": "alpha",
+            "displayName": "alpha",
+            "familyId": null,
+            "quota": {
+              "monthlyTokens": 0,
+              "creditTokens": 0,
+              "freeType": "unknown",
+              "limits": {
+                "rpm": null,
+                "rpd": null,
+                "tpm": 3.5,
+                "tpd": null
+              }
+            },
+            "capabilities": {
+              "tools": false,
+              "vision": false,
+              "thinking": false
+            },
+            "enabled": true,
+            "origin": "local",
+            "disabledBy": null
+          },
+          {
+            "provider": "groq",
+            "modelId": "llama",
+            "displayName": "Llama on Groq",
+            "familyId": "llama-family",
+            "quota": {
+              "monthlyTokens": 200,
+              "creditTokens": 0,
+              "freeType": "recurring-daily",
+              "limits": {
+                "rpm": 30,
+                "rpd": null,
+                "tpm": null,
+                "tpd": null
+              }
+            },
+            "capabilities": {
+              "tools": true,
+              "vision": false,
+              "thinking": false
+            },
+            "enabled": true,
+            "origin": "radar",
+            "disabledBy": null
+          }
+        ]
+      }
+    },
+    {
+      "args": {
+        "provider": " GrOQ ",
+        "familyId": " LLAMA-family "
+      },
+      "raw": {
+        "meta": {
+          "version": "2026.08.08.1",
+          "tier": "community",
+          "fetchedAt": "2026-08-08T20:00:00Z",
+          "generatedAt": "omitted"
+        },
+        "entries": [
+          {
+            "provider": " groq ",
+            "modelId": "llama",
+            "displayName": "Llama on Groq",
+            "familyId": "llama-family",
+            "monthlyTokens": 200,
+            "creditTokens": 0,
+            "freeType": "recurring-daily",
+            "enabled": true,
+            "origin": "radar",
+            "capabilities": {
+              "tools": true,
+              "vision": false,
+              "thinking": false
+            },
+            "limits": {
+              "rpm": 30
+            },
+            "setup": {
+              "keyUrl": "https://secret.example/key",
+              "steps": [
+                "do not expose"
+              ]
+            }
+          },
+          {
+            "provider": "cerebras",
+            "modelId": "llama",
+            "familyId": "llama-family",
+            "monthlyTokens": 300,
+            "freeType": "recurring-daily",
+            "enabled": false,
+            "disabledBy": "radar",
+            "origin": "radar",
+            "capabilities": {
+              "tools": true,
+              "vision": false,
+              "thinking": true
+            },
+            "limits": {
+              "rpd": 100
+            }
+          },
+          {
+            "provider": "groq",
+            "modelId": "﻿alpha ",
+            "freeType": false,
+            "familyId": false,
+            "origin": "local",
+            "monthlyTokens": -10,
+            "creditTokens": "10",
+            "capabilities": {
+              "tools": "yes"
+            },
+            "limits": {
+              "rpm": -1,
+              "tpm": 3.5
+            }
+          },
+          {
+            "provider": "Beta",
+            "modelId": "b",
+            "origin": "other",
+            "disabledBy": "local",
+            "capabilities": {},
+            "limits": []
+          },
+          {
+            "provider": "",
+            "modelId": "missing"
+          },
+          {
+            "provider": "A",
+            "modelId": " "
+          },
+          null
+        ]
+      },
+      "expected": {
+        "meta": {
+          "version": "2026.08.08.1",
+          "tier": "community",
+          "fetchedAt": "2026-08-08T20:00:00Z"
+        },
+        "models": [
+          {
+            "provider": "groq",
+            "modelId": "llama",
+            "displayName": "Llama on Groq",
+            "familyId": "llama-family",
+            "quota": {
+              "monthlyTokens": 200,
+              "creditTokens": 0,
+              "freeType": "recurring-daily",
+              "limits": {
+                "rpm": 30,
+                "rpd": null,
+                "tpm": null,
+                "tpd": null
+              }
+            },
+            "capabilities": {
+              "tools": true,
+              "vision": false,
+              "thinking": false
+            },
+            "enabled": true,
+            "origin": "radar",
+            "disabledBy": null
+          }
+        ]
+      }
+    },
+    {
+      "args": {
+        "familyId": "unknown"
+      },
+      "raw": {
+        "meta": {
+          "version": "2026.08.08.1",
+          "tier": "community",
+          "fetchedAt": "2026-08-08T20:00:00Z",
+          "generatedAt": "omitted"
+        },
+        "entries": [
+          {
+            "provider": " groq ",
+            "modelId": "llama",
+            "displayName": "Llama on Groq",
+            "familyId": "llama-family",
+            "monthlyTokens": 200,
+            "creditTokens": 0,
+            "freeType": "recurring-daily",
+            "enabled": true,
+            "origin": "radar",
+            "capabilities": {
+              "tools": true,
+              "vision": false,
+              "thinking": false
+            },
+            "limits": {
+              "rpm": 30
+            },
+            "setup": {
+              "keyUrl": "https://secret.example/key",
+              "steps": [
+                "do not expose"
+              ]
+            }
+          },
+          {
+            "provider": "cerebras",
+            "modelId": "llama",
+            "familyId": "llama-family",
+            "monthlyTokens": 300,
+            "freeType": "recurring-daily",
+            "enabled": false,
+            "disabledBy": "radar",
+            "origin": "radar",
+            "capabilities": {
+              "tools": true,
+              "vision": false,
+              "thinking": true
+            },
+            "limits": {
+              "rpd": 100
+            }
+          },
+          {
+            "provider": "groq",
+            "modelId": "﻿alpha ",
+            "freeType": false,
+            "familyId": false,
+            "origin": "local",
+            "monthlyTokens": -10,
+            "creditTokens": "10",
+            "capabilities": {
+              "tools": "yes"
+            },
+            "limits": {
+              "rpm": -1,
+              "tpm": 3.5
+            }
+          },
+          {
+            "provider": "Beta",
+            "modelId": "b",
+            "origin": "other",
+            "disabledBy": "local",
+            "capabilities": {},
+            "limits": []
+          },
+          {
+            "provider": "",
+            "modelId": "missing"
+          },
+          {
+            "provider": "A",
+            "modelId": " "
+          },
+          null
+        ]
+      },
+      "expected": {
+        "meta": {
+          "version": "2026.08.08.1",
+          "tier": "community",
+          "fetchedAt": "2026-08-08T20:00:00Z"
+        },
+        "models": []
+      }
+    },
+    {
+      "args": {},
+      "raw": {
+        "entries": "invalid",
+        "meta": {
+          "version": 4,
+          "tier": "live"
+        }
+      },
+      "expected": {
+        "meta": null,
+        "models": []
+      }
+    }
+  ]
+}

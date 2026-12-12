@@ -203,6 +203,30 @@ async fn model_capability_overrides_drive_the_budget_and_the_listing() {
     assert_eq!(combo["context_length"], 100000);
     assert_eq!(combo["max_input_tokens"], 50);
     assert_eq!(combo["max_output_tokens"], 1000);
+    assert!(combo["capabilities"].get("effort_tiers").is_none());
+    assert_eq!(
+        patch(serde_json::json!({"target":"openai-compatible/caps-small","key":"reasoning_efforts","value":"medium,high"})).await.status(),
+        StatusCode::OK
+    );
+    let models: serde_json::Value = client
+        .get(format!("{base}/v1/models?capabilities=reasoning"))
+        .bearer_auth(RUST_CLIENT_KEY)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let combo = models["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == "caps-combo")
+        .unwrap_or_else(|| panic!("missing reasoning combo: {models}"));
+    assert_eq!(
+        combo["capabilities"]["effort_tiers"],
+        serde_json::json!(["high"])
+    );
 
     // Removing the input cap lets the small target serve again; the change
     // survives a restart.
@@ -216,7 +240,7 @@ async fn model_capability_overrides_drive_the_budget_and_the_listing() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let listed: serde_json::Value = response.json().await.unwrap();
-    assert_eq!(listed["overrides"].as_array().unwrap().len(), 2);
+    assert_eq!(listed["overrides"].as_array().unwrap().len(), 3);
     chat("b").await;
     assert_eq!(bodies.lock().unwrap()[1]["model"], "caps-small");
     gateway_task.abort();
@@ -233,7 +257,7 @@ async fn model_capability_overrides_drive_the_budget_and_the_listing() {
         .json()
         .await
         .unwrap();
-    assert_eq!(listed["overrides"].as_array().unwrap().len(), 2);
+    assert_eq!(listed["overrides"].as_array().unwrap().len(), 3);
 
     restarted_task.abort();
     upstream_task.abort();

@@ -66,6 +66,9 @@ use tokio::sync::watch;
 
 #[path = "mcp_catalog.rs"]
 mod catalog;
+#[path = "mcp_radar.rs"]
+mod radar;
+pub use radar::radar_catalog;
 
 /// Start the clock the health tool's `uptime` reads (legacy
 /// `process.uptime()`); the daemon calls it once at startup.
@@ -158,19 +161,16 @@ pub(crate) const STDIO_HEARTBEAT_MS: i64 = 5_000;
 const STDIO_STALE_MS: i64 = 3 * STDIO_HEARTBEAT_MS;
 
 const RTK: &str = "RTK raw-output retention is not ported, so there are no samples to mine";
-const RADAR: &str = "the Radar free-model catalog is not ported";
 const NOTION: &str = "the Notion integration is not ported (no native Notion credentials)";
 const OBSIDIAN: &str =
     "the Obsidian integration is not ported (no native Obsidian vault or sync settings)";
 const CORPUS: &str = "the local corpus is not ported (no native corpus directory settings)";
 /// The legacy tools not served, refused by name with the reason: the
-/// RTK raw-output sample mining, the Radar
-/// catalog and the Notion, Obsidian and local corpus context sources (whose
-/// settings the cutover refuses).
-const UNPORTED_TOOLS: [(&str, &str); 34] = [
+/// RTK raw-output sample mining and the Notion, Obsidian and local corpus
+/// context sources (whose settings the cutover refuses).
+const UNPORTED_TOOLS: [(&str, &str); 33] = [
     ("omniroute_rtk_discover", RTK),
     ("omniroute_rtk_learn", RTK),
-    ("omniroute_radar_catalog", RADAR),
     ("notion_append_blocks", NOTION),
     ("notion_get_database", NOTION),
     ("notion_get_page", NOTION),
@@ -1569,6 +1569,7 @@ async fn execute(name: &str, context: &ToolContext, args: &Args) -> Outcome {
         "omniroute_x_search" => x_search(context, args).await,
         "omniroute_web_fetch" => web_fetch(context, args).await,
         "omniroute_sync_pricing" => sync_pricing(context, args).await,
+        radar::NAME => radar::get_mcp_radar_catalog(context, args).await,
         "omniroute_cache_stats" => cache_stats(context).await,
         "omniroute_cache_flush" => cache_flush(context, args).await,
         "omniroute_memory_search" => memory_search(context, args).await,
@@ -2360,7 +2361,8 @@ fn valid_query(args: &Args) -> bool {
         .is_some_and(|query| (1..=500).contains(&query.encode_utf16().count()))
 }
 
-static TOOLS: [Tool; 16] = [
+static TOOLS: [Tool; 17] = [
+    radar::RADAR_CATALOG_TOOL,
     Tool {
         name: "omniroute_ccr_store",
         description: "Store verbatim content in the caller-isolated in-memory CCR store and return a ccr:// reference plus the compatible CCR marker. Entries expire automatically and are not persisted across restarts.",
@@ -2751,8 +2753,12 @@ pub async fn tools(State(state): State<ProxyState>, headers: HeaderMap) -> Respo
                 "name": tool.name,
                 "description": tool.description,
                 "scopes": tool.scopes,
-                "phase": 2,
-                "auditLevel": if tool.name == "omniroute_sync_pricing" { "full" } else { "basic" },
+                "phase": if tool.name == radar::NAME { 1 } else { 2 },
+                "auditLevel": match tool.name {
+                    radar::NAME => "none",
+                    "omniroute_sync_pricing" => "full",
+                    _ => "basic",
+                },
                 "sourceEndpoints": tool.source_endpoints,
             })
         })
@@ -3306,8 +3312,8 @@ mod tests {
         )
         .await;
         assert_eq!(invalid["result"]["isError"], true);
-        let radar = call("omniroute_radar_catalog", json!({}), "mcp-test-key").await;
-        assert!(radar["error"]["message"].as_str().unwrap().ends_with(RADAR));
+        let rtk = call("omniroute_rtk_discover", json!({}), "mcp-test-key").await;
+        assert!(rtk["error"]["message"].as_str().unwrap().ends_with(RTK));
         let listed = handle_message(
             &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
             &context("k"),

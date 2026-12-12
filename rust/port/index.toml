@@ -33,6 +33,10 @@ matchErrorRuleByText = "red_routerd::error_config::match_error_rule_by_text"
 serviceSupervisorCooldown = "red_routerd::error_config::service_supervisor_cooldown"
 
 [[module]]
+ts = "open-sse/config/imageRegistry.ts"
+status = "in_progress"
+
+[[module]]
 ts = "open-sse/config/providerErrorRules.ts"
 status = "ported"
 rust = "provider_error_rules.rs"
@@ -123,6 +127,46 @@ isOpencodeGeoBlocked = "red_routerd::opencode_geo_block::is_opencode_geo_blocked
 isOpencodeUserBlocked = "red_routerd::opencode_geo_block::is_opencode_user_blocked"
 poolReselectKeyOf = "-"
 proxyKeyOf = "-"
+
+[[module]]
+ts = "open-sse/handlers/imageGeneration.ts"
+status = "in_progress"
+
+[[module]]
+ts = "open-sse/mcp-server/radarCatalog.ts"
+status = "ported"
+rust = "mcp_radar.rs"
+module = "red_routerd::control_plane::mcp_server::radar"
+ported_at = "2026-12-12T10:52:16Z"
+ts_base = "037ed341b85e5f7926dabf9a69ceba19265f1f3a"
+test_provenance = ["open-sse/mcp-server/__tests__/radarCatalogTool.test.ts"]
+notes = "The management tool dispatches the local /api/radar/catalog via the router, with scope, closed response and filtering. Feed sync and cache are separate from the MCP adapter."
+
+[module.ts_blobs]
+"open-sse/mcp-server/__tests__/radarCatalogTool.test.ts" = "d30a59be7eb72cd10146f5a947f69f12d6e2fde4"
+"open-sse/mcp-server/radarCatalog.ts" = "e17ce724bb070ca8a4684c3884796a80d02bfce4"
+
+[module.symbols]
+McpRadarCatalogArgs = "red_routerd::control_plane::mcp_server::radar::RADAR_CATALOG_TOOL"
+getMcpRadarCatalog = "red_routerd::control_plane::mcp_server::radar::get_mcp_radar_catalog"
+registerRadarCatalogTool = "red_routerd::control_plane::mcp_server::radar::RADAR_CATALOG_TOOL"
+
+[[module]]
+ts = "open-sse/mcp-server/schemas/radarCatalog.ts"
+status = "ported"
+rust = "mcp_radar.rs"
+module = "red_routerd::control_plane::mcp_server::radar"
+ported_at = "2026-12-12T10:49:25Z"
+ts_base = "037ed341b85e5f7926dabf9a69ceba19265f1f3a"
+notes = "Read-only MCP tool schema and scope. RadarCatalogInput and RadarCatalogOutput are internal to the exported tool and handler."
+
+[module.ts_blobs]
+"open-sse/mcp-server/schemas/radarCatalog.ts" = "1bfb4040e2c229fc164396154db8ad707c44133e"
+
+[module.symbols]
+radarCatalogInput = "red_routerd::control_plane::mcp_server::radar::RADAR_CATALOG_TOOL"
+radarCatalogOutput = "red_routerd::control_plane::mcp_server::radar::get_mcp_radar_catalog"
+radarCatalogTool = "red_routerd::control_plane::mcp_server::radar::RADAR_CATALOG_TOOL"
 
 [[module]]
 ts = "open-sse/services/accountFallback/cooldownCap.ts"
@@ -395,6 +439,10 @@ VALID_OPENAI_MESSAGE_TYPES = "-"
 filterToOpenAIFormat = "red_routerd::openai_content::filter_to_openai_format"
 
 [[module]]
+ts = "open-sse/utils/claudeEffortVariants.ts"
+status = "in_progress"
+
+[[module]]
 ts = "open-sse/utils/credentialPatterns.ts"
 status = "ported"
 rust = "credential_patterns.rs"
@@ -562,6 +610,24 @@ requiresReasoningContentPresence = "red_routerd::reasoning_placeholder::requires
 stripInternalReasoningPlaceholder = "red_routerd::reasoning_placeholder::strip_internal_reasoning_placeholder"
 
 [[module]]
+ts = "open-sse/utils/syncedEffortVariants.ts"
+status = "ported"
+rust = "catalog_effort.rs"
+module = "red_routerd::control_plane::catalog_effort"
+ported_at = "2026-12-12T10:49:55Z"
+ts_base = "037ed341b85e5f7926dabf9a69ceba19265f1f3a"
+notes = "Listing::finish runs append_synced_effort_variants with existing ID and key checks. Internal is_skipped_effort_provider also filters literal-only providers."
+
+[module.ts_blobs]
+"open-sse/utils/syncedEffortVariants.ts" = "da47678dfe89ab64f6d407fcb4d66ac8ae61a047"
+
+[module.symbols]
+SYNCED_EFFORT_SKIP_PROVIDERS = "red_routerd::control_plane::catalog_effort::Listing::finish"
+appendSyncedEffortVariants = "red_routerd::control_plane::catalog_effort::Listing::finish"
+isSkippedEffortProvider = "red_routerd::control_plane::catalog_effort::Listing::finish"
+shouldExposeSyncedEffortVariants = "red_routerd::control_plane::catalog_effort::Listing::finish"
+
+[[module]]
 ts = "open-sse/utils/upstreamErrorPassthrough.ts"
 status = "ported"
 rust = "public_error.rs"
@@ -653,6 +719,21 @@ tests = ["tests/unit/models-catalog-exact-dup-4424.test.ts"]
 
 [module.symbols]
 dedupeExactCatalogIds = "red_routerd::catalog_listing::dedupe_exact_catalog_ids"
+
+[[module]]
+ts = "src/app/api/v1/models/catalogEffortAliases.ts"
+status = "ported"
+rust = "catalog_effort.rs"
+module = "red_routerd::control_plane::catalog_effort"
+ported_at = "2026-12-12T10:50:10Z"
+ts_base = "037ed341b85e5f7926dabf9a69ceba19265f1f3a"
+notes = "Listing::finish invokes hide_registered_effort_aliases when variants are disabled, retaining the alias unless its matching base is visible."
+
+[module.ts_blobs]
+"src/app/api/v1/models/catalogEffortAliases.ts" = "8dc02df435c07bdb93d19524c5c69847160dd18f"
+
+[module.symbols]
+hideRegisteredEffortAliases = "red_routerd::control_plane::catalog_effort::Listing::finish"
 
 [[module]]
 ts = "src/app/api/v1/models/catalogPagination.ts"
@@ -819,6 +900,10 @@ IpScope = "red_routerd::ip_utils::IpScope"
 classifyIpScope = "red_routerd::ip_utils::classify_ip_scope"
 extractClientIp = "red_routerd::ip_utils::extract_client_ip"
 getClientIpFromRequest = "red_routerd::ip_utils::client_ip_from_request"
+
+[[module]]
+ts = "src/lib/jobs/logExportJob.ts"
+status = "in_progress"
 
 [[module]]
 ts = "src/lib/metrics/prometheusText.ts"

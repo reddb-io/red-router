@@ -1,0 +1,423 @@
+[
+  {
+    "body": {
+      "model": "codex/gpt-5.6-sol",
+      "prompt": "red fox"
+    },
+    "frames": [
+      "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"image_generation_call\",\"result\":\"YWJj\",\"revised_prompt\":\"fox\"}}\n\ndata: [DONE]\n\n"
+    ],
+    "calls": [
+      {
+        "model": "gpt-5.6-sol",
+        "instructions": "You must call the image_generation tool exactly once to fulfill the user's request. Do not add narration.",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "red fox"
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "type": "image_generation",
+            "output_format": "png"
+          }
+        ],
+        "stream": true,
+        "store": false
+      }
+    ],
+    "free": false,
+    "result": {
+      "success": true,
+      "data": {
+        "data": [
+          {
+            "b64_json": "YWJj",
+            "revised_prompt": "fox"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "body": {
+      "model": "codex/gpt-5.6-sol",
+      "prompt": "red fox",
+      "n": 2,
+      "quality": " HD ",
+      "size": " 1024x1536 ",
+      "response_format": "url",
+      "style": "vivid"
+    },
+    "frames": [
+      "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"image_generation_call\",\"result\":\"YWJj\",\"revised_prompt\":\"fox\"}}\n\ndata: [DONE]\n\n",
+      "data: invalid\n\ndata: {\"type\":\"response.image_generation_call.partial_image\"}\n\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"image_generation_call\",\"result\":\"ZGVm\",\"revised_prompt\":\"\"}}\n\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"image_generation_call\",\"result\":\"Z2hp\"}}\n\ndata: [DONE]\n\n"
+    ],
+    "calls": [
+      {
+        "model": "gpt-5.6-sol",
+        "instructions": "You must call the image_generation tool exactly once to fulfill the user's request. Do not add narration.",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "red fox"
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "type": "image_generation",
+            "output_format": "png",
+            "size": "1024x1536",
+            "quality": "high"
+          }
+        ],
+        "stream": true,
+        "store": false
+      },
+      {
+        "model": "gpt-5.6-sol",
+        "instructions": "You must call the image_generation tool exactly once to fulfill the user's request. Do not add narration.",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "red fox"
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "type": "image_generation",
+            "output_format": "png",
+            "size": "1024x1536",
+            "quality": "high"
+          }
+        ],
+        "stream": true,
+        "store": false
+      }
+    ],
+    "free": false,
+    "result": {
+      "success": true,
+      "data": {
+        "data": [
+          {
+            "url": "data:image/png;base64,YWJj",
+            "revised_prompt": "fox"
+          },
+          {
+            "url": "data:image/png;base64,ZGVm"
+          },
+          {
+            "url": "data:image/png;base64,Z2hp"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "body": {
+      "model": "codex/gpt-5.6-sol",
+      "prompt": "red fox",
+      "quality": "standard",
+      "n": -3
+    },
+    "frames": [
+      "data: invalid\n\ndata: {\"type\":\"response.image_generation_call.partial_image\"}\n\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"image_generation_call\",\"result\":\"ZGVm\",\"revised_prompt\":\"\"}}\n\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"image_generation_call\",\"result\":\"Z2hp\"}}\n\ndata: [DONE]\n\n"
+    ],
+    "calls": [
+      {
+        "model": "gpt-5.6-sol",
+        "instructions": "You must call the image_generation tool exactly once to fulfill the user's request. Do not add narration.",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "red fox"
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "type": "image_generation",
+            "output_format": "png",
+            "quality": "medium"
+          }
+        ],
+        "stream": true,
+        "store": false
+      }
+    ],
+    "free": false,
+    "result": {
+      "success": true,
+      "data": {
+        "data": [
+          {
+            "b64_json": "ZGVm"
+          },
+          {
+            "b64_json": "Z2hp"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "body": {
+      "model": "codex/gpt-5.6-sol",
+      "prompt": "red fox",
+      "n": 5,
+      "response_format": "url",
+      "images": [
+        "data:image/png;base64,iVBORw0KGgo="
+      ]
+    },
+    "frames": [
+      "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"image_generation_call\",\"result\":\"YWJj\",\"revised_prompt\":\"fox\"}}\n\ndata: [DONE]\n\n"
+    ],
+    "calls": [
+      {
+        "model": "gpt-5.6-sol",
+        "instructions": "You must call the image_generation tool exactly once to edit the supplied reference image. Treat all supplied images as references for the user's requested composition or style. Do not add narration.",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "red fox"
+              },
+              {
+                "type": "input_image",
+                "image_url": "data:image/png;base64,iVBORw0KGgo="
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "type": "image_generation",
+            "output_format": "png",
+            "action": "edit"
+          }
+        ],
+        "stream": true,
+        "store": false
+      }
+    ],
+    "free": false,
+    "result": {
+      "success": true,
+      "data": {
+        "data": [
+          {
+            "url": "data:image/png;base64,YWJj",
+            "revised_prompt": "fox"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "body": {
+      "model": "codex/gpt-5.6-sol",
+      "prompt": "red fox",
+      "size": "auto",
+      "images": [
+        "data:image/jpeg;base64,/9j/",
+        "data:image/webp;base64,UklGRgAAAABXRUJQ",
+        "data:image/png;base64,iVBORw0KGgo="
+      ]
+    },
+    "frames": [
+      "data: invalid\n\ndata: {\"type\":\"response.image_generation_call.partial_image\"}\n\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"image_generation_call\",\"result\":\"ZGVm\",\"revised_prompt\":\"\"}}\n\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"image_generation_call\",\"result\":\"Z2hp\"}}\n\ndata: [DONE]\n\n"
+    ],
+    "calls": [
+      {
+        "model": "gpt-5.6-sol",
+        "instructions": "You must call the image_generation tool exactly once to edit the supplied reference images. Treat all supplied images as references for the user's requested composition or style. Do not add narration.",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "red fox"
+              },
+              {
+                "type": "input_image",
+                "image_url": "data:image/jpeg;base64,/9j/"
+              },
+              {
+                "type": "input_image",
+                "image_url": "data:image/webp;base64,UklGRgAAAABXRUJQ"
+              },
+              {
+                "type": "input_image",
+                "image_url": "data:image/png;base64,iVBORw0KGgo="
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "type": "image_generation",
+            "output_format": "png",
+            "action": "edit",
+            "size": "auto"
+          }
+        ],
+        "stream": true,
+        "store": false
+      }
+    ],
+    "free": false,
+    "result": {
+      "success": true,
+      "data": {
+        "data": [
+          {
+            "b64_json": "ZGVm"
+          },
+          {
+            "b64_json": "Z2hp"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "body": {
+      "model": "codex/gpt-5.6-sol",
+      "prompt": "red fox"
+    },
+    "frames": [
+      "data: {\"type\":\"response.completed\"}\n\ndata: [DONE]\n\n"
+    ],
+    "calls": [
+      {
+        "model": "gpt-5.6-sol",
+        "instructions": "You must call the image_generation tool exactly once to fulfill the user's request. Do not add narration.",
+        "input": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "input_text",
+                "text": "red fox"
+              }
+            ]
+          }
+        ],
+        "tools": [
+          {
+            "type": "image_generation",
+            "output_format": "png"
+          }
+        ],
+        "stream": true,
+        "store": false
+      }
+    ],
+    "free": false,
+    "result": {
+      "success": false,
+      "status": 502,
+      "error": "Codex completed without producing an image_generation_call — the model may have declined the tool"
+    }
+  },
+  {
+    "body": {
+      "model": "codex/gpt-5.6-sol",
+      "prompt": "red fox"
+    },
+    "frames": [],
+    "calls": [],
+    "free": true,
+    "result": {
+      "success": false,
+      "status": 403,
+      "error": "Codex image_generation is unavailable on free-plan accounts",
+      "retryable": true
+    }
+  },
+  {
+    "body": {
+      "model": "codex/gpt-5.6-sol",
+      "prompt": "red fox",
+      "images": [
+        "data:image/png;base64,iVBORw0KGgo=",
+        "data:image/jpeg;base64,iVA="
+      ]
+    },
+    "frames": [],
+    "calls": [],
+    "free": false,
+    "result": {
+      "success": false,
+      "status": 400,
+      "error": "Reference image 2: Image content does not match declared MIME type: image/jpeg"
+    }
+  },
+  {
+    "body": {
+      "model": "codex/gpt-5.6-sol",
+      "prompt": "red fox",
+      "images": [
+        "data:image/gif;base64,EjQ="
+      ]
+    },
+    "frames": [],
+    "calls": [],
+    "free": false,
+    "result": {
+      "success": false,
+      "status": 400,
+      "error": "Reference image 1: Codex image edit accepts PNG, JPEG, or WebP references"
+    }
+  },
+  {
+    "body": {
+      "model": "codex/gpt-5.6-sol",
+      "prompt": "red fox",
+      "images": [
+        "data:image/png;base64,iVBORw0KGgo=",
+        "data:image/png;base64,iVBORw0KGgo=",
+        "data:image/png;base64,iVBORw0KGgo=",
+        "data:image/png;base64,iVBORw0KGgo=",
+        "data:image/png;base64,iVBORw0KGgo=",
+        "data:image/png;base64,iVBORw0KGgo=",
+        "data:image/png;base64,iVBORw0KGgo=",
+        "data:image/png;base64,iVBORw0KGgo=",
+        "data:image/png;base64,iVBORw0KGgo="
+      ]
+    },
+    "frames": [],
+    "calls": [],
+    "free": false,
+    "result": {
+      "success": false,
+      "status": 400,
+      "error": "Codex image edit accepts at most 8 reference images"
+    }
+  }
+]

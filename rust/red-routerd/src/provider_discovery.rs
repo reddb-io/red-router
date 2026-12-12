@@ -68,6 +68,8 @@ pub(super) struct DiscoveredModel {
     pub(super) supports_tools: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) supports_thinking: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) supported_thinking_efforts: Option<Vec<String>>,
 }
 
 impl DiscoveredModel {
@@ -184,6 +186,10 @@ pub(super) fn parse_inventory(
                         || values.len() > 16
                         || values.iter().any(|value| !valid_modality(value))
                 })
+            || model
+                .supported_thinking_efforts
+                .as_deref()
+                .is_some_and(|tiers| !catalog_effort::valid_tiers(tiers))
             || result.insert(model.id.clone(), model).is_some()
         {
             return Err("invalid synced model inventory");
@@ -353,6 +359,7 @@ fn parse_models(body: &[u8], protocol: ProviderProtocol) -> Result<ModelsPage, &
             output_modalities,
             supports_tools,
             supports_thinking,
+            supported_thinking_efforts: catalog_effort::discover(row),
         });
     }
     let next_token = match value.get("nextPageToken") {
@@ -495,6 +502,7 @@ fn parse_legacy_inventory(raw: &str) -> Result<Vec<DiscoveredModel>, &'static st
                     | "contextWindow"
                     | "outputTokenLimit"
                     | "supportsThinking"
+                    | "supportedThinkingEfforts"
                     | "supportsTools"
                     | "supportsVision"
                     | "supportedInputTypes"
@@ -548,6 +556,16 @@ fn parse_legacy_inventory(raw: &str) -> Result<Vec<DiscoveredModel>, &'static st
                 .get(name)
                 .is_some_and(|value| !value.is_null() && value.as_bool().is_none())
             {
+                return Err("legacy_inventory_unsupported");
+            }
+        }
+        if let Some(raw) = object
+            .get("supportedThinkingEfforts")
+            .filter(|raw| !raw.is_null())
+        {
+            let tiers = serde_json::from_value::<Vec<String>>(raw.clone())
+                .map_err(|_| "legacy_inventory_unsupported")?;
+            if !catalog_effort::valid_tiers(&tiers) {
                 return Err("legacy_inventory_unsupported");
             }
         }
@@ -1890,7 +1908,18 @@ mod tests {
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].context_length, Some(32000));
         assert_eq!(models[0].supports_tools, Some(true));
+        let effort_model = parse_legacy_inventory(
+            r#"[{"id":"reasoner","supportedThinkingEfforts":["low","high"]}]"#,
+        )
+        .unwrap();
+        let stored = parse_inventory(&serde_json::to_string(&effort_model).unwrap()).unwrap();
+        assert_eq!(
+            stored["reasoner"].supported_thinking_efforts,
+            Some(vec!["low".to_owned(), "high".to_owned()])
+        );
         for raw in [
+            r#"[{"id":"a","supportedThinkingEfforts":["high","bad/path"]}]"#,
+            r#"[{"id":"a","supportedThinkingEfforts":["high",42]}]"#,
             r#"[{"id":"a"},{"id":"a"}]"#,
             r#"[{"id":"a","nativeModelId":"other"}]"#,
             r#"[{"id":"a","targetFormat":"responses"}]"#,
@@ -2220,9 +2249,20 @@ mod tests {
         let task_control = control.clone();
         let task =
             tokio::spawn(async move { task_control.discover_models("account", Some("red")).await });
+        // A reserved worker prevents publication. synced_model_markers()
+        // intentionally exposes only published inventory to route readers,
+        // so wait for the durable in-flight ticket of this account instead.
+        let pool = database.sql_pool().unwrap();
         tokio::time::timeout(Duration::from_secs(15), async {
             loop {
-                if !database.synced_model_markers().await.unwrap().is_empty() {
+                let pending = sqlx::query_scalar::<_, i64>(
+                    "SELECT generation FROM redrouter_synced_models WHERE provider_id = $1 AND published_generation IS NULL",
+                )
+                .bind("account")
+                .fetch_optional(pool)
+                .await
+                .unwrap();
+                if pending.is_some() {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;

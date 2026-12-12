@@ -646,10 +646,8 @@ mod tests {
 
     async fn database() -> (tempfile::TempDir, Arc<Database>) {
         let folder = tempfile::TempDir::new().unwrap();
-        let url = format!(
-            "sqlite://{}?mode=rwc",
-            folder.path().join("outbox.sqlite").display()
-        );
+        let file = url::Url::from_file_path(folder.path().join("outbox.sqlite")).unwrap();
+        let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
         let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
         (folder, database)
     }

@@ -1202,6 +1202,9 @@ impl Database {
                 }
                 for statement in [
                     crate::request_log::CREATE_REDDB,
+                    crate::control_plane::log_export::CREATE,
+                    crate::control_plane::log_export::CREATE_RECEIPTS,
+                    crate::control_plane::log_export::CREATE_RECEIPT_TIME_INDEX,
                     crate::request_log::CREATE_TIME_INDEX,
                     crate::request_log::CREATE_TENANT_TIME_INDEX,
                     crate::request_log::CREATE_REQUEST_INDEX,
@@ -1641,6 +1644,10 @@ impl Database {
                         .await
                         .map_err(|_| "cannot initialize request log")?;
                     migrate_sqlite_usage_schema(&pool).await?;
+                    // An empty SQLite log can reuse rowid 1 immediately. Reset
+                    // cursors in the delete statement before the next writer.
+                    sqlx::query("CREATE TRIGGER IF NOT EXISTS redrouter_log_export_empty AFTER DELETE ON redrouter_request_log WHEN NOT EXISTS (SELECT 1 FROM redrouter_request_log) BEGIN UPDATE redrouter_log_export_destinations SET cursor_row_id = 0; END")
+                        .execute(&pool).await.map_err(|_| "cannot initialize log export cursor reset")?;
                 }
                 for statement in [
                     crate::usage_outbox::CREATE,
@@ -1652,6 +1659,16 @@ impl Database {
                         .map_err(|_| "cannot initialize usage export deliveries")?;
                 }
                 if backend == Backend::Postgres {
+                    for statement in [
+                        crate::control_plane::log_export::CREATE,
+                        crate::control_plane::log_export::CREATE_RECEIPTS,
+                        crate::control_plane::log_export::CREATE_RECEIPT_TIME_INDEX,
+                    ] {
+                        sqlx::query(statement)
+                            .execute(&pool)
+                            .await
+                            .map_err(|_| "cannot initialize log export destinations")?;
+                    }
                     sqlx::query(crate::request_log::CREATE)
                         .execute(&pool)
                         .await

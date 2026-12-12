@@ -1,3 +1,5 @@
+include!("image_codex.rs");
+
 // An OpenRouter chat account serves /v1/images/generations at the sibling
 // images endpoint with its Bearer key (legacy imageRegistry `openrouter`), the
 // upstream body keeps only the legacy fields and the answer is reduced to

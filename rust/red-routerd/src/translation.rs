@@ -268,7 +268,7 @@ fn canonical_claude_xhigh_flag(model: &str) -> Option<bool> {
 }
 
 /// Legacy `supportsXHighEffort("claude", model)`.
-fn supports_xhigh_effort(model: &str) -> bool {
+pub(crate) fn supports_xhigh_effort(model: &str) -> bool {
     if let Some((_, flag)) = EFFORT_MODELS.claude.iter().find(|(id, _)| id == model) {
         if let Some(flag) = flag {
             return *flag;

@@ -1,0 +1,71 @@
+{
+  "id": "log_export",
+  "timezone": "UTC",
+  "now": 1709164780500,
+  "cases": [
+    {
+      "raw": null,
+      "cron": "0 * * * *",
+      "next": 1709164800000
+    },
+    {
+      "raw": "  ",
+      "cron": "0 * * * *",
+      "next": 1709164800000
+    },
+    {
+      "raw": "  */15 * * * * ",
+      "cron": "*/15 * * * *",
+      "next": 1709164800000
+    },
+    {
+      "raw": "*/15 * * * * *",
+      "cron": "*/15 * * * * *",
+      "next": 1709164785000
+    },
+    {
+      "raw": "30 8 * * MON-FRI",
+      "cron": "30 8 * * MON-FRI",
+      "next": 1709195400000
+    },
+    {
+      "raw": "0 0 29 FEB *",
+      "cron": "0 0 29 FEB *",
+      "next": 1709164800000
+    },
+    {
+      "raw": "@daily",
+      "cron": "@daily",
+      "next": 1709164800000
+    },
+    {
+      "raw": "0 5 1 * 0",
+      "cron": "0 5 1 * 0",
+      "next": 1709269200000
+    },
+    {
+      "raw": "0 0 L * *",
+      "cron": "0 0 L * *",
+      "next": 1709164800000
+    },
+    {
+      "raw": "70 * * * *",
+      "cron": "70 * * * *",
+      "next": null
+    },
+    {
+      "raw": "not-a-cron",
+      "cron": "not-a-cron",
+      "next": null
+    }
+  ],
+  "failed": {
+    "success": false,
+    "recordsAffected": 7,
+    "error": "retry: unavailable; other: unknown error"
+  },
+  "success": {
+    "success": true,
+    "recordsAffected": 7
+  }
+}

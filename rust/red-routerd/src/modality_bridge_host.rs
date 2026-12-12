@@ -155,7 +155,7 @@ async fn vision_catalog(state: &ProxyState, policy: &policy::ClientPolicy) -> Vi
                     vision: model
                         .capabilities
                         .as_ref()
-                        .and_then(|capabilities| capabilities.get("vision").copied()),
+                        .and_then(|capabilities| capabilities.flags.get("vision").copied()),
                     id: model.id,
                     members: model.members,
                 })

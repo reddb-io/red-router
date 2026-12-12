@@ -1,21 +1,26 @@
 //! Log export destinations: the store and admin API of the legacy
 //! `src/lib/db/logExportDestinations.ts`, `src/lib/logExport/{registry,
 //! secrets,presenter}.ts` and the `/api/log-export/destinations` and
-//! `/api/log-export/types` routes, on the SQLite store like the request log
-//! they export.
+//! `/api/log-export/types` routes.
 //!
-//! Ported types: `otlp` and `bigquery` (the call-log table), with the
-//! runner, its `/run`, `/test` and `/status` routes and the hourly job. A destination's cursor is the request log `rowid`, the
-//! insertion order, like the legacy `call_logs` rowid (a streamed answer's
-//! row is written when its body ends, so `created_at` is not monotonic).
+//! SQLite keeps the legacy rowid cursor. Remote backends acknowledge each
+//! attempt per destination after successful delivery. A stream can finish
+//! after later requests, so a timestamp watermark alone would lose records.
+//! The remote cursor counts acknowledgements, independent of log retention.
 //!
 //! Narrower than the legacy on purpose: secret fields are encrypted together
 //! under the destination id (the daemon always has a storage key, so the
 //! legacy plaintext refusal never applies) and never read back.
 
 use super::*;
-use sqlx::any::AnyRow;
-use sqlx::AnyPool;
+use crate::storage::Database;
+use crate::usage_store::UsageRow;
+
+#[path = "log_export_job.rs"]
+mod job;
+
+pub(crate) const CREATE_RECEIPTS: &str = "CREATE TABLE IF NOT EXISTS redrouter_log_export_receipts (destination_id TEXT NOT NULL, log_id TEXT NOT NULL, logged_ms BIGINT NOT NULL, PRIMARY KEY (destination_id, log_id))";
+pub(crate) const CREATE_RECEIPT_TIME_INDEX: &str = "CREATE INDEX IF NOT EXISTS redrouter_log_receipt_time ON redrouter_log_export_receipts (logged_ms, log_id)";
 
 pub(crate) const CREATE: &str = "CREATE TABLE IF NOT EXISTS redrouter_log_export_destinations (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, enabled BIGINT NOT NULL, config_json TEXT NOT NULL, secret_ciphertext TEXT NOT NULL, batch_size BIGINT NOT NULL, include_bodies BIGINT NOT NULL, max_body_bytes BIGINT NOT NULL, max_rows_per_run BIGINT NOT NULL, cursor_row_id BIGINT NOT NULL, exported_total BIGINT NOT NULL, last_run_at_unix_ms BIGINT, last_status TEXT, last_error TEXT, created_at_unix_ms BIGINT NOT NULL, updated_at_unix_ms BIGINT NOT NULL)";
 
@@ -107,40 +112,40 @@ pub(crate) struct Stored {
     pub(crate) updated_at_unix_ms: i64,
 }
 
-fn stored(row: &AnyRow) -> Result<Stored, &'static str> {
+fn stored(row: &UsageRow) -> Result<Stored, &'static str> {
     let invalid = |_| "invalid log export destination";
     let config: serde_json::Value =
-        serde_json::from_str(&row.try_get::<String, _>("config_json").map_err(invalid)?)
+        serde_json::from_str(&row.get::<String>("config_json").map_err(invalid)?)
             .map_err(|_| "invalid log export destination")?;
     Ok(Stored {
-        id: row.try_get("id").map_err(invalid)?,
-        name: row.try_get("name").map_err(invalid)?,
-        kind: row.try_get("type").map_err(invalid)?,
-        enabled: row.try_get::<i64, _>("enabled").map_err(invalid)? != 0,
+        id: row.get("id").map_err(invalid)?,
+        name: row.get("name").map_err(invalid)?,
+        kind: row.get("type").map_err(invalid)?,
+        enabled: row.get::<i64>("enabled").map_err(invalid)? != 0,
         config: config
             .as_object()
             .cloned()
             .ok_or("invalid log export destination")?,
-        secret_ciphertext: row.try_get("secret_ciphertext").map_err(invalid)?,
-        batch_size: row.try_get("batch_size").map_err(invalid)?,
-        include_bodies: row.try_get::<i64, _>("include_bodies").map_err(invalid)? != 0,
-        max_body_bytes: row.try_get("max_body_bytes").map_err(invalid)?,
-        max_rows_per_run: row.try_get("max_rows_per_run").map_err(invalid)?,
-        cursor_row_id: row.try_get("cursor_row_id").map_err(invalid)?,
-        exported_total: row.try_get("exported_total").map_err(invalid)?,
-        last_run_at_unix_ms: row.try_get("last_run_at_unix_ms").map_err(invalid)?,
-        last_status: row.try_get("last_status").map_err(invalid)?,
-        last_error: row.try_get("last_error").map_err(invalid)?,
-        created_at_unix_ms: row.try_get("created_at_unix_ms").map_err(invalid)?,
-        updated_at_unix_ms: row.try_get("updated_at_unix_ms").map_err(invalid)?,
+        secret_ciphertext: row.get("secret_ciphertext").map_err(invalid)?,
+        batch_size: row.get("batch_size").map_err(invalid)?,
+        include_bodies: row.get::<i64>("include_bodies").map_err(invalid)? != 0,
+        max_body_bytes: row.get("max_body_bytes").map_err(invalid)?,
+        max_rows_per_run: row.get("max_rows_per_run").map_err(invalid)?,
+        cursor_row_id: row.get("cursor_row_id").map_err(invalid)?,
+        exported_total: row.get("exported_total").map_err(invalid)?,
+        last_run_at_unix_ms: row.get("last_run_at_unix_ms").map_err(invalid)?,
+        last_status: row.get("last_status").map_err(invalid)?,
+        last_error: row.get("last_error").map_err(invalid)?,
+        created_at_unix_ms: row.get("created_at_unix_ms").map_err(invalid)?,
+        updated_at_unix_ms: row.get("updated_at_unix_ms").map_err(invalid)?,
     })
 }
 
-pub(crate) async fn list(pool: &AnyPool) -> Result<Vec<Stored>, &'static str> {
-    sqlx::query(&format!(
+pub(crate) async fn list(database: &Database) -> Result<Vec<Stored>, &'static str> {
+    UsageQuery::new(format!(
         "SELECT {COLUMNS} FROM redrouter_log_export_destinations ORDER BY created_at_unix_ms ASC, id ASC"
     ))
-    .fetch_all(pool)
+    .fetch_all(&mut UsageSession::read(database).await?)
     .await
     .map_err(|_| "cannot read log export destinations")?
     .iter()
@@ -148,12 +153,12 @@ pub(crate) async fn list(pool: &AnyPool) -> Result<Vec<Stored>, &'static str> {
     .collect()
 }
 
-pub(crate) async fn get(pool: &AnyPool, id: &str) -> Result<Option<Stored>, &'static str> {
-    sqlx::query(&format!(
+pub(crate) async fn get(database: &Database, id: &str) -> Result<Option<Stored>, &'static str> {
+    UsageQuery::new(format!(
         "SELECT {COLUMNS} FROM redrouter_log_export_destinations WHERE id = $1"
     ))
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut UsageSession::read(database).await?)
     .await
     .map_err(|_| "cannot read log export destinations")?
     .as_ref()
@@ -161,8 +166,8 @@ pub(crate) async fn get(pool: &AnyPool, id: &str) -> Result<Option<Stored>, &'st
     .transpose()
 }
 
-async fn upsert(pool: &AnyPool, destination: &Stored) -> Result<(), &'static str> {
-    sqlx::query("INSERT INTO redrouter_log_export_destinations (id, name, type, enabled, config_json, secret_ciphertext, batch_size, include_bodies, max_body_bytes, max_rows_per_run, cursor_row_id, exported_total, last_run_at_unix_ms, last_status, last_error, created_at_unix_ms, updated_at_unix_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT (id) DO UPDATE SET name = $2, enabled = $4, config_json = $5, secret_ciphertext = $6, batch_size = $7, include_bodies = $8, max_body_bytes = $9, max_rows_per_run = $10, updated_at_unix_ms = $17")
+async fn upsert(database: &Database, destination: &Stored) -> Result<(), &'static str> {
+    UsageQuery::new("INSERT INTO redrouter_log_export_destinations (id, name, type, enabled, config_json, secret_ciphertext, batch_size, include_bodies, max_body_bytes, max_rows_per_run, cursor_row_id, exported_total, last_run_at_unix_ms, last_status, last_error, created_at_unix_ms, updated_at_unix_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULL,NULL,NULL,$13,$14) ON CONFLICT (id) DO UPDATE SET name = $2, enabled = $4, config_json = $5, secret_ciphertext = $6, batch_size = $7, include_bodies = $8, max_body_bytes = $9, max_rows_per_run = $10, updated_at_unix_ms = $14")
         .bind(&destination.id)
         .bind(&destination.name)
         .bind(&destination.kind)
@@ -175,24 +180,36 @@ async fn upsert(pool: &AnyPool, destination: &Stored) -> Result<(), &'static str
         .bind(destination.max_rows_per_run)
         .bind(destination.cursor_row_id)
         .bind(destination.exported_total)
-        .bind(destination.last_run_at_unix_ms)
-        .bind(destination.last_status.as_deref())
-        .bind(destination.last_error.as_deref())
         .bind(destination.created_at_unix_ms)
         .bind(destination.updated_at_unix_ms)
-        .execute(pool)
+        .execute(&mut UsageSession::read(database).await?)
         .await
         .map(|_| ())
         .map_err(|_| "cannot write log export destination")
 }
 
-/// Request log rows after a cursor (legacy `countCallLogsAfterRowId`).
-pub(crate) async fn pending(pool: &AnyPool, cursor_row_id: i64) -> Result<i64, &'static str> {
-    sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM redrouter_request_log WHERE rowid > $1")
-        .bind(cursor_row_id)
-        .fetch_one(pool)
-        .await
-        .map_err(|_| "cannot read the request log")
+// Join on the immutable attempt ID, not the client-visible request ID shared
+// by fallback attempts. The same predicate drives the page and its count.
+const UNDELIVERED: &str = "LEFT JOIN redrouter_log_export_receipts a ON a.log_id = l.id AND a.destination_id = $1 WHERE a.log_id IS NULL";
+const RED_UNDELIVERED: &str = "WHERE NOT EXISTS (SELECT 1 FROM redrouter_log_export_receipts WHERE destination_id = $1 AND log_id = redrouter_request_log.id)";
+
+async fn pending(database: &Database, id: &str, cursor: i64) -> Result<i64, &'static str> {
+    let mut db = UsageSession::read(database).await?;
+    let q = if db.dialect() == UsageDialect::Sqlite {
+        UsageQuery::new("SELECT COUNT(*) AS remaining FROM redrouter_request_log WHERE rowid > $1")
+            .bind(cursor)
+    } else if db.dialect() == UsageDialect::Red {
+        UsageQuery::new(format!(
+            "SELECT COUNT(*) AS remaining FROM redrouter_request_log {RED_UNDELIVERED}"
+        ))
+        .bind(id)
+    } else {
+        UsageQuery::new(format!(
+            "SELECT COUNT(*) AS remaining FROM redrouter_request_log l {UNDELIVERED}"
+        ))
+        .bind(id)
+    };
+    q.fetch_one(&mut db).await?.get("remaining")
 }
 
 /// A destination type (legacy `LogExportDestinationType` descriptor).
@@ -440,20 +457,18 @@ fn validate_limits(input: &DestinationInput) -> Result<(), DestinationError> {
 }
 
 impl ControlPlane {
-    async fn log_export_pool(&self) -> Result<&AnyPool, &'static str> {
+    async fn log_export_store(&self) -> Result<&Database, &'static str> {
         if self.0.native_usage.read().await.is_none() {
             return Err("log export storage unavailable");
         }
-        self.0
-            .database
-            .sql_pool()
-            .ok_or("log export storage unavailable")
+        UsageDialect::of(&self.0.database)?;
+        Ok(&self.0.database)
     }
 
     /// Legacy `toDestinationView`.
     async fn log_export_view(
         &self,
-        pool: &AnyPool,
+        database: &Database,
         destination: &Stored,
     ) -> Result<DestinationView, &'static str> {
         let kind = destination_type(&destination.kind);
@@ -471,7 +486,7 @@ impl ControlPlane {
             max_rows_per_run: destination.max_rows_per_run,
             cursor_row_id: destination.cursor_row_id,
             exported_total: destination.exported_total,
-            pending: pending(pool, destination.cursor_row_id).await?,
+            pending: pending(database, &destination.id, destination.cursor_row_id).await?,
             last_run_at: destination.last_run_at_unix_ms.map(iso),
             last_status: destination.last_status.clone(),
             last_error: destination.last_error.clone(),
@@ -483,10 +498,10 @@ impl ControlPlane {
     pub(crate) async fn log_export_destinations(
         &self,
     ) -> Result<Vec<DestinationView>, &'static str> {
-        let pool = self.log_export_pool().await?;
+        let database = self.log_export_store().await?;
         let mut views = Vec::new();
-        for destination in list(pool).await? {
-            views.push(self.log_export_view(pool, &destination).await?);
+        for destination in list(database).await? {
+            views.push(self.log_export_view(database, &destination).await?);
         }
         Ok(views)
     }
@@ -495,9 +510,9 @@ impl ControlPlane {
         &self,
         id: &str,
     ) -> Result<DestinationView, DestinationError> {
-        let pool = self.log_export_pool().await?;
-        let destination = get(pool, id).await?.ok_or(DestinationError::NotFound)?;
-        Ok(self.log_export_view(pool, &destination).await?)
+        let database = self.log_export_store().await?;
+        let destination = get(database, id).await?.ok_or(DestinationError::NotFound)?;
+        Ok(self.log_export_view(database, &destination).await?)
     }
 
     /// The validated config split into its stored fields and the ciphertext
@@ -557,7 +572,7 @@ impl ControlPlane {
         input: DestinationInput,
         actor: &str,
     ) -> Result<DestinationView, DestinationError> {
-        let pool = self.log_export_pool().await?;
+        let database = self.log_export_store().await?;
         validate_limits(&input)?;
         let name = input
             .name
@@ -595,8 +610,8 @@ impl ControlPlane {
             created_at_unix_ms: now,
             updated_at_unix_ms: now,
         };
-        upsert(pool, &destination).await?;
-        let view = self.log_export_view(pool, &destination).await?;
+        upsert(database, &destination).await?;
+        let view = self.log_export_view(database, &destination).await?;
         self.record_audit_event(
             AuditContext {
                 action: "log_export.create",
@@ -621,10 +636,10 @@ impl ControlPlane {
         input: DestinationInput,
         actor: &str,
     ) -> Result<DestinationView, DestinationError> {
-        let pool = self.log_export_pool().await?;
-        let mut destination = get(pool, id).await?.ok_or(DestinationError::NotFound)?;
+        let database = self.log_export_store().await?;
+        let mut destination = get(database, id).await?.ok_or(DestinationError::NotFound)?;
         validate_limits(&input)?;
-        let before = self.log_export_view(pool, &destination).await?;
+        let before = self.log_export_view(database, &destination).await?;
         if let Some(incoming) = input.config {
             let kind = destination_type(&destination.kind).ok_or(DestinationError::Invalid(
                 "unknown log export destination type",
@@ -669,8 +684,8 @@ impl ControlPlane {
             destination.max_rows_per_run = max_rows_per_run;
         }
         destination.updated_at_unix_ms = unix_time_ms()?;
-        upsert(pool, &destination).await?;
-        let view = self.log_export_view(pool, &destination).await?;
+        upsert(database, &destination).await?;
+        let view = self.log_export_view(database, &destination).await?;
         self.record_audit_event(
             AuditContext {
                 action: "log_export.update",
@@ -691,14 +706,25 @@ impl ControlPlane {
         id: &str,
         actor: &str,
     ) -> Result<(), DestinationError> {
-        let pool = self.log_export_pool().await?;
-        let destination = get(pool, id).await?.ok_or(DestinationError::NotFound)?;
-        let before = self.log_export_view(pool, &destination).await?;
-        sqlx::query("DELETE FROM redrouter_log_export_destinations WHERE id = $1")
-            .bind(id)
-            .execute(pool)
-            .await
-            .map_err(|_| "cannot delete log export destination")?;
+        let database = self.log_export_store().await?;
+        let destination = get(database, id).await?.ok_or(DestinationError::NotFound)?;
+        let before = self.log_export_view(database, &destination).await?;
+        usage_transaction!(database, async |db| {
+            UsageQuery::new("DELETE FROM redrouter_log_export_destinations WHERE id = $1")
+                .bind(id)
+                .execute(db)
+                .await?;
+            if db.dialect() != UsageDialect::Sqlite {
+                UsageQuery::new(
+                    "DELETE FROM redrouter_log_export_receipts WHERE destination_id = $1",
+                )
+                .bind(id)
+                .execute(db)
+                .await?;
+            }
+            Ok(())
+        })
+        .await?;
         self.record_audit_event(
             AuditContext {
                 action: "log_export.delete",
@@ -841,9 +867,6 @@ const DETAIL_LIMIT: usize = 200;
 /// One drain of a destination at a time, across processes too (legacy
 /// `inFlight`, which only covered one process).
 const RUN_LEASE_MS: i64 = 15 * 60_000;
-/// Legacy `LOG_EXPORT_JOB_ID` and `DEFAULT_CRON`.
-const JOB_ID: &str = "log_export";
-const JOB_CRON: &str = "0 * * * *";
 const JOB_RUN_HISTORY: usize = 20;
 const BLOCKED: &str = "Destination blocked by the egress policy";
 
@@ -1061,45 +1084,90 @@ impl OtlpClient {
     }
 }
 
+struct LogEntry {
+    sqlite_cursor: i64,
+    log_id: String,
+    record: crate::otlp_logs::CallLogRecord,
+}
+
+// RedDB 1.54 supports the correlated filter on a single relation, but its
+// JOIN parser rejects additional ON predicates. Select bounded ID pages,
+// then attach the ledger in batches. No per-record round trips.
+async fn red_export_rows(
+    db: &mut UsageSession,
+    destination_id: &str,
+    limit: i64,
+) -> Result<Vec<UsageRow>, &'static str> {
+    let ids = UsageQuery::new(format!("SELECT id FROM redrouter_request_log {RED_UNDELIVERED} ORDER BY created_at_unix_ms ASC, id ASC LIMIT $2"))
+        .bind(destination_id).bind(limit).fetch_all(db).await?;
+    let mut rows = Vec::with_capacity(ids.len());
+    for page in ids.chunks(100) {
+        let mut read = UsageQuery::new("SELECT l.id AS log_id, l.request_id AS request_id, l.created_at_unix_ms AS created_at_unix_ms, l.status AS status, l.provider AS provider, l.model AS model, l.duration_ms AS duration_ms, l.requested_model AS requested_model, l.provider_id AS provider_id, l.key_id AS key_id, l.error AS error, l.protocol AS protocol, u.key_name AS key_name, u.tokens_input AS tokens_input, u.tokens_output AS tokens_output, u.amount_microusd AS amount_microusd, u.pricing_known AS pricing_known FROM redrouter_request_log l LEFT JOIN redrouter_usage_ledger u ON u.event_id = l.usage_event_id WHERE l.id IN (");
+        for (i, row) in page.iter().enumerate() {
+            if i > 0 {
+                read.push(",");
+            }
+            read.push_bind(row.get::<String>("id")?);
+        }
+        read.push(") ORDER BY l.created_at_unix_ms ASC, l.id ASC");
+        rows.extend(read.fetch_all(db).await?);
+    }
+    Ok(rows)
+}
+
 /// Legacy `getCallLogsForExport` and `attachExportCosts` over the request
 /// log: one record per attempt row, its tokens and priced cost from the usage
 /// ledger row it settled.
 async fn records_after(
-    pool: &AnyPool,
-    cursor_row_id: i64,
+    database: &Database,
+    destination_id: &str,
+    cursor: i64,
     limit: i64,
-) -> Result<Vec<(i64, crate::otlp_logs::CallLogRecord)>, &'static str> {
-    let rows = sqlx::query("SELECT l.rowid AS row_id, l.request_id, l.created_at_unix_ms, l.status, l.provider, l.model, l.duration_ms, l.requested_model, l.provider_id, l.key_id, l.error, l.protocol, u.key_name, u.tokens_input, u.tokens_output, u.amount_microusd, u.pricing_known FROM redrouter_request_log l LEFT JOIN redrouter_usage_ledger u ON u.event_id = l.usage_event_id AND l.usage_event_id <> '' WHERE l.rowid > $1 ORDER BY l.rowid ASC LIMIT $2")
-        .bind(cursor_row_id)
-        .bind(limit)
-        .fetch_all(pool)
-        .await
-        .map_err(|_| "cannot read the request log")?;
+) -> Result<Vec<LogEntry>, &'static str> {
+    let mut db = UsageSession::read(database).await?;
+    let sqlite = db.dialect() == UsageDialect::Sqlite;
+    let rows = if db.dialect() == UsageDialect::Red {
+        red_export_rows(&mut db, destination_id, limit).await?
+    } else {
+        let position = if sqlite { "l.rowid AS row_id," } else { "" };
+        let filter = if sqlite {
+            "WHERE l.rowid > $1 ORDER BY l.rowid ASC LIMIT $2".to_owned()
+        } else {
+            format!("{UNDELIVERED} ORDER BY l.created_at_unix_ms ASC, l.id ASC LIMIT $2")
+        };
+        let query = UsageQuery::new(format!(
+        "SELECT {position} l.id AS log_id, l.request_id, l.created_at_unix_ms, l.status, l.provider, l.model, l.duration_ms, l.requested_model, l.provider_id, l.key_id, l.error, l.protocol, u.key_name, u.tokens_input, u.tokens_output, u.amount_microusd, u.pricing_known FROM redrouter_request_log l LEFT JOIN redrouter_usage_ledger u ON u.event_id = l.usage_event_id AND l.usage_event_id <> '' {filter}"
+    ));
+        let query = if sqlite {
+            query.bind(cursor)
+        } else {
+            query.bind(destination_id)
+        };
+        query.bind(limit).fetch_all(&mut db).await?
+    };
     rows.iter()
         .map(|row| {
             let invalid = |_| "invalid request log row";
             let text = |key: &str| -> Result<Option<String>, &'static str> {
-                row.try_get::<String, _>(key)
+                row.get::<String>(key)
                     .map_err(invalid)
                     .map(|value| (!value.is_empty()).then_some(value))
             };
-            let priced = row
-                .try_get::<Option<i64>, _>("pricing_known")
-                .map_err(invalid)?
-                == Some(1);
-            Ok((
-                row.try_get("row_id").map_err(invalid)?,
-                crate::otlp_logs::CallLogRecord {
-                    id: row.try_get("request_id").map_err(invalid)?,
-                    timestamp_unix_ms: Some(row.try_get("created_at_unix_ms").map_err(invalid)?),
-                    status: Some(row.try_get("status").map_err(invalid)?),
+            let priced = row.get::<Option<i64>>("pricing_known").map_err(invalid)? == Some(1);
+            Ok(LogEntry {
+                log_id: row.get("log_id")?,
+                sqlite_cursor: if sqlite { row.get("row_id")? } else { 0 },
+                record: crate::otlp_logs::CallLogRecord {
+                    id: row.get("request_id").map_err(invalid)?,
+                    timestamp_unix_ms: Some(row.get("created_at_unix_ms").map_err(invalid)?),
+                    status: Some(row.get("status").map_err(invalid)?),
                     provider: text("provider")?,
                     model: text("model")?,
-                    duration_ms: Some(row.try_get("duration_ms").map_err(invalid)?),
-                    tokens_in: row.try_get("tokens_input").map_err(invalid)?,
-                    tokens_out: row.try_get("tokens_output").map_err(invalid)?,
+                    duration_ms: Some(row.get("duration_ms").map_err(invalid)?),
+                    tokens_in: row.get("tokens_input").map_err(invalid)?,
+                    tokens_out: row.get("tokens_output").map_err(invalid)?,
                     cost_usd: row
-                        .try_get::<Option<i64>, _>("amount_microusd")
+                        .get::<Option<i64>>("amount_microusd")
                         .map_err(invalid)?
                         .filter(|_| priced)
                         .map(|microusd| microusd as f64 / 1_000_000.0),
@@ -1107,30 +1175,69 @@ async fn records_after(
                     connection_id: text("provider_id")?,
                     api_key_id: text("key_id")?,
                     api_key_name: row
-                        .try_get::<Option<String>, _>("key_name")
+                        .get::<Option<String>>("key_name")
                         .map_err(invalid)?
                         .filter(|name| !name.is_empty()),
                     error: text("error")?,
                     protocol: text("protocol")?,
                 },
-            ))
+            })
         })
         .collect()
 }
 
-async fn max_row_id(pool: &AnyPool) -> Result<i64, &'static str> {
-    sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(rowid), 0) FROM redrouter_request_log")
-        .fetch_one(pool)
-        .await
-        .map_err(|_| "cannot read the request log")
+async fn max_row_id(database: &Database) -> Result<i64, &'static str> {
+    let mut db = UsageSession::read(database).await?;
+    let column = if db.dialect() == UsageDialect::Sqlite {
+        "COALESCE(MAX(rowid), 0)"
+    } else {
+        "COUNT(*)"
+    };
+    UsageQuery::new(format!(
+        "SELECT {column} AS newest FROM redrouter_request_log"
+    ))
+    .fetch_one(&mut db)
+    .await?
+    .get("newest")
+}
+
+// Never hold a database transaction open while a sink does network I/O.
+// A failed send leaves both the receipts and the cursor untouched.
+async fn acknowledge(
+    database: &Database,
+    id: &str,
+    cursor: i64,
+    batch: &[LogEntry],
+) -> Result<i64, &'static str> {
+    let count = i64::try_from(batch.len()).map_err(|_| "log export batch too large")?;
+    usage_transaction!(database, async |db| {
+        let next = if db.dialect() == UsageDialect::Sqlite {
+            batch.last().ok_or("empty log export batch")?.sqlite_cursor
+        } else {
+            for chunk in batch.chunks(100) {
+                let mut insert = UsageQuery::new("INSERT INTO redrouter_log_export_receipts (destination_id, log_id, logged_ms) VALUES ");
+                for (i, entry) in chunk.iter().enumerate() {
+                    if i > 0 { insert.push(","); }
+                    insert.push("(").push_bind(id).push(",").push_bind(&entry.log_id)
+                        .push(",").push_bind(entry.record.timestamp_unix_ms.ok_or("missing log time")?).push(")");
+                }
+                insert.execute(db).await?;
+            }
+            cursor.checked_add(count).ok_or("log export cursor overflow")?
+        };
+        let changed = UsageQuery::new("UPDATE redrouter_log_export_destinations SET cursor_row_id = $1, exported_total = exported_total + $2 WHERE id = $3 AND cursor_row_id = $4")
+            .bind(next).bind(count).bind(id).bind(cursor).execute(db).await?;
+        if changed != 1 { return Err("log export cursor changed"); }
+        Ok(next)
+    }).await
 }
 
 impl ControlPlane {
     /// Legacy `runDestinationExport`. Never fails for a destination's own
     /// failure: it is recorded on the destination and returned.
     pub(crate) async fn run_log_export(&self, id: &str) -> Result<Option<RunResult>, &'static str> {
-        let pool = self.log_export_pool().await?;
-        let Some(destination) = get(pool, id).await? else {
+        let database = self.log_export_store().await?;
+        let Some(destination) = get(database, id).await? else {
             return Ok(None);
         };
         let mut result = RunResult {
@@ -1155,34 +1262,60 @@ impl ControlPlane {
             .await?
         {
             result.skipped = true;
-            result.pending_after_run = pending(pool, destination.cursor_row_id).await?;
+            result.pending_after_run =
+                pending(database, &destination.id, destination.cursor_row_id).await?;
             return Ok(Some(result));
         }
-        let outcome = self.drain_log_export(pool, &destination, &mut result).await;
-        let _ = self
-            .0
-            .database
-            .release_audit_sink_lease(&lease, &owner, unix_time_ms().unwrap_or(now))
-            .await;
-        if let Err(error) = outcome {
-            result.success = false;
-            result.error = Some(crate::error_sanitization::sanitize_error_message(&error));
-        }
-        result.pending_after_run = pending(pool, result.cursor_row_id).await?;
-        sqlx::query("UPDATE redrouter_log_export_destinations SET last_run_at_unix_ms = $2, last_status = $3, last_error = $4 WHERE id = $1")
+        let execute = async {
+            // A peer may have committed a batch between the first read and our lease.
+            let outcome = match get(database, id).await {
+                Ok(Some(current)) => self.drain_log_export(database, &current, &mut result).await,
+                _ => Err("cannot reload log export destination".to_owned()),
+            };
+            if let Err(error) = outcome {
+                result.success = false;
+                result.error = Some(crate::error_sanitization::sanitize_error_message(&error));
+            }
+            result.pending_after_run = pending(database, id, result.cursor_row_id).await?;
+            UsageQuery::new("UPDATE redrouter_log_export_destinations SET last_run_at_unix_ms = $2, last_status = $3, last_error = $4 WHERE id = $1")
             .bind(id)
             .bind(unix_time_ms()?)
             .bind(if result.success { "success" } else { "failure" })
             .bind(result.error.as_deref())
-            .execute(pool)
+            .execute(&mut UsageSession::read(database).await?)
             .await
             .map_err(|_| "cannot write log export destination")?;
-        Ok(Some(result))
+            Ok(Some(result))
+        };
+        // A slow collector can take longer than one lease. Renew while
+        // sending and recording status, without keeping a SQL session open.
+        tokio::pin!(execute);
+        let mut renew = tokio::time::interval(Duration::from_millis((RUN_LEASE_MS / 3) as u64));
+        renew.tick().await;
+        let mut expires = now.saturating_add(RUN_LEASE_MS);
+        let outcome = loop {
+            tokio::select! {
+                biased;
+                _ = renew.tick() => {
+                    let Ok(time) = unix_time_ms() else { break Err("cannot renew log export lease"); };
+                    let next = time.saturating_add(RUN_LEASE_MS);
+                    if time >= expires || !matches!(database.acquire_audit_sink_lease(&lease, &owner, time, next).await, Ok(true)) {
+                        break Err("log export lease lost");
+                    }
+                    expires = next;
+                }
+                done = &mut execute => break done,
+            }
+        };
+        let _ = database
+            .release_audit_sink_lease(&lease, &owner, unix_time_ms().unwrap_or(now))
+            .await;
+        outcome
     }
 
     async fn drain_log_export(
         &self,
-        pool: &AnyPool,
+        database: &Database,
         destination: &Stored,
         result: &mut RunResult,
     ) -> Result<(), String> {
@@ -1201,43 +1334,48 @@ impl ControlPlane {
         // Legacy reconcileCursor: a cursor above the newest row means the
         // request log was pruned and its rowids restarted.
         let mut cursor = destination.cursor_row_id;
-        if cursor > max_row_id(pool).await? {
+        if UsageDialect::of(database)? == UsageDialect::Sqlite
+            && cursor > max_row_id(database).await?
+        {
             cursor = 0;
-            sqlx::query(
+            UsageQuery::new(
                 "UPDATE redrouter_log_export_destinations SET cursor_row_id = 0 WHERE id = $1",
             )
             .bind(&destination.id)
-            .execute(pool)
+            .execute(&mut UsageSession::read(database).await?)
             .await
             .map_err(|_| "cannot write log export destination".to_owned())?;
         }
         result.cursor_row_id = cursor;
         let batch_size = destination.batch_size.clamp(1, 10_000);
         let max_rows = destination.max_rows_per_run.max(batch_size);
+        // One acknowledgement per accepted OTLP request, even when the
+        // operator configured a larger logical batch.
+        let batch_size = if matches!(&client, ExportClient::Otlp(_)) {
+            batch_size.min(OTLP_CHUNK_SIZE as i64)
+        } else {
+            batch_size
+        };
         while result.exported < max_rows {
-            let batch = records_after(pool, cursor, batch_size.min(max_rows - result.exported))
-                .await
-                .map_err(str::to_owned)?;
-            let Some((last, _)) = batch.last() else {
+            let batch = records_after(
+                database,
+                &destination.id,
+                cursor,
+                batch_size.min(max_rows - result.exported),
+            )
+            .await
+            .map_err(str::to_owned)?;
+            if batch.is_empty() {
                 break;
-            };
-            let last = *last;
-            let records: Vec<_> = batch.iter().map(|(_, record)| record.clone()).collect();
+            }
             // Legacy: the destination is prepared once, before its first batch.
             if !prepared {
                 client.prepare().await?;
                 prepared = true;
             }
-            client.send(&records).await?;
-            let count = i64::try_from(records.len()).unwrap_or(i64::MAX);
-            cursor = last;
-            sqlx::query("UPDATE redrouter_log_export_destinations SET cursor_row_id = $2, exported_total = exported_total + $3 WHERE id = $1")
-                .bind(&destination.id)
-                .bind(cursor)
-                .bind(count)
-                .execute(pool)
-                .await
-                .map_err(|_| "cannot write log export destination".to_owned())?;
+            client.send(&batch).await?;
+            let count = i64::try_from(batch.len()).unwrap_or(i64::MAX);
+            cursor = acknowledge(database, &destination.id, cursor, &batch).await?;
             result.exported += count;
             result.batches += 1;
             result.cursor_row_id = cursor;
@@ -1253,8 +1391,8 @@ impl ControlPlane {
         &self,
         id: &str,
     ) -> Result<Option<(bool, String)>, &'static str> {
-        let pool = self.log_export_pool().await?;
-        let Some(destination) = get(pool, id).await? else {
+        let database = self.log_export_store().await?;
+        let Some(destination) = get(database, id).await? else {
             return Ok(None);
         };
         let secrets = self.log_export_secrets(&destination).await?;
@@ -1269,9 +1407,9 @@ impl ControlPlane {
     /// Legacy `runAllLogExports`: the enabled destinations, one after the
     /// other.
     async fn run_all_log_exports(&self) -> Result<Vec<RunResult>, &'static str> {
-        let pool = self.log_export_pool().await?;
+        let database = self.log_export_store().await?;
         let mut results = Vec::new();
-        for destination in list(pool).await? {
+        for destination in list(database).await? {
             if destination.enabled {
                 if let Some(result) = self.run_log_export(&destination.id).await? {
                     results.push(result);
@@ -1281,63 +1419,18 @@ impl ControlPlane {
         Ok(results)
     }
 
-    /// Legacy `logExportJob`: every enabled destination at the top of each
-    /// hour (UTC). The legacy cron override is not ported.
-    pub fn spawn_log_export(&self) {
-        let weak = Arc::downgrade(&self.0);
-        tokio::spawn(async move {
-            loop {
-                let now = unix_time_ms().unwrap_or_default();
-                let wait = 3_600_000 - now.rem_euclid(3_600_000);
-                tokio::time::sleep(Duration::from_millis(u64::try_from(wait).unwrap_or(1))).await;
-                let Some(inner) = weak.upgrade() else {
-                    return;
-                };
-                let plane = ControlPlane(inner);
-                let started = unix_time_ms().unwrap_or_default();
-                let mut run = match plane.run_all_log_exports().await {
-                    Ok(results) => {
-                        let failed: Vec<String> = results
-                            .iter()
-                            .filter(|result| !result.success)
-                            .map(|result| {
-                                format!(
-                                    "{}: {}",
-                                    result.destination_name,
-                                    result.error.as_deref().unwrap_or("unknown error")
-                                )
-                            })
-                            .collect();
-                        serde_json::json!({
-                            "success": failed.is_empty(),
-                            "recordsAffected": results.iter().map(|result| result.exported).sum::<i64>(),
-                            "error": (!failed.is_empty()).then(|| failed.join("; ")),
-                        })
-                    }
-                    // No SQLite store: nothing to export.
-                    Err(_) => continue,
-                };
-                run["startedAt"] = iso(started).into();
-                run["finishedAt"] = iso(unix_time_ms().unwrap_or_default()).into();
-                if let Ok(mut runs) = JOB_RUNS.lock() {
-                    runs.push_front(run);
-                    runs.truncate(JOB_RUN_HISTORY);
-                }
-            }
-        });
-    }
-
     /// Legacy `GET /api/log-export/status`.
     async fn log_export_status(&self) -> Result<serde_json::Value, &'static str> {
-        let pool = self.log_export_pool().await?;
+        let database = self.log_export_store().await?;
+        let cron = job::configured_cron();
         let runs: Vec<serde_json::Value> = JOB_RUNS
             .lock()
             .map(|runs| runs.iter().cloned().collect())
             .unwrap_or_default();
         Ok(serde_json::json!({
-            "job": {"id": JOB_ID, "enabled": true, "cron": JOB_CRON, "timezone": "UTC"},
+            "job": {"id": job::LOG_EXPORT_JOB_ID, "enabled": job::next_run(&cron, unix_time_ms()?).is_some(), "cron": cron, "timezone": "UTC"},
             "runs": runs,
-            "maxCallLogRowId": max_row_id(pool).await?,
+            "maxCallLogRowId": max_row_id(database).await?,
             "destinations": self.log_export_destinations().await?,
         }))
     }
@@ -1826,17 +1919,17 @@ impl BigQueryClient {
         Ok(())
     }
 
-    /// Legacy `send` and `insertChunk`: every row carries its record id as
-    /// `insertId`, so a retried chunk is de-duplicated by BigQuery.
-    async fn send(&self, records: &[crate::otlp_logs::CallLogRecord]) -> Result<(), String> {
+    /// Fallback attempts share a request ID but have distinct stable log IDs.
+    /// A retry reuses the same insertId without suppressing a sibling attempt.
+    async fn send(&self, records: &[LogEntry]) -> Result<(), String> {
         if records.is_empty() {
             return Ok(());
         }
         let exported_at = iso(unix_time_ms().map_err(str::to_owned)?);
         let rows = records
             .iter()
-            .map(|record| {
-                serde_json::json!({"insertId": record.id, "json": bigquery_row(record, &exported_at)})
+            .map(|entry| {
+                serde_json::json!({"insertId": entry.log_id, "json": bigquery_row(&entry.record, &exported_at)})
             })
             .collect();
         for chunk in bigquery_chunks(rows) {
@@ -1960,9 +2053,12 @@ impl ExportClient {
         }
     }
 
-    async fn send(&self, records: &[crate::otlp_logs::CallLogRecord]) -> Result<(), String> {
+    async fn send(&self, records: &[LogEntry]) -> Result<(), String> {
         match self {
-            Self::Otlp(client) => client.send(records).await,
+            Self::Otlp(client) => {
+                let logs: Vec<_> = records.iter().map(|entry| entry.record.clone()).collect();
+                client.send(&logs).await
+            }
             Self::BigQuery(client) => client.send(records).await,
         }
     }

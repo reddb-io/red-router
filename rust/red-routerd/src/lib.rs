@@ -29,6 +29,7 @@ mod cline;
 mod cloud_agents;
 mod codebuddy;
 mod codex_identity;
+mod codex_images;
 mod codex_request;
 mod codex_stream_peek;
 mod codex_tokens;
@@ -294,6 +295,7 @@ use axum::{
     routing::{delete, get, post, put},
     Json, Router,
 };
+use control_plane::catalog_effort;
 use futures_util::{stream, stream::BoxStream, stream::FuturesUnordered, StreamExt};
 use sha2::{Digest, Sha256};
 use std::{
@@ -1281,7 +1283,7 @@ impl catalog_capabilities::CatalogRoleEntry for ListedModel {
     fn catalog_capability(&self, name: &str) -> Option<bool> {
         self.capabilities
             .as_ref()
-            .and_then(|capabilities| capabilities.get(name).copied())
+            .and_then(|capabilities| capabilities.flags.get(name).copied())
     }
 }
 
@@ -1295,9 +1297,10 @@ fn apply_catalog_role(mut model: ListedModel) -> ListedModel {
     model.r#type = "systemone";
     model.availability = Some(catalog_capabilities::DECISION_AVAILABILITY);
     model.supported_endpoints = Some(catalog_capabilities::DECISION_SUPPORTED_ENDPOINTS.to_vec());
-    let capabilities = model.capabilities.get_or_insert_with(BTreeMap::new);
+    let capabilities = model.capabilities.get_or_insert_with(Default::default);
+    capabilities.effort_tiers = None;
     for (name, value) in catalog_capabilities::DECISION_CAPABILITY_FLAGS {
-        capabilities.insert(name, value);
+        capabilities.flags.insert(name, value);
     }
     model
 }
@@ -1305,6 +1308,10 @@ fn apply_catalog_role(mut model: ListedModel) -> ListedModel {
 #[derive(Clone, serde::Serialize)]
 struct ListedModel {
     id: String,
+    /// Internal routing only. Literal upstream ids that look like effort
+    /// variants never have this marker.
+    #[serde(skip)]
+    effort_variant: Option<(String, String)>,
     /// Bare rows of a non-transparent listing (see `hide_providers`).
     #[serde(skip_serializing_if = "Option::is_none")]
     root: Option<String>,
@@ -1333,7 +1340,7 @@ struct ListedModel {
     #[serde(skip_serializing_if = "Option::is_none")]
     output_modalities: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    capabilities: Option<BTreeMap<&'static str, bool>>,
+    capabilities: Option<catalog_effort::Capabilities>,
     /// Decision rows only (see `apply_catalog_role`).
     #[serde(skip_serializing_if = "Option::is_none")]
     availability: Option<&'static str>,
@@ -4279,6 +4286,10 @@ pub fn router(state: ProxyState) -> Router {
             post(control_plane::mcp_server::post_sse).get(control_plane::mcp_server::get_sse),
         )
         .route("/api/mcp/tools", get(control_plane::mcp_server::tools))
+        .route(
+            "/api/radar/catalog",
+            get(control_plane::mcp_server::radar_catalog),
+        )
         .route("/api/mcp/status", get(control_plane::mcp_server::status))
         .route("/api/mcp/restart", post(control_plane::mcp_server::restart))
         .route(
@@ -5301,6 +5312,7 @@ fn listed_models(
     catalog: &catalog::ModelCatalog,
     overrides: Option<&control_plane::provider_models::ModelOverrides>,
     published: Option<&client_key_catalog::PublishedModels>,
+    effort_snapshot: Option<&catalog_effort::Snapshot>,
 ) -> Result<Vec<ListedModel>, &'static str> {
     let created = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -5385,6 +5397,7 @@ fn listed_models(
         let mut max_output_tokens = Vec::new();
         let mut input_modalities = Vec::new();
         let mut output_modalities = Vec::new();
+        let mut target_efforts = Vec::with_capacity(eligible.len());
         for target in eligible {
             let mut discovered = match target.provider_name.as_deref() {
                 Some(provider) => match overrides {
@@ -5411,6 +5424,13 @@ fn listed_models(
                     .capabilities()
                     .advertise(provider, &target.model, entry);
             }
+            target_efforts.push(catalog_effort::target_tiers(
+                effort_snapshot,
+                &route.tenant_id,
+                target,
+                discovered.as_ref(),
+                capabilities.and_then(|c| c.reasoning_efforts.as_deref()),
+            ));
             let catalog_context = discovered
                 .as_ref()
                 .and_then(|entry| entry.limit.as_ref())
@@ -5511,6 +5531,7 @@ fn listed_models(
         };
         models.push(ListedModel {
             id: id.to_owned(),
+            effort_variant: None,
             root: None,
             model_identity: None,
             object: "model",
@@ -5524,7 +5545,10 @@ fn listed_models(
             max_output_tokens: max_output_tokens.into_iter().min(),
             input_modalities: intersect_modalities(&input_modalities),
             output_modalities: intersect_modalities(&output_modalities),
-            capabilities: (!capabilities.is_empty()).then_some(capabilities),
+            capabilities: catalog_effort::Capabilities::new(
+                capabilities,
+                catalog_effort::combo_tiers(target_efforts),
+            ),
             availability: None,
             supported_endpoints: None,
             strategy,
@@ -5596,6 +5620,7 @@ fn listed_direct_model(id: String, metadata: catalog::ModelMetadata, created: u6
         .to_owned();
     ListedModel {
         id,
+        effort_variant: None,
         root: None,
         model_identity: None,
         object: "model",
@@ -5621,7 +5646,7 @@ fn listed_direct_model(id: String, metadata: catalog::ModelMetadata, created: u6
             .as_ref()
             .map(|value| value.output.clone())
             .filter(|value| !value.is_empty()),
-        capabilities: (!capabilities.is_empty()).then_some(capabilities),
+        capabilities: catalog_effort::Capabilities::new(capabilities, None),
         availability: None,
         supported_endpoints: None,
         strategy: None,
@@ -5724,14 +5749,13 @@ async fn authorized_models(
                     "Product combo changed or is unavailable; restart required",
                 )));
             }
-            return listed_models(state.routes.as_ref(), policy, &catalog, None, None).map_err(
-                |_| {
+            return listed_models(state.routes.as_ref(), policy, &catalog, None, None, None)
+                .map_err(|_| {
                     Box::new(error(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "Model catalog unavailable",
                     ))
-                },
-            );
+                });
         }
         // Direct provider mode has no durable, entitlement-scoped inventory.
         // Never turn the descriptive models.dev catalog into an allow-list.
@@ -5862,12 +5886,22 @@ async fn listed_models_for(
         })?),
         _ => None,
     };
+    let effort_snapshot = match &state.control_plane {
+        Some(control) => Some(control.effort_snapshot().await.map_err(|_| {
+            Box::new(error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Model catalog unavailable",
+            ))
+        })?),
+        None => None,
+    };
     let mut models = listed_models(
         routes,
         policy,
         catalog,
         overrides.as_deref(),
         published.as_ref(),
+        effort_snapshot.as_ref(),
     )
     .map_err(|_| {
         Box::new(error(
@@ -5875,7 +5909,11 @@ async fn listed_models_for(
             "Model catalog unavailable",
         ))
     })?;
-    if let (Some(control), Some(overrides)) = (&state.control_plane, overrides.as_deref()) {
+    if let (Some(control), Some(overrides), Some(snapshot)) = (
+        &state.control_plane,
+        overrides.as_deref(),
+        effort_snapshot.as_ref(),
+    ) {
         let aliases = control.model_aliases_snapshot().await.map_err(|_| {
             Box::new(error(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -5915,6 +5953,7 @@ async fn listed_models_for(
             {
                 continue;
             }
+            let levels = snapshot.direct(tenant, &id, policy, Some(&metadata), overrides);
             let mut listed = listed_direct_model(id, metadata, created);
             // A custom model's declared endpoints type its row.
             let endpoints = listed
@@ -5924,13 +5963,27 @@ async fn listed_models_for(
             if let Some(endpoints) = endpoints {
                 apply_custom_endpoints(&mut listed, &endpoints);
             }
+            if levels.is_some() && listed.r#type == "chat" {
+                let flags = listed.capabilities.take().unwrap_or_default().flags;
+                listed.capabilities = catalog_effort::Capabilities::new(flags, levels);
+            }
             models.push(listed);
         }
+        // An alias may only derive from a row already visible to this group.
+        models.retain(|model| model.owned_by == "combo" || policy.group_lists_model(&model.id));
+        catalog_effort::Listing {
+            tenant,
+            policy,
+            snapshot,
+            overrides,
+            aliases: &aliases,
+            routes,
+        }
+        .finish(&mut models, catalog_effort::list_variants(transparent));
         models.sort_unstable_by(|left, right| left.id.cmp(&right.id));
+    } else {
+        models.retain(|model| model.owned_by == "combo" || policy.group_lists_model(&model.id));
     }
-    // Legacy key groups filter every model row of a grouped key's listing
-    // (combos are judged by their grants alone).
-    models.retain(|model| model.owned_by == "combo" || policy.group_lists_model(&model.id));
     // Every view (list, single model, kinds, info, discovery) reads the same
     // processed listing, so they agree on rows and on the catalog version.
     let models = catalog_rows(models);
@@ -6008,6 +6061,7 @@ async fn priority_routed_route(
     policy: &policy::ClientPolicy,
     requested: &str,
     protocol: ProviderProtocol,
+    body: &mut serde_json::Value,
 ) -> Option<Arc<ModelRoute>> {
     let tenant = policy
         .identity()
@@ -6017,10 +6071,11 @@ async fn priority_routed_route(
         return None;
     }
     let catalog = control.model_catalog().await;
-    let models = listed_models_for(state, policy, &catalog, true)
+    let mut models = listed_models_for(state, policy, &catalog, true)
         .await
         .ok()?;
-    let targets = bare_models::ordered_targets_for(
+    catalog_effort::retain_priority_models(&mut models, protocol);
+    let mut targets = bare_models::ordered_targets_for(
         &catalog_values(&models),
         requested,
         &routing.provider_priority,
@@ -6030,9 +6085,14 @@ async fn priority_routed_route(
     if targets.is_empty() {
         return None;
     }
-    control
+    let effort = catalog_effort::priority_targets(&models, &mut targets);
+    let route = control
         .priority_route(tenant, requested, &targets, protocol, policy)
-        .await
+        .await?;
+    if let Some((base, level)) = effort {
+        catalog_effort::apply_variant(body, &base, &level, protocol);
+    }
+    Some(route)
 }
 
 async fn models(State(state): State<ProxyState>, uri: Uri, headers: HeaderMap) -> Response {
@@ -6601,8 +6661,8 @@ fn injection_blocked_response(detections: usize) -> Response {
 }
 
 /// Legacy `/v1/images/edits`: a multipart form or a JSON body with data URL
-/// images becomes OpenRouter's reference image request, a fal edit or a
-/// custom node's multipart edit.
+/// images becomes a Codex hosted-tool call, OpenRouter's reference image
+/// request, a fal edit or a custom node's multipart edit.
 async fn images_edits(State(state): State<ProxyState>, request: Request) -> Response {
     if let Some(refusal) =
         authenticate_before_body(&state, &request, ProviderProtocol::OpenAiImageEdits).await
@@ -6638,6 +6698,14 @@ async fn images_edits(State(state): State<ProxyState>, request: Request) -> Resp
     let Some(input) = input else {
         return error(StatusCode::BAD_REQUEST, image_edit::INVALID_BODY);
     };
+    // The legacy edit handler checks the prompt after multipart / JSON
+    // parsing, before validating references or dispatching to any provider.
+    if !input.prompt.is_empty() {
+        let prompt = serde_json::json!({"prompt": input.prompt});
+        if let Some(blocked) = media_injection_guard(&state, &prompt).await {
+            return blocked;
+        }
+    }
     let json = match image_edit::upstream_body(&input) {
         Ok(json) => json,
         Err(message) => return error(StatusCode::BAD_REQUEST, message),
@@ -6653,11 +6721,18 @@ async fn images_edits(State(state): State<ProxyState>, request: Request) -> Resp
     }
     // A model of a custom OpenAI-compatible node is forwarded to the node's
     // own edits endpoint (legacy `handleOpenAIImageEdit`).
-    if let Some(answer) =
-        control_plane::video_jobs::custom_image_edit(&state, &parts.headers, &input).await
+    if !input
+        .model
+        .as_deref()
+        .is_some_and(codex_images::names_codex)
     {
-        return answer;
+        if let Some(answer) =
+            control_plane::video_jobs::custom_image_edit(&state, &parts.headers, &input).await
+        {
+            return answer;
+        }
     }
+    parts.extensions.insert(codex_images::Edit::new(&input));
     parts.headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/json"),
@@ -10199,6 +10274,7 @@ async fn proxy_attempts(
     }
     let accept = request.headers().get(header::ACCEPT).cloned();
     let codex_client_version = codex_request::client_version_from_headers(request.headers());
+    let codex_edit = request.extensions().get::<codex_images::Edit>().cloned();
     let configured_body_limit = match &state.control_plane {
         Some(control) => control.max_body_size_bytes().await,
         None => None,
@@ -10572,7 +10648,6 @@ async fn proxy_attempts(
     let control_routes_authoritative = control_routes.is_some();
     // Resolve the historical combo/name spelling to the durable combo ID before
     // affinity, relay, quota and accounting use it. Keep the original for policy checks.
-    let requested_model = model.clone();
     let has_route = |name: &str| {
         control_routes.as_ref().is_some_and(|routes| {
             routes
@@ -10583,6 +10658,29 @@ async fn proxy_attempts(
             .get(name)
             .is_some_and(|route| policy.tenant_allowed(&route.tenant_id))
     };
+    let (model, effort_resolved) = match &state.control_plane {
+        Some(control)
+            if no_thinking_shape.is_some()
+                && !state.product_client_keys
+                && state.product_combo.is_none() =>
+        {
+            match control
+                .resolve_catalog_effort(policy, &model, protocol, &mut parsed, has_route)
+                .await
+            {
+                Ok(Some(base)) => (base, true),
+                Ok(None) => (model, false),
+                Err("provider route forbidden") => {
+                    return error(StatusCode::FORBIDDEN, "Model is not allowed")
+                }
+                Err(_) => {
+                    return error(StatusCode::SERVICE_UNAVAILABLE, "Model catalog unavailable")
+                }
+            }
+        }
+        _ => (model, false),
+    };
+    let requested_model = model.clone();
     // Legacy stripModelPrefix: a `provider/model` request no combo claims
     // drops its prefix (unless it names a custom compatible connection) and
     // the rest resolves as a bare name below, through the aliases and the
@@ -10883,16 +10981,18 @@ async fn proxy_attempts(
     };
     // Non-transparent model visibility (legacy `priorityRouting.ts`): only
     // when no combo or alias claimed the request and the policy hides
-    // providers.
+    // providers. An already resolved provider alias (e.g. GLM) is not a
+    // priority request for the base model across unrelated providers.
     let priority_route = match &state.control_plane {
         Some(control)
             if configured_route.is_none()
                 && quota_route.is_none()
                 && !alias_was_resolved
+                && !effort_resolved
                 && state.product_combo.is_none()
                 && !state.product_client_keys =>
         {
-            priority_routed_route(&state, control, policy, &model, protocol).await
+            priority_routed_route(&state, control, policy, &model, protocol, &mut parsed).await
         }
         _ => None,
     };
@@ -12098,6 +12198,32 @@ async fn proxy_attempts(
             }
         }
         let target = target_at(offset);
+        // Apply plan restrictions only after scope, model and connection
+        // filtering. Never use another target's workspace or plan metadata.
+        let codex_image = matches!(
+            protocol,
+            ProviderProtocol::OpenAiImages | ProviderProtocol::OpenAiImageEdits
+        ) && match target {
+            Some(target) => target.provider_name.as_deref(),
+            None => live_provider
+                .as_ref()
+                .and_then(|live| live.provider_name.as_deref()),
+        } == Some("codex");
+        let image_account = match target {
+            Some(target) => target.codex_account.as_deref(),
+            None => live_provider
+                .as_ref()
+                .and_then(|live| live.codex_account.as_deref()),
+        };
+        if codex_image && image_account.is_some_and(|account| account.free_plan) {
+            // An ineligible fallback must not mask a paid account's 429/5xx.
+            if !offsets.is_empty() || last_retry_response.is_some() {
+                continue;
+            }
+            let (status, message) =
+                codex_images::free_plan_error(protocol == ProviderProtocol::OpenAiImageEdits);
+            return legacy_error_response(status, message);
+        }
         // The outbound proxy registry: an account's attempt goes through the
         // proxy its account, provider or global pool resolves to, and is
         // skipped when an assigned pool is entirely dead.
@@ -13590,7 +13716,25 @@ async fn proxy_attempts(
                     .into_response(),
             };
         }
-        if attempt_protocol == ProviderProtocol::OpenAiImages {
+        let mut codex_image_output = None;
+        if codex_image {
+            let routed = target.map_or(model.as_str(), |target| target.model.as_str());
+            let edit = if protocol == ProviderProtocol::OpenAiImageEdits {
+                let Some(edit) = codex_edit.as_ref() else {
+                    return error(StatusCode::BAD_REQUEST, image_edit::INVALID_BODY);
+                };
+                Some(edit)
+            } else {
+                None
+            };
+            match codex_images::shape(&payload, routed, &requested_model, edit) {
+                Ok((body, output)) => {
+                    payload = body;
+                    codex_image_output = Some(output);
+                }
+                Err(message) => return legacy_error_response(StatusCode::BAD_REQUEST, &message),
+            }
+        } else if attempt_protocol == ProviderProtocol::OpenAiImages {
             let routed = target.map_or(model.as_str(), |target| target.model.as_str());
             let shaped = serde_json::from_slice::<serde_json::Value>(&payload)
                 .map_err(|_| "Invalid JSON body".to_owned())
@@ -13613,7 +13757,7 @@ async fn proxy_attempts(
                     .into_response(),
             };
         }
-        if attempt_protocol == ProviderProtocol::OpenAiImageEdits {
+        if !codex_image && attempt_protocol == ProviderProtocol::OpenAiImageEdits {
             let routed = target.map_or(model.as_str(), |target| target.model.as_str());
             payload = match image_edit::attempt_body(&payload, routed) {
                 Ok(payload) => payload,
@@ -14014,6 +14158,11 @@ async fn proxy_attempts(
                     header::USER_AGENT,
                     antigravity_headers::request_user_agent(antigravity_profile),
                 );
+            } else if codex_image {
+                let workspace = image_account.and_then(|account| account.account_id.as_deref());
+                for (name, value) in codex_request::headers(None, workspace) {
+                    upstream = upstream.header(name, value);
+                }
             } else if let Some(accept) = accept.as_ref().filter(|_| !codex_attempt) {
                 upstream = upstream.header(header::ACCEPT, accept.clone());
             }
@@ -14235,7 +14384,19 @@ async fn proxy_attempts(
         let codex_websocket_attempt = codex_attempt
             && !responses_compact
             && codex_account.is_some_and(|account| account.websocket_transport);
-        let response = if codex_websocket_attempt {
+        let response = if let Some(output) = codex_image_output {
+            let cap = match target {
+                Some(target) => target.max_concurrent,
+                None => live_provider.as_ref().and_then(|live| live.max_concurrent),
+            };
+            codex_images::execute(
+                build_upstream(include_antigravity_project, &payload),
+                output,
+                load_guard.as_ref().map(|guard| guard.counter.clone()),
+                cap,
+            )
+            .await
+        } else if codex_websocket_attempt {
             Ok(codex_websocket::open(
                 build_upstream(include_antigravity_project, &payload),
                 HEADER_TIMEOUT,
@@ -14538,6 +14699,12 @@ async fn proxy_attempts(
                 return error(StatusCode::GATEWAY_TIMEOUT, "Upstream response timed out");
             }
         };
+        // Capture the local marker before error inspection buffers the body.
+        let partial_images = codex_image
+            && response
+                .extensions()
+                .get::<codex_images::PartialBatch>()
+                .is_some();
         let mut response = inspect_provider_response(response).await;
         // Legacy peekCodexSseTransientError: a capacity or overload rejection
         // inside a 200 Codex stream becomes a 503 the fallback can act on.
@@ -14943,7 +15110,8 @@ async fn proxy_attempts(
                 );
             }
         }
-        let retryable = failure_class != resilience::ProviderFailureClass::RequestScoped
+        let retryable = !partial_images
+            && failure_class != resilience::ProviderFailureClass::RequestScoped
             && (failure_class.semantic_fallback()
                 || quota_text_parked
                 || response.status() == StatusCode::TOO_MANY_REQUESTS

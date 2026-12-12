@@ -6,7 +6,28 @@ async fn log_exports_send_request_log_rows_to_an_otlp_receiver() {
     let directory = TempDir::new().unwrap();
     let file = Url::from_file_path(directory.path().join("log-export-runs.sqlite")).unwrap();
     let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
-    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    exercise_log_export_runs(Backend::Sqlite, &url).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL or RedDB server"]
+async fn remote_log_exports_send_request_log_rows_to_an_otlp_receiver() {
+    assert_eq!(
+        std::env::var("RED_ROUTER_TEST_DISPOSABLE").as_deref(),
+        Ok("1")
+    );
+    let (backend, url) = match std::env::var("RED_ROUTER_TEST_POSTGRES_URL") {
+        Ok(url) => (Backend::Postgres, url),
+        Err(_) => (
+            Backend::ReddbRemote,
+            std::env::var("RED_ROUTER_TEST_REDDB_URL").expect("disposable RedDB"),
+        ),
+    };
+    exercise_log_export_runs(backend, &url).await;
+}
+
+async fn exercise_log_export_runs(backend: Backend, url: &str) {
+    let database = Arc::new(Database::connect(backend, url).await.unwrap());
     // Private targets allowed: the receiver listens on loopback.
     let control = ControlPlane::new(database.clone(), ADMIN_KEY, STORAGE_KEY, true)
         .await
@@ -116,7 +137,14 @@ async fn log_exports_send_request_log_rows_to_an_otlp_receiver() {
         .status()
         .is_success());
     let status = logged(1).await;
-    assert_eq!(status["job"]["cron"], "0 * * * *");
+    let configured = std::env::var("OMNIROUTE_LOG_EXPORT_CRON").unwrap_or_default();
+    let expected = if configured.trim().is_empty() {
+        "0 * * * *"
+    } else {
+        configured.trim()
+    };
+    assert_eq!(status["job"]["cron"], expected);
+    assert_eq!(status["job"]["timezone"], "UTC");
 
     let created: serde_json::Value = admin(
         reqwest::Method::POST,
@@ -163,6 +191,23 @@ async fn log_exports_send_request_log_rows_to_an_otlp_receiver() {
             value["result"].clone()
         }
     };
+    // A peer which already owns the lease is the only permitted sender.
+    let lease = format!("log-export-{id}");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    assert!(database
+        .acquire_audit_sink_lease(&lease, "peer", now, now + 60_000)
+        .await
+        .unwrap());
+    let skipped = run(id.clone()).await;
+    assert_eq!(skipped["skipped"], true, "{skipped}");
+    assert_eq!(skipped["exported"], 0);
+    database
+        .release_audit_sink_lease(&lease, "peer", now + 1)
+        .await
+        .unwrap();
     let result = run(id.clone()).await;
     assert_eq!(result["success"], true, "{result}");
     assert_eq!(result["exported"], status["maxCallLogRowId"]);
@@ -235,6 +280,52 @@ async fn log_exports_send_request_log_rows_to_an_otlp_receiver() {
     .unwrap();
     assert_eq!(destination["destination"]["lastStatus"], "failure");
     assert!(destination["destination"]["pending"].as_i64().unwrap() >= 1);
+    let updated: serde_json::Value = admin(
+        reqwest::Method::PUT,
+        format!("/api/log-export/destinations/{id}"),
+        Some(serde_json::json!({"name":"Collector updated"})),
+    )
+    .await
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(
+        updated["destination"]["name"], "Collector updated",
+        "{updated}"
+    );
+    assert_eq!(updated["destination"]["lastStatus"], "failure");
+    assert_eq!(updated["destination"]["cursorRowId"], before);
+    failing.store(false, std::sync::atomic::Ordering::SeqCst);
+    let retry = run(id.clone()).await;
+    assert_eq!(retry["success"], true, "{retry}");
+    assert_eq!(retry["exported"], destination["destination"]["pending"]);
+    assert_eq!(retry["pendingAfterRun"], 0);
+    let repeated = run(id.clone()).await;
+    assert_eq!(repeated["exported"], 0);
+    assert_eq!(repeated["cursorRowId"], retry["cursorRowId"]);
+    if let Backend::Sqlite = backend {
+        use sqlx::Connection as _;
+        let mut writer = sqlx::SqliteConnection::connect(url).await.unwrap();
+        sqlx::query("DELETE FROM redrouter_request_log")
+            .execute(&mut writer)
+            .await
+            .unwrap();
+        assert!(chat_model(&client, &base, &key, "ok-combo")
+            .await
+            .status()
+            .is_success());
+        logged(1).await;
+        let reused = run(id.clone()).await;
+        assert_eq!(reused["exported"], 1, "{reused}");
+    }
+    assert!(admin(
+        reqwest::Method::DELETE,
+        format!("/api/log-export/destinations/{id}"),
+        None
+    )
+    .await
+    .status()
+    .is_success());
     gateway_task.abort();
     upstream_task.abort();
     database.close().await.unwrap();

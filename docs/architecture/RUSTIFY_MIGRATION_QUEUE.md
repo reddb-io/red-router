@@ -1,5 +1,7 @@
 # Rustify migration queue
 
+The [2026-12-12 follow-up](RUSTIFY_2026-12-12.md) updates rows 2, 10, 14 and the media routes. It records the scope of the Rustify index separately from the HTTP behavior covered by local tests.
+
 See the [2026-12-11 local follow-up](RUSTIFY_2026-12-11.md) for changes to translations, routing, storage, MCP, and the dashboard after the recorded checkpoint. The local run does not certify the full cutover.
 
 This is the operator-facing completion ledger for replacing the historical

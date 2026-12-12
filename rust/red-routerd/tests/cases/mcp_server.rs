@@ -1141,3 +1141,176 @@ async fn mcp_sync_pricing_previews_publishes_and_audits_the_configured_feed() {
     gateway_task.abort();
     feed.abort();
 }
+
+// Run once with RADAR_ENABLED absent and once with RADAR_ENABLED=true. Do
+// not mutate the environment of other tests running in this process.
+#[tokio::test]
+async fn mcp_radar_catalog_checks_the_flag_management_scope_and_projection() {
+    use serde_json::{json, Value};
+    let _sessions = MANAGEMENT_MCP_TESTS.lock().await;
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("mcp-radar.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let database = Arc::new(Database::connect(Backend::Sqlite, &url).await.unwrap());
+    let control = ControlPlane::new(database, ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    const READER: &str = "mcp-radar-reader-key-1234567890";
+    const WILDCARD: &str = "mcp-radar-wildcard-key-1234567890";
+    const OTHER: &str = "mcp-radar-other-key-1234567890";
+    const TRANSPORT: &str = "mcp-radar-connect-key-1234567890";
+    const TOOL: &str = "omniroute_radar_catalog";
+    for (id, key, scopes) in [
+        ("radar-reader", READER, ["manage", "read:radar"]),
+        ("radar-wildcard", WILDCARD, ["manage", "read:*"]),
+        ("radar-other", OTHER, ["manage", "read:models"]),
+        ("radar-connect", TRANSPORT, ["mcp:connect", "read:radar"]),
+    ] {
+        client
+            .put(format!("{base}/api/admin/client-keys/{id}"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&json!({"label":id,"api_key":key,"enabled":true,"scopes":scopes}))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+    }
+    client
+        .put(format!("{base}/api/settings/mcp"))
+        .bearer_auth(ADMIN_KEY)
+        .json(&json!({"enforceScopes":true}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+
+    let admin_get = |path: &str| {
+        let request = client.get(format!("{base}{path}")).bearer_auth(ADMIN_KEY);
+        async move {
+            request
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        }
+    };
+    let registry = admin_get("/api/mcp/tools").await;
+    let definition = registry["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == TOOL)
+        .unwrap();
+    assert_eq!(definition["phase"], 1);
+    assert_eq!(definition["auditLevel"], "none");
+    assert_eq!(definition["sourceEndpoints"], json!(["/api/radar/catalog"]));
+    assert_eq!(definition["scopes"], json!(["read:radar"]));
+
+    let rpc = |key: &str, method: &str, params: Value| {
+        let request = client
+            .post(format!("{base}/api/mcp/stdio"))
+            .bearer_auth(key)
+            .header("x-mcp-stdio-session", "radar-test")
+            .header("x-mcp-stdio-pid", "4242")
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}));
+        async move {
+            request
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        }
+    };
+    let listed = rpc(READER, "tools/list", json!({})).await;
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.iter().filter(|tool| tool["name"] == TOOL).count(), 1);
+    let call = |key: &str, args: Value| {
+        let reply = rpc(
+            key,
+            "tools/call",
+            json!({
+                "name":TOOL, "arguments":args, "_meta":{"scopes":["read:radar"]}
+            }),
+        );
+        async move {
+            let reply = reply.await;
+            let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+            if reply["result"]["isError"] == true {
+                Err(text.to_owned())
+            } else {
+                Ok(serde_json::from_str::<Value>(text).unwrap())
+            }
+        }
+    };
+    assert!(call(OTHER, json!({}))
+        .await
+        .unwrap_err()
+        .contains("Missing: read:radar"));
+    assert!(call(READER, json!({"provider":" "}))
+        .await
+        .unwrap_err()
+        .contains("-32602"));
+    let active = std::env::var("RADAR_ENABLED")
+        .is_ok_and(|value| matches!(value.as_str(), "true" | "1" | "yes"));
+    let url = format!("{base}/api/radar/catalog");
+    let anonymous = client.get(&url).send().await.unwrap();
+    assert_eq!(
+        anonymous.status(),
+        if active {
+            StatusCode::UNAUTHORIZED
+        } else {
+            StatusCode::NOT_FOUND
+        }
+    );
+    assert_eq!(anonymous.headers()["cache-control"], "no-store");
+    if active {
+        let raw = admin_get("/api/radar/catalog").await;
+        assert!(raw["meta"].is_null());
+        assert!(!raw["entries"].as_array().unwrap().is_empty());
+        assert!(call(TRANSPORT, json!({}))
+            .await
+            .unwrap_err()
+            .contains("[401]"));
+        let result = call(READER, json!({"provider":" gRoQ ", "enabledOnly":false}))
+            .await
+            .unwrap();
+        let oracle: Value =
+            serde_json::from_str(include_str!("../../src/mcp_radar_oracle.json")).unwrap();
+        assert_eq!(result, oracle["groq"]);
+        assert_eq!(
+            call(WILDCARD, json!({"familyId":"no-such-family"}))
+                .await
+                .unwrap(),
+            json!({"meta":null,"models":[]})
+        );
+    } else {
+        assert!(call(READER, json!({})).await.unwrap_err().contains("[404]"));
+    }
+    let audit = admin_get("/api/mcp/audit?tool=omniroute_radar_catalog").await;
+    let rows = audit["entries"].as_array().unwrap();
+    assert!(rows
+        .iter()
+        .any(|row| row["errorCode"] == "scope_denied:missing_scopes"));
+    if active {
+        assert!(rows.iter().any(|row| row["success"] == true
+            && row["outputSummary"]
+                .as_str()
+                .is_some_and(|summary| summary.contains("modelCount"))));
+    }
+    for private in [READER, WILDCARD, OTHER, TRANSPORT, "openai/gpt-oss-120b"] {
+        assert!(!audit.to_string().contains(private));
+    }
+    gateway_task.abort();
+}

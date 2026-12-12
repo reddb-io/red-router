@@ -1182,10 +1182,9 @@ async fn run(
             control.spawn_proxy_subscriptions();
             // A replica restart must not fail work still owned by a live peer.
             control.spawn_a2a_task_sweep();
+            control.spawn_log_export();
         }
         if backend == Backend::Sqlite {
-            // Legacy logExportJob: the enabled log export destinations, hourly.
-            control.spawn_log_export();
             // Legacy initConductorBridge: mirror the Conductor hub tasks.
             control.spawn_conductor_bridge();
             // Legacy ensurePluginsLoaded: the plugins left active reload.

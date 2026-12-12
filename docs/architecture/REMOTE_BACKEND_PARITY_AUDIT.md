@@ -22,6 +22,14 @@ Across the initial run and targeted reruns, all 23 remote control-plane tests an
 
 The production dashboard bundle passed 12 local Playwright checks in Chrome against the rebuilt Rust daemon, including the database preflight, navigation across 38 routes, Files and Batches, Playground history, provider configuration, model aliases and token rules. The runs used local upstreams and a single-server database. They did not exercise an external provider, an embedded RedDB build or cluster failover.
 
+## Request log exports on all three backends (2026-12-12)
+
+The [scheduled log export changes](RUSTIFY_2026-12-12.md#scheduled-request-log-delivery) extend request-log delivery to PostgreSQL and RedDB. These sinks consume individual request attempts. The usage ledger and its managed exports remain independent.
+
+The same locally compiled HTTP contract passed against SQLite, disposable PostgreSQL and authenticated RedDB 1.54.0 over TLS. A local OTLP receiver checked the payload and custom header. An active lease blocked a concurrent run. HTTP 503 left the cursor unchanged, a retry drained the backlog and the next run sent zero records. The SQLite test also cleared the log and delivered the next record after rowid reuse.
+
+This covers explicit delivery and status reporting. It does not establish exactly-once delivery across a crash, cluster failover, or acceptance by a live BigQuery service.
+
 ## Request logs and PostgreSQL export validation (2026-12-04)
 
 Commit `1371f8b7` adds request-log schema, writes, retention, search, route explanations, summaries and latency statistics to PostgreSQL and RedDB, and upgrades `reddb-io-client` to 1.48.3. The same full HTTP gateway test passed locally on SQLite, disposable PostgreSQL 17.9 and disposable RedDB 1.48.3. It covers fallback attempts, JSON and streaming usage settlement, filters, pagination, summary, latency, explanation and persisted rows after reopening the control plane. The first PostgreSQL run exposed SQLx `QueryBuilder<Any>` emitting `?` placeholders that its PostgreSQL driver did not translate; numbered `$n` placeholders fixed the gateway test. A separate native-quota gateway run exposed an empty provider ID in direct-route request logs. The logger now uses the selected attempt identity; the native-quota gateway test passed with that fix on PostgreSQL 17.9 and RedDB 1.48.3, including JSON and streaming requests.

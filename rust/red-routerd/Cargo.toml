@@ -47,6 +47,7 @@ aes-gcm = "0.10"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = "0.10"
+croner = "=5.0.2"
 scrypt = "0.11"
 bcrypt = "0.17"
 hex = "0.4"

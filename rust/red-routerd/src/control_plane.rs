@@ -3,6 +3,8 @@ pub use crate::policy::AccessScheduleConfig;
 #[path = "antigravity_bootstrap.rs"]
 mod antigravity_bootstrap;
 pub(crate) use antigravity_bootstrap::AgyRequestProject;
+#[path = "catalog_effort.rs"]
+pub(crate) mod catalog_effort;
 #[path = "combo_pools.rs"]
 mod combo_pools;
 #[path = "combo_protocols.rs"]
@@ -6156,9 +6158,16 @@ impl ControlPlane {
         stripped: bool,
         public: Option<&str>,
     ) -> Result<Option<Vec<crate::ModelTarget>>, &'static str> {
+        let images = matches!(
+            request_protocol,
+            ProviderProtocol::OpenAiImages | ProviderProtocol::OpenAiImageEdits
+        );
         let inferred;
         let (prefix, model) = match requested.split_once('/') {
             Some(parts) => parts,
+            None if images && crate::codex_images::registered_model(requested).is_some() => {
+                ("codex", requested)
+            }
             None => {
                 let Some(found) = self
                     .infer_bare_model_provider(tenant, requested, policy, stripped)
@@ -6169,6 +6178,17 @@ impl ControlPlane {
                 inferred = found;
                 (inferred.0.as_str(), inferred.1.as_str())
             }
+        };
+        // imageRegistry's catalog-only "-image" spelling must be resolved
+        // before activation, connection exclusions and per-model quotas.
+        let codex_image = images && matches!(prefix, "codex" | "cx");
+        let (prefix, model) = if codex_image {
+            (
+                "codex",
+                crate::codex_images::registered_model(model).unwrap_or(model),
+            )
+        } else {
+            (prefix, model)
         };
         if !crate::valid_model_identifier(requested)
             || requested.trim() != requested
@@ -6247,7 +6267,7 @@ impl ControlPlane {
             .as_ref()
             .and_then(|entry| entry.limit.as_ref())
             .and_then(|limit| limit.context);
-        let bare_request = !requested.contains('/');
+        let bare_request = !codex_image && !requested.contains('/');
         let mut initialized = futures_util::stream::iter(accounts.into_iter().enumerate())
             .map(|(index, account)| async move {
                 let model = account_model(bare_request, &account, model);
@@ -6262,6 +6282,12 @@ impl ControlPlane {
                         | ProviderProtocol::Gemini),
                         account,
                     ) => combo_protocols::attempt_protocol(client, account)?,
+                    // Codex hosts generation and edits at its existing Responses URL.
+                    (
+                        image @ (ProviderProtocol::OpenAiImages
+                        | ProviderProtocol::OpenAiImageEdits),
+                        ProviderProtocol::OpenAiResponses,
+                    ) if account.record.provider == "codex" => image,
                     // Legacy imageRegistry: these providers serve images beside chat.
                     (ProviderProtocol::OpenAiImages, ProviderProtocol::OpenAi)
                         if crate::image_generation::serves_images(&account.record.provider) =>

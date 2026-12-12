@@ -415,11 +415,23 @@ pub(crate) async fn prune(
             "DELETE FROM redrouter_request_log WHERE created_at_unix_ms < $1 OR (created_at_unix_ms = $1 AND id < $2)",
         )
         .bind(timestamp)
-        .bind(id)
+        .bind(&id)
         .execute(pool)
         .await
         .map_err(|_| "cannot prune request log")?
         .rows_affected();
+        if pool.connect_options().database_url.scheme() != "sqlite" {
+            sqlx::query("DELETE FROM redrouter_log_export_receipts WHERE logged_ms < $1 OR (logged_ms = $1 AND log_id < $2)")
+                .bind(timestamp).bind(id).execute(pool).await
+                .map_err(|_| "cannot prune log export receipts")?;
+        }
+    }
+    if pool.connect_options().database_url.scheme() != "sqlite" {
+        sqlx::query("DELETE FROM redrouter_log_export_receipts WHERE logged_ms < $1")
+            .bind(cutoff)
+            .execute(pool)
+            .await
+            .map_err(|_| "cannot prune log export receipts")?;
     }
     Ok(deleted)
 }
@@ -489,12 +501,23 @@ pub(crate) async fn prune_remote(
         deleted += database
             .remote_query(
                 "DELETE FROM redrouter_request_log WHERE created_at_unix_ms < $1 OR (created_at_unix_ms = $1 AND id < $2)",
-                &[Value::Int(timestamp), Value::Text(id)],
+                &[Value::Int(timestamp), Value::Text(id.clone())],
             )
             .await
             .map_err(|_| "cannot prune request log")?
             .affected;
+        database.remote_query(
+            "DELETE FROM redrouter_log_export_receipts WHERE logged_ms < $1 OR (logged_ms = $1 AND log_id < $2)",
+            &[Value::Int(timestamp), Value::Text(id)],
+        ).await.map_err(|_| "cannot prune log export receipts")?;
     }
+    database
+        .remote_query(
+            "DELETE FROM redrouter_log_export_receipts WHERE logged_ms < $1",
+            &[Value::Int(cutoff)],
+        )
+        .await
+        .map_err(|_| "cannot prune log export receipts")?;
     Ok(deleted)
 }
 
