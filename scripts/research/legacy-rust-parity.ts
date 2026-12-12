@@ -166,16 +166,27 @@ const mcpManagementFiles = [
   "rust/red-routerd/src/mcp_catalog.rs",
   "rust/red-routerd/src/mcp_catalog_ops.rs",
   "rust/red-routerd/src/mcp_catalog_skills.rs",
+  "rust/red-routerd/src/mcp_radar.rs",
+  "rust/red-routerd/src/mcp_local_corpus.rs",
 ];
+// Some entries in the management arrays refer to a Tool constant in another
+// module. Resolve its module-local string constants as well as literal names.
+function managementToolNames(file: string) {
+  const body = readFileSync(file, "utf8");
+  const constants = new Map(
+    [...body.matchAll(/\bconst (\w+): &str = "([^"]+)";/g)].map((m) => [m[1], m[2]] as const)
+  );
+  return [...body.matchAll(/\bTool \{\s*name:\s*(?:"([^"]+)"|(\w+)),/g)].map((m) => {
+    const name = m[1] ?? constants.get(m[2]);
+    if (!name) throw new Error("Unresolved management tool name in " + file);
+    return name;
+  });
+}
 const mcpServer = readFileSync(mcpManagementFiles[0], "utf8");
 const refusedStart = mcpServer.indexOf("const UNPORTED_TOOLS:");
 const refusedEnd = mcpServer.indexOf("];", refusedStart);
 const mcp = {
-  managementTools: mcpManagementFiles.flatMap((file) =>
-    [...readFileSync(file, "utf8").matchAll(/\bTool \{\s*name: "([^"]+)"/g)].map(
-      (match) => match[1]
-    )
-  ),
+  managementTools: mcpManagementFiles.flatMap(managementToolNames),
   keyScopedTools: [
     ...readFileSync("rust/red-routerd/src/mcp_key_server.rs", "utf8").matchAll(
       /\bTool \{\s*name: "([^"]+)"/g
@@ -185,6 +196,17 @@ const mcp = {
     ...mcpServer.slice(refusedStart, refusedEnd).matchAll(/\("([^"]+)",/g),
   ].map((match) => match[1]),
 };
+const registeredTools = mcpManagementFiles.reduce((sum, file) => {
+  const count = readFileSync(file, "utf8").match(/\bstatic TOOLS: \[Tool; (\d+)\]/);
+  return sum + Number(count?.[1] ?? 0);
+}, 0);
+if (
+  registeredTools !== mcp.managementTools.length ||
+  new Set(mcp.managementTools).size !== registeredTools ||
+  mcp.managementTools.some((name) => mcp.explicitlyRefusedLegacyTools.includes(name))
+) {
+  throw new Error("Management inventory disagrees with the Rust tool arrays or refusals");
+}
 const counts = {
   areas: sections.length,
   navigationGroups: sections.reduce((count, section) => count + section.entries.length, 0),

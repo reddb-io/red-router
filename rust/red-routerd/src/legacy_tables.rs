@@ -194,7 +194,8 @@ const INVENTORY: &[(&str, TableClass)] = &[
     ("inspector_custom_hosts", Refused("inspector hosts")),
     ("playground_presets", Refused("playground presets")),
     ("log_export_destinations", Handled),
-    ("radar_local_model_state", Refused("Radar local model overrides")),
+    ("radar_local_model_state", Handled),
+    ("radar_settings", Handled),
     ("leaderboard", Refused("gamification")),
     ("user_levels", Refused("gamification")),
     ("badge_definitions", Refused("gamification")),
@@ -216,13 +217,6 @@ const INVENTORY: &[(&str, TableClass)] = &[
         Seeded {
             feature: "prompt compression",
             seed: "(id = 'default-caveman' AND name = 'Standard Savings' AND description = 'Default lossless dedup and whitespace compression' AND pipeline = '[{\"engine\":\"session-dedup\"},{\"engine\":\"lite\"}]' AND language_packs = '[\"en\"]' AND output_mode = 0 AND output_mode_intensity = 'full' AND is_default = 1) OR (id = 'default-caveman' AND name = 'Standard Savings' AND description = 'Default RTK + Caveman compression pipeline' AND pipeline = '[{\"engine\":\"rtk\",\"intensity\":\"standard\"},{\"engine\":\"caveman\",\"intensity\":\"full\"}]' AND language_packs = '[\"en\"]' AND output_mode = 0 AND output_mode_intensity = 'full' AND is_default = 1)",
-        },
-    ),
-    (
-        "radar_settings",
-        Seeded {
-            feature: "Radar",
-            seed: "COALESCE(opt_in, 0) = 0 AND supporter_key_encrypted IS NULL",
         },
     ),
     (
@@ -379,10 +373,7 @@ const NAMESPACES: &[(&str, NamespaceClass)] = &[
         "remoteRouterCatalog",
         NamespaceClass::Dropped("remote router catalog cache"),
     ),
-    (
-        "ccDiscoveryMetrics",
-        NamespaceClass::Dropped("Claude Code discovery metrics"),
-    ),
+    ("ccDiscoveryMetrics", NamespaceClass::Handled),
     (
         "walMaintenance",
         NamespaceClass::Dropped("legacy WAL maintenance bookkeeping"),

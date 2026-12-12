@@ -1181,6 +1181,8 @@ impl Database {
                     .await?;
                 db.remote_schema_query(global_settings_storage::CREATE)
                     .await?;
+                db.remote_schema_query(crate::control_plane::cc_discovery::CREATE)
+                    .await?;
                 db.remote_schema_query(pricing_storage::CREATE).await?;
                 db.remote_schema_query(pricing_storage::CREATE_SYNC).await?;
                 db.remote_schema_query(CREATE_TENANTS).await?;
@@ -1374,6 +1376,7 @@ impl Database {
                     client_key_limits_storage::CREATE,
                     banned_signals_storage::CREATE,
                     global_settings_storage::CREATE,
+                    crate::control_plane::cc_discovery::CREATE,
                     pricing_storage::CREATE,
                     pricing_storage::CREATE_SYNC,
                     CREATE_TENANTS,

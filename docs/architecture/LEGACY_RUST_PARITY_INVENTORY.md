@@ -20,12 +20,12 @@ The prioritized behavioral backlog is [LEGACY_RUST_PARITY_BACKLOG.md](LEGACY_RUS
   "partialSpaRoutes": 61,
   "externalLinks": 2,
   "oldApiRouteFiles": 803,
-  "rustRegisteredPaths": 326,
-  "samePathCandidates": 156,
+  "rustRegisteredPaths": 345,
+  "samePathCandidates": 175,
   "v1RemapCandidates": 42,
-  "mcpManagementTools": 62,
+  "mcpManagementTools": 66,
   "mcpKeyScopedTools": 10,
-  "mcpExplicitlyRefusedLegacyTools": 34
+  "mcpExplicitlyRefusedLegacyTools": 30
 }
 ```
 
@@ -153,7 +153,7 @@ Exact normalized path matches and mechanical `/api/v1` → `/v1` candidates do n
 | access | 1 | 1 | 0 |
 | acp | 1 | 1 | 0 |
 | admin | 2 | 0 | 0 |
-| agent-skills | 5 | 0 | 0 |
+| agent-skills | 5 | 4 | 0 |
 | analytics | 3 | 1 | 0 |
 | assess | 1 | 0 | 0 |
 | auth | 15 | 6 | 0 |
@@ -219,10 +219,10 @@ Exact normalized path matches and mechanical `/api/v1` → `/v1` candidates do n
 | provider-models | 1 | 0 | 0 |
 | provider-nodes | 3 | 0 | 0 |
 | provider-stats | 1 | 0 | 0 |
-| providers | 59 | 12 | 0 |
+| providers | 59 | 14 | 0 |
 | proxy-fallback | 1 | 0 | 0 |
 | quota | 11 | 11 | 0 |
-| radar | 11 | 0 | 0 |
+| radar | 11 | 11 | 0 |
 | rate-limit | 1 | 0 | 0 |
 | rate-limits | 1 | 0 | 0 |
 | relay | 2 | 2 | 0 |
@@ -233,7 +233,7 @@ Exact normalized path matches and mechanical `/api/v1` → `/v1` candidates do n
 | services | 58 | 0 | 0 |
 | session-pools | 2 | 0 | 0 |
 | sessions | 1 | 0 | 0 |
-| settings | 91 | 6 | 0 |
+| settings | 91 | 8 | 0 |
 | setup | 1 | 0 | 0 |
 | shutdown | 1 | 0 | 0 |
 | skills | 11 | 5 | 0 |

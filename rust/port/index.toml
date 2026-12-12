@@ -68,6 +68,10 @@ ts = "open-sse/config/providerFieldStrips.ts"
 status = "in_progress"
 
 [[module]]
+ts = "open-sse/executors/base.ts"
+status = "in_progress"
+
+[[module]]
 ts = "open-sse/executors/base/reasoningEffort.ts"
 status = "in_progress"
 
@@ -141,7 +145,23 @@ poolReselectKeyOf = "-"
 proxyKeyOf = "-"
 
 [[module]]
+ts = "open-sse/handlers/chatCore/ccDiscoveryAliasStrip.ts"
+status = "in_progress"
+
+[[module]]
+ts = "open-sse/handlers/chatCore/providerExecutionPipeline.ts"
+status = "in_progress"
+
+[[module]]
 ts = "open-sse/handlers/imageGeneration.ts"
+status = "in_progress"
+
+[[module]]
+ts = "open-sse/handlers/responseSanitizer.ts"
+status = "in_progress"
+
+[[module]]
+ts = "open-sse/handlers/responseTranslator.ts"
 status = "in_progress"
 
 [[module]]
@@ -275,6 +295,14 @@ normalizeClaudeAdaptiveThinking = "red_routerd::claude_adaptive_thinking::normal
 normalizeClaudeDisabledThinkingEffort = "red_routerd::claude_adaptive_thinking::normalize_claude_disabled_thinking_effort"
 
 [[module]]
+ts = "open-sse/services/claudeCodeCCH.ts"
+status = "in_progress"
+
+[[module]]
+ts = "open-sse/services/combo/fusionPanel.ts"
+status = "in_progress"
+
+[[module]]
 ts = "open-sse/services/dailyQuotaReset.ts"
 status = "ported"
 rust = "daily_quota_reset.rs"
@@ -302,6 +330,10 @@ nextDailyResetAtMs = "red_routerd::daily_quota_reset::next_daily_reset_at_ms"
 nodeDailyResetConfigured = "red_routerd::daily_quota_reset::node_daily_reset_configured"
 parseTpdLimitFromText = "red_routerd::daily_quota_reset::parse_tpd_limit_from_text"
 resolveTpdCooldownMs = "red_routerd::daily_quota_reset::resolve_tpd_cooldown_ms"
+
+[[module]]
+ts = "open-sse/services/fusion.ts"
+status = "in_progress"
 
 [[module]]
 ts = "open-sse/services/learnedReasoningEffortCaps.ts"
@@ -373,6 +405,10 @@ getModelEndpointDecision = "red_routerd::model_endpoint_policy::model_endpoint_d
 isChatSelectableModel = "red_routerd::model_endpoint_policy::is_chat_selectable_model"
 isOpenRouterDecisionFamilyModelId = "red_routerd::model_endpoint_policy::is_openrouter_decision_family_model_id"
 isOpenRouterSystemOneModelId = "red_routerd::model_endpoint_policy::is_openrouter_system_one_model_id"
+
+[[module]]
+ts = "open-sse/services/pipeline.ts"
+status = "in_progress"
 
 [[module]]
 ts = "open-sse/services/rateLimitManager/requestCap.ts"
@@ -499,6 +535,10 @@ filterToOpenAIFormat = "red_routerd::openai_content::filter_to_openai_format"
 
 [[module]]
 ts = "open-sse/translator/paramSupport.ts"
+status = "in_progress"
+
+[[module]]
+ts = "open-sse/translator/response/claude-to-openai.ts"
 status = "in_progress"
 
 [[module]]
@@ -699,6 +739,10 @@ isSkippedEffortProvider = "red_routerd::control_plane::catalog_effort::Listing::
 shouldExposeSyncedEffortVariants = "red_routerd::control_plane::catalog_effort::Listing::finish"
 
 [[module]]
+ts = "open-sse/utils/textualToolCall.ts"
+status = "in_progress"
+
+[[module]]
 ts = "open-sse/utils/thinkingBudget.ts"
 status = "in_progress"
 
@@ -741,6 +785,74 @@ normalizeBaseUrl = "red_routerd::url_sanitize::normalize_base_url"
 stripTrailingSlashes = "red_routerd::url_sanitize::strip_trailing_slashes"
 
 [[module]]
+ts = "src/app/api/agent-skills/[id]/raw/route.ts"
+status = "ported"
+rust = "mcp_agent_api.rs"
+module = "red_routerd::control_plane::mcp_server::catalog::skills::agent_api"
+ported_at = "2026-12-12T18:03:23Z"
+ts_base = "53a0a34e066b545441d31988357674b9a0c0adfb"
+notes = "Axum serves the authenticated route per request. Next dynamic is framework metadata. Covered by mcp_agent_catalog_http_uses_bundled_skills against packaged documents."
+
+[module.ts_blobs]
+"src/app/api/agent-skills/[id]/raw/route.ts" = "57822203b08dfcd0f1f7b5e524b52b8aba81bf20"
+
+[module.symbols]
+GET = "red_routerd::control_plane::mcp_server::catalog::skills::agent_api::agent_skill_raw"
+dynamic = "-"
+
+[[module]]
+ts = "src/app/api/agent-skills/[id]/route.ts"
+status = "ported"
+rust = "mcp_agent_api.rs"
+module = "red_routerd::control_plane::mcp_server::catalog::skills::agent_api"
+ported_at = "2026-12-12T18:02:35Z"
+ts_base = "53a0a34e066b545441d31988357674b9a0c0adfb"
+notes = "Axum serves the authenticated route per request. Next dynamic is framework metadata. Covered by mcp_agent_catalog_http_uses_bundled_skills against packaged documents."
+
+[module.ts_blobs]
+"src/app/api/agent-skills/[id]/route.ts" = "909649671a209b0f661c286cc5ac91cf8693c324"
+
+[module.symbols]
+GET = "red_routerd::control_plane::mcp_server::catalog::skills::agent_api::agent_skill"
+dynamic = "-"
+
+[[module]]
+ts = "src/app/api/agent-skills/coverage/route.ts"
+status = "ported"
+rust = "mcp_agent_api.rs"
+module = "red_routerd::control_plane::mcp_server::catalog::skills::agent_api"
+ported_at = "2026-12-12T18:04:20Z"
+ts_base = "53a0a34e066b545441d31988357674b9a0c0adfb"
+notes = "Axum serves the authenticated route per request. Next dynamic is framework metadata. Covered by mcp_agent_catalog_http_uses_bundled_skills against packaged documents."
+
+[module.ts_blobs]
+"src/app/api/agent-skills/coverage/route.ts" = "490aa98e0cb49cb73d7739f5f98b6a1b64554f09"
+
+[module.symbols]
+GET = "red_routerd::control_plane::mcp_server::catalog::skills::agent_api::agent_skills_coverage"
+dynamic = "-"
+
+[[module]]
+ts = "src/app/api/agent-skills/route.ts"
+status = "ported"
+rust = "mcp_agent_api.rs"
+module = "red_routerd::control_plane::mcp_server::catalog::skills::agent_api"
+ported_at = "2026-12-12T18:01:56Z"
+ts_base = "53a0a34e066b545441d31988357674b9a0c0adfb"
+notes = "Axum serves the authenticated route per request. Next dynamic is framework metadata. Covered by mcp_agent_catalog_http_uses_bundled_skills against packaged documents."
+
+[module.ts_blobs]
+"src/app/api/agent-skills/route.ts" = "4652f2cf3d322292e7c29e60a0a76cfafca258d7"
+
+[module.symbols]
+GET = "red_routerd::control_plane::mcp_server::catalog::skills::agent_api::agent_skills"
+dynamic = "-"
+
+[[module]]
+ts = "src/app/api/providers/[id]/cc-alias/route.ts"
+status = "in_progress"
+
+[[module]]
 ts = "src/app/api/providers/[id]/param-filters/route.ts"
 status = "in_progress"
 
@@ -767,7 +879,27 @@ ts = "src/app/api/radar/catalog/route.ts"
 status = "in_progress"
 
 [[module]]
+ts = "src/app/api/radar/intel/route.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/app/api/radar/intel/sync/route.ts"
+status = "in_progress"
+
+[[module]]
 ts = "src/app/api/radar/local-model-state/route.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/app/api/radar/offers/route.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/app/api/radar/offers/sync/route.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/app/api/radar/referrals/route.ts"
 status = "in_progress"
 
 [[module]]
@@ -779,6 +911,10 @@ ts = "src/app/api/radar/status/route.ts"
 status = "in_progress"
 
 [[module]]
+ts = "src/app/api/radar/sync-all/route.ts"
+status = "in_progress"
+
+[[module]]
 ts = "src/app/api/radar/sync/route.ts"
 status = "in_progress"
 
@@ -787,7 +923,26 @@ ts = "src/app/api/radar/syncRequest.ts"
 status = "in_progress"
 
 [[module]]
+ts = "src/app/api/settings/cc-discovery-metrics/route.ts"
+status = "ported"
+rust = "cc_discovery.rs"
+module = "red_routerd::control_plane::cc_discovery"
+ported_at = "2026-12-12T18:08:52Z"
+ts_base = "53a0a34e066b545441d31988357674b9a0c0adfb"
+notes = "Backed by native shared storage. See tests/cases/cc_discovery.rs for HTTP and replica checks."
+
+[module.ts_blobs]
+"src/app/api/settings/cc-discovery-metrics/route.ts" = "c044b8d98833603ac970de86b460dd38b79f5f98"
+
+[module.symbols]
+GET = "red_routerd::control_plane::cc_discovery::get_metrics"
+
+[[module]]
 ts = "src/app/api/settings/feature-flags/route.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/app/api/v1/models/catalog.ts"
 status = "in_progress"
 
 [[module]]
@@ -991,6 +1146,26 @@ ts = "src/lib/db/ccDiscoveryAliases.ts"
 status = "in_progress"
 
 [[module]]
+ts = "src/lib/db/ccDiscoveryMetrics.ts"
+status = "ported"
+rust = "cc_discovery.rs"
+module = "red_routerd::control_plane::cc_discovery"
+ported_at = "2026-12-12T18:13:01Z"
+ts_base = "53a0a34e066b545441d31988357674b9a0c0adfb"
+tests = ["tests/unit/cc-discovery-metrics.test.ts"]
+notes = "CcDiscoveryMetrics is the serialized response of get_metrics. Its private Metrics struct is not exported. The optional model argument selects alias count or discovery hits. Native totals are derived from per-model increments. Imported totals stay independent. Covered by the database and HTTP tests in tests/cases/cc_discovery.rs."
+
+[module.ts_blobs]
+"src/lib/db/ccDiscoveryMetrics.ts" = "c690c11f81f45589717dbb8169ba123203ccd82b"
+"tests/unit/cc-discovery-metrics.test.ts" = "5d39e0a1cd4184e6fa95d3e71e0ee46de874bf63"
+
+[module.symbols]
+CcDiscoveryMetrics = "-"
+getCcDiscoveryMetrics = "red_routerd::control_plane::cc_discovery::get_metrics"
+incrementCcAliasRequestCount = "red_routerd::control_plane::ControlPlane::count_cc_discovery"
+incrementCcDiscoveryHitCount = "red_routerd::control_plane::ControlPlane::count_cc_discovery"
+
+[[module]]
 ts = "src/lib/db/featureFlags.ts"
 status = "in_progress"
 
@@ -1122,7 +1297,23 @@ ts = "src/lib/radar/index.ts"
 status = "in_progress"
 
 [[module]]
+ts = "src/lib/radar/intelFeedSchema.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/lib/radar/intelSync.ts"
+status = "in_progress"
+
+[[module]]
 ts = "src/lib/radar/links.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/lib/radar/offersFeedSchema.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/lib/radar/offersSync.ts"
 status = "in_progress"
 
 [[module]]
@@ -1141,6 +1332,14 @@ notes = "Ed25519 SPKI pin and PEM / base64 DER override. One active default key 
 PINNED_FEED_PUBLIC_KEYS = "red_routerd::control_plane::mcp_server::radar::feed::public_key"
 getFeedPublicKeys = "red_routerd::control_plane::mcp_server::radar::feed::configured_key"
 toPublicKey = "red_routerd::control_plane::mcp_server::radar::feed::public_key"
+
+[[module]]
+ts = "src/lib/radar/referralsFeedSchema.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/lib/radar/referralsSync.ts"
+status = "in_progress"
 
 [[module]]
 ts = "src/lib/radar/scheduler.ts"

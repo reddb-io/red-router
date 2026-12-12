@@ -66,13 +66,21 @@ use tokio::sync::watch;
 
 #[path = "mcp_catalog.rs"]
 mod catalog;
+#[path = "mcp_local_corpus.rs"]
+mod corpus;
+pub use catalog::{agent_skill, agent_skill_raw, agent_skills, agent_skills_coverage};
 #[path = "mcp_radar.rs"]
 mod radar;
+pub(crate) use radar::local::imported_row as imported_radar_row;
 pub use radar::local::{
     delete_radar_local_state, radar_local_state, radar_status, update_radar_local_state,
 };
 pub(crate) use radar::CREATE_RADAR;
-pub use radar::{radar_catalog, radar_settings, sync_radar, update_radar_settings};
+pub(crate) use radar::{encrypt_radar_supporter_key, valid_radar_supporter_key};
+pub use radar::{
+    radar_catalog, radar_intel, radar_offers, radar_referrals, radar_settings, sync_radar,
+    sync_radar_all, sync_radar_intel, sync_radar_offers, update_radar_settings,
+};
 
 /// Start the clock the health tool's `uptime` reads (legacy
 /// `process.uptime()`); the daemon calls it once at startup.
@@ -168,11 +176,9 @@ const RTK: &str = "RTK raw-output retention is not ported, so there are no sampl
 const NOTION: &str = "the Notion integration is not ported (no native Notion credentials)";
 const OBSIDIAN: &str =
     "the Obsidian integration is not ported (no native Obsidian vault or sync settings)";
-const CORPUS: &str = "the local corpus is not ported (no native corpus directory settings)";
-/// The legacy tools not served, refused by name with the reason: the
-/// RTK raw-output sample mining and the Notion, Obsidian and local corpus
-/// context sources (whose settings the cutover refuses).
-const UNPORTED_TOOLS: [(&str, &str); 33] = [
+/// RTK sample mining plus the Notion and Obsidian integrations require
+/// settings or retained data that the cutover explicitly refuses.
+const UNPORTED_TOOLS: [(&str, &str); 30] = [
     ("omniroute_rtk_discover", RTK),
     ("omniroute_rtk_learn", RTK),
     ("notion_append_blocks", NOTION),
@@ -203,9 +209,6 @@ const UNPORTED_TOOLS: [(&str, &str); 33] = [
     ("obsidian_sync_status", OBSIDIAN),
     ("obsidian_sync_trigger", OBSIDIAN),
     ("obsidian_write_note", OBSIDIAN),
-    ("local_corpus_read", CORPUS),
-    ("local_corpus_search", CORPUS),
-    ("local_corpus_status", CORPUS),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1574,6 +1577,9 @@ async fn execute(name: &str, context: &ToolContext, args: &Args) -> Outcome {
         "omniroute_web_fetch" => web_fetch(context, args).await,
         "omniroute_sync_pricing" => sync_pricing(context, args).await,
         radar::NAME => radar::get_mcp_radar_catalog(context, args).await,
+        "local_corpus_status" | "local_corpus_search" | "local_corpus_read" => {
+            corpus::execute(name, context, args).await
+        }
         "omniroute_cache_stats" => cache_stats(context).await,
         "omniroute_cache_flush" => cache_flush(context, args).await,
         "omniroute_memory_search" => memory_search(context, args).await,
@@ -2365,7 +2371,10 @@ fn valid_query(args: &Args) -> bool {
         .is_some_and(|query| (1..=500).contains(&query.encode_utf16().count()))
 }
 
-static TOOLS: [Tool; 17] = [
+static TOOLS: [Tool; 20] = [
+    corpus::STATUS,
+    corpus::SEARCH,
+    corpus::READ,
     radar::RADAR_CATALOG_TOOL,
     Tool {
         name: "omniroute_ccr_store",

@@ -13,6 +13,10 @@ An instance administrator can enable `RADAR_ENABLED` and use the following route
 | `/api/radar/status` | GET | Read local cache metadata without triggering network activity |
 | `/api/radar/catalog` | GET | Return the bundled baseline or the verified feed merged with that baseline |
 | `/api/radar/local-model-state` | GET, PATCH, PUT, DELETE | List changes, edit a name or enabled bit, hide or restore, clear editable fields |
+| `/api/radar/referrals` | GET | Read the last verified referral lists |
+| `/api/radar/offers`, `/api/radar/intel` | GET | Read the corresponding verified cache and metadata |
+| `/api/radar/offers/sync`, `/api/radar/intel/sync` | POST | Refresh one auxiliary channel |
+| `/api/radar/sync-all` | POST | Refresh the catalog, referrals, offers and intel independently |
 
 The daemon checks freshness at startup and hourly. A missing, invalid or day-old cache is eligible for download only with explicit opt-in and the feature enabled. The source is `RADAR_FEED_URL` with `/v1/catalog/latest` appended. The default is the legacy service. The downloader restricts network destinations and redirects. For offline tests, use a literal loopback address on an instance that permits private upstreams.
 
@@ -20,7 +24,21 @@ The verifier checks the original bytes against the pinned Ed25519 public key or 
 
 Local state is separate from the signed payload. PATCH accepts `provider`, `modelId` and at least one of `displayName` or `enabled`. Omitted fields survive. Null clears an individual field. PUT applies `tombstoned` independently. DELETE takes the two identity fields as query parameters and retains any tombstone. Changes apply during a verified merge, including to baseline-only entries. As in the TypeScript catalog accessor, the no-cache fallback returns the untouched baseline. An explicit feed disable always wins over a local enable. No local model state is sent upstream.
 
-This covers the catalog feed. Independent referrals, offers and intel feeds remain unavailable in status. Existing legacy caches are intentionally discarded by offline import. A cutover containing legacy Radar operator settings or overrides still requires separate migration work.
+### Offline transfer of Radar settings
+
+Stop both servers and back up the source before cutover. The SQLite `migrate-legacy --offline-confirmed` workflow includes Radar. For a separate transfer, use `red-routerd import-legacy-radar --offline-confirmed` on an empty Radar destination. The daemon reads the following environment variables.
+
+| Name | Value |
+| --- | --- |
+| `RED_ROUTER_PRODUCT_DB_PATH` | Path to the old SQLite file, opened read-only |
+| `RED_ROUTER_DB_BACKEND` | `sqlite`, `postgres` or `reddb-remote` |
+| `RED_ROUTER_DATABASE_URL` | URL for a distinct destination, using an absolute file URL for SQLite |
+| `STORAGE_ENCRYPTION_KEY` | Destination storage key |
+| `RED_ROUTER_LEGACY_STORAGE_ENCRYPTION_KEY` | Source storage key if it differs, for the separate transfer only |
+
+The importer reads opt-in, supporter key, overrides and hidden models in one snapshot. It validates identities and timestamps, rejects duplicate normalized identities and re-encrypts the credential using the destination key. A default opt-out seed with no key needs no settings record. A populated Radar destination rejects nonempty imports. The report contains only flags and counts. A rejected import writes no Radar records.
+
+Feed caches are deliberately omitted. After restart, check `GET /api/radar/settings`, `GET /api/radar/local-model-state` and `GET /api/radar/status`. A refresh still requires opt-in and the enabled feature. Inspect each channel after `POST /api/radar/sync-all` because a failure on one channel does not establish the result of another.
 
 ## Model configuration
 

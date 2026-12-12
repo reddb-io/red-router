@@ -298,6 +298,7 @@ impl CustomSystemPrompt {
 /// The validated settings a control plane serves from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Snapshot {
+    pub(crate) catalog_visibility: crate::catalog_visibility::Visibility,
     pub(crate) param_filters: crate::control_plane::param_filters::Filters,
     custom_system_prompt: CustomSystemPrompt,
     max_body_size_mb: Option<u64>,
@@ -755,6 +756,11 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
         FEATURE_FLAGS | CC_DISCOVERY_ALIASES => {
             crate::control_plane::feature_flags::validate_map(value, key == CC_DISCOVERY_ALIASES)
         }
+        crate::catalog_visibility::BLOCKED => crate::catalog_visibility::validate_blocked(value),
+        crate::catalog_visibility::HIDE_AUTO | crate::catalog_visibility::HIDE_PAID => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid catalog visibility switch"),
         HIDE_NO_THINK_VARIANTS => value
             .is_boolean()
             .then_some(value)
@@ -1005,6 +1011,17 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             FEATURE_FLAGS => {
                 snapshot.feature_flags =
                     serde_json::from_value(value).map_err(|_| "invalid feature flag overrides")?;
+            }
+            crate::catalog_visibility::BLOCKED => {
+                snapshot.catalog_visibility.blocked = std::sync::Arc::new(
+                    serde_json::from_value(value).map_err(|_| "invalid blocked providers")?,
+                );
+            }
+            crate::catalog_visibility::HIDE_PAID => {
+                snapshot.catalog_visibility.hide_paid = value == true
+            }
+            crate::catalog_visibility::HIDE_AUTO => {
+                snapshot.catalog_visibility.hide_auto = value == true
             }
             HIDE_NO_THINK_VARIANTS => {
                 snapshot.hide_no_think_variants = value == Value::Bool(true);

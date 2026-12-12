@@ -454,12 +454,9 @@ fn should_expose_synced_effort_variants(model: &ListedModel) -> bool {
         && model.r#type == "chat"
         && !is_skipped_effort_provider(&model.owned_by)
         && !model.id.starts_with("no-think/")
-        && !simple_suffix(&model.id).is_some_and(|(_, tier)| {
-            matches!(
-                tier,
-                "none" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra"
-            )
-        })
+        && !super::catalog_aliases::effort_suffix(&model.id)
+        && !simple_suffix(&model.id)
+            .is_some_and(|(_, tier)| matches!(tier, "none" | "max" | "ultra"))
         && crate::catalog_capabilities::catalog_model_role(model).chat
 }
 
@@ -749,6 +746,16 @@ mod tests {
         let mut row = crate::listed_direct_model(id.to_owned(), metadata, 0);
         row.capabilities = Capabilities::new(BTreeMap::new(), levels);
         row
+    }
+
+    #[test]
+    fn catalog_effort_never_stacks_mixed_case_synced_tiers() {
+        for suffix in ["HIGH", "xHigh", "Medium", "Low"] {
+            let id = format!("claude/claude-opus-4-6-{suffix}");
+            let mut rows = vec![listed(&id, Some(vec!["low".to_owned()]))];
+            append_synced_effort_variants(&mut rows, |_, _, _| true);
+            assert_eq!(rows.len(), 1, "{id}");
+        }
     }
 
     #[test]

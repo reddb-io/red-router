@@ -20,8 +20,8 @@
 //!   path settles on the terminal usage frame.
 //! - A whole answer keeps `reasoning_content`, the cached token count and the
 //!   thought signatures of its tool calls; the legacy collector drops them.
-//! - The persisted Antigravity identity is the connection id. Rust doesn't
-//!   retain the legacy email or accountId in the session metadata.
+//! - Account session ids prefer the account email, then the encrypted
+//!   imported identity digest, then the connection id.
 use crate::{
     accounting::ChatUsage,
     control_plane::ControlPlane,
@@ -450,15 +450,44 @@ fn end_with_user(contents: &mut Vec<Value>) {
     contents.push(json!({"role": "user", "parts": parts}));
 }
 
-/// Legacy `antigravityIdentity.ts`: signed 64-bit FNV-1a over UTF-8. Use
-/// only the selected connection's persisted id (tenant-bound on import),
-/// never a project, bearer token, user-supplied Chat field or model alias.
+/// Legacy antigravityIdentity.ts: signed 64-bit FNV-1a over UTF-8. Keys come
+/// from the selected account, never the project, token or a Chat field.
 #[derive(Clone, Copy)]
 pub(crate) struct AccountSession(i64);
 
 impl AccountSession {
-    pub(crate) fn derive(connection_id: Option<&str>) -> Option<Self> {
-        let key = connection_id.map(str::trim).filter(|key| !key.is_empty())?;
+    /// No additional raw identity has to leave the encrypted legacy record.
+    pub(crate) fn imported_key(
+        data: &serde_json::Map<String, Value>,
+    ) -> Result<Option<i64>, &'static str> {
+        let mut key = None;
+        for field in ["email", "accountId"] {
+            let Some(value) = data.get(field).filter(|v| !v.is_null()) else {
+                continue;
+            };
+            let id = value
+                .as_str()
+                .ok_or("invalid legacy Antigravity account identity")?;
+            if key.is_none() {
+                key = Self::derive(Some(id)).map(|session| session.0);
+            }
+        }
+        Ok(key)
+    }
+
+    pub(crate) fn resolve(
+        provider: &str,
+        email: Option<&str>,
+        imported: Option<i64>,
+    ) -> Option<Self> {
+        if !matches!(provider, "agy" | "antigravity") {
+            return None;
+        }
+        Self::derive(email).or_else(|| imported.map(Self))
+    }
+
+    pub(crate) fn derive(account_key: Option<&str>) -> Option<Self> {
+        let key = account_key.map(str::trim).filter(|key| !key.is_empty())?;
         let mut hash = -3_750_763_034_362_895_579_i64;
         for byte in key.bytes() {
             hash = (hash ^ i64::from(byte)).wrapping_mul(1_099_511_628_211);
@@ -1177,6 +1206,28 @@ mod tests {
             translate("☁️-ação", "one")["request"]["sessionId"],
             "2416760639598784949"
         );
+    }
+
+    #[test]
+    fn antigravity_sessions_follow_account_precedence_without_persisting_raw_identity() {
+        let data = json!({"email":" agy-demo ", "accountId":"conn_123", "projectId":"other"});
+        let fallback = AccountSession::imported_key(data.as_object().unwrap()).unwrap();
+        assert_eq!(fallback, Some(4_921_014_264_364_415_268));
+        let primary = AccountSession::resolve("agy", Some(" ☁️-ação "), fallback);
+        assert_eq!(session_id(primary).unwrap(), "2416760639598784949");
+        let nested = AccountSession::resolve("antigravity", Some(" "), fallback);
+        assert_eq!(session_id(nested).unwrap(), "4921014264364415268");
+        assert!(AccountSession::resolve("gemini", Some("agy-demo"), fallback).is_none());
+        let data = json!({"email":" ", "accountId":"conn_123"});
+        let fallback = AccountSession::imported_key(data.as_object().unwrap()).unwrap();
+        assert_eq!(fallback, Some(-5_764_421_864_206_458_320));
+        let missing = json!({"accessToken":"invalid", "projectId":"private"});
+        assert_eq!(
+            AccountSession::imported_key(missing.as_object().unwrap()).unwrap(),
+            None
+        );
+        let invalid = json!({"accountId":{"bad":"value"}});
+        assert!(AccountSession::imported_key(invalid.as_object().unwrap()).is_err());
     }
 
     #[test]

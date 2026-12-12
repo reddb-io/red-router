@@ -6,6 +6,31 @@ fn id() -> Key {
 }
 
 #[test]
+fn learned_capabilities_leave_signatures_completed_output_and_charges_alone() {
+    let signed = json!({"system":[{"type":"text","text":"x-anthropic-billing-header: fixture;"}]});
+    assert!(client_signed(
+        ProviderProtocol::Anthropic,
+        signed.to_string().as_bytes()
+    ));
+    let ordinary = json!({"messages":[{"role":"user","content":"How is x-anthropic-billing-header: processed?"}]});
+    assert!(!client_signed(
+        ProviderProtocol::OpenAiToAnthropic,
+        ordinary.to_string().as_bytes()
+    ));
+    for body in [
+        json!({"error":{"message":"please use high"},"choices":[{"message":{"content":"output"}}]}),
+        json!({"error":{"message":"please use high"},"response":{"usage":{"input_tokens":42}}}),
+        json!({"error":{"message":"please use high","tool_calls":[{"id":"once"}]}}),
+        json!({"error":{"message":"please use high"},"usageMetadata":{"totalTokenCount":10}}),
+    ] {
+        assert!(may_have_answered(body.to_string().as_bytes()));
+    }
+    assert!(!may_have_answered(
+        br#"{"error":{"message":"please use high","param":"reasoning_effort"}}"#
+    ));
+}
+
+#[test]
 fn learned_capabilities_match_typescript_oracle() {
     let rows: Value =
         serde_json::from_str(include_str!("../learned_capabilities_oracle.json")).unwrap();

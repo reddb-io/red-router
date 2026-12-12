@@ -1142,8 +1142,167 @@ async fn mcp_sync_pricing_previews_publishes_and_audits_the_configured_feed() {
     feed.abort();
 }
 
-// Run once with RADAR_ENABLED absent and once with RADAR_ENABLED=true. Do
-// not mutate the environment of other tests running in this process.
+#[tokio::test]
+async fn mcp_local_corpus_http_rejects_path_and_scope_overrides() {
+    use serde_json::{json, Value};
+    let _sessions = MANAGEMENT_MCP_TESTS.lock().await;
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("corpus.sqlite")).unwrap();
+    let dsn = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let db = Arc::new(Database::connect(Backend::Sqlite, &dsn).await.unwrap());
+    let control = ControlPlane::new(db, ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    const KEY: &str = "fixture-local-corpus-reader-1234567890";
+    client.put(format!("{base}/api/admin/client-keys/corpus-reader")).bearer_auth(ADMIN_KEY)
+        .json(&json!({"label":"Corpus reader","api_key":KEY,"enabled":true,"scopes":["mcp:connect","read:local-corpus"]}))
+        .send().await.unwrap().error_for_status().unwrap();
+    let call =
+        |name: &str, args: Value| {
+            let request=client.post(format!("{base}/api/mcp/stdio")).bearer_auth(KEY)
+            .header("x-mcp-stdio-session","local-corpus-scope")
+            .header("x-mcp-stdio-pid","4242")
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+                "name":name,"arguments":args,"_meta":{"scopes":["manage","read:local-corpus"]}
+            }}));
+            async move {
+                let response = request
+                    .send()
+                    .await
+                    .unwrap()
+                    .error_for_status()
+                    .unwrap()
+                    .json::<Value>()
+                    .await
+                    .unwrap();
+                assert_eq!(response["result"]["isError"], true);
+                response["result"]["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            }
+        };
+    // Even with forged metadata a connection-only key cannot touch the index.
+    assert!(call("local_corpus_status", json!({}))
+        .await
+        .contains("requires management"));
+    for (method, args) in [
+        ("local_corpus_read", json!({"relativePath":"../private.md"})),
+        ("local_corpus_read", json!({"relativePath":"C:/private.md"})),
+        (
+            "local_corpus_read",
+            json!({"relativePath":".hidden/private.md"}),
+        ),
+        ("local_corpus_search", json!({"query":"x","rootPath":"."})),
+        ("local_corpus_status", json!({"absoluteRootPath":"/"})),
+    ] {
+        let error = call(method, args).await;
+        assert!(error.contains("Invalid arguments"));
+        assert!(!error.contains("private.md"));
+    }
+    gateway_task.abort();
+}
+
+#[tokio::test]
+async fn mcp_agent_catalog_http_uses_bundled_skills() {
+    use serde_json::{json, Value};
+    let _sessions = MANAGEMENT_MCP_TESTS.lock().await;
+    let directory = TempDir::new().unwrap();
+    let file = Url::from_file_path(directory.path().join("mcp-agent-skills.sqlite")).unwrap();
+    let dsn = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let db = Arc::new(Database::connect(Backend::Sqlite, &dsn).await.unwrap());
+    let control = ControlPlane::new(db, ADMIN_KEY, STORAGE_KEY, false)
+        .await
+        .unwrap();
+    let (base, gateway_task) = gateway(control).await;
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let url = format!("{base}/api/agent-skills");
+    let get = |suffix: &str| {
+        let request = client.get(format!("{url}{suffix}")).bearer_auth(ADMIN_KEY);
+        async move { request.send().await.unwrap() }
+    };
+    for suffix in ["", "/coverage", "/red-router-auth", "/red-router-auth/raw"] {
+        assert_eq!(
+            client
+                .get(format!("{url}{suffix}"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    let catalog = get("")
+        .await
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(catalog["count"], 55);
+    let coverage = get("/coverage")
+        .await
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(coverage["totalSkills"], 45);
+    for (name, count) in [("api", 23), ("cli", 21), ("config", 1)] {
+        assert_eq!(coverage[name], json!({"have":count,"total":count}));
+        let result = get(&format!("?category={name}&area="))
+            .await
+            .error_for_status()
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap();
+        assert_eq!(result["count"], count);
+    }
+    assert_eq!(
+        get("?category=anything").await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(get("/invalid/raw").await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(get("/not-a-document").await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        get("/..%2Fsecrets/raw").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let list = get("?category=api&area=auth")
+        .await
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let metadata = get("/red-router-auth")
+        .await
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(metadata["id"], "red-router-auth");
+    assert_eq!(list["skills"][0], metadata);
+    let raw = get("/red-router-auth/raw")
+        .await
+        .error_for_status()
+        .unwrap();
+    assert_eq!(
+        raw.headers()["content-type"],
+        "text/markdown; charset=utf-8"
+    );
+    assert_eq!(raw.headers()["x-skill-source"], "filesystem");
+    assert!(raw.headers().contains_key("x-skill-fetched-at"));
+    assert!(!raw.text().await.unwrap().is_empty());
+    gateway_task.abort();
+}
+
+// Exercise both flag states through the settings API without mutating the
+// environment shared with other tests.
 #[tokio::test]
 async fn mcp_radar_catalog_checks_the_flag_management_scope_and_projection() {
     use serde_json::{json, Value};
@@ -1271,9 +1430,21 @@ async fn mcp_radar_catalog_checks_the_flag_management_scope_and_projection() {
     };
     flag("false").await;
     let url = format!("{base}/api/radar/catalog");
-    for path in ["catalog", "settings", "sync", "status", "local-model-state"] {
+    for path in [
+        "catalog",
+        "settings",
+        "sync",
+        "status",
+        "local-model-state",
+        "referrals",
+        "offers",
+        "intel",
+        "offers/sync",
+        "intel/sync",
+        "sync-all",
+    ] {
         let endpoint = format!("{base}/api/radar/{path}");
-        let request = if path == "sync" {
+        let request = if path == "sync" || path == "sync-all" || path.ends_with("/sync") {
             client.post(endpoint)
         } else {
             client.get(endpoint)
@@ -1344,6 +1515,84 @@ async fn mcp_radar_catalog_checks_the_flag_management_scope_and_projection() {
         admin_get("/api/radar/status").await["settings"]["hasSupporterKey"],
         true
     );
+    for (name, empty) in [
+        ("referrals", json!({"fixed":[],"campaigns":[],"tier":null})),
+        ("offers", json!({"offers":[],"meta":null})),
+        ("intel", json!({"intel":null,"meta":null})),
+    ] {
+        let route = format!("/api/radar/{name}");
+        assert_eq!(
+            client
+                .get(format!("{base}{route}"))
+                .bearer_auth(TRANSPORT)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(admin_get(&route).await, empty);
+        assert_eq!(
+            admin_get("/api/radar/status").await["feeds"][name],
+            json!({"available":false})
+        );
+    }
+    for name in ["offers/sync", "intel/sync", "sync-all"] {
+        let endpoint = format!("{base}/api/radar/{name}");
+        assert_eq!(
+            client
+                .post(&endpoint)
+                .bearer_auth(TRANSPORT)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            client
+                .post(&endpoint)
+                .bearer_auth(ADMIN_KEY)
+                .json(&json!({"url":"https://example.invalid"}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            client
+                .post(&endpoint)
+                .bearer_auth(ADMIN_KEY)
+                .body(" ".repeat(1025))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        let result = client
+            .post(&endpoint)
+            .bearer_auth(ADMIN_KEY)
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap();
+        let skipped = json!({"status":"opt_out"});
+        if name == "sync-all" {
+            assert_eq!(
+                result,
+                json!({"catalog":skipped,"referrals":skipped,"offers":skipped,"intel":skipped})
+            );
+        } else {
+            assert_eq!(result, skipped);
+        }
+    }
     for (body, expected) in [
         ("{}".to_owned(), StatusCode::OK),
         ("".to_owned(), StatusCode::OK),

@@ -7,7 +7,7 @@ use super::{
 use crate::{model_permissions, no_thinking_alias::NO_THINKING_PREFIX, ListedModel};
 use std::collections::HashSet;
 
-fn effort_suffix(id: &str) -> bool {
+pub(super) fn effort_suffix(id: &str) -> bool {
     id.rsplit_once('-').is_some_and(|(_, tier)| {
         ["low", "medium", "high", "xhigh"]
             .iter()
@@ -156,6 +156,27 @@ pub(crate) fn project(
     rows.append(&mut variants);
 }
 
+/// Legacy stripCcDiscoveryAlias. Discovery only advertises unsuffixed
+/// ids, but an explicitly requested effort id still unwraps before the
+/// effort selector checks whether the concrete target supports it.
+fn strip_cc_discovery_alias(
+    requested: &str,
+    enabled: bool,
+    is_claude: impl FnOnce(&str) -> bool,
+    has_combo: impl FnOnce(&str) -> bool,
+    known_provider: impl FnOnce(&str) -> bool,
+) -> Option<&str> {
+    let inner = requested.strip_prefix("claude/")?;
+    let (prefix, model) = inner.split_once('/')?;
+    if !enabled || prefix.is_empty() || model.is_empty() || is_claude(inner) {
+        return None;
+    }
+    if prefix == "combo" {
+        return has_combo(model).then_some(model);
+    }
+    known_provider(prefix).then_some(inner)
+}
+
 /// Only unwrap a known tenant route. Explicit Claude models, combos and
 /// custom aliases win. The normal pipeline still authorizes the real target.
 impl ControlPlane {
@@ -171,12 +192,8 @@ impl ControlPlane {
             return Ok(None);
         };
         let flags = self.catalog_flags().await;
-        if !flags.mirror(prefix, model)
-            || prefix.is_empty()
-            || model.is_empty()
-            || inner.starts_with(NO_THINKING_PREFIX)
-            || effort_suffix(inner)
-        {
+        let enabled = flags.mirror(prefix, model);
+        if !enabled || inner.starts_with(NO_THINKING_PREFIX) {
             return Ok(None);
         }
         let tenant = policy.identity().map_or("red", |i| i.tenant_id.as_ref());
@@ -207,26 +224,36 @@ impl ControlPlane {
             RouteSnapshot::Legacy(pools) | RouteSnapshot::Current(_, pools) => pools,
             RouteSnapshot::Unavailable => return Err("provider route snapshot unavailable"),
         };
-        if pools
-            .get(&(tenant.to_owned(), "claude".to_owned()))
-            .is_some_and(|pool| {
-                pool.iter().any(|account| {
-                    account
-                        .synced_models
-                        .as_ref()
-                        .is_some_and(|models| models.models.contains_key(inner))
-                })
-            })
-        {
-            return Ok(None);
-        }
-        if prefix == "combo" {
-            return Ok((claimed(model) || model.starts_with("qtSd/")).then(|| model.to_owned()));
-        }
-        let canonical = model_permissions::legacy_provider_id(prefix).unwrap_or(prefix);
-        Ok(pools
-            .contains_key(&(tenant.to_owned(), canonical.to_owned()))
-            .then(|| inner.to_owned()))
+        Ok(strip_cc_discovery_alias(
+            requested,
+            enabled,
+            |inner| {
+                pools
+                    .get(&(tenant.to_owned(), "claude".to_owned()))
+                    .is_some_and(|pool| {
+                        pool.iter().any(|account| {
+                            account
+                                .synced_models
+                                .as_ref()
+                                .is_some_and(|models| models.models.contains_key(inner))
+                        })
+                    })
+            },
+            |combo| {
+                combo.starts_with("qtSd/")
+                    || routes.as_ref().and_then(|r| r.get(combo)).is_some_and(|r| {
+                        r.tenant_id.as_ref() == tenant
+                            && r.public_model_alias.is_none()
+                            && !r.provider_direct
+                            && !r.targets.is_empty()
+                    })
+            },
+            |provider| {
+                let canonical = model_permissions::legacy_provider_id(provider).unwrap_or(provider);
+                pools.contains_key(&(tenant.to_owned(), canonical.to_owned()))
+            },
+        )
+        .map(str::to_owned))
     }
 }
 
@@ -234,6 +261,24 @@ impl ControlPlane {
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+
+    #[test]
+    fn cc_discovery_strip_matches_the_typescript_oracle() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("catalog_feature_flags_oracle.json")).unwrap();
+        for case in fixture["stripCases"].as_array().unwrap() {
+            let id = case["requested"].as_str().unwrap();
+            let resolved = strip_cc_discovery_alias(
+                id,
+                case["enabled"].as_bool().unwrap(),
+                |id| matches!(id, "claude-fable-5" | "other/actual"),
+                |name| name == "company/plan",
+                |provider| provider == "other",
+            );
+            assert_eq!(resolved.is_some(), case["stripped"], "{case}");
+            assert_eq!(resolved.unwrap_or(id), case["model"], "{case}");
+        }
+    }
 
     #[test]
     fn catalog_feature_flags_prefix_mode_respects_claims_and_per_request_selection() {

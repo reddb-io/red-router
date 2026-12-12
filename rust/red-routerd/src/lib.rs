@@ -20,6 +20,7 @@ mod catalog_combo_routing;
 mod catalog_listing;
 mod catalog_order;
 pub mod catalog_version;
+mod catalog_visibility;
 mod circuit;
 pub mod claude_adaptive_thinking;
 pub mod claude_classifier_compat;
@@ -123,6 +124,7 @@ pub mod legacy_providers;
 pub mod legacy_proxy_registry;
 pub mod legacy_quota;
 pub mod legacy_quota_pools;
+pub mod legacy_radar;
 pub mod legacy_registered_keys;
 pub mod legacy_relay;
 pub mod legacy_routing;
@@ -516,6 +518,7 @@ pub(crate) struct LiveProvider {
     provider_id: Option<Arc<str>>,
     provider_name: Option<Arc<str>>,
     antigravity_project: Option<Arc<str>>,
+    antigravity_account: Option<antigravity_translation::AccountSession>,
     antigravity_profile: crate::antigravity_headers::ClientProfile,
     claude_identity: Option<Arc<ClaudeIdentity>>,
     /// The ChatGPT workspace a Codex account is bound to (legacy
@@ -1176,6 +1179,7 @@ pub(crate) struct ModelTarget {
     provider_name: Option<Arc<str>>,
     model_rules: Option<Arc<control_plane::provider_rules::ModelRules>>,
     antigravity_project: Option<Arc<str>>,
+    antigravity_account: Option<antigravity_translation::AccountSession>,
     antigravity_profile: crate::antigravity_headers::ClientProfile,
     claude_identity: Option<Arc<ClaudeIdentity>>,
     codex_account: Option<Arc<codex_request::CodexAccount>>,
@@ -1216,7 +1220,9 @@ impl ModelTarget {
     fn antigravity_session(&self) -> Option<antigravity_translation::AccountSession> {
         match self.protocol {
             ProviderProtocol::Antigravity | ProviderProtocol::OpenAiToAntigravity => {
-                antigravity_translation::AccountSession::derive(self.provider_id.as_deref())
+                self.antigravity_account.or_else(|| {
+                    antigravity_translation::AccountSession::derive(self.provider_id.as_deref())
+                })
             }
             _ => None,
         }
@@ -2577,6 +2583,7 @@ impl ProxyState {
             provider_id: None,
             provider_name: None,
             antigravity_project: None,
+            antigravity_account: None,
             antigravity_profile: crate::antigravity_headers::ClientProfile::Cli,
             claude_identity: None,
             codex_account: None,
@@ -2758,6 +2765,7 @@ impl ProxyState {
             model_rules: None,
             antigravity_project: provider.antigravity_project.clone(),
             antigravity_profile: provider.antigravity_profile,
+            antigravity_account: provider.antigravity_account,
             claude_identity: provider.claude_identity.clone(),
             codex_account: provider.codex_account.clone(),
             kiro_account: provider.kiro_account.clone(),
@@ -3229,6 +3237,7 @@ impl ProxyState {
                     provider_name: None,
                     model_rules: None,
                     antigravity_project: None,
+                    antigravity_account: None,
                     antigravity_profile: crate::antigravity_headers::ClientProfile::Cli,
                     claude_identity: None,
                     codex_account: None,
@@ -3752,6 +3761,15 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/admin/providers/{id}/oauth/refresh",
             post(control_plane::refresh_provider_oauth),
+        )
+        .route(
+            "/api/providers/{id}/cc-alias",
+            get(control_plane::cc_discovery::get_override)
+                .put(control_plane::cc_discovery::put_override),
+        )
+        .route(
+            "/api/settings/cc-discovery-metrics",
+            get(control_plane::cc_discovery::get_metrics),
         )
         .route(
             "/api/providers/{id}/param-filters",
@@ -4307,6 +4325,46 @@ pub fn router(state: ProxyState) -> Router {
             post(control_plane::mcp_server::post_sse).get(control_plane::mcp_server::get_sse),
         )
         .route("/api/mcp/tools", get(control_plane::mcp_server::tools))
+        .route(
+            "/api/agent-skills",
+            get(control_plane::mcp_server::agent_skills),
+        )
+        .route(
+            "/api/agent-skills/coverage",
+            get(control_plane::mcp_server::agent_skills_coverage),
+        )
+        .route(
+            "/api/agent-skills/{id}",
+            get(control_plane::mcp_server::agent_skill),
+        )
+        .route(
+            "/api/agent-skills/{id}/raw",
+            get(control_plane::mcp_server::agent_skill_raw),
+        )
+        .route(
+            "/api/radar/referrals",
+            get(control_plane::mcp_server::radar_referrals),
+        )
+        .route(
+            "/api/radar/offers",
+            get(control_plane::mcp_server::radar_offers),
+        )
+        .route(
+            "/api/radar/intel",
+            get(control_plane::mcp_server::radar_intel),
+        )
+        .route(
+            "/api/radar/offers/sync",
+            post(control_plane::mcp_server::sync_radar_offers),
+        )
+        .route(
+            "/api/radar/intel/sync",
+            post(control_plane::mcp_server::sync_radar_intel),
+        )
+        .route(
+            "/api/radar/sync-all",
+            post(control_plane::mcp_server::sync_radar_all),
+        )
         .route(
             "/api/radar/catalog",
             get(control_plane::mcp_server::radar_catalog),
@@ -5767,13 +5825,14 @@ async fn authorized_models(
     state: &ProxyState,
     headers: &HeaderMap,
 ) -> Result<Vec<ListedModel>, Box<Response>> {
-    authorized_models_with_prefix(state, headers, None).await
+    authorized_models_with_prefix(state, headers, None, false).await
 }
 
 async fn authorized_models_with_prefix(
     state: &ProxyState,
     headers: &HeaderMap,
     prefix: Option<CatalogPrefix>,
+    cc_catalog_hit: bool,
 ) -> Result<Vec<ListedModel>, Box<Response>> {
     let catalog = match &state.control_plane {
         Some(control) => control.model_catalog().await,
@@ -5835,6 +5894,11 @@ async fn authorized_models_with_prefix(
     let Some(policy) = clients.authenticate(headers, ProviderProtocol::OpenAi) else {
         return Err(Box::new(error(StatusCode::UNAUTHORIZED, "Invalid API key")));
     };
+    // Count authenticated public CLI hits, never the router's private
+    // inventory reads for MCP, priority routing or modality discovery.
+    if let Some(control) = state.control_plane.as_ref().filter(|_| cc_catalog_hit) {
+        control.count_cc_discovery(policy, None).await;
+    }
     // A quota-exclusive key lists only its pools' `qtSd/` models.
     if let (Some(control), Some(identity)) = (&state.control_plane, policy.identity()) {
         match control.quota_key_listing(&identity.id).await {
@@ -5879,10 +5943,14 @@ async fn quota_listed_models(
         .map_err(|_| unavailable())?
         .as_secs();
     let mut models = Vec::new();
+    let flags = control.catalog_flags().await;
     for (id, metadata) in direct {
         let Some((provider, model)) = id.split_once('/') else {
             continue;
         };
+        if !flags.visibility.visible(provider, model, Some(&metadata)) {
+            continue;
+        }
         for (slug, _) in scope
             .group_providers
             .iter()
@@ -5899,7 +5967,6 @@ async fn quota_listed_models(
     }
     models.sort_unstable_by(|left, right| left.id.cmp(&right.id));
     models.dedup_by(|left, right| left.id == right.id);
-    let flags = control.catalog_flags().await;
     control_plane::catalog_aliases::project(&mut models, &flags, policy, |_| false);
     if !flags.names {
         for row in &mut models {
@@ -6013,6 +6080,41 @@ async fn listed_models_with_prefix(
                     "Model catalog unavailable",
                 ))
             })?;
+        // Apply curation before generating effort, CC and no-think mirrors.
+        // Operator combos remain curated choices. Literal aliases must not
+        // bypass visibility for their underlying provider/model.
+        if flags.visibility.hide_paid || !flags.visibility.blocked.is_empty() {
+            let visible_aliases = routes
+                .values()
+                .filter_map(|route| {
+                    let id = route.public_model_alias.as_deref()?;
+                    (route.tenant_id.as_ref() == tenant
+                        && route.targets.iter().all(|target| {
+                            target.provider_name.as_deref().is_some_and(|provider| {
+                                flags.visibility.visible(provider, &target.model, None)
+                            })
+                        }))
+                    .then_some(id)
+                })
+                .collect::<std::collections::HashSet<_>>();
+            models
+                .retain(|row| row.owned_by == "combo" || visible_aliases.contains(row.id.as_str()));
+        }
+        models.retain(|row| row.owned_by != "combo" || flags.visibility.combo_visible(&row.id));
+        if !flags.visibility.blocked.is_empty() {
+            for row in &mut models {
+                if let Some(members) = row.members.as_mut() {
+                    members.retain(|id| {
+                        id.split_once('/').is_some_and(|(provider, _)| {
+                            !flags.visibility.provider_blocked(provider)
+                        })
+                    });
+                    if members.is_empty() {
+                        row.members = None;
+                    }
+                }
+            }
+        }
         let created = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| {
@@ -6025,6 +6127,11 @@ async fn listed_models_with_prefix(
         for (id, metadata) in direct {
             if !policy.catalog_lists_models() {
                 break;
+            }
+            if !id.split_once('/').is_some_and(|(provider, model)| {
+                flags.visibility.visible(provider, model, Some(&metadata))
+            }) {
+                continue;
             }
             // A configured combo or alias wins dispatch, even if it is disabled.
             if aliases.resolve(tenant, &id).is_some()
@@ -6190,12 +6297,19 @@ async fn priority_routed_route(
 }
 
 async fn models(State(state): State<ProxyState>, uri: Uri, headers: HeaderMap) -> Response {
-    match authorized_models_with_prefix(&state, &headers, CatalogPrefix::requested(uri.query()))
-        .await
+    let capabilities = catalog_capabilities::parse_catalog_capabilities(uri.query());
+    let cc_hit = capabilities.is_some()
+        && control_plane::cc_discovery::is_cc_discovery_model_catalog_client(&headers);
+    match authorized_models_with_prefix(
+        &state,
+        &headers,
+        CatalogPrefix::requested(uri.query()),
+        cc_hit,
+    )
+    .await
     {
         Ok(models) => {
-            let Some(capabilities) = catalog_capabilities::parse_catalog_capabilities(uri.query())
-            else {
+            let Some(capabilities) = capabilities else {
                 return error(
                     StatusCode::BAD_REQUEST,
                     catalog_capabilities::INVALID_CAPABILITIES_MESSAGE,
@@ -7222,6 +7336,7 @@ struct ContextRelaySummaryTarget {
     protocol: ProviderProtocol,
     auth_scheme: ProviderAuthScheme,
     tenant_id: Arc<str>,
+    provider_id: Option<Arc<str>>,
     provider_name: String,
     model: String,
     antigravity_project: Option<Arc<str>>,
@@ -7404,6 +7519,7 @@ fn context_relay_summary_target(
         protocol: target.protocol,
         auth_scheme: target.auth_scheme.resolve(target.protocol).ok()?,
         tenant_id: route.tenant_id.clone(),
+        provider_id: target.provider_id.clone(),
         provider_name: provider,
         model: target.model.clone(),
         antigravity_project: target.antigravity_project.clone(),
@@ -8188,6 +8304,7 @@ fn internal_target_from_model(
         protocol: target.protocol,
         auth_scheme: target.auth_scheme.resolve(target.protocol).ok()?,
         tenant_id: route.tenant_id.clone(),
+        provider_id: target.provider_id.clone(),
         provider_name: target
             .provider_name
             .as_deref()
@@ -8608,7 +8725,23 @@ async fn execute_fusion_panel_target(
     } else {
         None
     };
-    let accounting_attempt = match (control, identity) {
+    // The judge/final step runs through the main executor. Panel members and
+    // intermediate steps must consult the same per-connection memory.
+    let learning = learned_capabilities::Attempt::new(
+        control
+            .as_ref()
+            .filter(|_| target.claude_identity.is_none()),
+        Some(&target.tenant_id),
+        Some(&target.provider_name),
+        target.provider_id.as_deref(),
+        &target.model,
+        target.protocol,
+        &payload,
+    );
+    if let Some(scope) = &learning {
+        scope.apply(&mut payload).await;
+    }
+    let accounting_attempt = match (control.clone(), identity) {
         (Some(control), Some(identity)) => {
             let (event_id, prices) = match control
                 .begin_native_usage(
@@ -8682,10 +8815,33 @@ async fn execute_fusion_panel_target(
         Some(request.headers(target.custom_headers.clone()))
     };
     let _load_guard = ProviderLoadGuard::new(target.in_flight.clone());
-    let request = build_request(true, &payload).ok_or_else(InternalTargetFailure::internal)?;
-    let response = match tokio::time::timeout(HEADER_TIMEOUT, request.send()).await {
-        Ok(Ok(response)) => response,
-        _ => {
+    let send = |include_project: bool, body: &[u8]| {
+        let request = build_request(include_project, body);
+        async move { request_dedup::send(None, request.ok_or(false)?).await }
+    };
+    let attempt = async {
+        let mut include_project = true;
+        let mut raw = send(true, &payload).await?;
+        if antigravity
+            && raw.status() == StatusCode::FORBIDDEN
+            && target.antigravity_project.is_some()
+        {
+            include_project = false;
+            raw = send(false, &payload).await?;
+        }
+        let response = inspect_provider_response(raw).await;
+        match &learning {
+            Some(scope) => {
+                scope
+                    .recover(response, &mut payload, |body| send(include_project, body))
+                    .await
+            }
+            None => Ok(response),
+        }
+    };
+    let mut response = match attempt.await {
+        Ok(response) => response,
+        Err(_) => {
             let _ = record_internal_provider_health(
                 &target,
                 circuit_permit,
@@ -8698,30 +8854,6 @@ async fn execute_fusion_panel_target(
             return Err(InternalTargetFailure::internal());
         }
     };
-    let response = if antigravity
-        && response.status() == StatusCode::FORBIDDEN
-        && target.antigravity_project.is_some()
-    {
-        let request = build_request(false, &payload).ok_or_else(InternalTargetFailure::internal)?;
-        match tokio::time::timeout(HEADER_TIMEOUT, request.send()).await {
-            Ok(Ok(response)) => response,
-            _ => {
-                let _ = record_internal_provider_health(
-                    &target,
-                    circuit_permit,
-                    availability_permit,
-                    None,
-                    None,
-                    None,
-                )
-                .await;
-                return Err(InternalTargetFailure::internal());
-            }
-        }
-    } else {
-        response
-    };
-    let mut response = inspect_provider_response(response).await;
     if antigravity
         && credits_mode == AntigravityCreditsMode::Retry
         && response.status() == StatusCode::TOO_MANY_REQUESTS
@@ -10584,6 +10716,7 @@ async fn proxy_attempts(
             no_thinking_alias::apply_no_thinking_alias(&mut parsed, shape);
         }
     }
+    let mut cc_alias_target = None;
     if let (Some(control), Some(id)) = (
         &state.control_plane,
         parsed
@@ -10595,7 +10728,10 @@ async fn proxy_attempts(
             Ok(Some(_)) if policy.model_blocked(id) => {
                 return error(StatusCode::FORBIDDEN, "Model is not allowed")
             }
-            Ok(Some(real)) => parsed["model"] = serde_json::Value::String(real),
+            Ok(Some(real)) => {
+                parsed["model"] = serde_json::Value::String(real.clone());
+                cc_alias_target = Some(real);
+            }
             Ok(None) => {}
             Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "Model catalog unavailable"),
         }
@@ -11202,6 +11338,11 @@ async fn proxy_attempts(
     }
     if combo_without_client_targets && quota_route.is_none() {
         return legacy_error_response(StatusCode::NOT_FOUND, "Combo has no executable targets");
+    }
+    if let (Some(control), Some(real)) = (&state.control_plane, cc_alias_target.as_deref()) {
+        if route.is_some() && follow_up.is_none() {
+            control.count_cc_discovery(policy, Some(real)).await;
+        }
     }
     let context_relay_config = route
         .filter(|route| route.strategy == RouteStrategy::ContextRelay)
@@ -12957,11 +13098,11 @@ async fn proxy_attempts(
         // session. Re-evaluate the binding on every fallback attempt.
         let attempt_agy_session = match target {
             Some(target) => target.antigravity_session(),
-            None if attempt_antigravity => antigravity_translation::AccountSession::derive(
-                live_provider
-                    .as_ref()
-                    .and_then(|live| live.provider_id.as_deref()),
-            ),
+            None if attempt_antigravity => live_provider.as_ref().and_then(|live| {
+                live.antigravity_account.or_else(|| {
+                    antigravity_translation::AccountSession::derive(live.provider_id.as_deref())
+                })
+            }),
             None => None,
         };
         // Legacy AntigravityExecutor.transformRequest: an account without a
@@ -14518,7 +14659,8 @@ async fn proxy_attempts(
             && codex_account.is_some_and(|account| account.websocket_transport);
         // Only regular JSON executor calls can safely be corrected and sent
         // again. Keep signed bodies and transport-specific frames untouched.
-        let learning = if codex_attempt
+        let learning = if codex_websocket_attempt
+            || (codex_attempt && responses_compact)
             || kiro_attempt
             || cursor_attempt
             || gitlab_attempt
@@ -14526,7 +14668,6 @@ async fn proxy_attempts(
             || qoder_attempt
             || muse_spark_turn.is_some()
             || claude_identity.is_some()
-            || vertex_claude_attempt
         {
             None
         } else {
@@ -14539,6 +14680,7 @@ async fn proxy_attempts(
                 attempt_connection.0,
                 target_model,
                 attempt_protocol,
+                &payload,
             )
         };
         if let Some(scope) = &learning {
@@ -14736,9 +14878,6 @@ async fn proxy_attempts(
                 )
                 .await)
             }
-            Ok(response) if vertex_claude_stream && response.status().is_success() => {
-                Ok(vertex::synthesize_stream(response, VERTEX_CLAUDE_MAX_ANSWER_BYTES).await)
-            }
             Ok(response) if kiro_attempt && response.status().is_success() => {
                 Ok(kiro_stream::translate_response(
                     response,
@@ -14861,6 +15000,18 @@ async fn proxy_attempts(
                 return error(StatusCode::GATEWAY_TIMEOUT, "Upstream response timed out");
             }
         };
+        // Vertex Claude returns one JSON answer. Convert the final response
+        // only, including a success after an executor validation correction.
+        if vertex_claude_stream {
+            response = match response {
+                ProviderResponse::Streaming(raw) if raw.status().is_success() => {
+                    ProviderResponse::Streaming(
+                        vertex::synthesize_stream(raw, VERTEX_CLAUDE_MAX_ANSWER_BYTES).await,
+                    )
+                }
+                other => other,
+            };
+        }
         // Legacy peekCodexSseTransientError: a capacity or overload rejection
         // inside a 200 Codex stream becomes a 503 the fallback can act on.
         if codex_attempt && !responses_compact {
@@ -16316,6 +16467,20 @@ async fn proxy_attempts(
                     final_provider_name.as_deref().unwrap_or(""),
                     &target_model,
                 );
+                // A textual tool envelope represents a client-side call only.
+                // It must never enter a server-owned loop or the replay cache.
+                if follow_up.is_none()
+                    && answer_hooks
+                        .tool_loop
+                        .lock()
+                        .is_ok_and(|slot| slot.is_none())
+                    && answer_hooks.skills.lock().is_ok_and(|slot| slot.is_none())
+                    && translation::textual_tools::promote(&mut answer, &tool_names, &body)
+                {
+                    if let Ok(mut cache) = answer_hooks.cache.lock() {
+                        *cache = None;
+                    }
+                }
             }
             Ok::<_, ()>(answer)
         };
@@ -17690,6 +17855,7 @@ mod address_tests {
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
 
         let gemini_target = ContextRelaySummaryTarget {
+            provider_id: None,
             client: client.clone(),
             upstream: reqwest::Url::parse(&format!("http://{address}/v1beta/models")).unwrap(),
             provider_key: HeaderValue::from_static("gemini-secret"),
@@ -17735,6 +17901,7 @@ mod address_tests {
             .contains("CONVERSATION HISTORY"));
 
         let antigravity_target = ContextRelaySummaryTarget {
+            provider_id: None,
             client,
             upstream: reqwest::Url::parse(&format!(
                 "http://{address}/v1internal:streamGenerateContent"
@@ -17924,6 +18091,7 @@ mod address_tests {
             provider_name: Some(Arc::from("antigravity")),
             model_rules: None,
             antigravity_project: None,
+            antigravity_account: None,
             antigravity_profile: crate::antigravity_headers::ClientProfile::Cli,
             claude_identity: None,
             codex_account: None,

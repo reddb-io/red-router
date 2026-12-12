@@ -32,6 +32,7 @@ pub struct CutoverReport {
     pub capability_overrides: legacy_capability_overrides::CapabilityOverrideImport,
     pub webhooks: legacy_webhooks::WebhookImport,
     pub log_exports: legacy_log_exports::LogExportImport,
+    pub radar: crate::legacy_radar::RadarImport,
     pub quota_pools: legacy_quota_pools::QuotaPoolImport,
     pub routing: legacy_routing::RoutingImport,
     pub tenant_users: legacy_tenant_users::TenantUserImport,
@@ -118,13 +119,25 @@ fn restore(destination: &Path, rollback: &Path, step: &str, error: &str) -> Stri
 async fn import_settings(
     source: &Path,
     destination: &Path,
-) -> Result<legacy_settings::SettingsImport, &'static str> {
+    storage_key: &str,
+) -> Result<
+    (
+        legacy_settings::SettingsImport,
+        crate::legacy_radar::RadarImport,
+    ),
+    &'static str,
+> {
     let file = url::Url::from_file_path(destination).map_err(|_| "invalid destination path")?;
     let url = format!("{}?mode=rw", file.as_str().replacen("file:", "sqlite:", 1));
     let database = crate::storage::Database::connect(crate::storage::Backend::Sqlite, &url)
         .await
         .map_err(|_| "cannot open destination database")?;
-    let result = legacy_settings::import(source, &database).await;
+    let result = async {
+        let settings = legacy_settings::import(source, &database).await?;
+        let radar = crate::legacy_radar::import(source, &database, storage_key).await?;
+        Ok((settings, radar))
+    }
+    .await;
     database
         .close()
         .await
@@ -305,7 +318,7 @@ pub async fn migrate(
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "plugins", error)),
     };
-    let settings = match import_settings(&source, &destination).await {
+    let (settings, radar) = match import_settings(&source, &destination, storage_key).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "settings", error)),
     };
@@ -328,10 +341,11 @@ pub async fn migrate(
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "OIDC settings", error)),
     };
-    let providers = match legacy_providers::stage_for_cutover(&source, &destination, storage_key).await {
-        Ok(report) => report,
-        Err(error) => return Err(restore(&destination, &rollback, "providers", error)),
-    };
+    let providers =
+        match legacy_providers::stage_for_cutover(&source, &destination, storage_key).await {
+            Ok(report) => report,
+            Err(error) => return Err(restore(&destination, &rollback, "providers", error)),
+        };
     let synced_models = match legacy_preflight::stage_synced_models(&source, &destination).await {
         Ok(report) => report,
         Err(error) => return Err(restore(&destination, &rollback, "synced models", error)),
@@ -360,6 +374,7 @@ pub async fn migrate(
         capability_overrides,
         webhooks,
         log_exports,
+        radar,
         quota_pools,
         routing,
         tenant_users,

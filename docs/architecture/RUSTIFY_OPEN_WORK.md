@@ -4,7 +4,7 @@ This is the work list for anyone, human or agent, who picks up the TypeScript to
 
 ## Local follow-up, 2026-12-12
 
-The [model and Radar pass](RUSTIFY_MODEL_PARITY.md) builds on `4b6381f7`. It supersedes the notes below on catalog feature flags, conditional error recovery, signed catalog synchronization and local Radar state. The independent Radar feeds, migration of old Radar settings and specialized inference transports still need work.
+The [model and Radar pass](RUSTIFY_MODEL_PARITY.md) builds on `4b6381f7`. The follow-up from `53a0a34e` adds independent signed feeds, Radar settings import and local model state transfer. See the [current scope and verification notes](RUSTIFY_FOLLOWUP.md) before taking an item from the historical queue below.
 
 The [next Rustify run](RUSTIFY_2026-12-12.md) starts at `037ed341`. It covers Codex images, effort-aware routing, the bundled Radar catalog and log delivery. Older entries below are historical leads. Verify the implementation before starting a port.
 

@@ -156,6 +156,7 @@ impl Prefix {
 
 /// One snapshot per listing. Never read a setting once per model.
 pub(crate) struct CatalogFlags {
+    pub(crate) visibility: crate::catalog_visibility::Visibility,
     pub(crate) names: bool,
     pub(crate) prefix: Prefix,
     pub(crate) hide_effort: bool,
@@ -170,6 +171,7 @@ impl CatalogFlags {
         let flags = &settings.feature_flags;
         Self {
             names: effective(INCLUDE_NAMES, flags).enabled(),
+            visibility: settings.catalog_visibility.clone(),
             prefix: Prefix::parse(&effective(PREFIX_MODE, flags).value).unwrap_or(Prefix::Dual),
             hide_effort: effective(HIDE_EFFORT, flags).enabled(),
             no_thinking: effective(NO_THINKING, flags).enabled(),
@@ -209,7 +211,7 @@ fn failure(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({"error":message}))).into_response()
 }
 
-async fn authorize<'a>(
+pub(super) async fn authorize<'a>(
     state: &'a ProxyState,
     headers: &HeaderMap,
 ) -> Result<(&'a ControlPlane, String), Response> {

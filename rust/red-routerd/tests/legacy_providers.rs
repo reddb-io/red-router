@@ -982,7 +982,7 @@ async fn adopts_codex_oauth_without_refresh_and_rejects_workspace_mismatch() {
         .bind(&access).bind("private-refresh-token").bind(&id_token).bind(r#"{"workspaceId":"workspace-1"}"#).execute(&mut input).await.unwrap();
     for (id, project) in [("agy-good", "project-1"), ("agy-wrong", "project-other")] {
         sqlx::query("INSERT INTO provider_connections (id,provider,auth_type,is_active,tenant_id,name,access_token,refresh_token,project_id,token_type,provider_specific_data,expires_at) VALUES (?,'agy','oauth',1,'red','My Antigravity','agy-private-access','agy-private-refresh','project-1','Bearer',?,'2033-05-18T03:33:20Z')")
-            .bind(id).bind(serde_json::json!({"projectId":project,"clientProfile":"cli","excluded_models":"gemini-private,other-*"}).to_string()).execute(&mut input).await.unwrap();
+            .bind(id).bind(serde_json::json!({"projectId":project,"clientProfile":"cli","accountId":"conn_123","excluded_models":"gemini-private,other-*"}).to_string()).execute(&mut input).await.unwrap();
     }
     // The legacy IDE profile is stored as provider `antigravity` with no clientProfile key.
     sqlx::query("INSERT INTO provider_connections (id,provider,auth_type,is_active,tenant_id,name,access_token,refresh_token,project_id,token_type,provider_specific_data,expires_at,scope) VALUES ('agy-ide','antigravity','oauth',1,'red','My Antigravity IDE','agy-ide-access','agy-ide-refresh','project-ide','Bearer',?,'2033-05-18T03:33:20Z','openid https://www.googleapis.com/auth/cloud-platform')")
@@ -1189,6 +1189,11 @@ async fn adopts_codex_oauth_without_refresh_and_rejects_workspace_mismatch() {
         .find(|session| session.provider_id == "agy-good")
         .unwrap();
     let metadata = decrypt_rust_ciphertext(&session.session_ciphertext, "agy-good:oauth-session");
+    assert!(!metadata.contains("conn_123"));
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&metadata).unwrap()["legacyAccountSession"],
+        -5_764_421_864_206_458_320_i64
+    );
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&metadata).unwrap()["projectId"],
         "project-1"

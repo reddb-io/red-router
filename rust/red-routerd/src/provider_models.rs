@@ -229,6 +229,9 @@ fn text(value: &str, max: usize) -> bool {
 }
 
 pub(crate) fn validate_metadata(model: &ModelMetadata) -> Result<(), &'static str> {
+    if let Some(pricing) = &model.pricing {
+        crate::catalog_visibility::validate_pricing(pricing)?;
+    }
     if !text(&model.id, 256) || model.id.trim() != model.id {
         return Err(
             "Model ID must contain 1-256 bytes without control characters or surrounding spaces",
@@ -350,6 +353,7 @@ pub(crate) fn overlay(base: Option<ModelMetadata>, patch: &ModelMetadata) -> Mod
         status,
         modalities,
         interleaved,
+        pricing,
         reasoning_options
     );
     macro_rules! copy { ($($field:ident),+ $(,)?) => { $(if patch.$field.is_some() {model.$field = patch.$field;})+ }; }
@@ -359,6 +363,7 @@ pub(crate) fn overlay(base: Option<ModelMetadata>, patch: &ModelMetadata) -> Mod
         tool_call,
         structured_output,
         temperature,
+        is_free,
         open_weights
     );
     model.id = patch.id.clone();

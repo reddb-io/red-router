@@ -7,6 +7,8 @@ use crate::skill_injection::locale_compare;
 use serde::Serialize;
 use serde_json::Number;
 
+#[path = "radar_auxiliary.rs"]
+mod auxiliary;
 #[path = "radar_feed.rs"]
 mod feed;
 #[path = "radar_local.rs"]
@@ -15,10 +17,14 @@ pub(crate) mod local;
 mod store;
 #[path = "radar_sync.rs"]
 mod sync;
-pub(crate) use store::CREATE_RADAR;
+use auxiliary::Channel;
+pub(crate) use store::{encrypt_radar_supporter_key, valid_radar_supporter_key, CREATE_RADAR};
 use store::{mutate, read_catalog, read_settings, record};
 pub use store::{radar_settings, update_radar_settings};
-pub use sync::sync_radar;
+pub use sync::{
+    radar_intel, radar_offers, radar_referrals, sync_radar, sync_radar_all, sync_radar_intel,
+    sync_radar_offers,
+};
 
 const BASELINE: &str = include_str!("mcp_radar_baseline.json");
 const PATH: &str = "/api/radar/catalog";

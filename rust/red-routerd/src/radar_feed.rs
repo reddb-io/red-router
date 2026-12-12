@@ -39,6 +39,15 @@ pub(super) fn verify(
     payload: &[u8],
     signature: &str,
 ) -> Result<Feed, &'static str> {
+    verify_bytes(key, payload, signature)?;
+    parse(payload).ok_or("invalid_schema")
+}
+
+pub(super) fn verify_bytes(
+    key: &[u8; 32],
+    payload: &[u8],
+    signature: &str,
+) -> Result<(), &'static str> {
     if payload.len() > MAX_BYTES {
         return Err("too_large");
     }
@@ -52,7 +61,7 @@ pub(super) fn verify(
     {
         return Err("invalid_signature");
     }
-    parse(payload).ok_or("invalid_schema")
+    Ok(())
 }
 
 pub(super) struct Feed {
@@ -67,7 +76,7 @@ pub(super) fn tier(value: &str) -> bool {
     matches!(value, "live" | "community")
 }
 
-fn integer(value: &Value) -> Option<i64> {
+pub(super) fn integer(value: &Value) -> Option<i64> {
     let number = value.as_f64()?;
     (number.fract() == 0. && number.abs() <= 9_007_199_254_740_991.).then_some(number as i64)
 }
@@ -88,7 +97,7 @@ fn localized(value: &Value) -> Option<Value> {
     Some(text)
 }
 
-fn valid_link(value: &Value, default_port: bool) -> bool {
+pub(super) fn valid_link(value: &Value, default_port: bool) -> bool {
     value
         .as_str()
         .and_then(|s| reqwest::Url::parse(s).ok())
@@ -98,6 +107,21 @@ fn valid_link(value: &Value, default_port: bool) -> bool {
                 && url.password().is_none()
                 && (!default_port || url.port().is_none())
         })
+}
+
+pub(super) fn validate_referral(link: &Value) -> Option<()> {
+    link["provider"].as_str()?;
+    link["isDefault"].as_bool()?;
+    let url = link["url"].as_str()?;
+    if !matches!(link["kind"].as_str()?, "fixo" | "campanha")
+        || !url.starts_with("https://")
+        || reqwest::Url::parse(url).is_err()
+        || !nullable_string(link.get("validUntil")?)
+        || !nullable_string(link.get("requiredAction")?)
+    {
+        return None;
+    }
+    Some(())
 }
 
 fn validate_sections(raw: &Value) -> Option<()> {
@@ -132,17 +156,7 @@ fn validate_sections(raw: &Value) -> Option<()> {
                 continue;
             };
             for link in list.as_array()? {
-                link["provider"].as_str()?;
-                link["isDefault"].as_bool()?;
-                let url = link["url"].as_str()?;
-                if !matches!(link["kind"].as_str()?, "fixo" | "campanha")
-                    || !url.starts_with("https://")
-                    || reqwest::Url::parse(url).is_err()
-                    || !nullable_string(link.get("validUntil")?)
-                    || !nullable_string(link.get("requiredAction")?)
-                {
-                    return None;
-                }
+                validate_referral(link)?;
             }
         }
     }

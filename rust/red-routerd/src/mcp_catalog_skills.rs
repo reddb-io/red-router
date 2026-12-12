@@ -11,9 +11,9 @@
 //! the instance admin may name another owner with `apiKeyId` (legacy
 //! `resolveMcpToolOwnerId`). The agent skill tools read the legacy curated
 //! catalog (`mcp_agent_skills.json`, written from
-//! `src/shared/constants/agentSkills.ts` through `catalog.ts`) and the
-//! `SKILL.md` files under `skills/` in the working directory, falling back
-//! to the GitHub raw URL like the legacy. The GitHub skill tools port the
+//! `src/shared/constants/agentSkills.ts` through `catalog.ts`) and the exact
+//! `skills/<id>/SKILL.md` files bundled with the daemon. The GitHub skill
+//! tools port the
 //! legacy collector: the repository search over the GitHub API (with
 //! `GITHUB_TOKEN`), the blocked-pattern scan and the planned install paths
 //! (the legacy only plans them, it never writes).
@@ -30,6 +30,11 @@ use crate::control_plane::skill_registry;
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+#[path = "mcp_agent_api.rs"]
+pub(crate) mod agent_api;
+#[path = "mcp_agent_documents.rs"]
+mod documents;
 
 const SKILL_FAILED: &str = "Skill tool execution failed";
 const AGENT_SKILL_FAILED: &str = "Agent skill tool execution failed";
@@ -266,8 +271,9 @@ static AGENT_SKILLS: LazyLock<Vec<Value>> = LazyLock::new(|| {
 /// Legacy `API_SKILL_IDS`, `CLI_SKILL_IDS` and `CONFIG_SKILL_IDS` sizes.
 const COVERAGE_TOTALS: [(&str, usize); 3] = [("api", 23), ("cli", 21), ("config", 1)];
 
-/// Legacy `computeCoverage` over `skills/` in the working directory.
-fn coverage(skills_dir: &Path, generated_at: &str) -> Value {
+/// Legacy computeCoverage over the three first-party categories, excluding
+/// the external reference entries just like src/lib/agentSkills/catalog.ts.
+fn coverage(present: impl Fn(&str) -> bool, generated_at: &str) -> Value {
     let mut view = Map::new();
     let mut have_total = 0;
     for (category, total) in COVERAGE_TOTALS {
@@ -275,7 +281,7 @@ fn coverage(skills_dir: &Path, generated_at: &str) -> Value {
             .iter()
             .filter(|skill| skill["category"] == category)
             .filter_map(|skill| skill["id"].as_str())
-            .filter(|id| skills_dir.join(id).join("SKILL.md").is_file())
+            .filter(|id| present(id))
             .count();
         have_total += have;
         view.insert(category.to_owned(), json!({"have": have, "total": total}));
@@ -285,21 +291,31 @@ fn coverage(skills_dir: &Path, generated_at: &str) -> Value {
     Value::Object(view)
 }
 
-/// Legacy `omniroute_agent_skills_list`.
-fn agent_skills_list(args: &Args) -> Outcome {
-    let category = text(args, "category");
-    let area = text(args, "area");
+fn bundled_coverage() -> Value {
+    coverage(|id| documents::markdown(id).is_some(), &now_iso())
+}
+
+fn agent_skill_list_view(category: Option<&str>, area: Option<&str>) -> Value {
+    let area = area.filter(|s| !s.is_empty());
     let skills: Vec<Value> = AGENT_SKILLS
         .iter()
         .filter(|skill| category.is_none_or(|category| skill["category"] == category))
         .filter(|skill| area.is_none_or(|area| skill["area"] == area))
         .cloned()
         .collect();
-    served(json!({
-        "count": skills.len(),
-        "coverage": coverage(Path::new("skills"), &now_iso()),
-        "skills": skills,
-    }))
+    json!({
+        "count":skills.len(),
+        "coverage":bundled_coverage(),
+        "skills":skills,
+    })
+}
+
+/// Legacy omniroute_agent_skills_list.
+fn agent_skills_list(args: &Args) -> Outcome {
+    served(agent_skill_list_view(
+        text(args, "category"),
+        text(args, "area"),
+    ))
 }
 
 /// Legacy `parseMarkdownFrontmatter`.
@@ -340,59 +356,31 @@ fn unquote(value: &str) -> String {
     value.strip_suffix(quote).unwrap_or(value).to_owned()
 }
 
-/// Legacy `fetchSkillMarkdown`: `skills/<id>/SKILL.md`, else the raw URL.
-async fn skill_markdown(context: &ToolContext, id: &str, raw_url: &str) -> Result<Value, String> {
-    let (raw, source) = match std::fs::read_to_string(Path::new("skills").join(id).join("SKILL.md"))
-    {
-        Ok(raw) => (raw, "filesystem"),
-        Err(_) => {
-            let response = context
-                .state
-                .client
-                .get(raw_url)
-                .timeout(Duration::from_secs(30))
-                .send()
-                .await
-                .map_err(|_| "fetch failed".to_owned())?;
-            let status = response.status();
-            if !status.is_success() {
-                return Err(format!(
-                    "GitHub raw fetch failed: HTTP {} for {raw_url}",
-                    status.as_u16()
-                ));
-            }
-            let raw = response
-                .text()
-                .await
-                .map_err(|_| "fetch failed".to_owned())?;
-            (raw, "github")
-        }
-    };
-    let (frontmatter, body) = parse_frontmatter(&raw);
-    Ok(json!({
-        "id": id,
-        "frontmatter": frontmatter,
-        "body": body,
-        "source": source,
-        "fetchedAt": now_iso(),
-    }))
+/// As in the filesystem branch of fetchSkillMarkdown. The release bundles
+/// each allowed document so that requests never trigger a remote download.
+fn skill_markdown(id: &str) -> Option<Value> {
+    let raw = documents::markdown(id)?;
+    let (frontmatter, body) = parse_frontmatter(raw);
+    Some(json!({"id":id,"frontmatter":frontmatter,"body":body,
+        "source":"filesystem","fetchedAt":now_iso()}))
 }
 
-/// Legacy `omniroute_agent_skills_get`.
-async fn agent_skills_get(context: &ToolContext, args: &Args) -> Outcome {
+fn agent_skill_metadata(id: &str) -> Option<&'static Value> {
+    AGENT_SKILLS.iter().find(|skill| skill["id"] == id)
+}
+
+/// Legacy omniroute_agent_skills_get.
+fn agent_skills_get(args: &Args) -> Outcome {
     let id = text(args, "id").unwrap_or_default();
-    let Some(skill) = AGENT_SKILLS.iter().find(|skill| skill["id"] == id) else {
+    let Some(skill) = agent_skill_metadata(id) else {
         return thrown(&format!("Skill not found: {id}"), AGENT_SKILL_FAILED);
     };
-    let raw_url = skill["rawUrl"].as_str().unwrap_or_default();
-    match skill_markdown(context, id, raw_url).await {
-        Ok(markdown) => {
-            let mut view = skill.clone();
-            view["markdown"] = markdown;
-            served(view)
-        }
-        Err(error) => thrown(&error, AGENT_SKILL_FAILED),
-    }
+    let Some(markdown) = skill_markdown(id) else {
+        return thrown("Missing bundled skill document", AGENT_SKILL_FAILED);
+    };
+    let mut view = skill.clone();
+    view["markdown"] = markdown;
+    served(view)
 }
 
 // ---------------------------------------------------------------------------
@@ -1206,8 +1194,8 @@ pub(super) async fn execute(name: &str, context: &ToolContext, args: &Args) -> O
         "omniroute_skills_execute" => skills_execute(context, args).await,
         "omniroute_skills_executions" => skills_executions(context, args).await,
         "omniroute_agent_skills_list" => agent_skills_list(args),
-        "omniroute_agent_skills_get" => agent_skills_get(context, args).await,
-        "omniroute_agent_skills_coverage" => served(coverage(Path::new("skills"), &now_iso())),
+        "omniroute_agent_skills_get" => agent_skills_get(args),
+        "omniroute_agent_skills_coverage" => served(bundled_coverage()),
         "omniroute_github_skills_search" => github_skills_search(context, args).await,
         "omniroute_github_skills_scan" => github_skills_scan(args),
         "omniroute_github_skills_install" => github_skills_install(args),
@@ -1567,7 +1555,24 @@ mod tests {
         assert_eq!(entry["id"], "red-router-auth");
         assert_eq!(entry["endpoints"], json!([]));
         assert!(entry.get("cliCommands").is_none());
-        let missing = coverage(Path::new("no-such-skills-dir"), "2026-01-01T00:00:00.000Z");
+        assert_eq!(bundled_coverage()["totalSkills"], 45);
+        for skill in AGENT_SKILLS.iter() {
+            let id = skill["id"].as_str().unwrap();
+            let markdown = skill_markdown(id).expect("all curated IDs have a bundled document");
+            assert_eq!(markdown["id"], id);
+            assert_eq!(markdown["source"], "filesystem");
+            assert!(!markdown["body"].as_str().unwrap().is_empty(), "{id}");
+        }
+        for path in [
+            "../secrets",
+            "C:/Windows",
+            "/etc/passwd",
+            "red-router-auth/../red-router-chat",
+            "red-router-auth/SKILL.md",
+        ] {
+            assert!(skill_markdown(path).is_none());
+        }
+        let missing = coverage(|_| false, "2026-01-01T00:00:00.000Z");
         assert_eq!(
             missing,
             json!({

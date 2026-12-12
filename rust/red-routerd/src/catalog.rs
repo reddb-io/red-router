@@ -138,6 +138,12 @@ pub struct ModelMetadata {
     pub limit: Option<CatalogLimit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cost: Option<CatalogCost>,
+    /// Operator evidence for the discovery filter only. The legacy pricing
+    /// object has no fixed billing unit and must never override `cost`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_free: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pricing: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interleaved: Option<CatalogInterleaved>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -717,6 +723,8 @@ fn normalize_model(id: &str, value: &serde_json::Value) -> Result<ModelMetadata,
         modalities,
         limit,
         cost,
+        is_free: None,
+        pricing: None,
         interleaved,
         reasoning_options,
     };

@@ -889,9 +889,7 @@ const CONSUMED: &[(&str, &str)] = &[
     ("wildcardAliases", "legacy_aliases"),
     ("payloadRules", "legacy_payload_rules"),
     ("preferClaudeCodeForUnprefixedClaudeModels", "legacy_keys"),
-    ("hidePaidModels", "legacy_keys"),
     ("excludeTosAvoid", "legacy_keys"),
-    ("hideAutoCombos", "legacy_keys"),
     ("freeAccessPolicy", "legacy_keys"),
     ("proxyEnabled", "legacy_proxy_registry"),
     ("disabledModels", "legacy_keys"),
@@ -1001,6 +999,16 @@ fn parse_value(raw: &str) -> Value {
 
 /// Classify one stored settings row.
 pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
+    if matches!(
+        key,
+        "hidePaidModels" | "hideAutoCombos" | "blockedProviders"
+    ) {
+        return match crate::catalog_visibility::legacy(key, raw) {
+            Ok(None) => SettingClass::AtDefault,
+            Ok(Some(_)) => SettingClass::Imported,
+            Err(reason) => SettingClass::Refused { reason },
+        };
+    }
     if key == "enabledNoAuthProviders" {
         return match crate::legacy_providers::keyless::uncloseai_opt_in(raw) {
             Ok(false) => SettingClass::AtDefault,
@@ -1524,13 +1532,22 @@ pub async fn import(
     {
         return Err("legacy settings require migration; nothing imported");
     }
-    let (flags, cc_aliases) = feature_flag_rows(source).await?;
+    let FeatureRows {
+        flags,
+        cc_aliases,
+        cc_metrics,
+    } = feature_flag_rows(source).await?;
     let settings_flags: serde_json::Map<String, Value> = flags
         .iter()
         .filter(|(key, _)| crate::control_plane::feature_flags::KEYS.contains(&key.as_str()))
         .map(|(key, value)| (key.clone(), Value::String(value.clone())))
         .collect();
     let mut global = Vec::new();
+    for (key, raw) in &rows {
+        if let Some(setting) = crate::catalog_visibility::legacy(key, raw)? {
+            global.push(setting);
+        }
+    }
     if !settings_flags.is_empty() {
         let key = crate::global_settings::FEATURE_FLAGS;
         global.push((
@@ -2010,6 +2027,7 @@ pub async fn import(
             return Err("destination global settings are already configured");
         }
     }
+    crate::control_plane::cc_discovery::import_metrics(destination, &cc_metrics).await?;
     for (key, value) in global {
         let value = crate::global_settings::validate(key, value)?;
         destination
@@ -2115,11 +2133,15 @@ async fn settings_rows(path: &Path) -> Result<Vec<(String, String)>, &'static st
     Ok(settings)
 }
 
+struct FeatureRows {
+    flags: Vec<(String, String)>,
+    cc_aliases: serde_json::Map<String, Value>,
+    cc_metrics: Vec<(String, String)>,
+}
+
 /// Preserve override strings, including empty values. A missing row alone
 /// means that the environment or definition supplies the effective value.
-async fn feature_flag_rows(
-    path: &Path,
-) -> Result<(Vec<(String, String)>, serde_json::Map<String, Value>), &'static str> {
+async fn feature_flag_rows(path: &Path) -> Result<FeatureRows, &'static str> {
     let mut connection = SqliteConnectOptions::new()
         .filename(path)
         .read_only(true)
@@ -2134,8 +2156,9 @@ async fn feature_flag_rows(
     .map_err(|_| "cannot inspect legacy schema")?;
     let mut flags = Vec::new();
     let mut cc_aliases = serde_json::Map::new();
+    let mut cc_metrics = Vec::new();
     if has_table == 1 {
-        let rows = sqlx::query("SELECT namespace, key, value FROM key_value WHERE namespace IN ('feature_flags','ccDiscoveryAliases')")
+        let rows = sqlx::query("SELECT namespace, key, value FROM key_value WHERE namespace IN ('feature_flags','ccDiscoveryAliases','ccDiscoveryMetrics')")
             .fetch_all(&mut connection)
             .await
             .map_err(|_| "cannot read legacy feature flags")?;
@@ -2149,6 +2172,10 @@ async fn feature_flag_rows(
             let namespace: String = row
                 .try_get("namespace")
                 .map_err(|_| "invalid legacy feature flag namespace")?;
+            if namespace == "ccDiscoveryMetrics" {
+                cc_metrics.push((key, value.unwrap_or_default()));
+                continue;
+            }
             if namespace == "ccDiscoveryAliases" {
                 if let Some(value) = value {
                     cc_aliases.insert(key, Value::String(value));
@@ -2169,7 +2196,11 @@ async fn feature_flag_rows(
         .close()
         .await
         .map_err(|_| "cannot close legacy database")?;
-    Ok((flags, cc_aliases))
+    Ok(FeatureRows {
+        flags,
+        cc_aliases,
+        cc_metrics,
+    })
 }
 
 #[cfg(test)]

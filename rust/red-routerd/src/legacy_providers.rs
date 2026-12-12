@@ -405,7 +405,9 @@ pub struct KeylessReview {
 
 impl KeylessReview {
     pub(crate) fn is_empty(&self) -> bool {
-        self.unassigned_speech_calls == 0 && self.skipped_source == 0 && self.skipped_destination == 0
+        self.unassigned_speech_calls == 0
+            && self.skipped_source == 0
+            && self.skipped_destination == 0
     }
 }
 
@@ -1199,7 +1201,7 @@ async fn adopt_oauth(
             // it), so it is kept beside the session; the CLI account never carried one.
             let granted_scope = text("scope")?.filter(|value| !value.trim().is_empty());
             if granted_scope.is_some_and(|value| !ide_profile || value.len() > 4096 || value.chars().any(char::is_control)) { return Err("legacy Antigravity OAuth scope requires migration"); }
-            if specific.keys().any(|key| !matches!(key.as_str(), "projectId" | "clientProfile" | "authMethod" | "tokenType") && !(ide_profile && matches!(key.as_str(), "tier" | "subscriptionTier" | "plan" | "autoFetchModels"))) { return Err("legacy Antigravity configuration requires migration"); }
+            if specific.keys().any(|key| !matches!(key.as_str(), "projectId" | "clientProfile" | "authMethod" | "tokenType" | "email" | "accountId") && !(ide_profile && matches!(key.as_str(), "tier" | "subscriptionTier" | "plan" | "autoFetchModels"))) { return Err("legacy Antigravity configuration requires migration"); }
             // Legacy normalizeAntigravityClientProfile: the IDE account defaults to ide, and the
             // harness and sdk spellings read as cli; the CLI account is always cli.
             let profile = if ide_profile {
@@ -1221,6 +1223,9 @@ async fn adopt_oauth(
             let parsed = crate::control_plane::parse_agy_auth(serde_json::json!({"access_token":access.as_str(),"refresh_token":refresh.as_str(),"expiry":expiry,"token_type":token_type,"auth_method":specific.get("authMethod")}))?;
             let metadata: serde_json::Value = serde_json::from_str(parsed.session_metadata.as_str()).map_err(|_| "invalid Antigravity metadata")?;
             let mut session = serde_json::json!({"clientProfile":profile.as_str(),"tokenType":metadata["tokenType"],"authMethod":metadata["authMethod"],"projectId":project});
+            if let Some(hash) = crate::antigravity_translation::AccountSession::imported_key(specific)? {
+                session["legacyAccountSession"] = serde_json::Value::from(hash);
+            }
             if ide_profile {
                 // Plan labels are informational; they stay beside the session for the operator.
                 let plan: serde_json::Map<String, serde_json::Value> = ["tier", "subscriptionTier", "plan"].iter().filter_map(|key| specific.get(*key).filter(|value| value.is_string()).map(|value| ((*key).to_owned(), value.clone()))).collect();

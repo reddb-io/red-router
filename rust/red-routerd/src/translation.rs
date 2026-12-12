@@ -28,6 +28,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 pub(crate) mod chat_output;
+pub(crate) mod textual_tools;
 
 /// Legacy `DEFAULT_MAX_TOKENS`: the `max_tokens` sent when the client sets
 /// no limit.
@@ -1000,6 +1001,9 @@ fn normalize_tool_input_schema(schema: Value) -> Value {
 pub(crate) struct ToolNames {
     exact: HashMap<String, String>,
     folded: HashMap<String, String>,
+    // No aliases are needed when the prefix is disabled. Keep declarations
+    // separate so textual calls cannot introduce an undeclared tool.
+    unprefixed: Vec<String>,
 }
 
 impl ToolNames {
@@ -1049,6 +1053,8 @@ fn claude_tools(
                     .folded
                     .entry(upstream.to_lowercase())
                     .or_insert_with(|| name.to_owned());
+            } else {
+                names.unprefixed.push(name.to_owned());
             }
             let mut schema = data
                 .get("parameters")

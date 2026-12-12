@@ -60,5 +60,34 @@ const rows = [
 ];
 const noThinking = appendNoThinkingVariants(rows).slice(rows.length);
 const mirrors = appendCcDiscoveryAliases(rows, () => true).slice(rows.length);
-writeFileSync(output, JSON.stringify({definitions, cases, rows, noThinking, mirrors}) + "\n");
+const { stripCcDiscoveryAlias } = await import(`${base}/open-sse/handlers/chatCore/ccDiscoveryAliasStrip.ts`);
+const stripCases = [
+  ["other/base", true], ["claude/", true], ["claude/claude-fable-5", true],
+  ["claude/other/actual", true], ["claude/other/nested/model", true],
+  ["claude/other/model-high", true], ["claude/other/model-high", false],
+  ["claude/unknown/model", true], ["claude/other/model", false],
+  ["claude/combo/company/plan", true], ["claude/combo/company/plan", false],
+  ["claude/combo/unknown", true],
+].map(([requested, enabled]) => {
+  const result = stripCcDiscoveryAlias(requested, {
+    isClaudeProviderModel: id => ["claude-fable-5", "other/actual"].includes(id),
+    isKnownProviderPrefix: provider => provider === "other",
+    hasCombo: combo => combo === "company/plan",
+    aliasEnabledFor: () => enabled,
+  });
+  return {requested, enabled, ...result};
+});
+const { hasPayloadFreeEvidence } = await import(`${base}/src/shared/utils/payloadFreeEvidence.ts`);
+const pricingCases = [
+  {id:"m"}, {id:"m:free"}, {id:"m:free",isFree:false},
+  {id:"m", pricing:{prompt:"0",completion:"0"}},
+  {id:"m", pricing:{prompt:"0",completion:"0",request:"1"}},
+  {id:"m", pricing:{input:0,output:0,threshold:25}},
+  {id:"m", pricing:{input:0,output:0,audio:[{second:0.00001}]}},
+  {id:"m", pricing:{is_free:false,input:0,output:0}},
+  {id:"m", pricing:{isFree:true,input:1,output:2}},
+  {id:"m", pricing:{input:"",output:0}},
+  {id:"m", pricing:{input:"0.1",output:"0"}},
+].map(entry => ({entry, free:hasPayloadFreeEvidence(entry)}));
+writeFileSync(output, JSON.stringify({definitions, cases, rows, noThinking, mirrors, stripCases, pricingCases}) + "\n");
 console.log(`catalog-feature-flags: ${definitions.length} definitions, ${cases.length} gate cases`);

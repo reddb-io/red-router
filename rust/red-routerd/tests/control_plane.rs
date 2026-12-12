@@ -12585,6 +12585,7 @@ include!("cases/provider_headers.rs");
 
 include!("cases/provider_discovery.rs");
 include!("cases/learned_capabilities.rs");
+include!("cases/learning_internal.rs");
 include!("cases/model_parity.rs");
 
 include!("cases/provider_protocol.rs");
@@ -12772,6 +12773,7 @@ include!("cases/codex_compact_and_capacity.rs");
 include!("cases/output_token_budget.rs");
 include!("cases/model_capability_overrides.rs");
 include!("cases/catalog_feature_flags.rs");
+include!("cases/cc_discovery.rs");
 include!("cases/quota_pools.rs");
 include!("cases/cli_tokens.rs");
 include!("cases/proxy_registry.rs");

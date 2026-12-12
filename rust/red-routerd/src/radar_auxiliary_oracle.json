@@ -1,0 +1,445 @@
+{
+  "fetchedAt": "2026-04-12T12:15:00.000Z",
+  "now": "2026-04-13T00:00:00.000Z",
+  "samples": {
+    "referrals": {
+      "feed": "omniroute-radar-referrals",
+      "schemaVersion": 1,
+      "generatedAt": "2026-04-12T03:04:05.000Z",
+      "referrals": {
+        "fixed": [
+          {
+            "provider": "test-provider",
+            "url": "https://example.invalid/ref",
+            "kind": "fixo",
+            "validUntil": null,
+            "requiredAction": null,
+            "isDefault": true,
+            "unexpected": "discard"
+          }
+        ],
+        "campaigns": [
+          {
+            "provider": "test-provider",
+            "url": "https://example.invalid/ref",
+            "kind": "campanha",
+            "validUntil": null,
+            "requiredAction": null,
+            "isDefault": false,
+            "unexpected": "discard"
+          }
+        ]
+      }
+    },
+    "offers": {
+      "feed": "omniroute-radar-offers",
+      "schemaVersion": 1,
+      "generatedAt": "2026-04-12T03:04:05.000Z",
+      "version": "2026.04.12.10",
+      "tier": "live",
+      "count": 3,
+      "offers": [
+        {
+          "id": "partner-credit",
+          "provider": "test-provider",
+          "partner": true,
+          "title": {
+            "en": "Credits",
+            "pt": "Créditos"
+          },
+          "description": {
+            "en": "For new accounts"
+          },
+          "conditions": {
+            "en": "Once"
+          },
+          "validUntil": null,
+          "url": "https://example.invalid/offer",
+          "benefit": {
+            "kind": "credit",
+            "amountMinor": 501,
+            "currency": "BRL"
+          },
+          "publicBenefit": {
+            "kind": "credit",
+            "amountMinor": 500,
+            "currency": "BRL"
+          }
+        },
+        {
+          "id": "official",
+          "provider": "test-provider",
+          "partner": false,
+          "title": {
+            "en": "Credits",
+            "pt": "Créditos"
+          },
+          "description": {
+            "en": "For new accounts"
+          },
+          "conditions": {
+            "en": "Once"
+          },
+          "validUntil": "2026-04-13T00:00:00.000Z",
+          "url": "https://example.invalid/offer",
+          "benefit": {
+            "kind": "trial_days",
+            "days": 30
+          },
+          "publicBenefit": null
+        },
+        {
+          "id": "percent",
+          "provider": "test-provider",
+          "partner": true,
+          "title": {
+            "en": "Credits",
+            "pt": "Créditos"
+          },
+          "description": {
+            "en": "For new accounts"
+          },
+          "conditions": {
+            "en": "Once"
+          },
+          "validUntil": "2026-04-13T00:00:01Z",
+          "url": "https://example.invalid/offer",
+          "benefit": {
+            "kind": "percent_off",
+            "basisPoints": 10000
+          },
+          "publicBenefit": {
+            "kind": "percent_off",
+            "basisPoints": 9999
+          }
+        }
+      ]
+    },
+    "intel": {
+      "feed": "omniroute-radar-intel",
+      "schemaVersion": 1,
+      "generatedAt": "2026-04-12T03:04:05.000Z",
+      "version": "2026.04.12.10",
+      "tier": "live",
+      "methodology": {
+        "kind": "elo",
+        "initialRating": 1000,
+        "kFactor": 32
+      },
+      "rankings": [
+        {
+          "rank": 1,
+          "provider": "test-provider",
+          "modelId": "Test-2.1:preview/free",
+          "category": "coding",
+          "rating": 1012,
+          "matches": 9,
+          "wins": 5,
+          "losses": 3,
+          "draws": 1
+        }
+      ],
+      "catalog": {
+        "currentVersion": "2026.04.12.10",
+        "previousVersion": null,
+        "currentGeneratedAt": "2026-04-12T03:04:05.000Z",
+        "ageDays": 1,
+        "freshness": "fresh",
+        "providers": {
+          "current": 4,
+          "added": 0,
+          "removed": 0
+        },
+        "models": {
+          "current": 19,
+          "added": 1,
+          "removed": 0
+        },
+        "trend": "growing"
+      }
+    }
+  },
+  "expected": {
+    "referrals": {
+      "fixed": [
+        {
+          "provider": "test-provider",
+          "url": "https://example.invalid/ref",
+          "kind": "fixo",
+          "validUntil": null,
+          "requiredAction": null,
+          "isDefault": true
+        }
+      ],
+      "campaigns": [
+        {
+          "provider": "test-provider",
+          "url": "https://example.invalid/ref",
+          "kind": "campanha",
+          "validUntil": null,
+          "requiredAction": null,
+          "isDefault": false
+        }
+      ],
+      "tier": "live"
+    },
+    "offers": {
+      "offers": [
+        {
+          "id": "partner-credit",
+          "provider": "test-provider",
+          "title": {
+            "en": "Credits",
+            "pt": "Créditos"
+          },
+          "description": {
+            "en": "For new accounts"
+          },
+          "benefit": {
+            "kind": "credit",
+            "amountMinor": 501,
+            "currency": "BRL"
+          },
+          "publicBenefit": {
+            "kind": "credit",
+            "amountMinor": 500,
+            "currency": "BRL"
+          },
+          "conditions": {
+            "en": "Once"
+          },
+          "validUntil": null,
+          "url": "https://example.invalid/offer",
+          "partner": true
+        },
+        {
+          "id": "percent",
+          "provider": "test-provider",
+          "title": {
+            "en": "Credits",
+            "pt": "Créditos"
+          },
+          "description": {
+            "en": "For new accounts"
+          },
+          "benefit": {
+            "kind": "percent_off",
+            "basisPoints": 10000
+          },
+          "publicBenefit": {
+            "kind": "percent_off",
+            "basisPoints": 9999
+          },
+          "conditions": {
+            "en": "Once"
+          },
+          "validUntil": "2026-04-13T00:00:01Z",
+          "url": "https://example.invalid/offer",
+          "partner": true
+        }
+      ],
+      "meta": {
+        "version": "2026.04.12.10",
+        "tier": "live",
+        "fetchedAt": "2026-04-12T12:15:00.000Z"
+      }
+    },
+    "intel": {
+      "intel": {
+        "feed": "omniroute-radar-intel",
+        "schemaVersion": 1,
+        "version": "2026.04.12.10",
+        "generatedAt": "2026-04-12T03:04:05.000Z",
+        "tier": "live",
+        "methodology": {
+          "kind": "elo",
+          "initialRating": 1000,
+          "kFactor": 32
+        },
+        "rankings": [
+          {
+            "rank": 1,
+            "provider": "test-provider",
+            "modelId": "Test-2.1:preview/free",
+            "category": "coding",
+            "rating": 1012,
+            "matches": 9,
+            "wins": 5,
+            "losses": 3,
+            "draws": 1
+          }
+        ],
+        "catalog": {
+          "currentVersion": "2026.04.12.10",
+          "previousVersion": null,
+          "currentGeneratedAt": "2026-04-12T03:04:05.000Z",
+          "ageDays": 1,
+          "freshness": "fresh",
+          "providers": {
+            "current": 4,
+            "added": 0,
+            "removed": 0
+          },
+          "models": {
+            "current": 19,
+            "added": 1,
+            "removed": 0
+          },
+          "trend": "growing"
+        }
+      },
+      "meta": {
+        "version": "2026.04.12.10",
+        "tier": "live",
+        "fetchedAt": "2026-04-12T12:15:00.000Z",
+        "supporterVerified": true
+      }
+    }
+  },
+  "mutations": [
+    {
+      "name": "referrals",
+      "path": "/referrals/fixed/0/url",
+      "value": "http://example.invalid/",
+      "valid": false
+    },
+    {
+      "name": "referrals",
+      "path": "/referrals/fixed/0/kind",
+      "value": "fixed",
+      "valid": false
+    },
+    {
+      "name": "referrals",
+      "path": "/referrals/campaigns",
+      "value": null,
+      "valid": false
+    },
+    {
+      "name": "referrals",
+      "path": "/generatedAt",
+      "value": "2026-12-32T00:00:00Z",
+      "valid": false
+    },
+    {
+      "name": "offers",
+      "path": "/version",
+      "value": "2026.4.2.1",
+      "valid": false
+    },
+    {
+      "name": "offers",
+      "path": "/count",
+      "value": 4,
+      "valid": false
+    },
+    {
+      "name": "offers",
+      "path": "/offers/0/benefit/amountMinor",
+      "value": 500,
+      "valid": false
+    },
+    {
+      "name": "offers",
+      "path": "/offers/0/publicBenefit/currency",
+      "value": "USD",
+      "valid": false
+    },
+    {
+      "name": "offers",
+      "path": "/offers/0/title/pt",
+      "value": "",
+      "valid": false
+    },
+    {
+      "name": "offers",
+      "path": "/offers/0/url",
+      "value": "https://user@example.invalid/",
+      "valid": false
+    },
+    {
+      "name": "offers",
+      "path": "/offers/0/extra",
+      "value": true,
+      "valid": false
+    },
+    {
+      "name": "offers",
+      "path": "/offers/1/benefit/days",
+      "value": 3651,
+      "valid": false
+    },
+    {
+      "name": "offers",
+      "path": "/offers/2/benefit/basisPoints",
+      "value": 10001,
+      "valid": false
+    },
+    {
+      "name": "offers",
+      "path": "/offers/2/partner",
+      "value": false,
+      "valid": false
+    },
+    {
+      "name": "intel",
+      "path": "/methodology/kFactor",
+      "value": 16,
+      "valid": false
+    },
+    {
+      "name": "intel",
+      "path": "/rankings/0/matches",
+      "value": 10,
+      "valid": false
+    },
+    {
+      "name": "intel",
+      "path": "/rankings/0/rank",
+      "value": 0,
+      "valid": false
+    },
+    {
+      "name": "intel",
+      "path": "/rankings/0/provider",
+      "value": "CAPS",
+      "valid": false
+    },
+    {
+      "name": "intel",
+      "path": "/rankings/0/modelId",
+      "value": "a b",
+      "valid": false
+    },
+    {
+      "name": "intel",
+      "path": "/rankings/0/extra",
+      "value": 1,
+      "valid": false
+    },
+    {
+      "name": "intel",
+      "path": "/catalog/providers/current",
+      "value": -1,
+      "valid": false
+    },
+    {
+      "name": "intel",
+      "path": "/catalog/trend",
+      "value": "unknown",
+      "valid": false
+    },
+    {
+      "name": "intel",
+      "path": "/catalog/previousVersion",
+      "value": "2026.04.11.8",
+      "valid": true
+    },
+    {
+      "name": "intel",
+      "path": "/tier",
+      "value": "community",
+      "valid": false
+    }
+  ]
+}

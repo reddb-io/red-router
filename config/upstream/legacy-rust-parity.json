@@ -12,12 +12,12 @@
     "partialSpaRoutes": 61,
     "externalLinks": 2,
     "oldApiRouteFiles": 803,
-    "rustRegisteredPaths": 326,
-    "samePathCandidates": 156,
+    "rustRegisteredPaths": 345,
+    "samePathCandidates": 175,
     "v1RemapCandidates": 42,
-    "mcpManagementTools": 62,
+    "mcpManagementTools": 66,
     "mcpKeyScopedTools": 10,
-    "mcpExplicitlyRefusedLegacyTools": 34
+    "mcpExplicitlyRefusedLegacyTools": 30
   },
   "pages": [
     {
@@ -1236,9 +1236,14 @@
       "methods": [
         "GET"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/agent-skills/{id}/raw",
+        "methods": [
+          "GET"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/agent-skills/[id]",
@@ -1246,9 +1251,14 @@
       "methods": [
         "GET"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/agent-skills/{id}",
+        "methods": [
+          "GET"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/agent-skills/coverage",
@@ -1256,9 +1266,14 @@
       "methods": [
         "GET"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/agent-skills/coverage",
+        "methods": [
+          "GET"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/agent-skills/generate",
@@ -1276,9 +1291,14 @@
       "methods": [
         "GET"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/agent-skills",
+        "methods": [
+          "GET"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/analytics/auto-routing",
@@ -4490,9 +4510,15 @@
         "GET",
         "PUT"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/providers/{id}/cc-alias",
+        "methods": [
+          "GET",
+          "PUT"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/providers/[id]/chatgpt-web-codex-doctor",
@@ -4594,9 +4620,16 @@
         "PUT",
         "DELETE"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/providers/{id}/param-filters",
+        "methods": [
+          "GET",
+          "PUT",
+          "DELETE"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/providers/[id]/refresh-cursor",
@@ -5347,9 +5380,14 @@
         "OPTIONS",
         "GET"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/radar/catalog",
+        "methods": [
+          "GET"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/radar/intel",
@@ -5358,9 +5396,14 @@
         "OPTIONS",
         "GET"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/radar/intel",
+        "methods": [
+          "GET"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/radar/intel/sync",
@@ -5369,9 +5412,14 @@
         "OPTIONS",
         "POST"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/radar/intel/sync",
+        "methods": [
+          "POST"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/radar/local-model-state",
@@ -5383,9 +5431,17 @@
         "PUT",
         "DELETE"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/radar/local-model-state",
+        "methods": [
+          "GET",
+          "PATCH",
+          "PUT",
+          "DELETE"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/radar/offers",
@@ -5394,9 +5450,14 @@
         "OPTIONS",
         "GET"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/radar/offers",
+        "methods": [
+          "GET"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/radar/offers/sync",
@@ -5405,9 +5466,14 @@
         "OPTIONS",
         "POST"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/radar/offers/sync",
+        "methods": [
+          "POST"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/radar/referrals",
@@ -5416,9 +5482,14 @@
         "OPTIONS",
         "GET"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/radar/referrals",
+        "methods": [
+          "GET"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/radar/settings",
@@ -5428,9 +5499,15 @@
         "GET",
         "POST"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/radar/settings",
+        "methods": [
+          "GET",
+          "POST"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/radar/status",
@@ -5439,9 +5516,14 @@
         "OPTIONS",
         "GET"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/radar/status",
+        "methods": [
+          "GET"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/radar/sync-all",
@@ -5450,9 +5532,14 @@
         "OPTIONS",
         "POST"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/radar/sync-all",
+        "methods": [
+          "POST"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/radar/sync",
@@ -5461,9 +5548,14 @@
         "OPTIONS",
         "POST"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/radar/sync",
+        "methods": [
+          "POST"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/rate-limit",
@@ -6359,9 +6451,14 @@
       "methods": [
         "GET"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/settings/cc-discovery-metrics",
+        "methods": [
+          "GET"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/settings/combo-defaults",
@@ -6487,9 +6584,16 @@
         "PUT",
         "DELETE"
       ],
-      "rustCandidate": null,
+      "rustCandidate": {
+        "path": "/api/settings/feature-flags",
+        "methods": [
+          "GET",
+          "PUT",
+          "DELETE"
+        ]
+      },
       "rustRemapCandidate": null,
-      "status": "no-same-path-check-remapping-or-implement"
+      "status": "same-path-requires-contract-review"
     },
     {
       "path": "/api/settings/free-proxies/[id]/add-to-pool",
@@ -11130,6 +11234,27 @@
       ]
     },
     {
+      "path": "/api/providers/{id}/cc-alias",
+      "methods": [
+        "GET",
+        "PUT"
+      ]
+    },
+    {
+      "path": "/api/settings/cc-discovery-metrics",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/providers/{id}/param-filters",
+      "methods": [
+        "GET",
+        "PUT",
+        "DELETE"
+      ]
+    },
+    {
       "path": "/api/providers/{id}/refresh",
       "methods": [
         "POST"
@@ -11744,6 +11869,14 @@
       ]
     },
     {
+      "path": "/api/settings/feature-flags",
+      "methods": [
+        "GET",
+        "PUT",
+        "DELETE"
+      ]
+    },
+    {
       "path": "/api/cache",
       "methods": [
         "GET",
@@ -11950,6 +12083,100 @@
       "path": "/api/mcp/tools",
       "methods": [
         "GET"
+      ]
+    },
+    {
+      "path": "/api/agent-skills",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/agent-skills/coverage",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/agent-skills/{id}",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/agent-skills/{id}/raw",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/radar/referrals",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/radar/offers",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/radar/intel",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/radar/offers/sync",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/radar/intel/sync",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/radar/sync-all",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/radar/catalog",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/radar/status",
+      "methods": [
+        "GET"
+      ]
+    },
+    {
+      "path": "/api/radar/settings",
+      "methods": [
+        "GET",
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/radar/sync",
+      "methods": [
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/radar/local-model-state",
+      "methods": [
+        "GET",
+        "PATCH",
+        "PUT",
+        "DELETE"
       ]
     },
     {
@@ -13780,7 +14007,11 @@
       "plugin_uninstall",
       "plugin_configure",
       "plugin_executions",
-      "plugin_scan"
+      "plugin_scan",
+      "omniroute_radar_catalog",
+      "local_corpus_status",
+      "local_corpus_search",
+      "local_corpus_read"
     ],
     "keyScopedTools": [
       "list_models",
@@ -13797,7 +14028,6 @@
     "explicitlyRefusedLegacyTools": [
       "omniroute_rtk_discover",
       "omniroute_rtk_learn",
-      "omniroute_radar_catalog",
       "notion_append_blocks",
       "notion_get_database",
       "notion_get_page",
@@ -13825,10 +14055,7 @@
       "obsidian_sync_resolve_conflict",
       "obsidian_sync_status",
       "obsidian_sync_trigger",
-      "obsidian_write_note",
-      "local_corpus_read",
-      "local_corpus_search",
-      "local_corpus_status"
+      "obsidian_write_note"
     ]
   }
 }

@@ -136,6 +136,28 @@ async fn catalog_feature_flags_control_public_listing_and_keep_authorized_routes
     let no_think = "no-think/openai-compatible/claude-opus-4-6";
     let high = "openai-compatible/reasoner-high";
     let mirror = "claude/openai-compatible/reasoner";
+    // Operator filters run before mirrors and effort aliases. Changes are
+    // live, independent and never widen the client key's block list.
+    for (key, hide, show) in [
+        ("blocked_providers", json!(["openai-compatible"]), json!([])),
+        ("hide_paid_models", json!(true), json!(false)),
+    ] {
+        for (value, visible) in [(hide, false), (show, true)] {
+            let result = admin(&format!("global-settings/{key}"))
+                .json(&value)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(result.status(), StatusCode::OK, "{key}");
+            let rows = list().await;
+            for id in [high, no_think, mirror, "openai-compatible/reasoner"] {
+                assert_eq!(rows.iter().any(|r| r["id"] == id), visible, "{id} {key}");
+            }
+            assert!(!rows
+                .iter()
+                .any(|r| r["id"].as_str().unwrap().contains("blocked-model")));
+        }
+    }
     for id in [high, no_think, mirror] {
         assert!(
             expanded.iter().any(|r| r["id"] == id),

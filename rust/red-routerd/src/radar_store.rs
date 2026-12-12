@@ -82,14 +82,24 @@ impl Settings {
             return Ok(None);
         };
         let key = decrypt_async(ciphertext, CREDENTIAL, &control.0.encryption_key).await?;
-        if !valid_key(&key) {
+        if !valid_radar_supporter_key(&key) {
             return Err("invalid Radar supporter key");
         }
         Ok(Some(key))
     }
 }
 
-fn valid_key(value: &str) -> bool {
+pub(crate) fn encrypt_radar_supporter_key(
+    value: &str,
+    secret: &str,
+) -> Result<String, &'static str> {
+    if !valid_radar_supporter_key(value) {
+        return Err("invalid Radar supporter key");
+    }
+    crate::control_plane::encrypt(value, CREDENTIAL, secret)
+}
+
+pub(crate) fn valid_radar_supporter_key(value: &str) -> bool {
     value.strip_prefix("omr_").is_some_and(|hex| {
         hex.len() == 40
             && hex
@@ -169,7 +179,9 @@ pub async fn update_radar_settings(
     let supporter = match input.remove("supporterKey") {
         None => None,
         Some(Value::Null) => Some(None),
-        Some(Value::String(value)) if valid_key(&value) => Some(Some(Zeroizing::new(value))),
+        Some(Value::String(value)) if valid_radar_supporter_key(&value) => {
+            Some(Some(Zeroizing::new(value)))
+        }
         _ => return invalid(),
     };
     if opt_in.is_none() && supporter.is_none() {
@@ -216,11 +228,13 @@ pub(super) async fn update(
         }
         if let Some(value) = encrypted {
             settings.supporter = value;
-            // A previous account's live catalog must never survive a key change.
-            UsageQuery::new("DELETE FROM redrouter_radar WHERE record_key=$1")
-                .bind(CACHE)
-                .execute(db)
-                .await?;
+            // Clear all four entitlements atomically with the key change.
+            for channel in Channel::ALL {
+                UsageQuery::new("DELETE FROM redrouter_radar WHERE record_key=$1")
+                    .bind(channel.name())
+                    .execute(db)
+                    .await?;
+            }
         }
         settings.generation = settings
             .generation
@@ -242,9 +256,31 @@ pub(super) struct Cache {
     pub(super) signature: String,
     pub(super) served_tier: String,
     pub(super) fetched_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) supporter_identity: Option<String>,
 }
 
 impl Cache {
+    fn verified_auxiliary(&self, channel: Channel, key: &[u8; 32]) -> Option<auxiliary::Auxiliary> {
+        if !feed::tier(&self.served_tier)
+            || (channel.live_only() && self.served_tier != "live")
+            || chrono::DateTime::parse_from_rfc3339(&self.fetched_at).is_err()
+        {
+            return None;
+        }
+        if channel == Channel::Intel {
+            let digest = self.supporter_identity.as_deref()?.strip_prefix("radar:")?;
+            if digest.len() != 64
+                || !digest
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            {
+                return None;
+            }
+        }
+        auxiliary::Auxiliary::verify(channel, key, self.payload.as_bytes(), &self.signature).ok()
+    }
+
     fn verified(&self, key: &[u8; 32]) -> Option<feed::Feed> {
         if !feed::tier(&self.served_tier)
             || chrono::DateTime::parse_from_rfc3339(&self.fetched_at).is_err()
@@ -287,22 +323,60 @@ pub(super) async fn catalog_with_key(
     Ok(raw)
 }
 
+async fn cached(control: &ControlPlane, channel: Channel) -> Result<Option<Cache>, &'static str> {
+    let mut db = UsageSession::read(&control.0.database).await?;
+    Ok(load(&mut db, channel.name())
+        .await?
+        .and_then(|v| serde_json::from_str::<Cache>(&v).ok()))
+}
+
+pub(super) async fn read_auxiliary(
+    control: &ControlPlane,
+    channel: Channel,
+    key: Option<[u8; 32]>,
+    status: bool,
+) -> Result<Value, &'static str> {
+    let empty = || {
+        if status {
+            json!({"available":false})
+        } else {
+            channel.empty()
+        }
+    };
+    let Some(key) = key else { return Ok(empty()) };
+    let Some(cache) = cached(control, channel).await? else {
+        return Ok(empty());
+    };
+    let Some(data) = cache.verified_auxiliary(channel, &key) else {
+        return Ok(empty());
+    };
+    Ok(if status {
+        data.status(&cache)
+    } else {
+        data.project(&cache, unix_time_ms()?)
+    })
+}
+
 pub(super) async fn due(
     control: &ControlPlane,
+    channel: Channel,
     key: &[u8; 32],
     now: i64,
 ) -> Result<bool, &'static str> {
-    let mut db = UsageSession::read(&control.0.database).await?;
-    let cached = load(&mut db, CACHE)
-        .await?
-        .and_then(|v| serde_json::from_str::<Cache>(&v).ok());
-    drop(db);
-    let Some(cache) = cached else { return Ok(true) };
-    let Some(fetched) = chrono::DateTime::parse_from_rfc3339(&cache.fetched_at).ok() else {
+    let Some(cache) = cached(control, channel).await? else {
         return Ok(true);
     };
-    Ok(now.saturating_sub(fetched.timestamp_millis()) >= 86_400_000
-        || cache.verified(key).is_none())
+    let Ok(fetched) = chrono::DateTime::parse_from_rfc3339(&cache.fetched_at) else {
+        return Ok(true);
+    };
+    if now.saturating_sub(fetched.timestamp_millis()) >= channel.stale_ms() {
+        return Ok(true);
+    }
+    Ok(if channel == Channel::Catalog {
+        cache.verified(key).is_none()
+    } else {
+        cache.verified_auxiliary(channel, key).is_none()
+    })
 }
 
 pub(super) async fn publish(
@@ -312,23 +386,55 @@ pub(super) async fn publish(
     feed: &feed::Feed,
     cache: &Cache,
 ) -> Result<bool, &'static str> {
+    publish_if(control, generation, Channel::Catalog, cache, |previous| {
+        previous
+            .verified(key)
+            .is_none_or(|old| sync::accept(&old, &previous.served_tier, feed, &cache.served_tier))
+    })
+    .await
+}
+
+pub(super) async fn publish_auxiliary(
+    control: &ControlPlane,
+    generation: u64,
+    key: &[u8; 32],
+    data: &auxiliary::Auxiliary,
+    cache: &Cache,
+) -> Result<bool, &'static str> {
+    publish_if(control, generation, data.channel, cache, |previous| {
+        previous
+            .verified_auxiliary(data.channel, key)
+            .is_none_or(|old| data.newer_than(&old))
+    })
+    .await
+}
+
+async fn publish_if(
+    control: &ControlPlane,
+    generation: u64,
+    channel: Channel,
+    cache: &Cache,
+    accept: impl FnOnce(&Cache) -> bool,
+) -> Result<bool, &'static str> {
+    let id = channel.name();
     let encoded = serde_json::to_string(cache).map_err(|_| "invalid Radar cache")?;
     usage_transaction!(&control.0.database, SCOPE, async |db| {
         let current = settings_from(decoded(load(db, SETTINGS).await?)?)?;
-        if !current.opt_in || current.generation != generation {
+        if !current.opt_in
+            || current.generation != generation
+            || (channel.live_only() && current.supporter.is_none())
+        {
             return Ok(false);
         }
-        if let Some(previous) = load(db, CACHE)
+        if let Some(previous) = load(db, id)
             .await?
             .and_then(|v| serde_json::from_str::<Cache>(&v).ok())
         {
-            if let Some(old) = previous.verified(key) {
-                if !sync::accept(&old, &previous.served_tier, feed, &cache.served_tier) {
-                    return Ok(false);
-                }
+            if !accept(&previous) {
+                return Ok(false);
             }
         }
-        save(db, CACHE, &encoded).await?;
+        save(db, id, &encoded).await?;
         Ok(true)
     })
     .await

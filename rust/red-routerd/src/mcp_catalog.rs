@@ -44,6 +44,7 @@ use std::time::Duration;
 mod ops;
 #[path = "mcp_catalog_skills.rs"]
 mod skills;
+pub use skills::agent_api::{agent_skill, agent_skill_raw, agent_skills, agent_skills_coverage};
 
 /// Legacy `apiFetch` timeout of the advanced tools.
 const ADVANCED_TIMEOUT: Duration = Duration::from_secs(30);

@@ -161,9 +161,25 @@ pub async fn import(source: &Path, destination: &Path) -> Result<KeyImport, &'st
         if unsupported_token_limits != 0 {
             return Err("provider or global token limits require migration; no keys imported");
         }
-        let settings: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM key_value WHERE (namespace='settings' AND ((key IN ('disabledModels','modelVisibilityAllowlist','modelVisibilityDenylist') AND COALESCE(trim(value),'') NOT IN ('[]','null')) OR (key IN ('hidePaidModels','excludeTosAvoid','hideAutoCombos') AND COALESCE(trim(value),'') NOT IN ('false','null')) OR (key='freeAccessPolicy' AND COALESCE(trim(value),'') NOT IN ('\"off\"','null'))))")
+        let settings: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM key_value WHERE (namespace='settings' AND ((key IN ('disabledModels','modelVisibilityAllowlist','modelVisibilityDenylist') AND COALESCE(trim(value),'') NOT IN ('[]','null')) OR (key='excludeTosAvoid' AND COALESCE(trim(value),'') NOT IN ('false','null')) OR (key='freeAccessPolicy' AND COALESCE(trim(value),'') NOT IN ('\"off\"','null'))))")
             .fetch_one(&mut *snapshot).await.map_err(|_| "cannot inspect legacy settings")?;
         if settings != 0 { return Err("legacy model policy requires migration; no keys imported"); }
+        // Importing keys is a separate cutover step. Never enable access
+        // before the destination enforces the source catalog restrictions.
+        let visibility: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT key,value FROM key_value WHERE namespace='settings' AND key IN ('hidePaidModels','hideAutoCombos','blockedProviders')"
+        ).fetch_all(&mut *snapshot).await.map_err(|_| "cannot inspect legacy catalog visibility")?;
+        for (key, value) in visibility {
+            let Some((native, required)) = crate::catalog_visibility::legacy(&key, value.as_deref().unwrap_or("null"))? else {
+                continue;
+            };
+            let current: Option<String> = sqlx::query_scalar(
+                "SELECT value_json FROM redrouter_control_global_settings WHERE setting_key=?"
+            ).bind(native).fetch_optional(&mut *target).await.map_err(|_| "cannot verify destination catalog visibility")?;
+            if current.as_deref().and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok()).as_ref() != Some(&required) {
+                return Err("import legacy catalog visibility settings first; no keys imported");
+            }
+        }
         let prefer_claude: Option<String> = sqlx::query_scalar("SELECT value FROM key_value WHERE namespace='settings' AND key='preferClaudeCodeForUnprefixedClaudeModels'")
             .fetch_optional(&mut *snapshot).await.map_err(|_| "cannot inspect legacy Claude routing setting")?;
         let prefer_claude_code = match prefer_claude.as_deref() {

@@ -7,6 +7,8 @@ pub(crate) use antigravity_bootstrap::AgyRequestProject;
 pub(crate) mod catalog_aliases;
 #[path = "catalog_effort.rs"]
 pub(crate) mod catalog_effort;
+#[path = "cc_discovery.rs"]
+pub(crate) mod cc_discovery;
 #[path = "combo_pools.rs"]
 mod combo_pools;
 #[path = "combo_protocols.rs"]
@@ -607,12 +609,19 @@ enum ClientSnapshot {
     Unavailable,
 }
 
+struct AntigravityProject {
+    id: Arc<str>,
+    profile: crate::antigravity_headers::ClientProfile,
+    imported_session: Option<i64>,
+}
+
 #[derive(Clone)]
 struct DirectAccount {
     record: StoredProvider,
     auth: StoredProviderAuth,
     rate_limit_scope: RateLimitScope,
     antigravity_project: Option<Arc<str>>,
+    antigravity_account: Option<crate::antigravity_translation::AccountSession>,
     antigravity_profile: crate::antigravity_headers::ClientProfile,
     claude_identity: Option<Arc<crate::ClaudeIdentity>>,
     codex_account: Option<Arc<crate::codex_request::CodexAccount>>,
@@ -3149,7 +3158,7 @@ impl ControlPlane {
         let _mutation = self.0.mutation.lock().await;
         let revisions = {
             let mut db = Session::read(&self.0.database).await?;
-            Query::new("SELECT setting_key,revision FROM redrouter_control_global_settings WHERE setting_key IN ('feature_flags','cc_discovery_aliases','provider_param_filters') ORDER BY setting_key")
+            Query::new("SELECT setting_key,revision FROM redrouter_control_global_settings WHERE setting_key IN ('feature_flags','cc_discovery_aliases','hide_no_think_variants','provider_param_filters','hide_paid_models','hide_auto_combos','blocked_providers') ORDER BY setting_key")
                 .fetch_all(&mut db).await?
                 .iter().map(|row| Ok((row.get::<String>("setting_key")?,row.get::<i64>("revision")?)))
                 .collect::<Result<Vec<_>, &'static str>>()?
@@ -3162,6 +3171,8 @@ impl ControlPlane {
         current.param_filters = latest.param_filters;
         current.feature_flags = latest.feature_flags;
         current.cc_discovery_aliases = latest.cc_discovery_aliases;
+        current.hide_no_think_variants = latest.hide_no_think_variants;
+        current.catalog_visibility = latest.catalog_visibility;
         drop(current);
         *self.0.model_setting_revisions.write().await = revisions;
         if self.feature_enabled(feature_flags::RADAR_ENABLED).await {
@@ -5843,6 +5854,11 @@ impl ControlPlane {
                     }
                 };
                 if let Some(discovered) = discovered.get(id) {
+                    if metadata.pricing.is_none() && metadata.is_free.is_none() {
+                        metadata.pricing = discovered
+                            .catalog_free
+                            .map(|free| serde_json::json!({"isFree": free}));
+                    }
                     if metadata.name.is_none() {
                         metadata.name = discovered.name.clone();
                     }
@@ -5953,6 +5969,7 @@ impl ControlPlane {
                 runtime.tenant_id = Arc::from(provider.tenant_id.clone());
                 runtime.rate_limit_scope = account.rate_limit_scope;
                 runtime.antigravity_project = account.antigravity_project.clone();
+                runtime.antigravity_account = account.antigravity_account;
                 runtime.antigravity_profile = account.antigravity_profile;
                 runtime.claude_identity = account.claude_identity.clone();
                 runtime.codex_account = account.codex_account.clone();
@@ -11997,15 +12014,17 @@ impl ControlPlane {
                 let availability = self.availability_for(&record.id).await;
                 availability.set_lock_family(&record.provider);
                 live.availability = Some(availability);
-                live.antigravity_project = antigravity_projects
-                    .get(&(record.id.clone(), record.updated_at))
-                    .map(|(project, _)| project.clone());
-                live.antigravity_profile = antigravity_projects
-                    .get(&(record.id.clone(), record.updated_at))
-                    .map_or(
-                        crate::antigravity_headers::ClientProfile::Cli,
-                        |(_, profile)| *profile,
-                    );
+                let agy = antigravity_projects.get(&(record.id.clone(), record.updated_at));
+                live.antigravity_project = agy.map(|project| project.id.clone());
+                live.antigravity_profile = agy
+                    .map_or(crate::antigravity_headers::ClientProfile::Cli, |project| {
+                        project.profile
+                    });
+                live.antigravity_account = crate::antigravity_translation::AccountSession::resolve(
+                    &record.provider,
+                    Some(&provider_auth.account_email),
+                    agy.and_then(|project| project.imported_session),
+                );
                 live.claude_identity = claude_identities
                     .get(&(record.id.clone(), record.updated_at))
                     .cloned();
@@ -12289,14 +12308,17 @@ impl ControlPlane {
                     runtime.max_concurrent = provider
                         .max_concurrent
                         .and_then(|cap| usize::try_from(cap).ok());
-                    runtime.antigravity_project = antigravity_projects
-                        .get(&(provider.id.clone(), provider.updated_at))
-                        .map(|(project, _)| project.clone());
-                    runtime.antigravity_profile = antigravity_projects
-                        .get(&(provider.id.clone(), provider.updated_at))
-                        .map_or(
-                            crate::antigravity_headers::ClientProfile::Cli,
-                            |(_, profile)| *profile,
+                    let agy = antigravity_projects.get(&(provider.id.clone(), provider.updated_at));
+                    runtime.antigravity_project = agy.map(|project| project.id.clone());
+                    runtime.antigravity_profile = agy
+                        .map_or(crate::antigravity_headers::ClientProfile::Cli, |project| {
+                            project.profile
+                        });
+                    runtime.antigravity_account =
+                        crate::antigravity_translation::AccountSession::resolve(
+                            &provider.provider,
+                            Some(&provider_auth.account_email),
+                            agy.and_then(|project| project.imported_session),
                         );
                     runtime.claude_identity = claude_identities
                         .get(&(provider.id.clone(), provider.updated_at))
@@ -12553,13 +12575,19 @@ impl ControlPlane {
                     .cloned()
                     .unwrap_or_else(|| default_provider_auth(provider)),
                 rate_limit_scope: resilience.get(&key).copied().unwrap_or_default(),
-                antigravity_project: antigravity_projects
-                    .get(&key)
-                    .map(|(project, _)| project.clone()),
-                antigravity_profile: antigravity_projects.get(&key).map_or(
-                    crate::antigravity_headers::ClientProfile::Cli,
-                    |(_, profile)| *profile,
+                antigravity_project: antigravity_projects.get(&key).map(|p| p.id.clone()),
+                antigravity_account: crate::antigravity_translation::AccountSession::resolve(
+                    &provider.provider,
+                    auth.get(&key).map(|record| record.account_email.as_str()),
+                    antigravity_projects
+                        .get(&key)
+                        .and_then(|p| p.imported_session),
                 ),
+                antigravity_profile: antigravity_projects
+                    .get(&key)
+                    .map_or(crate::antigravity_headers::ClientProfile::Cli, |p| {
+                        p.profile
+                    }),
                 claude_identity: claude_identities.get(&key).cloned(),
                 codex_account: codex_accounts.get(&key).cloned(),
                 kiro_account: kiro_accounts.get(&key).cloned(),
@@ -13018,10 +13046,7 @@ impl ControlPlane {
 
     async fn antigravity_projects(
         &self,
-    ) -> Result<
-        HashMap<(String, i64), (Arc<str>, crate::antigravity_headers::ClientProfile)>,
-        &'static str,
-    > {
+    ) -> Result<HashMap<(String, i64), AntigravityProject>, &'static str> {
         let mut projects = HashMap::new();
         for record in self.0.database.provider_sessions().await? {
             if record.provider != "agy" {
@@ -13052,7 +13077,13 @@ impl ControlPlane {
             if projects
                 .insert(
                     (record.provider_id, record.revision),
-                    (Arc::from(project.to_owned()), profile),
+                    AntigravityProject {
+                        id: Arc::from(project.to_owned()),
+                        profile,
+                        imported_session: metadata
+                            .get("legacyAccountSession")
+                            .and_then(serde_json::Value::as_i64),
+                    },
                 )
                 .is_some()
             {

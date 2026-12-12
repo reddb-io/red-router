@@ -73,6 +73,38 @@ async fn run(
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     let mut args = env::args().skip(1);
     let command = args.next();
+    if command.as_deref() == Some("import-legacy-radar") {
+        if args.next().as_deref() != Some("--offline-confirmed") || args.next().is_some() {
+            return Err("usage: red-routerd import-legacy-radar --offline-confirmed".into());
+        }
+        let source = std::fs::canonicalize(
+            env::var_os("RED_ROUTER_PRODUCT_DB_PATH")
+                .ok_or("RED_ROUTER_PRODUCT_DB_PATH is required")?,
+        )?;
+        let backend = Backend::parse(&env::var("RED_ROUTER_DB_BACKEND")?)?;
+        let url = zeroize::Zeroizing::new(env::var("RED_ROUTER_DATABASE_URL")?);
+        if backend == Backend::Sqlite {
+            let file = url::Url::parse(&url.replacen("sqlite:", "file:", 1))?
+                .to_file_path()
+                .map_err(|_| "use an absolute SQLite file URL")?;
+            if std::fs::canonicalize(&file).is_ok_and(|path| path == source) {
+                return Err("legacy and destination databases must be different files".into());
+            }
+        } else if !matches!(backend, Backend::Postgres | Backend::ReddbRemote) {
+            return Err("Radar import requires SQLite, PostgreSQL or remote RedDB".into());
+        }
+        let secret = zeroize::Zeroizing::new(env::var("STORAGE_ENCRYPTION_KEY")?);
+        let legacy = zeroize::Zeroizing::new(
+            env::var("RED_ROUTER_LEGACY_STORAGE_ENCRYPTION_KEY")
+                .unwrap_or_else(|_| secret.to_string()),
+        );
+        let db = Database::connect(backend, &url).await?;
+        let result =
+            red_routerd::legacy_radar::import_with_keys(&source, &db, &legacy, &secret).await;
+        db.close().await?;
+        println!("{}", serde_json::to_string_pretty(&result?)?);
+        return Ok(());
+    }
     if command.as_deref() == Some("migrate-legacy") {
         if args.next().as_deref() != Some("--offline-confirmed") || args.next().is_some() {
             return Err("usage: red-routerd migrate-legacy --offline-confirmed (set RED_ROUTER_PRODUCT_DB_PATH, RED_ROUTER_MIGRATION_DEST_PATH, RED_ROUTER_MIGRATION_ROLLBACK_PATH and STORAGE_ENCRYPTION_KEY; stop both servers first)".into());
@@ -633,7 +665,7 @@ async fn run(
         return red_routerd::mcp_stdio::run().await;
     }
     if args.next().is_some() || !matches!(command.as_deref(), None | Some("set-upstream")) {
-        return Err("usage: red-routerd [set-upstream|mcp-stdio|fastllm-route-plan|inspect-legacy-sqlite|migrate-legacy|import-legacy-pricing|import-legacy-keys|import-legacy-models|import-legacy-aliases|import-legacy-provider|archive-legacy-usage|stage-legacy-provider-records|adopt-legacy-quota-state|adopt-legacy-codex|adopt-legacy-claude|adopt-legacy-antigravity|adopt-legacy-xai|adopt-legacy-openference|adopt-legacy-github|adopt-legacy-cline|adopt-legacy-kiro|adopt-legacy-cursor|adopt-legacy-qoder|adopt-legacy-qoder-cn|adopt-legacy-gitlab-duo|adopt-legacy-kimi-coding|adopt-legacy-muse-code|adopt-legacy-codebuddy-cn|adopt-legacy-codebuddy-intl|adopt-legacy-vertex|list-usage-reservations|reconcile-usage|cancel-undispatched]".into());
+        return Err("usage: red-routerd [set-upstream|mcp-stdio|fastllm-route-plan|inspect-legacy-sqlite|migrate-legacy|import-legacy-radar|import-legacy-pricing|import-legacy-keys|import-legacy-models|import-legacy-aliases|import-legacy-provider|archive-legacy-usage|stage-legacy-provider-records|adopt-legacy-quota-state|adopt-legacy-codex|adopt-legacy-claude|adopt-legacy-antigravity|adopt-legacy-xai|adopt-legacy-openference|adopt-legacy-github|adopt-legacy-cline|adopt-legacy-kiro|adopt-legacy-cursor|adopt-legacy-qoder|adopt-legacy-qoder-cn|adopt-legacy-gitlab-duo|adopt-legacy-kimi-coding|adopt-legacy-muse-code|adopt-legacy-codebuddy-cn|adopt-legacy-codebuddy-intl|adopt-legacy-vertex|list-usage-reservations|reconcile-usage|cancel-undispatched]".into());
     }
     let address: SocketAddr = env::var("RED_ROUTER_LISTEN")
         .unwrap_or_else(|_| "127.0.0.1:19091".into())

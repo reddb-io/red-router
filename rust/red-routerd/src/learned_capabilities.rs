@@ -236,6 +236,66 @@ pub(crate) struct Attempt<'a> {
     key: Key,
 }
 
+/// A client may have sent its own integrity-bound Claude envelope through
+/// an ordinary API-key connection. Do not alter its serialized bytes.
+fn client_signed(protocol: ProviderProtocol, payload: &[u8]) -> bool {
+    if !matches!(
+        protocol,
+        ProviderProtocol::Anthropic | ProviderProtocol::OpenAiToAnthropic
+    ) {
+        return false;
+    }
+    const HEADER: &str = "x-anthropic-billing-header:";
+    if !std::str::from_utf8(payload).is_ok_and(|text| text.contains(HEADER)) {
+        return false;
+    }
+    let Ok(body) = serde_json::from_slice::<Value>(payload) else {
+        return true;
+    };
+    let Some(system) = body.get("system") else {
+        return false;
+    };
+    let signed = |text: &str| text.trim_start().starts_with(HEADER);
+    system.as_str().is_some_and(signed)
+        || system.as_array().is_some_and(|blocks| {
+            blocks.iter().any(|block| {
+                block
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .is_some_and(signed)
+            })
+        })
+}
+
+// Even on 400/422 a gateway can include a partial completion or usage.
+// Retrying such an envelope could repeat a call or charge the user twice.
+fn may_have_answered(error: &[u8]) -> bool {
+    let Ok(value) = serde_json::from_slice::<Value>(error) else {
+        return false;
+    };
+    if value.is_array() {
+        return true;
+    }
+    let has_output = [&value, &value["response"], &value["error"]]
+        .into_iter()
+        .any(|node| {
+            [
+                "usage",
+                "usageMetadata",
+                "choices",
+                "output",
+                "output_text",
+                "candidates",
+                "tool_calls",
+                "content",
+                "delta",
+            ]
+            .iter()
+            .any(|key| node.get(*key).is_some_and(|v| !v.is_null()))
+        });
+    has_output
+}
+
 impl<'a> Attempt<'a> {
     // A validation error is also a shared dedup result. A matching URL and
     // body alone must not teach a second account about this account's limits.
@@ -251,6 +311,7 @@ impl<'a> Attempt<'a> {
         connection: Option<&str>,
         model: &'a str,
         protocol: ProviderProtocol,
+        payload: &[u8],
     ) -> Option<Self> {
         if !matches!(
             protocol,
@@ -267,6 +328,9 @@ impl<'a> Attempt<'a> {
             return None;
         }
         let (control, tenant, provider) = (control?, tenant?, provider?);
+        if client_signed(protocol, payload) {
+            return None;
+        }
         Some(Self {
             control,
             tenant,
@@ -308,6 +372,19 @@ impl<'a> Attempt<'a> {
             ..Tried::default()
         };
         while matches!(response.status().as_u16(), 400 | 422) {
+            if response
+                .headers()
+                .get(axum::http::header::CONTENT_TYPE)
+                .and_then(|header| header.to_str().ok())
+                .is_some_and(|value| {
+                    value
+                        .split(';')
+                        .next()
+                        .is_some_and(|ty| ty.trim().eq_ignore_ascii_case("text/event-stream"))
+                })
+            {
+                break;
+            }
             // 422 is otherwise pass-through: inspect it only on a request
             // actually carrying effort, with the usual byte and time bounds.
             let Ok(mut body) = serde_json::from_slice::<Value>(payload) else {
@@ -324,6 +401,9 @@ impl<'a> Attempt<'a> {
             let Some(error) = response.error_body() else {
                 break;
             };
+            if may_have_answered(error) {
+                break;
+            }
             let status = response.status().as_u16();
             let correction =
                 tried.correct(memory, self.key, self.provider, status, &mut body, error);

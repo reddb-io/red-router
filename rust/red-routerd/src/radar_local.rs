@@ -27,6 +27,34 @@ fn identity<'a>(provider: &'a str, model: &'a str) -> Option<(&'a str, &'a str)>
     Some((p, text(model, 200)?))
 }
 
+/// Reuse the management API's identity and UTF-16 limits at cutover.
+/// Whitespace-normalized duplicates must be rejected by the caller.
+pub(crate) fn imported_row(
+    provider: &str,
+    model: &str,
+    display_name: Option<&str>,
+    enabled: Option<bool>,
+    tombstoned: bool,
+    updated_at: &str,
+) -> Result<(String, Value), &'static str> {
+    let (provider, model) = identity(provider, model).ok_or(INVALID)?;
+    let name = display_name
+        .map(|name| text(name, 160).ok_or(INVALID))
+        .transpose()?;
+    if chrono::NaiveDateTime::parse_from_str(updated_at, "%Y-%m-%d %H:%M:%S").is_err()
+        && chrono::DateTime::parse_from_rfc3339(updated_at).is_err()
+    {
+        return Err("invalid legacy Radar update time");
+    }
+    Ok((
+        format!("{provider}:{model}"),
+        json!({
+            "provider":provider,"modelId":model,"displayName":name,"enabled":enabled,
+            "tombstoned":tombstoned,"updatedAt":updated_at
+        }),
+    ))
+}
+
 struct Edit {
     provider: String,
     model: String,
@@ -163,17 +191,28 @@ pub async fn radar_status(State(state): State<ProxyState>, headers: HeaderMap) -
             "Failed to load Radar status",
         ));
     };
-    let unavailable = json!({"available":false});
-    let info = if let Some(meta) = catalog["meta"].as_object() {
-        json!({"available":true,"version":meta.get("version"),"generatedAt":meta.get("generatedAt"),
-            "tier":meta.get("tier"),"fetchedAt":meta.get("fetchedAt")})
-    } else {
-        unavailable.clone()
-    };
-    no_store(Json(json!({
-        "settings":{"optIn":settings.opt_in,"hasSupporterKey":settings.supporter.is_some()},
-        "feeds":{"catalog":info,"referrals":unavailable,"offers":unavailable,"intel":unavailable}
-    })).into_response())
+    let mut feeds = json!({"catalog":{"available":false}});
+    if let Some(meta) = catalog["meta"].as_object() {
+        feeds["catalog"] = json!({"available":true,"version":meta.get("version"),"generatedAt":meta.get("generatedAt"),
+            "tier":meta.get("tier"),"fetchedAt":meta.get("fetchedAt")});
+    }
+    let key = feed::configured_key();
+    for kind in Channel::AUXILIARY {
+        let Ok(info) = store::read_auxiliary(control, kind, key, true).await else {
+            return no_store(error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to load Radar status",
+            ));
+        };
+        feeds[kind.name()] = info;
+    }
+    no_store(
+        Json(json!({
+            "settings":{"optIn":settings.opt_in,"hasSupporterKey":settings.supporter.is_some()},
+            "feeds":feeds
+        }))
+        .into_response(),
+    )
 }
 
 pub async fn radar_local_state(State(state): State<ProxyState>, headers: HeaderMap) -> Response {

@@ -70,6 +70,10 @@ pub(super) struct DiscoveredModel {
     pub(super) supports_thinking: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) supported_thinking_efforts: Option<Vec<String>>,
+    /// Pricing is untrusted. Keep only the evidence bit, never the payload.
+    /// This does not grant the operator-only custom model exemption.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) catalog_free: Option<bool>,
 }
 
 impl DiscoveredModel {
@@ -360,6 +364,10 @@ fn parse_models(body: &[u8], protocol: ProviderProtocol) -> Result<ModelsPage, &
             supports_tools,
             supports_thinking,
             supported_thinking_efforts: catalog_effort::discover(row),
+            catalog_free: row.get("pricing").filter(|p| !p.is_null()).map(|p| {
+                crate::catalog_visibility::validate_pricing(p).is_ok()
+                    && crate::catalog_visibility::free_evidence(id, None, Some(p))
+            }),
         });
     }
     let next_token = match value.get("nextPageToken") {
@@ -1890,6 +1898,18 @@ pub async fn sweep_credential_health(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_visibility_keeps_only_the_synced_price_verdict() {
+        let models = parse_models(
+            br#"{"data":[{"id":"a","pricing":{"prompt":"0","completion":0}},{"id":"b","pricing":{"input":0,"output":0,"request":1}},{"id":"c","pricing":{"secret":"redacted"}}]}"#,
+            ProviderProtocol::OpenAi,
+        ).unwrap().models;
+        assert_eq!(models[0].catalog_free, Some(true));
+        assert_eq!(models[1].catalog_free, Some(false));
+        assert_eq!(models[2].catalog_free, Some(false));
+        assert!(!serde_json::to_string(&models).unwrap().contains("redacted"));
+    }
 
     #[test]
     fn copilot_discovery_filters_unavailable_and_non_chat_models() {

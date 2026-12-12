@@ -10,10 +10,71 @@ const DEFAULT_BASE: &str = "https://radar.omniroute.online";
 const BODY_LIMIT: usize = 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+pub async fn radar_referrals(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
+    get_auxiliary(&state, &headers, Channel::Referrals).await
+}
+
+pub async fn radar_offers(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
+    get_auxiliary(&state, &headers, Channel::Offers).await
+}
+
+pub async fn radar_intel(State(state): State<ProxyState>, headers: HeaderMap) -> Response {
+    get_auxiliary(&state, &headers, Channel::Intel).await
+}
+
 pub async fn sync_radar(
     State(state): State<ProxyState>,
     headers: HeaderMap,
     body: Body,
+) -> Response {
+    trigger(state, headers, body, Some(Channel::Catalog)).await
+}
+
+pub async fn sync_radar_offers(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    trigger(state, headers, body, Some(Channel::Offers)).await
+}
+
+pub async fn sync_radar_intel(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    trigger(state, headers, body, Some(Channel::Intel)).await
+}
+
+pub async fn sync_radar_all(
+    State(state): State<ProxyState>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    trigger(state, headers, body, None).await
+}
+async fn get_auxiliary(state: &ProxyState, headers: &HeaderMap, channel: Channel) -> Response {
+    let control = match authorize(state, headers).await {
+        Ok(control) => control,
+        Err(response) => return response,
+    };
+    if channel == Channel::Referrals {
+        // A failed refresh must not hide the previous verified snapshot.
+        let _ = run(control, channel, true).await;
+    }
+    no_store(
+        match store::read_auxiliary(control, channel, feed::configured_key(), false).await {
+            Ok(value) => Json(value).into_response(),
+            Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "Failed to load Radar feed"),
+        },
+    )
+}
+
+async fn trigger(
+    state: ProxyState,
+    headers: HeaderMap,
+    body: Body,
+    channel: Option<Channel>,
 ) -> Response {
     let control = match authorize(&state, &headers).await {
         Ok(c) => c,
@@ -50,9 +111,20 @@ pub async fn sync_radar(
     {
         return invalid();
     }
-    let value = run(control, false)
-        .await
-        .unwrap_or_else(|_| failure("Radar sync failed"));
+    let value = if let Some(kind) = channel {
+        run(control, kind, false)
+            .await
+            .unwrap_or_else(|_| failure("Radar sync failed"))
+    } else {
+        // Legacy sync-all returns an independent result per feed, in order.
+        let mut results = json!({});
+        for kind in Channel::ALL {
+            results[kind.name()] = run(control, kind, false)
+                .await
+                .unwrap_or_else(|_| failure("Radar sync failed"));
+        }
+        results
+    };
     no_store(Json(value).into_response())
 }
 
@@ -60,9 +132,13 @@ fn failure(reason: &str) -> Value {
     json!({"status":"error","reason":reason})
 }
 
-fn endpoint(base: &str, allow_private: bool) -> Option<reqwest::Url> {
-    let url =
-        reqwest::Url::parse(&format!("{}/v1/catalog/latest", base.trim_end_matches('/'))).ok()?;
+fn endpoint(base: &str, allow_private: bool, channel: Channel) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(&format!(
+        "{}/v1/{}/latest",
+        base.trim_end_matches('/'),
+        channel.name()
+    ))
+    .ok()?;
     let loopback = allow_private
         && match url.host()? {
             url::Host::Ipv4(ip) => ip.is_loopback(),
@@ -111,21 +187,26 @@ struct Download {
     tier: Option<String>,
 }
 
-async fn fetch(url: reqwest::Url, key: Option<&str>) -> Result<Download, Value> {
+async fn fetch(url: reqwest::Url, key: Option<&str>, channel: Channel) -> Result<Download, Value> {
     let failed = || failure("Feed request failed");
     let oversized = || json!({"status":"too_large"});
-    let mut request = client(&url)
-        .await
-        .map_err(|_| failed())?
-        .get(url)
-        .header("x-omniroute-radar-schema", "2");
+    let mut request = client(&url).await.map_err(|_| failed())?.get(url);
+    if channel == Channel::Catalog {
+        request = request.header("x-omniroute-radar-schema", "2");
+    }
     if let Some(value) = key {
         request = request.bearer_auth(value);
     }
     let mut response = request.send().await.map_err(|_| failed())?;
     if !response.status().is_success() {
+        let prefix = match channel {
+            Channel::Catalog => "Feed",
+            Channel::Referrals => "Referrals feed",
+            Channel::Offers => "Offers feed",
+            Channel::Intel => "Intel feed",
+        };
         return Err(failure(&format!(
-            "Feed request failed with status {}",
+            "{prefix} request failed with status {}",
             response.status().as_u16()
         )));
     }
@@ -159,20 +240,21 @@ async fn fetch(url: reqwest::Url, key: Option<&str>) -> Result<Download, Value> 
     })
 }
 
-fn version_cmp(a: &str, b: &str) -> Ordering {
-    let parts = |s: &str| {
-        s.split('.')
-            .map(|v| v.parse::<u64>().unwrap_or_default())
-            .collect::<Vec<_>>()
-    };
-    let (a, b) = (parts(a), parts(b));
-    for index in 0..a.len().max(b.len()) {
-        let cmp = a.get(index).unwrap_or(&0).cmp(b.get(index).unwrap_or(&0));
+pub(super) fn version_cmp(a: &str, b: &str) -> Ordering {
+    // Compare decimal components without truncating very large build numbers.
+    let (mut a, mut b) = (a.split('.'), b.split('.'));
+    loop {
+        let (left, right) = (a.next(), b.next());
+        if left.is_none() && right.is_none() {
+            return Ordering::Equal;
+        }
+        let left = left.unwrap_or_default().trim_start_matches('0');
+        let right = right.unwrap_or_default().trim_start_matches('0');
+        let cmp = left.len().cmp(&right.len()).then_with(|| left.cmp(right));
         if cmp != Ordering::Equal {
             return cmp;
         }
     }
-    Ordering::Equal
 }
 
 pub(super) fn accept(
@@ -195,26 +277,63 @@ pub(super) fn accept(
 async fn sync_with(
     control: &ControlPlane,
     settings: &store::Settings,
+    channel: Channel,
     url: reqwest::Url,
     public_key: &[u8; 32],
 ) -> Result<Value, &'static str> {
     if !settings.opt_in {
         return Ok(json!({"status":"opt_out"}));
     }
+    if channel.live_only() && settings.supporter.is_none() {
+        return Ok(json!({"status":"no_key"}));
+    }
     let supporter = settings.key(control).await?;
+    let identity = if channel == Channel::Intel {
+        supporter
+            .as_ref()
+            .map(|key| format!("radar:{:x}", Sha256::digest(key.as_bytes())))
+    } else {
+        None
+    };
     // Decryption can queue behind other credential work. Don't send a key
     // that the operator has since removed or replaced.
     if settings.generation != read_settings(control).await?.generation {
         return Ok(json!({"status":"stale"}));
     }
-    let downloaded =
-        tokio::time::timeout(TIMEOUT, fetch(url, supporter.as_ref().map(|s| s.as_str()))).await;
+    let downloaded = tokio::time::timeout(
+        TIMEOUT,
+        fetch(url, supporter.as_ref().map(|s| s.as_str()), channel),
+    )
+    .await;
     drop(supporter);
     let body = match downloaded {
         Ok(Ok(data)) => data,
         Ok(Err(result)) => return Ok(result),
         Err(_) => return Ok(failure("Feed request timed out")),
     };
+    if channel != Channel::Catalog {
+        let data =
+            match auxiliary::Auxiliary::verify(channel, public_key, &body.bytes, &body.signature) {
+                Ok(data) => data,
+                Err(status) => return Ok(json!({"status":status})),
+            };
+        if channel.live_only() && body.tier.as_deref() != Some("live") {
+            return Ok(json!({"status":"wrong_tier"}));
+        }
+        let cache = store::Cache {
+            payload: String::from_utf8(body.bytes).map_err(|_| "invalid Radar payload")?,
+            signature: body.signature,
+            served_tier: body.tier.unwrap_or_else(|| "community".to_owned()),
+            fetched_at: crate::control_plane::proxy_registry::iso(unix_time_ms()?),
+            supporter_identity: identity,
+        };
+        if !store::publish_auxiliary(control, settings.generation, public_key, &data, &cache)
+            .await?
+        {
+            return Ok(json!({"status":"stale"}));
+        }
+        return Ok(data.updated(&cache.served_tier));
+    }
     let feed = match feed::verify(public_key, &body.bytes, &body.signature) {
         Ok(value) => value,
         Err(status) => return Ok(json!({"status":status})),
@@ -223,6 +342,7 @@ async fn sync_with(
         payload: String::from_utf8(body.bytes).map_err(|_| "invalid Radar payload")?,
         signature: body.signature,
         served_tier: body.tier.unwrap_or_else(|| feed.tier.clone()),
+        supporter_identity: None,
         fetched_at: crate::control_plane::proxy_registry::iso(unix_time_ms()?),
     };
     if !store::publish(control, settings.generation, public_key, &feed, &cache).await? {
@@ -231,7 +351,11 @@ async fn sync_with(
     Ok(json!({"status":"updated","version":feed.version,"tier":cache.served_tier}))
 }
 
-async fn run(control: &ControlPlane, scheduled: bool) -> Result<Value, &'static str> {
+async fn run(
+    control: &ControlPlane,
+    channel: Channel,
+    scheduled: bool,
+) -> Result<Value, &'static str> {
     if !control.feature_enabled("RADAR_ENABLED").await {
         return Ok(json!({"status":"disabled"}));
     }
@@ -239,18 +363,22 @@ async fn run(control: &ControlPlane, scheduled: bool) -> Result<Value, &'static 
     if !settings.opt_in {
         return Ok(json!({"status":"opt_out"}));
     }
+    if channel.live_only() && settings.supporter.is_none() {
+        return Ok(json!({"status":"no_key"}));
+    }
     let Some(key) = feed::configured_key() else {
         return Ok(json!({"status":"invalid_signature"}));
     };
-    if scheduled && !store::due(control, &key, unix_time_ms()?).await? {
+    if scheduled && !store::due(control, channel, &key, unix_time_ms()?).await? {
         return Ok(json!({"status":"not_due"}));
     }
-    let base = std::env::var("RADAR_FEED_URL")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| DEFAULT_BASE.into());
-    let url = endpoint(&base, control.0.allow_private).ok_or("invalid Radar feed URL")?;
-    sync_with(control, &settings, url, &key).await
+    let base = match std::env::var("RADAR_FEED_URL") {
+        Ok(value) if !value.is_empty() => value,
+        Err(std::env::VarError::NotUnicode(_)) => return Err("invalid Radar feed URL"),
+        _ => DEFAULT_BASE.to_owned(),
+    };
+    let url = endpoint(&base, control.0.allow_private, channel).ok_or("invalid Radar feed URL")?;
+    sync_with(control, &settings, channel, url, &key).await
 }
 
 impl ControlPlane {
@@ -266,7 +394,11 @@ impl ControlPlane {
                     return;
                 }
                 started = true;
-                let result = run(&control, true).await;
+                for channel in Channel::AUXILIARY {
+                    // Each channel has its own staleness window and failures.
+                    let _ = run(&control, channel, true).await;
+                }
+                let result = run(&control, Channel::Catalog, true).await;
                 if result
                     .as_ref()
                     .is_ok_and(|v| matches!(v["status"].as_str(), Some("disabled" | "opt_out")))
@@ -413,10 +545,10 @@ mod tests {
             "https://example.invalid/?token=x",
             "https://example.invalid/#frag",
         ] {
-            assert!(endpoint(url, false).is_none());
+            assert!(endpoint(url, false, Channel::Catalog).is_none());
         }
-        assert!(endpoint("http://example.invalid", true).is_none());
-        assert!(endpoint(DEFAULT_BASE, false).is_some());
+        assert!(endpoint("http://example.invalid", true, Channel::Catalog).is_none());
+        assert!(endpoint(DEFAULT_BASE, false, Channel::Catalog).is_some());
     }
 
     #[tokio::test]
@@ -443,6 +575,87 @@ mod tests {
             ),
         };
         exercise_radar(backend, &dsn).await;
+    }
+
+    async fn exercise_auxiliary(
+        control: &ControlPlane,
+        settings: &store::Settings,
+        key: &[u8; 32],
+    ) {
+        let oracle: Value =
+            serde_json::from_str(include_str!("radar_auxiliary_oracle.json")).unwrap();
+        let cases = [
+            (Channel::Referrals, "other", "updated"),
+            (Channel::Referrals, "live", "updated"),
+            (Channel::Referrals, "live", "stale"),
+            (Channel::Offers, "live", "updated"),
+            (Channel::Offers, "community", "wrong_tier"),
+            (Channel::Offers, "live", "stale"),
+            (Channel::Intel, "live", "updated"),
+            (Channel::Intel, "live", "invalid_signature"),
+            (Channel::Intel, "live", "stale"),
+        ];
+        let mut responses = std::collections::VecDeque::new();
+        for (channel, tier, status) in cases {
+            let mut sample = oracle["samples"][channel.name()].clone();
+            if status == "stale" && channel == Channel::Referrals {
+                sample["generatedAt"] = json!("2026-01-01T00:00:00Z");
+            }
+            let (mut body, signature, expected) = signed(&sample);
+            assert_eq!(&expected, key);
+            if status == "invalid_signature" {
+                body.push(b' ');
+            }
+            responses.push_back((channel, body, signature, tier));
+        }
+        let answers = Arc::new(Mutex::new(responses));
+        let app = axum::Router::new().route(
+            "/v1/{channel}/latest",
+            axum::routing::get(
+                move |axum::extract::Path(name): axum::extract::Path<String>,
+                      headers: HeaderMap| {
+                    let answers = answers.clone();
+                    async move {
+                        let (channel, bytes, sig, tier) =
+                            answers.lock().unwrap().pop_front().unwrap();
+                        assert_eq!(name, channel.name());
+                        assert!(!headers.contains_key("x-omniroute-radar-schema"));
+                        assert!(headers["authorization"]
+                            .to_str()
+                            .unwrap()
+                            .starts_with("Bearer omr_"));
+                        (
+                            [
+                                ("x-omniroute-feed-signature", sig),
+                                ("x-omniroute-feed-tier", tier.to_owned()),
+                            ],
+                            bytes,
+                        )
+                    }
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        for (channel, tier, status) in cases {
+            let url = endpoint(&base, true, channel).unwrap();
+            let result = sync_with(control, settings, channel, url, key)
+                .await
+                .unwrap();
+            assert_eq!(result["status"], status, "{channel:?}: {result}");
+            if status == "updated" && channel == Channel::Referrals {
+                assert_eq!(
+                    result["tier"],
+                    if tier == "other" { "community" } else { tier }
+                );
+                assert_eq!(
+                    result["generatedAt"],
+                    oracle["samples"]["referrals"]["generatedAt"]
+                );
+            }
+        }
+        server.abort();
     }
 
     async fn exercise_radar(backend: crate::storage::Backend, dsn: &str) {
@@ -478,7 +691,12 @@ mod tests {
         let (bad, bad_signature, _) = signed(&json!({"feed":"invalid"}));
         let (older, older_sig, _) = signed(&sample("2026.4.12.9"));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = endpoint(&format!("http://{}", listener.local_addr().unwrap()), true).unwrap();
+        let url = endpoint(
+            &format!("http://{}", listener.local_addr().unwrap()),
+            true,
+            Channel::Catalog,
+        )
+        .unwrap();
         let answers = Arc::new(Mutex::new(std::collections::VecDeque::from([
             (payload.clone(), signature.clone(), "live"),
             (payload.clone(), "invalid".into(), "live"),
@@ -509,7 +727,7 @@ mod tests {
             }),
         );
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let first = sync_with(&control, &settings, url.clone(), &key)
+        let first = sync_with(&control, &settings, Channel::Catalog, url.clone(), &key)
             .await
             .unwrap();
         assert_eq!(
@@ -523,23 +741,65 @@ mod tests {
         })
         .await
         .unwrap();
+        exercise_auxiliary(&control, &settings, &key).await;
         drop(control);
         let control = open().await;
+        let now = unix_time_ms().unwrap();
+        for channel in Channel::AUXILIARY {
+            let status = store::read_auxiliary(&control, channel, Some(key), true)
+                .await
+                .unwrap();
+            assert_eq!(status["available"], true);
+            assert_eq!(status["tier"], "live");
+            assert_eq!(
+                status.get("generatedAt").is_some(),
+                channel == Channel::Referrals
+            );
+            let data = store::read_auxiliary(&control, channel, Some(key), false)
+                .await
+                .unwrap();
+            assert_ne!(data, channel.empty());
+            assert!(!data.to_string().contains("radar:"));
+            assert_eq!(
+                store::read_auxiliary(&control, channel, Some([0; 32]), false)
+                    .await
+                    .unwrap(),
+                channel.empty()
+            );
+            if channel == Channel::Intel {
+                assert_eq!(data["meta"]["supporterVerified"], true);
+            }
+            assert!(!store::due(&control, channel, &key, now).await.unwrap());
+            assert_eq!(
+                store::due(&control, channel, &key, now + 3_600_000)
+                    .await
+                    .unwrap(),
+                channel == Channel::Referrals
+            );
+            assert!(store::due(&control, channel, &key, now + 86_400_000)
+                .await
+                .unwrap());
+        }
         assert_eq!(
             record(&control, "local").await.unwrap()["fixture:m1"]["displayName"],
             "Instance choice"
         );
-        assert!(!store::due(&control, &key, unix_time_ms().unwrap())
-            .await
-            .unwrap());
         assert!(
-            store::due(&control, &key, unix_time_ms().unwrap() + 86_400_000)
+            !store::due(&control, Channel::Catalog, &key, unix_time_ms().unwrap())
                 .await
                 .unwrap()
         );
+        assert!(store::due(
+            &control,
+            Channel::Catalog,
+            &key,
+            unix_time_ms().unwrap() + 86_400_000
+        )
+        .await
+        .unwrap());
         for status in ["invalid_signature", "invalid_schema", "stale"] {
             assert_eq!(
-                sync_with(&control, &settings, url.clone(), &key)
+                sync_with(&control, &settings, Channel::Catalog, url.clone(), &key)
                     .await
                     .unwrap()["status"],
                 status
@@ -566,7 +826,7 @@ mod tests {
             .models
             .is_empty());
         }
-        let downgrade = sync_with(&control, &settings, url.clone(), &key)
+        let downgrade = sync_with(&control, &settings, Channel::Catalog, url.clone(), &key)
             .await
             .unwrap();
         assert_eq!(
@@ -602,6 +862,7 @@ mod tests {
             payload: String::from_utf8(payload).unwrap(),
             signature,
             served_tier: "live".to_owned(),
+            supporter_identity: None,
             fetched_at: crate::control_plane::proxy_registry::iso(unix_time_ms().unwrap()),
         };
         let feed = feed::verify(&key, late.payload.as_bytes(), &late.signature).unwrap();
@@ -614,10 +875,28 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(
-            sync_with(&control, &settings, url, &key).await.unwrap()["status"],
+            sync_with(&control, &settings, Channel::Catalog, url, &key)
+                .await
+                .unwrap()["status"],
             "stale"
         );
         assert!(store::catalog_with_key(&control, Some(key)).await.unwrap()["meta"].is_null());
+        for channel in Channel::AUXILIARY {
+            assert_eq!(record(&control, channel.name()).await.unwrap(), json!({}));
+        }
+        let unkeyed = store::Settings {
+            opt_in: true,
+            ..Default::default()
+        };
+        for channel in [Channel::Offers, Channel::Intel] {
+            let never_requested = endpoint("http://127.0.0.1:1", true, channel).unwrap();
+            assert_eq!(
+                sync_with(&control, &unkeyed, channel, never_requested, &key)
+                    .await
+                    .unwrap()["status"],
+                "no_key"
+            );
+        }
         server.abort();
     }
 }
