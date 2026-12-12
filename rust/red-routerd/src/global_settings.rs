@@ -111,6 +111,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+pub(crate) const PROVIDER_PARAM_FILTERS: &str = "provider_param_filters";
 pub(crate) const CUSTOM_SYSTEM_PROMPT: &str = "custom_system_prompt";
 pub(crate) const MAX_BODY_SIZE_MB: &str = "max_body_size_mb";
 pub(crate) const IDEMPOTENCY_WINDOW_MS: &str = "idempotency_window_ms";
@@ -160,6 +161,9 @@ pub(crate) const ACP_CUSTOM_AGENTS: &str = "acp_custom_agents";
 pub(crate) const MCP_ENABLED: &str = "mcp_enabled";
 pub(crate) const MCP_TRANSPORT: &str = "mcp_transport";
 pub(crate) const MCP_ENFORCE_SCOPES: &str = "mcp_enforce_scopes";
+pub(crate) const FEATURE_FLAGS: &str = "feature_flags";
+pub(crate) const HIDE_NO_THINK_VARIANTS: &str = "hide_no_think_variants";
+pub(crate) const CC_DISCOVERY_ALIASES: &str = "cc_discovery_aliases";
 /// Legacy `mcpTransport` values.
 pub(crate) const MCP_TRANSPORTS: [&str; 3] = ["stdio", "sse", "streamable-http"];
 
@@ -294,6 +298,7 @@ impl CustomSystemPrompt {
 /// The validated settings a control plane serves from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Snapshot {
+    pub(crate) param_filters: crate::control_plane::param_filters::Filters,
     custom_system_prompt: CustomSystemPrompt,
     max_body_size_mb: Option<u64>,
     idempotency_window_ms: Option<u64>,
@@ -339,6 +344,9 @@ pub(crate) struct Snapshot {
     mcp_enabled: bool,
     mcp_transport: Option<String>,
     mcp_enforce_scopes: Option<bool>,
+    pub(crate) feature_flags: crate::control_plane::feature_flags::Overrides,
+    pub(crate) hide_no_think_variants: bool,
+    pub(crate) cc_discovery_aliases: std::sync::Arc<crate::control_plane::feature_flags::Overrides>,
 }
 
 impl Snapshot {
@@ -612,6 +620,7 @@ impl Snapshot {
 /// Validate one setting value, returning its normalized JSON.
 pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
     match key {
+        PROVIDER_PARAM_FILTERS => crate::control_plane::param_filters::normalize(value),
         CUSTOM_SYSTEM_PROMPT => {
             let prompt: CustomSystemPrompt =
                 serde_json::from_value(value).map_err(|_| "invalid custom system prompt")?;
@@ -743,6 +752,13 @@ pub(crate) fn validate(key: &str, value: Value) -> Result<Value, &'static str> {
             .is_boolean()
             .then_some(value)
             .ok_or("invalid MCP scope enforcement switch"),
+        FEATURE_FLAGS | CC_DISCOVERY_ALIASES => {
+            crate::control_plane::feature_flags::validate_map(value, key == CC_DISCOVERY_ALIASES)
+        }
+        HIDE_NO_THINK_VARIANTS => value
+            .is_boolean()
+            .then_some(value)
+            .ok_or("invalid no-thinking catalog visibility"),
         ACP_CUSTOM_AGENTS => crate::acp::validate_setting(value),
         STRIP_MODEL_PREFIX => value
             .is_boolean()
@@ -879,6 +895,10 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
     for (key, value) in stored {
         let value = validate(key, value.clone())?;
         match key.as_str() {
+            PROVIDER_PARAM_FILTERS => {
+                snapshot.param_filters = serde_json::from_value(value)
+                    .map_err(|_| "invalid provider parameter filters")?;
+            }
             CUSTOM_SYSTEM_PROMPT => {
                 snapshot.custom_system_prompt =
                     serde_json::from_value(value).map_err(|_| "invalid custom system prompt")?;
@@ -981,6 +1001,18 @@ pub(crate) fn snapshot(stored: &BTreeMap<String, Value>) -> Result<Snapshot, &'s
             }
             MCP_ENFORCE_SCOPES => {
                 snapshot.mcp_enforce_scopes = value.as_bool();
+            }
+            FEATURE_FLAGS => {
+                snapshot.feature_flags =
+                    serde_json::from_value(value).map_err(|_| "invalid feature flag overrides")?;
+            }
+            HIDE_NO_THINK_VARIANTS => {
+                snapshot.hide_no_think_variants = value == Value::Bool(true);
+            }
+            CC_DISCOVERY_ALIASES => {
+                snapshot.cc_discovery_aliases = std::sync::Arc::new(
+                    serde_json::from_value(value).map_err(|_| "invalid Claude Code aliases")?,
+                );
             }
             ACP_CUSTOM_AGENTS => {
                 snapshot.acp_custom_agents =

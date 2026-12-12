@@ -804,12 +804,8 @@ async fn catalog_effort_tiers_are_scoped_and_aliases_dispatch_to_the_base() {
             .iter()
             .any(|row| row["id"] == "effort-combo-high"
                 || row["id"] == "openai-compatible/reasoner-low"));
-        let expanded = std::env::var("OMNIROUTE_DISABLE_THINKING_LEVEL_VARIANTS").is_ok_and(|v| {
-            matches!(
-                v.to_ascii_lowercase().as_str(),
-                "0" | "false" | "no" | "off"
-            )
-        });
+        let expanded = std::env::var("OMNIROUTE_DISABLE_THINKING_LEVEL_VARIANTS")
+            .is_ok_and(|v| !matches!(v.as_str(), "" | "1" | "true" | "yes"));
         assert_eq!(
             rows.iter()
                 .any(|row| row["id"] == "openai-compatible/reasoner-high"),

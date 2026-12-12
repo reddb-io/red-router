@@ -1386,12 +1386,9 @@ pub(crate) fn classify(key: &str, raw: &str) -> SettingClass {
                 reason: "the native management API has no loopback-only routes to bypass",
             };
         }
-        // Hiding no-think variants matches the native catalog, which does not
-        // advertise them (requests may still name them).
+        // Listing-only. The master switch is a separate feature flag.
         "hideNoThinkVariants" if parse_value(raw) == Value::Bool(true) => {
-            return SettingClass::Equivalent {
-                reason: "the native catalog does not list no-think variants",
-            };
+            return SettingClass::Imported;
         }
         "customSystemPrompt" => {
             return match parse_value(raw) {
@@ -1527,6 +1524,39 @@ pub async fn import(
     {
         return Err("legacy settings require migration; nothing imported");
     }
+    let (flags, cc_aliases) = feature_flag_rows(source).await?;
+    let settings_flags: serde_json::Map<String, Value> = flags
+        .iter()
+        .filter(|(key, _)| crate::control_plane::feature_flags::KEYS.contains(&key.as_str()))
+        .map(|(key, value)| (key.clone(), Value::String(value.clone())))
+        .collect();
+    let mut global = Vec::new();
+    if !settings_flags.is_empty() {
+        let key = crate::global_settings::FEATURE_FLAGS;
+        global.push((
+            key,
+            crate::global_settings::validate(key, Value::Object(settings_flags))?,
+        ));
+    }
+    if !cc_aliases.is_empty() {
+        let key = crate::global_settings::CC_DISCOVERY_ALIASES;
+        global.push((
+            key,
+            crate::global_settings::validate(key, Value::Object(cc_aliases))?,
+        ));
+    }
+    if rows
+        .iter()
+        .any(|(key, raw)| key == "hideNoThinkVariants" && parse_value(raw) == Value::Bool(true))
+    {
+        global.push((
+            crate::global_settings::HIDE_NO_THINK_VARIANTS,
+            Value::Bool(true),
+        ));
+    }
+    if let Some(filters) = crate::control_plane::param_filters::import_value(source).await? {
+        global.push((crate::global_settings::PROVIDER_PARAM_FILTERS, filters));
+    }
     let learned_caps = rows
         .iter()
         .find(|(key, _)| key == "learnedRateLimits")
@@ -1587,7 +1617,6 @@ pub async fn import(
     };
     let custom_system_prompt_imported =
         prompt != crate::global_settings::CustomSystemPrompt::default();
-    let mut global = Vec::new();
     if let Some(mb) = rows
         .iter()
         .find(|(key, _)| key == "maxBodySizeMb")
@@ -1652,7 +1681,6 @@ pub async fn import(
         .filter(|(key, _)| crate::skills::LEGACY_KEYS.contains(&key.as_str()))
         .map(|(key, raw)| (key.clone(), parse_value(raw)))
         .collect();
-    let flags = feature_flag_rows(source).await?;
     let skills = crate::skills::legacy_settings(&skills_rows, &flags);
     if skills != crate::skills::SkillsSettings::default() {
         global.push((
@@ -2087,10 +2115,11 @@ async fn settings_rows(path: &Path) -> Result<Vec<(String, String)>, &'static st
     Ok(settings)
 }
 
-/// The legacy guardrail and server tool loop feature flag overrides
-/// (`key_value` namespace `feature_flags`); the cutover refuses every other
-/// flag.
-async fn feature_flag_rows(path: &Path) -> Result<Vec<(String, String)>, &'static str> {
+/// Preserve override strings, including empty values. A missing row alone
+/// means that the environment or definition supplies the effective value.
+async fn feature_flag_rows(
+    path: &Path,
+) -> Result<(Vec<(String, String)>, serde_json::Map<String, Value>), &'static str> {
     let mut connection = SqliteConnectOptions::new()
         .filename(path)
         .read_only(true)
@@ -2104,8 +2133,9 @@ async fn feature_flag_rows(path: &Path) -> Result<Vec<(String, String)>, &'stati
     .await
     .map_err(|_| "cannot inspect legacy schema")?;
     let mut flags = Vec::new();
+    let mut cc_aliases = serde_json::Map::new();
     if has_table == 1 {
-        let rows = sqlx::query("SELECT key, value FROM key_value WHERE namespace='feature_flags'")
+        let rows = sqlx::query("SELECT namespace, key, value FROM key_value WHERE namespace IN ('feature_flags','ccDiscoveryAliases')")
             .fetch_all(&mut connection)
             .await
             .map_err(|_| "cannot read legacy feature flags")?;
@@ -2116,10 +2146,20 @@ async fn feature_flag_rows(path: &Path) -> Result<Vec<(String, String)>, &'stati
             let value: Option<String> = row
                 .try_get("value")
                 .map_err(|_| "invalid legacy feature flag")?;
+            let namespace: String = row
+                .try_get("namespace")
+                .map_err(|_| "invalid legacy feature flag namespace")?;
+            if namespace == "ccDiscoveryAliases" {
+                if let Some(value) = value {
+                    cc_aliases.insert(key, Value::String(value));
+                }
+                continue;
+            }
             if let Some(value) = value.filter(|_| {
                 crate::guardrails::LEGACY_FLAGS.contains(&key.as_str())
                     || key == crate::skills::TOOL_LOOP_FLAG
                     || key == crate::control_plane::mcp_server::ENFORCE_SCOPES_FLAG
+                    || crate::control_plane::feature_flags::KEYS.contains(&key.as_str())
             }) {
                 flags.push((key, value));
             }
@@ -2129,7 +2169,7 @@ async fn feature_flag_rows(path: &Path) -> Result<Vec<(String, String)>, &'stati
         .close()
         .await
         .map_err(|_| "cannot close legacy database")?;
-    Ok(flags)
+    Ok((flags, cc_aliases))
 }
 
 #[cfg(test)]
@@ -2376,7 +2416,7 @@ mod tests {
         );
         assert!(matches!(
             classify("hideNoThinkVariants", "true"),
-            SettingClass::Equivalent { .. }
+            SettingClass::Imported
         ));
         assert_eq!(
             classify("hideNoThinkVariants", "false"),

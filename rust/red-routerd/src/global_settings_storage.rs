@@ -8,6 +8,40 @@ const SELECT: &str = "SELECT setting_key, value_json FROM redrouter_control_glob
 const UPSERT: &str = "INSERT INTO redrouter_control_global_settings (setting_key, value_json, revision) VALUES ($1,$2,$3) ON CONFLICT (setting_key) DO UPDATE SET value_json = $2, revision = $3";
 
 impl Database {
+    /// Serialize read/modify/write of an operator-owned map on all replicas.
+    /// The caller's in-process lock alone cannot protect another router.
+    pub(crate) async fn update_model_setting(
+        &self,
+        key: &str,
+        revision: i64,
+        edit: impl FnOnce(Option<&serde_json::Value>) -> Result<serde_json::Value, &'static str> + Send,
+    ) -> Result<(Option<serde_json::Value>, serde_json::Value), &'static str> {
+        use crate::usage_store::{transaction, Query};
+        let scope = format!("global-setting:{key}");
+        transaction!(self, &scope, async |db| {
+            let before = Query::new(
+                "SELECT value_json FROM redrouter_control_global_settings WHERE setting_key = $1",
+            )
+            .bind(key)
+            .fetch_optional(db)
+            .await?
+            .map(|row| {
+                let raw: String = row.get("value_json")?;
+                serde_json::from_str(&raw).map_err(|_| "invalid global setting")
+            })
+            .transpose()?;
+            let value = crate::global_settings::validate(key, edit(before.as_ref())?)?;
+            Query::new(UPSERT)
+                .bind(key)
+                .bind(value.to_string())
+                .bind(revision)
+                .execute(db)
+                .await?;
+            Ok((before, value))
+        })
+        .await
+    }
+
     pub async fn global_settings(
         &self,
     ) -> Result<std::collections::BTreeMap<String, serde_json::Value>, &'static str> {

@@ -1183,6 +1183,7 @@ async fn run(
             // A replica restart must not fail work still owned by a live peer.
             control.spawn_a2a_task_sweep();
             control.spawn_log_export();
+            control.spawn_radar_sync();
         }
         if backend == Backend::Sqlite {
             // Legacy initConductorBridge: mirror the Conductor hub tasks.

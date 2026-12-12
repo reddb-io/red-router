@@ -96,6 +96,7 @@ mod kimi_coding;
 mod kiro;
 mod kiro_eventstream;
 mod kiro_stream;
+mod learned_capabilities;
 pub mod legacy_a2a;
 pub mod legacy_aliases;
 pub mod legacy_archive;
@@ -296,6 +297,7 @@ use axum::{
     Json, Router,
 };
 use control_plane::catalog_effort;
+use control_plane::feature_flags::{CatalogFlags, Prefix as CatalogPrefix};
 use futures_util::{stream, stream::BoxStream, stream::FuturesUnordered, StreamExt};
 use sha2::{Digest, Sha256};
 use std::{
@@ -430,6 +432,10 @@ async fn inspect_provider_response(response: reqwest::Response) -> ProviderRespo
     if !inspectable_provider_error(response.status()) {
         return ProviderResponse::Streaming(response);
     }
+    buffer_provider_error(response).await
+}
+
+async fn buffer_provider_error(response: reqwest::Response) -> ProviderResponse {
     let status = response.status();
     let headers = response.headers().clone();
     if response
@@ -1329,6 +1335,9 @@ struct ListedModel {
     /// (legacy `MODEL_CATALOG_INCLUDE_NAMES`, on by default).
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
+    /// Legacy Claude Code discovery mirrors use a distinct display label.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    display_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     context_length: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -3745,6 +3754,12 @@ pub fn router(state: ProxyState) -> Router {
             post(control_plane::refresh_provider_oauth),
         )
         .route(
+            "/api/providers/{id}/param-filters",
+            get(control_plane::param_filters::get_filters)
+                .put(control_plane::param_filters::put_filters)
+                .delete(control_plane::param_filters::delete_filters),
+        )
+        .route(
             "/api/providers/{id}/refresh",
             post(control_plane::refresh_provider_oauth_compat),
         )
@@ -4147,6 +4162,12 @@ pub fn router(state: ProxyState) -> Router {
             put(control_plane::put_global_setting),
         )
         .route(
+            "/api/settings/feature-flags",
+            get(control_plane::feature_flags::get)
+                .put(control_plane::feature_flags::put)
+                .delete(control_plane::feature_flags::clear),
+        )
+        .route(
             "/api/cache",
             get(control_plane::response_cache_store::get_response_cache)
                 .delete(control_plane::response_cache_store::delete_response_cache),
@@ -4289,6 +4310,26 @@ pub fn router(state: ProxyState) -> Router {
         .route(
             "/api/radar/catalog",
             get(control_plane::mcp_server::radar_catalog),
+        )
+        .route(
+            "/api/radar/status",
+            get(control_plane::mcp_server::radar_status),
+        )
+        .route(
+            "/api/radar/settings",
+            get(control_plane::mcp_server::radar_settings)
+                .post(control_plane::mcp_server::update_radar_settings),
+        )
+        .route(
+            "/api/radar/sync",
+            post(control_plane::mcp_server::sync_radar),
+        )
+        .route(
+            "/api/radar/local-model-state",
+            get(control_plane::mcp_server::radar_local_state)
+                .patch(control_plane::mcp_server::update_radar_local_state)
+                .put(control_plane::mcp_server::update_radar_local_state)
+                .delete(control_plane::mcp_server::delete_radar_local_state),
         )
         .route("/api/mcp/status", get(control_plane::mcp_server::status))
         .route("/api/mcp/restart", post(control_plane::mcp_server::restart))
@@ -5532,6 +5573,7 @@ fn listed_models(
         models.push(ListedModel {
             id: id.to_owned(),
             effort_variant: None,
+            display_name: None,
             root: None,
             model_identity: None,
             object: "model",
@@ -5621,6 +5663,7 @@ fn listed_direct_model(id: String, metadata: catalog::ModelMetadata, created: u6
     ListedModel {
         id,
         effort_variant: None,
+        display_name: None,
         root: None,
         model_identity: None,
         object: "model",
@@ -5724,6 +5767,14 @@ async fn authorized_models(
     state: &ProxyState,
     headers: &HeaderMap,
 ) -> Result<Vec<ListedModel>, Box<Response>> {
+    authorized_models_with_prefix(state, headers, None).await
+}
+
+async fn authorized_models_with_prefix(
+    state: &ProxyState,
+    headers: &HeaderMap,
+    prefix: Option<CatalogPrefix>,
+) -> Result<Vec<ListedModel>, Box<Response>> {
     let catalog = match &state.control_plane {
         Some(control) => control.model_catalog().await,
         None => catalog::bundled_catalog().map_err(|_| {
@@ -5749,13 +5800,19 @@ async fn authorized_models(
                     "Product combo changed or is unavailable; restart required",
                 )));
             }
-            return listed_models(state.routes.as_ref(), policy, &catalog, None, None, None)
+            let mut rows = listed_models(state.routes.as_ref(), policy, &catalog, None, None, None)
                 .map_err(|_| {
                     Box::new(error(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "Model catalog unavailable",
                     ))
-                });
+                })?;
+            if !CatalogFlags::read(&global_settings::Snapshot::default()).names {
+                for row in &mut rows {
+                    row.name = None;
+                }
+            }
+            return Ok(rows);
         }
         // Direct provider mode has no durable, entitlement-scoped inventory.
         // Never turn the descriptive models.dev catalog into an allow-list.
@@ -5791,7 +5848,7 @@ async fn authorized_models(
             }
         }
     }
-    listed_models_for(state, policy, &catalog, false).await
+    listed_models_with_prefix(state, policy, &catalog, false, prefix).await
 }
 
 /// Legacy `buildQuotaExclusiveModels`: a `qtSd/<group>/<provider>/<model>`
@@ -5842,6 +5899,13 @@ async fn quota_listed_models(
     }
     models.sort_unstable_by(|left, right| left.id.cmp(&right.id));
     models.dedup_by(|left, right| left.id == right.id);
+    let flags = control.catalog_flags().await;
+    control_plane::catalog_aliases::project(&mut models, &flags, policy, |_| false);
+    if !flags.names {
+        for row in &mut models {
+            row.name = None;
+        }
+    }
     Ok(models)
 }
 
@@ -5855,6 +5919,23 @@ async fn listed_models_for(
     catalog: &catalog::ModelCatalog,
     transparent: bool,
 ) -> Result<Vec<ListedModel>, Box<Response>> {
+    listed_models_with_prefix(state, policy, catalog, transparent, None).await
+}
+
+async fn listed_models_with_prefix(
+    state: &ProxyState,
+    policy: &policy::ClientPolicy,
+    catalog: &catalog::ModelCatalog,
+    transparent: bool,
+    prefix: Option<CatalogPrefix>,
+) -> Result<Vec<ListedModel>, Box<Response>> {
+    let mut flags = match &state.control_plane {
+        Some(control) => control.catalog_flags().await,
+        None => CatalogFlags::read(&global_settings::Snapshot::default()),
+    };
+    if let Some(prefix) = prefix {
+        flags.prefix = prefix;
+    }
     let control_routes = match &state.control_plane {
         Some(control) => match control.routes().await {
             Ok(routes) => routes,
@@ -5979,13 +6060,26 @@ async fn listed_models_for(
             aliases: &aliases,
             routes,
         }
-        .finish(&mut models, catalog_effort::list_variants(transparent));
+        .finish(&mut models, transparent || !flags.hide_effort);
+        if !transparent {
+            control_plane::catalog_aliases::project(&mut models, &flags, policy, |id| {
+                aliases.resolve(tenant, id).is_some()
+                    || routes
+                        .get(id)
+                        .is_some_and(|r| policy.tenant_allowed(&r.tenant_id))
+            });
+        }
         models.sort_unstable_by(|left, right| left.id.cmp(&right.id));
     } else {
         models.retain(|model| model.owned_by == "combo" || policy.group_lists_model(&model.id));
     }
     // Every view (list, single model, kinds, info, discovery) reads the same
     // processed listing, so they agree on rows and on the catalog version.
+    if !flags.names {
+        for row in &mut models {
+            row.name = None;
+        }
+    }
     let models = catalog_rows(models);
     if transparent {
         return Ok(models);
@@ -6096,7 +6190,9 @@ async fn priority_routed_route(
 }
 
 async fn models(State(state): State<ProxyState>, uri: Uri, headers: HeaderMap) -> Response {
-    match authorized_models(&state, &headers).await {
+    match authorized_models_with_prefix(&state, &headers, CatalogPrefix::requested(uri.query()))
+        .await
+    {
         Ok(models) => {
             let Some(capabilities) = catalog_capabilities::parse_catalog_capabilities(uri.query())
             else {
@@ -10466,7 +10562,43 @@ async fn proxy_attempts(
         _ => None,
     };
     if let Some(shape) = no_thinking_shape {
-        no_thinking_alias::apply_no_thinking_alias(&mut parsed, shape);
+        if let Some(id) = parsed
+            .get("model")
+            .and_then(serde_json::Value::as_str)
+            .filter(|id| id.starts_with(no_thinking_alias::NO_THINKING_PREFIX))
+        {
+            let enabled = match &state.control_plane {
+                Some(control) => {
+                    control
+                        .feature_enabled(control_plane::feature_flags::NO_THINKING)
+                        .await
+                }
+                None => CatalogFlags::read(&global_settings::Snapshot::default()).no_thinking,
+            };
+            if !enabled {
+                return model_not_found(id);
+            }
+            if policy.model_blocked(id) {
+                return error(StatusCode::FORBIDDEN, "Model is not allowed");
+            }
+            no_thinking_alias::apply_no_thinking_alias(&mut parsed, shape);
+        }
+    }
+    if let (Some(control), Some(id)) = (
+        &state.control_plane,
+        parsed
+            .get("model")
+            .and_then(serde_json::Value::as_str)
+            .filter(|id| id.starts_with("claude/") && id["claude/".len()..].contains('/')),
+    ) {
+        match control.cc_catalog_target(policy, id).await {
+            Ok(Some(_)) if policy.model_blocked(id) => {
+                return error(StatusCode::FORBIDDEN, "Model is not allowed")
+            }
+            Ok(Some(real)) => parsed["model"] = serde_json::Value::String(real),
+            Ok(None) => {}
+            Err(_) => return error(StatusCode::SERVICE_UNAVAILABLE, "Model catalog unavailable"),
+        }
     }
     // The operator's custom system prompt (legacy chatCore) on chat-like requests.
     if matches!(
@@ -14384,6 +14516,46 @@ async fn proxy_attempts(
         let codex_websocket_attempt = codex_attempt
             && !responses_compact
             && codex_account.is_some_and(|account| account.websocket_transport);
+        // Only regular JSON executor calls can safely be corrected and sent
+        // again. Keep signed bodies and transport-specific frames untouched.
+        let learning = if codex_attempt
+            || kiro_attempt
+            || cursor_attempt
+            || gitlab_attempt
+            || qoder_cn_attempt
+            || qoder_attempt
+            || muse_spark_turn.is_some()
+            || claude_identity.is_some()
+            || vertex_claude_attempt
+        {
+            None
+        } else {
+            learned_capabilities::Attempt::new(
+                state.control_plane.as_ref(),
+                route
+                    .map(|r| &*r.tenant_id)
+                    .or_else(|| live_provider.as_ref().map(|p| &*p.tenant_id)),
+                attempt_connection.1,
+                attempt_connection.0,
+                target_model,
+                attempt_protocol,
+            )
+        };
+        if let Some(scope) = &learning {
+            scope.apply(&mut payload).await;
+        }
+        let send_http = |include_project: bool, body: &[u8]| {
+            let mut key = request_dedup::key(
+                policy.identity().map(|identity| identity.id.as_ref()),
+                target_url.as_str(),
+                wants_stream,
+                body,
+            );
+            if let (Some(scope), Some(key)) = (&learning, key.as_mut()) {
+                scope.scope_dedup_key(key);
+            }
+            request_dedup::send(key, build_upstream(include_project, body))
+        };
         let response = if let Some(output) = codex_image_output {
             let cap = match target {
                 Some(target) => target.max_concurrent,
@@ -14472,42 +14644,7 @@ async fn proxy_attempts(
                 Err(_) => Err(false),
             }
         } else {
-            match request_dedup::key(
-                policy.identity().map(|identity| identity.id.as_ref()),
-                target_url.as_str(),
-                wants_stream,
-                &payload,
-            ) {
-                // Legacy request dedup: an identical in-flight upstream call of
-                // this key is joined, and each request continues with its copy.
-                Some(key) => {
-                    let send = build_upstream(include_antigravity_project, &payload).send();
-                    let call = futures_util::FutureExt::boxed(async move {
-                        match tokio::time::timeout(HEADER_TIMEOUT, send).await {
-                            Ok(Ok(response)) => request_dedup::Snapshot::read(response)
-                                .await
-                                .map(std::sync::Arc::new)
-                                .map_err(|()| false),
-                            Ok(Err(_)) => Err(false),
-                            Err(_) => Err(true),
-                        }
-                    });
-                    request_dedup::deduplicate(key, call)
-                        .await
-                        .0
-                        .map(|snapshot| snapshot.response())
-                }
-                None => match tokio::time::timeout(
-                    HEADER_TIMEOUT,
-                    build_upstream(include_antigravity_project, &payload).send(),
-                )
-                .await
-                {
-                    Ok(Ok(response)) => Ok(response),
-                    Ok(Err(_)) => Err(false),
-                    Err(_) => Err(true),
-                },
-            }
+            send_http(include_antigravity_project, &payload).await
         };
         let response = match response {
             Ok(response)
@@ -14624,7 +14761,32 @@ async fn proxy_attempts(
             },
             response => response,
         };
+        // The Codex image marker belongs to the raw HTTP response, before
+        // validation errors are buffered for either recovery or classification.
+        let partial_images = codex_image
+            && response.as_ref().is_ok_and(|response| {
+                response
+                    .extensions()
+                    .get::<codex_images::PartialBatch>()
+                    .is_some()
+            });
         let response = match response {
+            Ok(raw) => {
+                let inspected = inspect_provider_response(raw).await;
+                match &learning {
+                    Some(scope) => {
+                        scope
+                            .recover(inspected, &mut payload, |body| {
+                                send_http(include_antigravity_project, body)
+                            })
+                            .await
+                    }
+                    None => Ok(inspected),
+                }
+            }
+            Err(timed_out) => Err(timed_out),
+        };
+        let mut response = match response {
             Ok(response) => response,
             Err(false) => {
                 if let Some(logger) = request_logger.as_ref() {
@@ -14699,13 +14861,6 @@ async fn proxy_attempts(
                 return error(StatusCode::GATEWAY_TIMEOUT, "Upstream response timed out");
             }
         };
-        // Capture the local marker before error inspection buffers the body.
-        let partial_images = codex_image
-            && response
-                .extensions()
-                .get::<codex_images::PartialBatch>()
-                .is_some();
-        let mut response = inspect_provider_response(response).await;
         // Legacy peekCodexSseTransientError: a capacity or overload rejection
         // inside a 200 Codex stream becomes a 503 the fallback can act on.
         if codex_attempt && !responses_compact {

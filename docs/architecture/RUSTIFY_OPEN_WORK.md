@@ -4,6 +4,8 @@ This is the work list for anyone, human or agent, who picks up the TypeScript to
 
 ## Local follow-up, 2026-12-12
 
+The [model and Radar pass](RUSTIFY_MODEL_PARITY.md) builds on `4b6381f7`. It supersedes the notes below on catalog feature flags, conditional error recovery, signed catalog synchronization and local Radar state. The independent Radar feeds, migration of old Radar settings and specialized inference transports still need work.
+
 The [next Rustify run](RUSTIFY_2026-12-12.md) starts at `037ed341`. It covers Codex images, effort-aware routing, the bundled Radar catalog and log delivery. Older entries below are historical leads. Verify the implementation before starting a port.
 
 ## Local follow-up, 2026-12-11
@@ -123,7 +125,7 @@ Custom video, music and image edit routes now distinguish cooldowns (429 with Re
 
 These come from ledger sentences that say "not ported" or "open". Item 3 has to confirm each before work starts, because some are stale.
 
-- **Row 2 (models and parameters)** now includes combo effort tiers and variant rows. Remaining work includes imported feature flag overrides, dynamic learning from provider errors and cross-proxy dialect normalization.
+- **Row 2 (models and parameters)** includes combo effort tiers, variant rows, imported catalog flags and learning on standard conversational HTTP requests. Check cross-proxy dialect normalization, internal fusion and pipeline members, signed requests and specialized transports.
 - **Row 5 (cutover):** the retry for round-robin combos and the `failoverBeforeRetry` opt-in (refused at adoption); spend recorded by the legacy before the cutover is not carried into the native ledger, so day and week spend limits restart.
 - **Row 6 (organizations):** the `/api/tenant/routing` portal; tenant MFA is absent by design in favour of OIDC, with `auth_mfa` rows refusing the cutover.
 - **Row 7 (resilience):** the text-based quota cooldowns and the configured error rule table are ported and oracle-pinned but not wired, partly by maintainer decision (see the handoff's decisions); the Claude quota-scope cache.
@@ -131,7 +133,7 @@ These come from ledger sentences that say "not ported" or "open". Item 3 has to 
 - **Row 9 (analytics):** the OTLP span exporter; the provider, model, key and account rows beyond the breakdown endpoint.
 - **Row 10 (webhooks, quotas, proxies)** now honors `OMNIROUTE_LOG_EXPORT_CRON`. Verify soft-policy deprioritization of a combo step and the gate on Fusion panel members and embeddings.
 - **Row 13 (cache and compression):** the per-key `cache_default_mode` bypass, custom compression pipelines and profile assignments, the local SLM tier.
-- **Row 14 (MCP, skills, memory)** now includes read-only Radar baseline access. Signed feed sync and overrides are pending. Check the two RTK tools, Notion, Obsidian and local corpus families, built-in skill handlers and sandbox, collector installers, agent-skills REST routes and smart routing decision history. Pool tools are absent by design.
+- **Row 14 (MCP, skills, memory)** includes the read-only Radar catalog backed by the verified cache and local overrides. Remaining Radar work includes the other feeds and offline migration of old operator state. Check the two RTK tools, Notion, Obsidian and local corpus families, built-in skill handlers and sandbox, collector installers, agent-skills REST routes and smart routing decision history. Pool tools are absent by design.
 - **Row 15 (agents and bridges):** the capacity adapter; the audio-track speech-to-text of the video bridge has no legacy caller and is absent by decision.
 
 ## Out of scope by maintainer decision

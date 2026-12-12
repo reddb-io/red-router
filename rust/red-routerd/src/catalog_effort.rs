@@ -211,6 +211,7 @@ fn effective(
     metadata: Option<&ModelMetadata>,
     declared: Option<&[String]>,
     synced: Option<&DiscoveredModel>,
+    learned: Option<Vec<String>>,
 ) -> Option<Vec<String>> {
     if let Some(values) = declared {
         return Some(values.to_vec());
@@ -224,22 +225,25 @@ fn effective(
             let name = name.strip_prefix("kimi-").unwrap_or(name);
             name == "k3" || name.starts_with("k3-")
         });
-    if let Some(observed) = synced {
-        if !observed.supports_chat() || observed.supports_thinking == Some(false) {
-            return None;
-        }
-        if !is_skipped_effort_provider(provider) || kimi_k3 {
-            if let Some(values) = observed.supported_thinking_efforts.as_ref() {
-                let shared = match explicit {
-                    Some(allowed) => allowed
-                        .iter()
-                        .filter(|v| values.contains(v))
-                        .cloned()
-                        .collect(),
-                    None => values.clone(),
-                };
-                return (!shared.is_empty()).then_some(shared);
-            }
+    if synced.is_some_and(|s| !s.supports_chat() || s.supports_thinking == Some(false)) {
+        return None;
+    }
+    // Legacy effectiveEffortTiers: a live rejection supersedes discovery, but
+    // cannot widen the registry or grant a capability excluded by the model.
+    if !is_skipped_effort_provider(provider) || kimi_k3 {
+        let observed = learned
+            .as_ref()
+            .or_else(|| synced.and_then(|s| s.supported_thinking_efforts.as_ref()));
+        if let Some(values) = observed {
+            let shared = match explicit {
+                Some(allowed) => allowed
+                    .iter()
+                    .filter(|v| values.contains(v))
+                    .cloned()
+                    .collect(),
+                None => values.clone(),
+            };
+            return (!shared.is_empty()).then_some(shared);
         }
     }
     if let Some(values) = configured_tiers(metadata) {
@@ -269,6 +273,7 @@ fn effective(
 /// discovery calls and no BTreeMap of another tenant's model capabilities.
 pub(crate) struct Snapshot {
     pools: Arc<DirectPools>,
+    learned: crate::learned_capabilities::Memory,
     now: i64,
 }
 
@@ -280,6 +285,7 @@ impl ControlPlane {
         };
         Ok(Snapshot {
             pools,
+            learned: self.learned_capabilities().clone(),
             now: unix_time_ms()?,
         })
     }
@@ -337,6 +343,8 @@ impl Snapshot {
                 metadata,
                 declared,
                 self.observed(account, model),
+                self.learned
+                    .efforts(tenant, provider, &account.record.id, model),
             )?);
         }
         intersect(levels.into_iter()).filter(|v| !v.is_empty())
@@ -375,7 +383,22 @@ pub(crate) fn target_tiers(
             .find(|account| Some(account.record.id.as_str()) == target.provider_id.as_deref())?;
         snapshot.observed(account, &target.model)
     });
-    effective(provider, &target.model, metadata, declared, observed)
+    let learned = snapshot.and_then(|snapshot| {
+        snapshot.learned.efforts(
+            tenant,
+            provider,
+            target.provider_id.as_deref()?,
+            &target.model,
+        )
+    });
+    effective(
+        provider,
+        &target.model,
+        metadata,
+        declared,
+        observed,
+        learned,
+    )
 }
 
 pub(crate) fn combo_tiers(targets: Vec<Option<Vec<String>>>) -> Option<Vec<String>> {
@@ -495,16 +518,6 @@ fn append_synced_effort_variants(
         }
     }
     rows.extend(variants);
-}
-
-pub(crate) fn list_variants(transparent: bool) -> bool {
-    transparent
-        || std::env::var("OMNIROUTE_DISABLE_THINKING_LEVEL_VARIANTS").is_ok_and(|v| {
-            matches!(
-                v.trim().to_ascii_lowercase().as_str(),
-                "false" | "0" | "no" | "off"
-            )
-        })
 }
 
 pub(crate) struct Listing<'a> {
@@ -902,18 +915,33 @@ mod tests {
             json!({"id":"m","supported_thinking_efforts":["high"]}),
         )
         .unwrap();
-        assert_eq!(effective("glm", "m", None, None, Some(&observed)), None);
+        let learned = Some(vec!["medium".into()]);
         assert_eq!(
-            effective("private", "m", None, Some(&["low".into()]), Some(&observed)),
+            effective("glm", "m", None, None, Some(&observed), learned.clone()),
+            None
+        );
+        assert_eq!(
+            effective(
+                "private",
+                "m",
+                None,
+                Some(&["low".into()]),
+                Some(&observed),
+                learned.clone()
+            ),
             Some(vec!["low".into()])
         );
         assert_eq!(
-            effective("kimi-coding", "k3", None, None, Some(&observed)),
+            effective("kimi-coding", "k3", None, None, Some(&observed), None),
             Some(vec!["high".into()])
         );
         assert_eq!(
-            effective("private", "m", None, None, Some(&observed)),
+            effective("private", "m", None, None, Some(&observed), None),
             Some(vec!["high".into()])
+        );
+        assert_eq!(
+            effective("private", "m", None, None, Some(&observed), learned.clone()),
+            learned
         );
     }
 

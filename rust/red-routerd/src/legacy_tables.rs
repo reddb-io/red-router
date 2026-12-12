@@ -279,8 +279,8 @@ pub enum NamespaceClass {
 
 /// The feature flag overrides with a native setting: the guardrail flags
 /// (`guardrails::LEGACY_FLAGS`), `PROXY_SKIP_RECENTLY_FAILED`, the
-/// server tool loop flag (`skills::TOOL_LOOP_FLAG`) and the MCP scope
-/// enforcement flag (`mcp_server::ENFORCE_SCOPES_FLAG`).
+/// server tool loop flag (`skills::TOOL_LOOP_FLAG`), the MCP scope
+/// enforcement flag, and the catalog and Radar flags.
 const FEATURE_FLAG_KEYS: &[&str] = &[
     "PII_REDACTION_ENABLED",
     "PII_RESPONSE_SANITIZATION",
@@ -289,6 +289,12 @@ const FEATURE_FLAG_KEYS: &[&str] = &[
     "PROXY_SKIP_RECENTLY_FAILED",
     "SERVER_OWNED_TOOL_LOOP_ENABLED",
     "OMNIROUTE_MCP_ENFORCE_SCOPES",
+    crate::control_plane::feature_flags::INCLUDE_NAMES,
+    crate::control_plane::feature_flags::PREFIX_MODE,
+    crate::control_plane::feature_flags::NO_THINKING,
+    crate::control_plane::feature_flags::HIDE_EFFORT,
+    crate::control_plane::feature_flags::CC_MIRRORS,
+    crate::control_plane::feature_flags::RADAR_ENABLED,
 ];
 
 const DATABASESETTINGS_SEED: &[(&str, &str)] = &[
@@ -393,9 +399,7 @@ const NAMESPACES: &[(&str, NamespaceClass)] = &[
         "dbBackup",
         NamespaceClass::Refused("database backup settings"),
     ),
-    // The guardrail flags import onto the `guardrails` global setting
-    // (legacy_settings) and the proxy set-aside switch onto the proxy
-    // settings (legacy_proxy_registry); every other flag override is refused.
+    // Keep refusing any override without an equivalent native control.
     (
         "feature_flags",
         NamespaceClass::SeededKeys {
@@ -414,16 +418,10 @@ const NAMESPACES: &[(&str, NamespaceClass)] = &[
         "interception_rules",
         NamespaceClass::Refused("interception rules"),
     ),
-    (
-        "provider_param_filters",
-        NamespaceClass::Refused("provider parameter filters"),
-    ),
+    ("provider_param_filters", NamespaceClass::Handled),
     ("serviceModels", NamespaceClass::Refused("service models")),
     ("mitmAlias", NamespaceClass::Staged("MITM aliases")),
-    (
-        "ccDiscoveryAliases",
-        NamespaceClass::Refused("Claude Code discovery aliases"),
-    ),
+    ("ccDiscoveryAliases", NamespaceClass::Handled),
     // The bridge cursor imports onto the native bridge state (legacy_a2a).
     ("conductor", NamespaceClass::Handled),
     (
@@ -593,6 +591,9 @@ mod tests {
         }
         assert!(FEATURE_FLAG_KEYS.contains(&crate::skills::TOOL_LOOP_FLAG));
         assert!(FEATURE_FLAG_KEYS.contains(&crate::control_plane::mcp_server::ENFORCE_SCOPES_FLAG));
+        for flag in crate::control_plane::feature_flags::KEYS {
+            assert!(FEATURE_FLAG_KEYS.contains(flag));
+        }
     }
 
     #[test]

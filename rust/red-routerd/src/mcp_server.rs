@@ -68,7 +68,11 @@ use tokio::sync::watch;
 mod catalog;
 #[path = "mcp_radar.rs"]
 mod radar;
-pub use radar::radar_catalog;
+pub use radar::local::{
+    delete_radar_local_state, radar_local_state, radar_status, update_radar_local_state,
+};
+pub(crate) use radar::CREATE_RADAR;
+pub use radar::{radar_catalog, radar_settings, sync_radar, update_radar_settings};
 
 /// Start the clock the health tool's `uptime` reads (legacy
 /// `process.uptime()`); the daemon calls it once at startup.

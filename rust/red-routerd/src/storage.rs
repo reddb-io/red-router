@@ -1202,6 +1202,7 @@ impl Database {
                 }
                 for statement in [
                     crate::request_log::CREATE_REDDB,
+                    crate::control_plane::mcp_server::CREATE_RADAR,
                     crate::control_plane::log_export::CREATE,
                     crate::control_plane::log_export::CREATE_RECEIPTS,
                     crate::control_plane::log_export::CREATE_RECEIPT_TIME_INDEX,
@@ -1612,6 +1613,7 @@ impl Database {
                         crate::control_plane::webhooks::CREATE_DELIVERIES,
                         crate::control_plane::webhooks::CREATE_DELIVERIES_INDEX,
                         crate::control_plane::webhooks::CREATE_METADATA,
+                        crate::control_plane::mcp_server::CREATE_RADAR,
                         crate::control_plane::log_export::CREATE,
                         crate::control_plane::quota_pools::CREATE_GROUPS,
                         crate::control_plane::quota_pools::SEED_GROUP,
@@ -1660,6 +1662,7 @@ impl Database {
                 }
                 if backend == Backend::Postgres {
                     for statement in [
+                        crate::control_plane::mcp_server::CREATE_RADAR,
                         crate::control_plane::log_export::CREATE,
                         crate::control_plane::log_export::CREATE_RECEIPTS,
                         crate::control_plane::log_export::CREATE_RECEIPT_TIME_INDEX,

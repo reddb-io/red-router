@@ -1,5 +1,7 @@
 # Rustify migration queue
 
+See [Radar, catalog configuration and adaptive requests](RUSTIFY_MODEL_PARITY.md) for the follow-up to `4b6381f7` on rows 2 and 14.
+
 The [2026-12-12 follow-up](RUSTIFY_2026-12-12.md) updates rows 2, 10, 14 and the media routes. It records the scope of the Rustify index separately from the HTTP behavior covered by local tests.
 
 See the [2026-12-11 local follow-up](RUSTIFY_2026-12-11.md) for changes to translations, routing, storage, MCP, and the dashboard after the recorded checkpoint. The local run does not certify the full cutover.

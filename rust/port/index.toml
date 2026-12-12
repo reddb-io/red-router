@@ -64,6 +64,18 @@ resolveRuleMatchBody = "red_routerd::provider_error_rules::resolve_rule_match_bo
 setOperatorProviderErrorRules = "-"
 
 [[module]]
+ts = "open-sse/config/providerFieldStrips.ts"
+status = "in_progress"
+
+[[module]]
+ts = "open-sse/executors/base/reasoningEffort.ts"
+status = "in_progress"
+
+[[module]]
+ts = "open-sse/executors/base/reasoningEffortRecovery.ts"
+status = "in_progress"
+
+[[module]]
 ts = "open-sse/executors/codex/reasoningSuffix.ts"
 status = "ported"
 rust = "codex_request.rs"
@@ -292,6 +304,53 @@ parseTpdLimitFromText = "red_routerd::daily_quota_reset::parse_tpd_limit_from_te
 resolveTpdCooldownMs = "red_routerd::daily_quota_reset::resolve_tpd_cooldown_ms"
 
 [[module]]
+ts = "open-sse/services/learnedReasoningEffortCaps.ts"
+status = "ported"
+rust = "learned_capabilities.rs"
+module = "red_routerd::learned_capabilities"
+ported_at = "2026-12-12T12:33:02Z"
+ts_base = "4b6381f75dfc231c0fe5876f206d7d60f2149544"
+tests = ["tests/unit/learned-reasoning-effort-caps.test.ts"]
+notes = "The HTTP adapter scopes learned tiers to the tenant, account, provider and model. Only a successful optional probe changes the stored probe. No raw error text retained."
+
+[module.ts_blobs]
+"open-sse/services/learnedReasoningEffortCaps.ts" = "4f648a824fb8575ca3bdb08f3d26bea7a37a1459"
+"tests/unit/learned-reasoning-effort-caps.test.ts" = "8ef0f342019f0e278d1bd875d40afbbedbd3458e"
+
+[module.symbols]
+REASONING_EFFORT_ORDER = "red_routerd::learned_capabilities::Attempt::recover"
+__test_resetLearnedReasoningEffortCaps = "red_routerd::learned_capabilities::Memory"
+clampToLearned = "red_routerd::learned_capabilities::Attempt::apply"
+getLearnedReasoningEffort = "red_routerd::learned_capabilities::Attempt::apply"
+getLearnedReasoningEffortForModel = "red_routerd::learned_capabilities::Memory::efforts"
+nextProbeReasoningEffort = "red_routerd::learned_capabilities::Attempt::recover"
+parseReasoningEffortEnum = "red_routerd::learned_capabilities::Attempt::recover"
+reasoningEffortProbeEnabled = "red_routerd::learned_capabilities::Attempt::recover"
+recordLearnedProbeReasoningEffort = "red_routerd::learned_capabilities::Attempt::recover"
+recordLearnedReasoningEffort = "red_routerd::learned_capabilities::Attempt::recover"
+
+[[module]]
+ts = "open-sse/services/learnedThinkingCaps.ts"
+status = "ported"
+rust = "learned_capabilities.rs"
+module = "red_routerd::learned_capabilities"
+ported_at = "2026-12-12T12:32:38Z"
+ts_base = "4b6381f75dfc231c0fe5876f206d7d60f2149544"
+tests = ["tests/unit/learned-thinking-caps.test.ts"]
+notes = "Nested budgets are lowered on the wire. A new control plane starts with empty, bounded per-account memory. Tests use isolated Memory instances."
+
+[module.ts_blobs]
+"open-sse/services/learnedThinkingCaps.ts" = "0603fc3db9a31784feb96665c89e0b9512129ff1"
+"tests/unit/learned-thinking-caps.test.ts" = "e0cc3e1198ac254e4c0d954faa4fddc1b83d5feb"
+
+[module.symbols]
+GEMINI_FALLBACK_THINKING_CAP = "red_routerd::learned_capabilities::Attempt::recover"
+__test_resetLearnedThinkingCaps = "red_routerd::learned_capabilities::Memory"
+getLearnedThinkingCap = "red_routerd::learned_capabilities::Attempt::apply"
+parseThinkingBudgetMax = "red_routerd::learned_capabilities::Attempt::recover"
+recordLearnedThinkingCap = "red_routerd::learned_capabilities::Attempt::recover"
+
+[[module]]
 ts = "open-sse/services/modelEndpointPolicy.ts"
 status = "ported"
 rust = "model_endpoint_policy.rs"
@@ -439,6 +498,14 @@ VALID_OPENAI_MESSAGE_TYPES = "-"
 filterToOpenAIFormat = "red_routerd::openai_content::filter_to_openai_format"
 
 [[module]]
+ts = "open-sse/translator/paramSupport.ts"
+status = "in_progress"
+
+[[module]]
+ts = "open-sse/utils/ccDiscoveryAliases.ts"
+status = "in_progress"
+
+[[module]]
 ts = "open-sse/utils/claudeEffortVariants.ts"
 status = "in_progress"
 
@@ -564,6 +631,10 @@ notes = "serde_json streams into the hasher; object keys use the sorted map orde
 jsonSha256 = "red_routerd::json_hash::json_sha256"
 
 [[module]]
+ts = "open-sse/utils/noThinkingAlias.ts"
+status = "in_progress"
+
+[[module]]
 ts = "open-sse/utils/proxyFamily.ts"
 status = "ported"
 rust = "proxy_family.rs"
@@ -628,6 +699,10 @@ isSkippedEffortProvider = "red_routerd::control_plane::catalog_effort::Listing::
 shouldExposeSyncedEffortVariants = "red_routerd::control_plane::catalog_effort::Listing::finish"
 
 [[module]]
+ts = "open-sse/utils/thinkingBudget.ts"
+status = "in_progress"
+
+[[module]]
 ts = "open-sse/utils/upstreamErrorPassthrough.ts"
 status = "ported"
 rust = "public_error.rs"
@@ -666,6 +741,10 @@ normalizeBaseUrl = "red_routerd::url_sanitize::normalize_base_url"
 stripTrailingSlashes = "red_routerd::url_sanitize::strip_trailing_slashes"
 
 [[module]]
+ts = "src/app/api/providers/[id]/param-filters/route.ts"
+status = "in_progress"
+
+[[module]]
 ts = "src/app/api/quota/keys/[id]/models/route.ts"
 status = "ported"
 rust = "control_plane.rs"
@@ -682,6 +761,34 @@ notes = "The handler in control_plane.rs delegates to the quota_share scope and 
 [module.symbols]
 GET = "red_routerd::control_plane::key_models_route"
 dynamic = "-"
+
+[[module]]
+ts = "src/app/api/radar/catalog/route.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/app/api/radar/local-model-state/route.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/app/api/radar/settings/route.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/app/api/radar/status/route.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/app/api/radar/sync/route.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/app/api/radar/syncRequest.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/app/api/settings/feature-flags/route.ts"
+status = "in_progress"
 
 [[module]]
 ts = "src/app/api/v1/models/catalogCapabilities.ts"
@@ -761,6 +868,14 @@ catalogStringResponse = "-"
 parseCatalogPage = "red_routerd::catalog_listing::parse_catalog_page"
 
 [[module]]
+ts = "src/app/api/v1/models/catalogProviderMaps.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/app/api/v1/models/ccAliasPredicate.ts"
+status = "in_progress"
+
+[[module]]
 ts = "src/app/api/v1/models/displayNames.ts"
 status = "ported"
 rust = "catalog_listing.rs"
@@ -795,6 +910,10 @@ notes = "serde_json sorts object keys, so the digest differs from the legacy one
 [module.symbols]
 catalogVersionFromBody = "red_routerd::catalog_version::catalog_version_from_body"
 computeCatalogVersion = "red_routerd::catalog_version::compute_catalog_version"
+
+[[module]]
+ts = "src/lib/ccDiscoveryAliasResolve.ts"
+status = "in_progress"
 
 [[module]]
 ts = "src/lib/credentialHealth/cache.ts"
@@ -866,6 +985,41 @@ isSamePath = "red_routerd::data_paths::is_same_path"
 isTestContext = "-"
 resolveDataDir = "red_routerd::data_paths::resolve_data_dir"
 resolveWritableDataDir = "red_routerd::data_paths::resolve_writable_data_dir"
+
+[[module]]
+ts = "src/lib/db/ccDiscoveryAliases.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/lib/db/featureFlags.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/lib/db/paramFilters.ts"
+status = "ported"
+rust = "param_filters.rs"
+module = "red_routerd::control_plane::param_filters"
+ported_at = "2026-12-12T12:33:26Z"
+ts_base = "4b6381f75dfc231c0fe5876f206d7d60f2149544"
+notes = "The typed global settings snapshot holds operator rules. Auto-learned blocks are also separated by tenant. GET projects the default tenant in the legacy model list."
+
+[module.ts_blobs]
+"src/lib/db/paramFilters.ts" = "35581567622f98c8789243e87b5714077a447be5"
+
+[module.symbols]
+ModelParamFilter = "red_routerd::control_plane::param_filters::Filter"
+ProviderParamFilter = "red_routerd::control_plane::param_filters::Filter"
+addParamToBlocklist = "red_routerd::control_plane::param_filters::ControlPlane::learn_unsupported_param"
+deleteParamFilterConfig = "red_routerd::control_plane::param_filters::delete_filters"
+getParamFilterConfig = "red_routerd::control_plane::param_filters::get_filters"
+isAutoLearnGloballyEnabled = "red_routerd::control_plane::param_filters::ControlPlane::learn_unsupported_param"
+loadParamFilterConfigs = "red_routerd::control_plane::param_filters::Filters"
+setGlobalAutoLearnEnabled = "red_routerd::control_plane::param_filters::put_filters"
+setParamFilterConfig = "red_routerd::control_plane::param_filters::put_filters"
+
+[[module]]
+ts = "src/lib/db/radar.ts"
+status = "in_progress"
 
 [[module]]
 ts = "src/lib/healthzLag.ts"
@@ -952,6 +1106,82 @@ resolveEgressEchoUrls = "red_routerd::proxy_echo_target::resolve_egress_echo_url
 splitEchoAttemptBudget = "red_routerd::proxy_echo_target::split_echo_attempt_budget"
 
 [[module]]
+ts = "src/lib/radar/applyFeed.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/lib/radar/autoSync.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/lib/radar/feedSchema.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/lib/radar/index.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/lib/radar/links.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/lib/radar/pinnedKeys.ts"
+status = "ported"
+rust = "radar_feed.rs"
+module = "red_routerd::control_plane::mcp_server::radar::feed"
+ported_at = "2026-12-12T12:30:49Z"
+ts_base = "4b6381f75dfc231c0fe5876f206d7d60f2149544"
+notes = "Ed25519 SPKI pin and PEM / base64 DER override. One active default key as in this source revision."
+
+[module.ts_blobs]
+"src/lib/radar/pinnedKeys.ts" = "9e04f5d359770072996676102f11b2a2d61c0076"
+
+[module.symbols]
+PINNED_FEED_PUBLIC_KEYS = "red_routerd::control_plane::mcp_server::radar::feed::public_key"
+getFeedPublicKeys = "red_routerd::control_plane::mcp_server::radar::feed::configured_key"
+toPublicKey = "red_routerd::control_plane::mcp_server::radar::feed::public_key"
+
+[[module]]
+ts = "src/lib/radar/scheduler.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/lib/radar/supporterKey.ts"
+status = "ported"
+rust = "radar_store.rs"
+module = "red_routerd::control_plane::mcp_server::radar::store"
+ported_at = "2026-12-12T12:31:59Z"
+ts_base = "4b6381f75dfc231c0fe5876f206d7d60f2149544"
+notes = "The management handler and load path share a private valid_key check for the omr_ format."
+
+[module.ts_blobs]
+"src/lib/radar/supporterKey.ts" = "e716203be6b874d0fbeaeee7892141534b1cbcc0"
+
+[module.symbols]
+SUPPORTER_KEY_REGEX = "red_routerd::control_plane::mcp_server::radar::store::update_radar_settings"
+isValidSupporterKeyFormat = "red_routerd::control_plane::mcp_server::radar::store::update_radar_settings"
+
+[[module]]
+ts = "src/lib/radar/sync.ts"
+status = "in_progress"
+
+[[module]]
+ts = "src/lib/radar/verify.ts"
+status = "ported"
+rust = "radar_feed.rs"
+module = "red_routerd::control_plane::mcp_server::radar::feed"
+ported_at = "2026-12-12T12:31:26Z"
+ts_base = "4b6381f75dfc231c0fe5876f206d7d60f2149544"
+notes = "ring checks the signature on unmodified bytes. Verification is also required on a read from storage."
+
+[module.ts_blobs]
+"src/lib/radar/verify.ts" = "aa63120fe14422a7056682da33f18f7960407a57"
+
+[module.symbols]
+verifyFeedBytes = "red_routerd::control_plane::mcp_server::radar::feed::verify"
+
+[[module]]
 ts = "src/lib/retainedSize.ts"
 status = "ported"
 rust = "retained_size.rs"
@@ -1020,6 +1250,10 @@ SlackPayload = "-"
 buildSlackPayload = "webhook_integrations::slack_payload"
 
 [[module]]
+ts = "src/shared/constants/featureFlagDefinitions.ts"
+status = "in_progress"
+
+[[module]]
 ts = "src/shared/constants/modelSpecs.ts"
 status = "ported"
 rust = "model_specs.rs"
@@ -1055,6 +1289,10 @@ isAdaptiveThinkingOnly = "red_routerd::model_specs::is_adaptive_thinking_only"
 normalizeForcedToolChoiceForModel = "red_routerd::model_specs::normalize_forced_tool_choice_for_model"
 normalizeThinkingForModel = "red_routerd::model_specs::normalize_thinking_for_model"
 resolveModelAlias = "red_routerd::model_specs::resolve_model_alias"
+
+[[module]]
+ts = "src/shared/utils/featureFlags.ts"
+status = "in_progress"
 
 [[module]]
 ts = "src/shared/utils/logRedaction.ts"

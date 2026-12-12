@@ -1262,20 +1262,128 @@ async fn mcp_radar_catalog_checks_the_flag_management_scope_and_projection() {
         .await
         .unwrap_err()
         .contains("-32602"));
-    let active = std::env::var("RADAR_ENABLED")
-        .is_ok_and(|value| matches!(value.as_str(), "true" | "1" | "yes"));
+    let flag = |value| {
+        let request = client
+            .put(format!("{base}/api/settings/feature-flags"))
+            .bearer_auth(ADMIN_KEY)
+            .json(&json!({"key":"RADAR_ENABLED","value":value}));
+        async move { request.send().await.unwrap().error_for_status().unwrap() }
+    };
+    flag("false").await;
     let url = format!("{base}/api/radar/catalog");
-    let anonymous = client.get(&url).send().await.unwrap();
-    assert_eq!(
-        anonymous.status(),
-        if active {
-            StatusCode::UNAUTHORIZED
+    for path in ["catalog", "settings", "sync", "status", "local-model-state"] {
+        let endpoint = format!("{base}/api/radar/{path}");
+        let request = if path == "sync" {
+            client.post(endpoint)
         } else {
-            StatusCode::NOT_FOUND
-        }
-    );
+            client.get(endpoint)
+        };
+        let disabled = request.send().await.unwrap();
+        assert_eq!(disabled.status(), StatusCode::NOT_FOUND);
+        assert_eq!(disabled.headers()["cache-control"], "no-store");
+    }
+    assert!(call(READER, json!({})).await.unwrap_err().contains("[404]"));
+    flag("true").await;
+    let anonymous = client.get(&url).send().await.unwrap();
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(anonymous.headers()["cache-control"], "no-store");
-    if active {
+    let settings = format!("{base}/api/radar/settings");
+    let sync = format!("{base}/api/radar/sync");
+    for path in [&settings, &sync] {
+        assert_eq!(
+            client
+                .post(path.as_str())
+                .bearer_auth(TRANSPORT)
+                .json(&json!({}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    for invalid in [
+        json!({}),
+        json!({"optIn":"false"}),
+        json!({"supporterKey":"omr_invalid"}),
+    ] {
+        assert_eq!(
+            client
+                .post(&settings)
+                .bearer_auth(ADMIN_KEY)
+                .json(&invalid)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let key = format!("omr_{}abcd", "0".repeat(36));
+    let saved = client
+        .post(&settings)
+        .bearer_auth(ADMIN_KEY)
+        .json(&json!({"optIn":false,"supporterKey":key}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(
+        saved,
+        json!({"ok":true,"optIn":false,"supporterKey":"omr_****abcd"})
+    );
+    let view = admin_get("/api/radar/settings").await;
+    assert_eq!(view["supporterKeyMasked"], "omr_****abcd");
+    assert_eq!(view["hasSupporterKey"], true);
+    assert!(!view.to_string().contains(&key));
+    assert_eq!(
+        admin_get("/api/radar/status").await["settings"]["hasSupporterKey"],
+        true
+    );
+    for (body, expected) in [
+        ("{}".to_owned(), StatusCode::OK),
+        ("".to_owned(), StatusCode::OK),
+        (" \n".to_owned(), StatusCode::OK),
+        ("null".to_owned(), StatusCode::BAD_REQUEST),
+        (
+            json!({"url":"https://invalid.example"}).to_string(),
+            StatusCode::BAD_REQUEST,
+        ),
+        (" ".repeat(1025), StatusCode::PAYLOAD_TOO_LARGE),
+    ] {
+        let response = client
+            .post(&sync)
+            .bearer_auth(ADMIN_KEY)
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+        if expected == StatusCode::OK {
+            assert_eq!(
+                response.json::<Value>().await.unwrap(),
+                json!({"status":"opt_out"})
+            );
+        }
+    }
+    client
+        .post(&settings)
+        .bearer_auth(ADMIN_KEY)
+        .json(&json!({"supporterKey":null}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert_eq!(
+        admin_get("/api/radar/settings").await["hasSupporterKey"],
+        false
+    );
+    {
         let raw = admin_get("/api/radar/catalog").await;
         assert!(raw["meta"].is_null());
         assert!(!raw["entries"].as_array().unwrap().is_empty());
@@ -1295,20 +1403,16 @@ async fn mcp_radar_catalog_checks_the_flag_management_scope_and_projection() {
                 .unwrap(),
             json!({"meta":null,"models":[]})
         );
-    } else {
-        assert!(call(READER, json!({})).await.unwrap_err().contains("[404]"));
     }
     let audit = admin_get("/api/mcp/audit?tool=omniroute_radar_catalog").await;
     let rows = audit["entries"].as_array().unwrap();
     assert!(rows
         .iter()
         .any(|row| row["errorCode"] == "scope_denied:missing_scopes"));
-    if active {
-        assert!(rows.iter().any(|row| row["success"] == true
-            && row["outputSummary"]
-                .as_str()
-                .is_some_and(|summary| summary.contains("modelCount"))));
-    }
+    assert!(rows.iter().any(|row| row["success"] == true
+        && row["outputSummary"]
+            .as_str()
+            .is_some_and(|summary| summary.contains("modelCount"))));
     for private in [READER, WILDCARD, OTHER, TRANSPORT, "openai/gpt-oss-120b"] {
         assert!(!audit.to_string().contains(private));
     }

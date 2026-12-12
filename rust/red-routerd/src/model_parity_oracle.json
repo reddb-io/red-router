@@ -1,0 +1,568 @@
+{
+  "cases": [
+    {
+      "message": "Unsupported parameter(s): thinking",
+      "name": "thinking"
+    },
+    {
+      "message": "Unsupported parameter: max_tokens",
+      "name": "max_tokens"
+    },
+    {
+      "message": "Unsupported parameter 'reasoning_budget'",
+      "name": "reasoning_budget"
+    },
+    {
+      "message": "Unsupported parameters: top_p",
+      "name": "top_p"
+    },
+    {
+      "message": "`temperature` is deprecated for this model.",
+      "name": "temperature"
+    },
+    {
+      "message": "temperature is deprecated",
+      "name": null
+    },
+    {
+      "message": "Unsupported parameter: input",
+      "name": null
+    },
+    {
+      "message": "Unsupported parameter: model",
+      "name": null
+    },
+    {
+      "message": "Unsupported parameter: messages",
+      "name": null
+    },
+    {
+      "message": "Unsupported parameter: SYSTEM",
+      "name": null
+    },
+    {
+      "message": "Unsupported parameter: contents",
+      "name": null
+    },
+    {
+      "message": "Unsupported parameter: stream",
+      "name": null
+    },
+    {
+      "message": "Rate limit exceeded",
+      "name": null
+    },
+    {
+      "message": "Missing required parameter: max_tokens",
+      "name": null
+    }
+  ],
+  "filters": [
+    {
+      "current": {
+        "block": [],
+        "allow": [],
+        "models": {
+          "m": {
+            "block": [],
+            "allow": []
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      }
+    },
+    {
+      "current": {
+        "block": [],
+        "allow": [],
+        "models": {
+          "m": {
+            "block": [],
+            "allow": [
+              "top_p",
+              "absent"
+            ]
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      }
+    },
+    {
+      "current": {
+        "block": [],
+        "allow": [],
+        "models": {
+          "m": {
+            "block": [
+              "top_p"
+            ],
+            "allow": []
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "temperature": 0,
+        "messages": []
+      }
+    },
+    {
+      "current": {
+        "block": [],
+        "allow": [],
+        "models": {
+          "m": {
+            "block": [
+              "top_p"
+            ],
+            "allow": [
+              "top_p",
+              "absent"
+            ]
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "temperature": 0,
+        "messages": [],
+        "top_p": 0.8
+      }
+    },
+    {
+      "current": {
+        "block": [],
+        "allow": [
+          "top_p"
+        ],
+        "models": {
+          "m": {
+            "block": [],
+            "allow": []
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      }
+    },
+    {
+      "current": {
+        "block": [],
+        "allow": [
+          "top_p"
+        ],
+        "models": {
+          "m": {
+            "block": [],
+            "allow": [
+              "top_p",
+              "absent"
+            ]
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      }
+    },
+    {
+      "current": {
+        "block": [],
+        "allow": [
+          "top_p"
+        ],
+        "models": {
+          "m": {
+            "block": [
+              "top_p"
+            ],
+            "allow": []
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "temperature": 0,
+        "messages": []
+      }
+    },
+    {
+      "current": {
+        "block": [],
+        "allow": [
+          "top_p"
+        ],
+        "models": {
+          "m": {
+            "block": [
+              "top_p"
+            ],
+            "allow": [
+              "top_p",
+              "absent"
+            ]
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "temperature": 0,
+        "messages": [],
+        "top_p": 0.8
+      }
+    },
+    {
+      "current": {
+        "block": [
+          "top_p"
+        ],
+        "allow": [],
+        "models": {
+          "m": {
+            "block": [],
+            "allow": []
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "temperature": 0,
+        "messages": []
+      }
+    },
+    {
+      "current": {
+        "block": [
+          "top_p"
+        ],
+        "allow": [],
+        "models": {
+          "m": {
+            "block": [],
+            "allow": [
+              "top_p",
+              "absent"
+            ]
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "temperature": 0,
+        "messages": [],
+        "top_p": 0.8
+      }
+    },
+    {
+      "current": {
+        "block": [
+          "top_p"
+        ],
+        "allow": [],
+        "models": {
+          "m": {
+            "block": [
+              "top_p"
+            ],
+            "allow": []
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "temperature": 0,
+        "messages": []
+      }
+    },
+    {
+      "current": {
+        "block": [
+          "top_p"
+        ],
+        "allow": [],
+        "models": {
+          "m": {
+            "block": [
+              "top_p"
+            ],
+            "allow": [
+              "top_p",
+              "absent"
+            ]
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "temperature": 0,
+        "messages": [],
+        "top_p": 0.8
+      }
+    },
+    {
+      "current": {
+        "block": [
+          "top_p"
+        ],
+        "allow": [
+          "top_p"
+        ],
+        "models": {
+          "m": {
+            "block": [],
+            "allow": []
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "temperature": 0,
+        "messages": [],
+        "top_p": 0.8
+      }
+    },
+    {
+      "current": {
+        "block": [
+          "top_p"
+        ],
+        "allow": [
+          "top_p"
+        ],
+        "models": {
+          "m": {
+            "block": [],
+            "allow": [
+              "top_p",
+              "absent"
+            ]
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "temperature": 0,
+        "messages": [],
+        "top_p": 0.8
+      }
+    },
+    {
+      "current": {
+        "block": [
+          "top_p"
+        ],
+        "allow": [
+          "top_p"
+        ],
+        "models": {
+          "m": {
+            "block": [
+              "top_p"
+            ],
+            "allow": []
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "temperature": 0,
+        "messages": []
+      }
+    },
+    {
+      "current": {
+        "block": [
+          "top_p"
+        ],
+        "allow": [
+          "top_p"
+        ],
+        "models": {
+          "m": {
+            "block": [
+              "top_p"
+            ],
+            "allow": [
+              "top_p",
+              "absent"
+            ]
+          }
+        }
+      },
+      "before": {
+        "top_p": 0.8,
+        "temperature": 0,
+        "messages": []
+      },
+      "after": {
+        "temperature": 0,
+        "messages": [],
+        "top_p": 0.8
+      }
+    }
+  ],
+  "radar": {
+    "signed": [
+      {
+        "provider": "p",
+        "modelId": "one",
+        "displayName": "Feed one",
+        "origin": "radar",
+        "enabled": false,
+        "disabledBy": "radar"
+      },
+      {
+        "provider": "p",
+        "modelId": "two",
+        "displayName": "Feed two",
+        "origin": "radar",
+        "enabled": true
+      },
+      {
+        "provider": "p",
+        "modelId": "three",
+        "displayName": "three",
+        "origin": "baseline",
+        "enabled": true
+      },
+      {
+        "provider": "p",
+        "modelId": "four",
+        "displayName": "Feed four",
+        "origin": "radar",
+        "enabled": true
+      },
+      {
+        "provider": "p",
+        "modelId": "new",
+        "displayName": "Feed new",
+        "origin": "radar",
+        "enabled": true
+      }
+    ],
+    "state": {
+      "p:one": {
+        "displayName": "Local one",
+        "enabled": true
+      },
+      "p:three": {
+        "displayName": "Local three",
+        "enabled": false
+      },
+      "p:new": {
+        "enabled": false
+      },
+      "p:four": {
+        "tombstoned": true
+      }
+    },
+    "expected": [
+      {
+        "provider": "p",
+        "modelId": "one",
+        "displayName": "Local one",
+        "origin": "local",
+        "enabled": false,
+        "disabledBy": "radar"
+      },
+      {
+        "provider": "p",
+        "modelId": "two",
+        "displayName": "Feed two",
+        "origin": "radar",
+        "enabled": true
+      },
+      {
+        "provider": "p",
+        "modelId": "three",
+        "displayName": "Local three",
+        "origin": "local",
+        "enabled": false
+      },
+      {
+        "provider": "p",
+        "modelId": "new",
+        "displayName": "Feed new",
+        "origin": "local",
+        "enabled": false
+      }
+    ]
+  }
+}

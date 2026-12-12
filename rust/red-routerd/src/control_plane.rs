@@ -3,6 +3,8 @@ pub use crate::policy::AccessScheduleConfig;
 #[path = "antigravity_bootstrap.rs"]
 mod antigravity_bootstrap;
 pub(crate) use antigravity_bootstrap::AgyRequestProject;
+#[path = "catalog_aliases.rs"]
+pub(crate) mod catalog_aliases;
 #[path = "catalog_effort.rs"]
 pub(crate) mod catalog_effort;
 #[path = "combo_pools.rs"]
@@ -11,12 +13,16 @@ mod combo_pools;
 pub(crate) mod combo_protocols;
 #[path = "credential_crypto.rs"]
 mod credential_crypto;
+#[path = "feature_flags.rs"]
+pub(crate) mod feature_flags;
 #[path = "key_groups.rs"]
 pub mod key_groups;
 #[path = "model_aliases.rs"]
 pub mod model_aliases;
 #[path = "model_capability_overrides.rs"]
 pub mod model_capability_overrides;
+#[path = "param_filters.rs"]
+pub(crate) mod param_filters;
 #[path = "provider_discovery.rs"]
 pub mod provider_discovery;
 #[path = "provider_groups.rs"]
@@ -315,6 +321,7 @@ UNION ALL SELECT 'provider-node-binding', record_id, revision, 0 FROM redrouter_
 UNION ALL SELECT 'provider-session', provider_id, revision, 0 FROM redrouter_control_provider_sessions
 UNION ALL SELECT 'provider-resilience', record_id, revision, 0 FROM redrouter_provider_resilience
 UNION ALL SELECT 'provider-breaker-override', provider_id, revision, 0 FROM redrouter_provider_breaker_overrides
+UNION ALL SELECT 'model-setting', setting_key, revision, 0 FROM redrouter_control_global_settings WHERE setting_key IN ('feature_flags','cc_discovery_aliases','provider_param_filters')
 UNION ALL SELECT 'runtime-settings-legacy', CAST(id AS TEXT), revision, 0 FROM redrouter_runtime_settings
 UNION ALL SELECT 'runtime-settings', CAST(id AS TEXT), revision, 0 FROM redrouter_runtime_settings_v2
 UNION ALL SELECT 'provider-quota', provider_id, revision, 0 FROM redrouter_provider_quotas
@@ -347,14 +354,17 @@ struct Inner {
     /// Events the enabled webhooks subscribe to, cached until one changes.
     webhook_subscriptions: StdMutex<webhooks::Subscriptions>,
     runtime_settings: RwLock<RuntimeSettingsView>,
+    radar_scheduler: std::sync::atomic::AtomicBool,
     global_settings: RwLock<crate::global_settings::Snapshot>,
     account_rotation: crate::account_rotation::AccountRotation,
+    learned_capabilities: crate::learned_capabilities::Memory,
     response_cache: response_cache_store::Memory,
     login_guard: crate::login_guard::LoginGuard,
     oidc: RwLock<Option<Arc<crate::oidc::OidcVerifier>>>,
     oidc_browser: RwLock<Option<Arc<crate::oidc::OidcBrowserConfig>>>,
     sqlite_changes: Option<tokio::sync::Mutex<SqliteChangeWatcher>>,
     provider_snapshot_signature: RwLock<[u8; 32]>,
+    model_setting_revisions: RwLock<Vec<(String, i64)>>,
     inventory_snapshot_signature: RwLock<[u8; 32]>,
     oidc_snapshot_signature: RwLock<[u8; 32]>,
     catalog: RwLock<CatalogState>,
@@ -2566,6 +2576,10 @@ fn validate_agy_oauth_redirect_uri(
 }
 
 impl ControlPlane {
+    pub(crate) fn learned_capabilities(&self) -> &crate::learned_capabilities::Memory {
+        &self.0.learned_capabilities
+    }
+
     /// Whether provider calls may reach private network targets.
     pub(crate) fn allows_private_targets(&self) -> bool {
         self.0.allow_private
@@ -2955,14 +2969,17 @@ impl ControlPlane {
             webhook_alerts: StdMutex::new(webhooks::AlertDedup::default()),
             webhook_subscriptions: StdMutex::new(webhooks::Subscriptions::default()),
             runtime_settings: RwLock::new(runtime_settings),
+            radar_scheduler: std::sync::atomic::AtomicBool::new(false),
             global_settings: RwLock::new(global_settings),
             account_rotation: crate::account_rotation::AccountRotation::default(),
+            learned_capabilities: crate::learned_capabilities::Memory::default(),
             response_cache: response_cache_store::Memory::default(),
             login_guard: crate::login_guard::LoginGuard::default(),
             oidc: RwLock::new(oidc),
             oidc_browser: RwLock::new(oidc_browser),
             sqlite_changes,
             provider_snapshot_signature: RwLock::new([0; 32]),
+            model_setting_revisions: RwLock::new(Vec::new()),
             inventory_snapshot_signature: RwLock::new([0; 32]),
             oidc_snapshot_signature: RwLock::new([0; 32]),
             catalog: RwLock::new(CatalogState {
@@ -3101,7 +3118,8 @@ impl ControlPlane {
                 }
                 let provider = plane.sync_provider_snapshot().await;
                 let oidc = plane.sync_oidc_snapshot().await;
-                if provider.is_ok() && oidc.is_ok() {
+                let settings = plane.sync_model_settings().await;
+                if provider.is_ok() && oidc.is_ok() && settings.is_ok() {
                     plane.acknowledge_control_snapshot().await;
                 }
             }
@@ -3119,6 +3137,37 @@ impl ControlPlane {
         if let Some(watcher) = &self.0.sqlite_changes {
             watcher.lock().await.acknowledge();
         }
+    }
+
+    // Refresh the map on peer writes without reading a database in the
+    // inference path, or rebuilding unrelated routes and connection pools.
+    async fn sync_model_settings(&self) -> Result<(), &'static str> {
+        use crate::usage_store::{Query, Session};
+        if !self.0.database.supports_coordinated_refresh() {
+            return Ok(());
+        }
+        let _mutation = self.0.mutation.lock().await;
+        let revisions = {
+            let mut db = Session::read(&self.0.database).await?;
+            Query::new("SELECT setting_key,revision FROM redrouter_control_global_settings WHERE setting_key IN ('feature_flags','cc_discovery_aliases','provider_param_filters') ORDER BY setting_key")
+                .fetch_all(&mut db).await?
+                .iter().map(|row| Ok((row.get::<String>("setting_key")?,row.get::<i64>("revision")?)))
+                .collect::<Result<Vec<_>, &'static str>>()?
+        };
+        if revisions == *self.0.model_setting_revisions.read().await {
+            return Ok(());
+        }
+        let latest = crate::global_settings::snapshot(&self.0.database.global_settings().await?)?;
+        let mut current = self.0.global_settings.write().await;
+        current.param_filters = latest.param_filters;
+        current.feature_flags = latest.feature_flags;
+        current.cc_discovery_aliases = latest.cc_discovery_aliases;
+        drop(current);
+        *self.0.model_setting_revisions.write().await = revisions;
+        if self.feature_enabled(feature_flags::RADAR_ENABLED).await {
+            self.spawn_radar_sync();
+        }
+        Ok(())
     }
 
     async fn sync_provider_snapshot(&self) -> Result<(), &'static str> {
@@ -14044,17 +14093,49 @@ impl ControlPlane {
         value: serde_json::Value,
         actor: &str,
     ) -> Result<serde_json::Value, &'static str> {
+        self.update_global_setting_as(key, actor, |_| Ok(value))
+            .await
+    }
+
+    // A feature flag write changes just one entry in a setting. Read and
+    // modify it under the same lock as replacement through the admin API.
+    async fn update_global_setting_as(
+        &self,
+        key: &str,
+        actor: &str,
+        update: impl FnOnce(Option<&serde_json::Value>) -> Result<serde_json::Value, &'static str>
+            + Send,
+    ) -> Result<serde_json::Value, &'static str> {
         validate_actor(actor)?;
-        let value = crate::global_settings::validate(key, value)?;
         let _mutation = self.0.mutation.lock().await;
         let mut stored = self.0.database.global_settings().await?;
-        let before = stored.get(key).cloned();
-        self.0
-            .database
-            .upsert_global_setting(key, &value, revision()?)
-            .await?;
+        let (before, value) = if matches!(
+            key,
+            crate::global_settings::PROVIDER_PARAM_FILTERS
+                | crate::global_settings::FEATURE_FLAGS
+                | crate::global_settings::CC_DISCOVERY_ALIASES
+        ) && self.0.database.supports_coordinated_refresh()
+        {
+            self.0
+                .database
+                .update_model_setting(key, revision()?, update)
+                .await?
+        } else {
+            let before = stored.get(key).cloned();
+            let value = crate::global_settings::validate(key, update(before.as_ref())?)?;
+            self.0
+                .database
+                .upsert_global_setting(key, &value, revision()?)
+                .await?;
+            (before, value)
+        };
         stored.insert(key.to_owned(), value.clone());
         *self.0.global_settings.write().await = crate::global_settings::snapshot(&stored)?;
+        if key == crate::global_settings::FEATURE_FLAGS
+            && self.feature_enabled(feature_flags::RADAR_ENABLED).await
+        {
+            self.spawn_radar_sync();
+        }
         self.refresh_availability_profiles().await?;
         if key == crate::global_settings::COMBO_CONNECTION_AWARE_EXPANSION {
             if let Err(error) = self.refresh_routes().await {

@@ -53,6 +53,64 @@ async fn settings_inventory_classifies_rows_without_exposing_or_modifying_them()
 }
 
 #[tokio::test]
+async fn catalog_feature_flags_import_raw_values_and_mirror_precedence_once() {
+    use red_routerd::storage::{Backend, Database};
+    let directory = TempDir::new().unwrap();
+    let source = directory.path().join("flags.sqlite");
+    let mut db = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&source)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql(
+        "CREATE TABLE key_value (namespace TEXT, key TEXT, value TEXT);
+         INSERT INTO key_value VALUES
+           ('settings','hideNoThinkVariants','true'),
+           ('feature_flags','MODEL_CATALOG_INCLUDE_NAMES',''),
+           ('feature_flags','OMNIROUTE_DISABLE_THINKING_LEVEL_VARIANTS','false'),
+           ('feature_flags','EXPOSE_CC_DISCOVERY_ALIASES','1'),
+           ('feature_flags','NO_THINKING_ALIAS_ENABLED','yes'),
+           ('feature_flags','MODELS_CATALOG_PREFIX_MODE','canonical'),
+           ('feature_flags','RADAR_ENABLED','false'),
+           ('ccDiscoveryAliases','provider:acme','off'),
+           ('ccDiscoveryAliases','model:acme/nested/model','on');",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    db.close().await.unwrap();
+    let before = tokio::fs::read(&source).await.unwrap();
+    let file = url::Url::from_file_path(directory.path().join("rust.sqlite")).unwrap();
+    let url = format!("{}?mode=rwc", file.as_str().replacen("file:", "sqlite:", 1));
+    let destination = Database::connect(Backend::Sqlite, &url).await.unwrap();
+    legacy_settings::import(&source, &destination)
+        .await
+        .unwrap();
+    let stored = destination.global_settings().await.unwrap();
+    assert_eq!(stored["hide_no_think_variants"], true);
+    assert_eq!(
+        stored["feature_flags"],
+        serde_json::json!({
+            "MODEL_CATALOG_INCLUDE_NAMES":"", "OMNIROUTE_DISABLE_THINKING_LEVEL_VARIANTS":"false",
+            "EXPOSE_CC_DISCOVERY_ALIASES":"1", "NO_THINKING_ALIAS_ENABLED":"yes",
+            "MODELS_CATALOG_PREFIX_MODE":"canonical", "RADAR_ENABLED":"false"
+        })
+    );
+    assert_eq!(
+        stored["cc_discovery_aliases"],
+        serde_json::json!({
+            "provider:acme":"off", "model:acme/nested/model":"on"
+        })
+    );
+    assert!(legacy_settings::import(&source, &destination)
+        .await
+        .is_err());
+    assert_eq!(before, tokio::fs::read(source).await.unwrap());
+}
+
+#[tokio::test]
 async fn resilience_settings_import_onto_native_runtime_settings_once() {
     use red_routerd::storage::{Backend, Database};
     let directory = TempDir::new().unwrap();

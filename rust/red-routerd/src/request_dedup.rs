@@ -74,6 +74,32 @@ impl Snapshot {
 pub(crate) type Outcome = Result<Arc<Snapshot>, bool>;
 type InFlight = Shared<BoxFuture<'static, Outcome>>;
 
+/// Initial attempts and corrected validation retries share exactly the same
+/// deadline and in-flight coalescing policy. A retry supplies its *new* key.
+pub(crate) async fn send(
+    key: Option<String>,
+    request: reqwest::RequestBuilder,
+) -> Result<reqwest::Response, bool> {
+    let send = async move {
+        tokio::time::timeout(crate::HEADER_TIMEOUT, request.send())
+            .await
+            .map_err(|_| true)?
+            .map_err(|_| false)
+    };
+    let Some(key) = key else { return send.await };
+    let call = async move {
+        Snapshot::read(send.await?)
+            .await
+            .map(Arc::new)
+            .map_err(|()| false)
+    }
+    .boxed();
+    deduplicate(key, call)
+        .await
+        .0
+        .map(|shared| shared.response())
+}
+
 static INFLIGHT: LazyLock<Mutex<HashMap<String, InFlight>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
